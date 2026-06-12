@@ -92,8 +92,9 @@ function bumpStats(mut) {
     writeJson(STATS_FILE, s);
   } catch (_) { /* ignore */ }
 }
+const _tok = require('./aura-tokens'); // exact token counts (gpt-tokenizer), char/4 fallback
 function estTokens(str) {
-  return Math.max(1, Math.ceil(String(str || '').length / CHARS_PER_TOK));
+  return Math.max(1, _tok.count(str));
 }
 
 // ---------------------------------------------------------------------------

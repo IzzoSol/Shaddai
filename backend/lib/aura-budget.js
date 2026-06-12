@@ -16,12 +16,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const tok = require('./aura-tokens'); // exact token counts (gpt-tokenizer)
 const USAGE_FILE = path.join(__dirname, '..', 'data', 'aura-usage.json');
 
-const estimateTokens = (input) => {
-  const text = Array.isArray(input) ? input.map(m => (m && m.content) || '').join('\n') : String(input || '');
-  return Math.ceil(text.length / 4); // ~4 chars/token heuristic
-};
+const estimateTokens = (input) =>
+  Array.isArray(input) ? tok.countMessages(input) : tok.count(input);
 
 // ── Model catalog: context window + a safe request cap (leave room for output
 //    + free-tier TPM realities). class = L1 cheap/fast … L3 elite. ──
