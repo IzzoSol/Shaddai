@@ -2845,7 +2845,29 @@ async function callLLM(messages, agentName, options = {}) {
   if (mcpClient) {
     try { mcpTools = Object.values(mcpClient.getAgentTools()); } catch {}
   }
-  const toolBlock = [...ownTools, ...mcpTools]
+  // AURA: when an agent has many tools, inject only the TOP-K most relevant to
+  // the current goal (real vector similarity, no LLM). This keeps the prompt
+  // within free-tier request caps — the fix for the "413 Request too large".
+  let toolsToShow = [...ownTools, ...mcpTools];
+  try {
+    if (toolsToShow.length > 16 && !options.plainChat) {
+      const sem = require('./lib/aura-semantic');
+      const goal = messages.filter(m => m.role === 'user').slice(-1)[0]?.content || '';
+      if (goal.trim()) {
+        const gv = sem.embed(goal);
+        toolsToShow = toolsToShow
+          .map(t => ({ t, s: sem.cosine(gv, sem.embed(t.name.replace(/_/g, ' ') + ' ' + (t.description || ''))) }))
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 14)
+          .map(r => r.t);
+        // always keep delegation available for coordinator agents
+        if (TOOLS.delegate_to_agent && (agent.tools || []).includes('delegate_to_agent') && !toolsToShow.includes(TOOLS.delegate_to_agent)) {
+          toolsToShow.push(TOOLS.delegate_to_agent);
+        }
+      }
+    }
+  } catch (_) {}
+  const toolBlock = toolsToShow
     .map(t => `[TOOL:${t.name}:${JSON.stringify(t.schema)}] — ${t.description}`)
     .join('\n');
 
