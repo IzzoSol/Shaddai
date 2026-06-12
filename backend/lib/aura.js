@@ -26,6 +26,12 @@ const crypto = require('crypto');
 // ---------------------------------------------------------------------------
 // Config + persistence paths
 // ---------------------------------------------------------------------------
+// AINL mechanics: real vector semantic cache, compact IR, context compression
+const semantic = require('./aura-semantic');
+const compressor = require('./aura-compress');
+const ir = require('./aura-ir');
+const SEM_THRESHOLD = 0.80; // cosine over real 256-dim embeddings
+
 const DATA_DIR     = path.join(__dirname, '..', 'data');
 const CACHE_FILE   = path.join(DATA_DIR, 'aura-cache.json');
 const STATS_FILE   = path.join(DATA_DIR, 'aura-stats.json');
@@ -341,18 +347,20 @@ function route(prompt, opts = {}) {
       return { hit: true, method: 'fetch', answer: exact.answer, savedTokensEst: saved };
     }
 
-    // 2) QUERY — fuzzy match over cached prompts
+    // 2) QUERY — real vector semantic match over cached prompts (AINL).
+    // Embeds the query once, compares against each cached prompt's embedding.
+    const qv = semantic.embed(p);
     let best = null, bestSim = 0;
     for (const k of Object.keys(cache)) {
       const e = cache[k];
-      if (!e) continue;
-      const sim = cosineSim(p, e.prompt);
+      if (!e || !e.prompt) continue;
+      const sim = semantic.cosine(qv, semantic.embed(e.prompt));
       if (sim > bestSim) { bestSim = sim; best = e; }
     }
-    if (best && bestSim >= SIM_THRESHOLD) {
+    if (best && bestSim >= SEM_THRESHOLD) {
       const saved = estTokens(p) + estTokens(best.answer);
       bumpStats((s) => { s.hits++; s.byMethod.query++; s.tokensSaved += saved; });
-      return { hit: true, method: 'query', answer: best.answer, savedTokensEst: saved, similarity: Math.round(bestSim * 1000) / 1000 };
+      return { hit: true, method: 'semantic', answer: best.answer, savedTokensEst: saved, similarity: Math.round(bestSim * 1000) / 1000 };
     }
 
     // 3) COMPUTE — solve locally
@@ -548,4 +556,10 @@ function buildRouter() {
   return r;
 }
 
-module.exports = { route, recordAnswer, stats, router: buildRouter() };
+module.exports = {
+  route, recordAnswer, stats, router: buildRouter(),
+  // AINL mechanics (also usable standalone by the agent engine):
+  embed: semantic.embed, semanticSim: semantic.sim,        // real vector semantic cache
+  compress: compressor.compress, compressAsync: compressor.compressAsync, // context compression
+  toIR: ir.toIR, encodeIR: ir.encodeIR, decodeIR: ir.decodeIR, expandIR: ir.expandIR, // compact IR
+};
