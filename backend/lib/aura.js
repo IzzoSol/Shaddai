@@ -30,7 +30,15 @@ const crypto = require('crypto');
 const semantic = require('./aura-semantic');
 const compressor = require('./aura-compress');
 const ir = require('./aura-ir');
-const SEM_THRESHOLD = 0.80; // cosine over real 256-dim embeddings
+const SEM_THRESHOLD = 0.74; // cosine over real 256-dim embeddings
+// Guard: embeddings ignore number VALUES, so "convert 5km" must NOT match a
+// cached "convert 10km". Only accept a semantic hit when both prompts carry
+// the same set of numbers (or neither has any).
+function numbersMatch(a, b) {
+  const nums = (s) => (String(s).match(/\d+(?:\.\d+)?/g) || []).sort();
+  const na = nums(a), nb = nums(b);
+  return na.length === nb.length && na.every((v, i) => v === nb[i]);
+}
 
 const DATA_DIR     = path.join(__dirname, '..', 'data');
 const CACHE_FILE   = path.join(DATA_DIR, 'aura-cache.json');
@@ -355,7 +363,7 @@ function route(prompt, opts = {}) {
       const e = cache[k];
       if (!e || !e.prompt) continue;
       const sim = semantic.cosine(qv, semantic.embed(e.prompt));
-      if (sim > bestSim) { bestSim = sim; best = e; }
+      if (sim > bestSim && numbersMatch(p, e.prompt)) { bestSim = sim; best = e; }
     }
     if (best && bestSim >= SEM_THRESHOLD) {
       const saved = estTokens(p) + estTokens(best.answer);
