@@ -37738,19 +37738,8 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
        PHASE 2: MARKETPLACE VIEW
   ═══════════════════════════════════════════════════════════════════ -->
   <div id="marketplaceView" class="view" style="display:flex;flex-direction:column;width:100%;height:calc(100vh - 200px);padding:0;margin:0;overflow:hidden">
-    <!-- ── MARKETPLACE FLOOR CANVAS ──────────────────────────────────── -->
-    <div style="flex:1;position:relative;background:linear-gradient(135deg,#060912 0%,#0a0e1a 100%);overflow:hidden;display:flex">
-      <canvas id="marketplaceCanvas" style="flex:1;display:block;cursor:grab"></canvas>
-
-      <!-- Agent Panel (right sidebar) -->
-      <div id="marketplacePanel" style="position:absolute;top:0;right:0;width:320px;height:100%;background:linear-gradient(180deg,rgba(10,14,26,0.95),rgba(6,9,18,0.95));border-left:1px solid rgba(0,200,255,0.15);padding:20px;overflow-y:auto;transform:translateX(100%);transition:transform 0.3s ease;z-index:20">
-        <button onclick="closeMarketplacePanel()" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#ccc;font-size:20px;cursor:pointer">✕</button>
-        <div id="agentPanelContent" style="margin-top:30px"></div>
-      </div>
-    </div>
-
-    <!-- LEGACY PIXEL OFFICE HEADER (hidden but kept for compatibility) -->
-    <div style="display:none;background:linear-gradient(135deg,rgba(255,107,53,0.12),rgba(255,170,51,0.06));border:2px solid rgba(255,107,53,0.3);border-radius:10px;margin-bottom:14px;overflow:hidden;position:relative">
+    <!-- ── PIXEL OFFICE HEADER ──────────────────────────────────── -->
+    <div style="display:flex;flex-direction:column;background:linear-gradient(135deg,rgba(255,107,53,0.12),rgba(255,170,51,0.06));border:2px solid rgba(255,107,53,0.3);border-radius:10px;margin-bottom:14px;overflow:hidden;position:relative;min-height:320px">
       <!-- Pixel grid background -->
       <div style="position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 16px,rgba(255,107,53,0.04) 16px,rgba(255,107,53,0.04) 17px),repeating-linear-gradient(90deg,transparent,transparent 16px,rgba(255,107,53,0.04) 16px,rgba(255,107,53,0.04) 17px);pointer-events:none"></div>
       <!-- Building top bar -->
@@ -37824,6 +37813,19 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
         <div id="collectiblesShelf" style="display:flex;gap:10px;flex-wrap:wrap;min-height:56px;align-items:flex-start;padding:6px 2px;overflow:visible">
           <div style="font-size:8px;color:rgba(255,255,255,0.2);font-family:'Share Tech Mono',monospace">Complete jobs and hit milestones to unlock collectibles...</div>
         </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         MARKETPLACE FLOOR (YOUR REQUESTED FEATURES INTEGRATED BELOW THE OFFICE)
+         ═══════════════════════════════════════════════════════════════ -->
+    <div style="flex:1;position:relative;background:linear-gradient(135deg,#060912 0%,#0a0e1a 100%);overflow:hidden;display:flex;margin-top:14px;border-radius:10px">
+      <canvas id="marketplaceCanvas" style="flex:1;display:block;cursor:grab"></canvas>
+
+      <!-- Agent Panel (right sidebar) -->
+      <div id="marketplacePanel" style="position:absolute;top:0;right:0;width:320px;height:100%;background:linear-gradient(180deg,rgba(10,14,26,0.95),rgba(6,9,18,0.95));border-left:1px solid rgba(0,200,255,0.15);padding:20px;overflow-y:auto;transform:translateX(100%);transition:transform 0.3s ease;z-index:20">
+        <button onclick="closeMarketplacePanel()" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#ccc;font-size:20px;cursor:pointer">✕</button>
+        <div id="agentPanelContent" style="margin-top:30px"></div>
       </div>
     </div>
 
