@@ -22112,6 +22112,7 @@ function showView(v) {
   if (v === 'media')        renderMedia();
   if (v === 'news')         renderNews();
   if (v === 'commerce')     renderCommerce();
+  if (v === 'marketplace')  { initMarketplaceFloor(); }
   // Note: pixel office init happens in switchOfficeTab('pixel'), not here
   if (v === 'agents')       renderAgents();
   if (v === 'workflow')     renderTasks();
@@ -22127,7 +22128,6 @@ function showView(v) {
   if (v === 'apis')       { renderAPIs(); if (typeof renderApiCarousel === 'function') renderApiCarousel(); if (typeof renderApiKeysPanel === 'function') renderApiKeysPanel(); }
   if (v === 'media')      { if (typeof setMediaViewMode === 'function') setMediaViewMode(localStorage.getItem('shaddai_media_view') || 'modules'); }
   if (v === 'my-agents')  renderMyAgents();
-  if (v === 'marketplace') renderMarketplace();
   if (v === 'automation')  renderAutomation();
   if (v === 'sentiment')  renderSentimentView();
   if (v === 'content-studio') renderContentStudio();
@@ -23522,6 +23522,88 @@ function _autoShowOutput(elId, text) {
   // Ensure it's visible in the modal/overlay only
   el.style.zIndex = '10001';
   el.style.position = 'relative';
+}
+
+// ── MARKETPLACE FLOOR CANVAS RENDERING ──
+function initMarketplaceFloor() {
+  const cv = document.getElementById('marketplaceCanvas');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  cv.width = cv.parentElement.clientWidth;
+  cv.height = cv.parentElement.clientHeight;
+
+  // Background gradient
+  const grad = ctx.createLinearGradient(0, 0, cv.width, cv.height);
+  grad.addColorStop(0, '#0a0e1a');
+  grad.addColorStop(1, '#060912');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(0,200,255,0.08)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < cv.width; x += 60) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, cv.height);
+    ctx.stroke();
+  }
+  for (let y = 0; y < cv.height; y += 60) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(cv.width, y);
+    ctx.stroke();
+  }
+
+  // Render all agents (official + custom)
+  const allAgents = getAllAgents();
+  const agentsPerRow = Math.floor(cv.width / 200);
+  allAgents.forEach((a, idx) => {
+    const x = (idx % agentsPerRow) * 200 + 100;
+    const y = Math.floor(idx / agentsPerRow) * 200 + 100;
+
+    // Agent circle
+    ctx.fillStyle = a.color + '30';
+    ctx.beginPath();
+    ctx.arc(x, y, 40, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = a.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Agent name
+    ctx.font = 'bold 12px JetBrains Mono';
+    ctx.fillStyle = a.color;
+    ctx.textAlign = 'center';
+    ctx.fillText(a.name, x, y + 60);
+  });
+
+  ctx.font = '11px JetBrains Mono';
+  ctx.fillStyle = '#999';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${allAgents.length} agents available · Click to view details`, cv.width / 2, cv.height - 20);
+}
+
+function openMarketplacePanel(agent) {
+  const panel = document.getElementById('marketplacePanel');
+  const content = document.getElementById('agentPanelContent');
+  content.innerHTML = `
+    <div style="color:#00c8ff;font-size:18px;font-weight:bold;margin-bottom:15px">${agent.name}</div>
+    <div style="color:#999;font-size:12px;margin-bottom:15px">${agent.role || 'Agent'}</div>
+    <div style="border-bottom:1px solid rgba(0,229,160,0.2);padding:8px 0;margin-bottom:8px;font-size:11px">
+      <div style="display:flex;justify-content:space-between"><span>Status:</span><span style="color:#00e5a0">${_getAgentActivity(agent.name)?.label || 'Idle'}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:4px"><span>Skills:</span><span>${(agent.caps || []).length}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:4px"><span>Rating:</span><span style="color:var(--accent)">★ ${(agent.rating || 4.8).toFixed(1)}</span></div>
+    </div>
+    <button style="width:100%;padding:10px;background:rgba(0,229,160,0.15);border:1px solid rgba(0,229,160,0.3);color:#00e5a0;border-radius:4px;cursor:pointer;font-weight:bold;margin-top:15px" onclick="alert('Hire ${agent.name} - coming soon!')">⚡ HIRE</button>
+  `;
+  panel.style.transform = 'translateX(0)';
+}
+
+function closeMarketplacePanel() {
+  const panel = document.getElementById('marketplacePanel');
+  panel.style.transform = 'translateX(100%)';
 }
 
 function _hideAllOutputs() {
