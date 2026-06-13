@@ -35338,14 +35338,19 @@ function drawPixelOffice() {
   const midRowY    = topRowY + topRowH;
   const botRowY    = midRowY + midRowH;
 
-  // ── HEADER ──
+  // ── HEADER ── Enhanced with real-time metrics
   ctx.font = `${Math.max(7, s(9))}px 'Share Tech Mono', monospace`;
   ctx.fillStyle = 'rgba(0,229,160,0.55)';
   ctx.textAlign = 'left';
   ctx.fillText('SHADDAI EMPIRE · COMMAND FLOOR', 12, headerH);
+
+  // Real-time earnings on right
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#ffd700aa';
-  ctx.fillText(new Date().toLocaleTimeString(), W - 12, headerH);
+  const agentsWorking = (AGENT_REGISTRY || []).filter(a => _getAgentActivity(a.name)?.busy).length;
+  const totalEarnings = (S.ledger || []).reduce((sum, e) => sum + (e.amount || 0), 0);
+  const metricsText = `${agentsWorking} AGENTS WORKING · $${totalEarnings.toLocaleString()} EARNINGS · ${new Date().toLocaleTimeString()}`;
+  ctx.fillStyle = '#00e5a0aa';
+  ctx.fillText(metricsText, W - 12, headerH);
 
   // ── TOP ROW: dashboards (left) | throne (center) | breakroom (right) ──
   const dashW = Math.min(110, W * 0.16);
@@ -35481,6 +35486,20 @@ function drawPixelOffice() {
     // Agent figure standing next to desk
     const figureX = pos.side === 'L' ? Math.max(0, dx - figW * 0.55) : Math.min(W - figW, dx + deskW + 2);
     const figureY = dy - figH * 0.85;
+
+    // Glow aura when agent is busy
+    if (activity.busy) {
+      const glowRadius = figW * 0.7;
+      const glowGrad = ctx.createRadialGradient(figureX + figW/2, figureY + figH/2, figW * 0.3, figureX + figW/2, figureY + figH/2, glowRadius);
+      glowGrad.addColorStop(0, a.color + '40');
+      glowGrad.addColorStop(0.5, a.color + '15');
+      glowGrad.addColorStop(1, a.color + '00');
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(figureX + figW/2, figureY + figH/2, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Shadow
     ctx.fillStyle = a.color + '25';
     ctx.beginPath();
@@ -35492,13 +35511,26 @@ function drawPixelOffice() {
     // Name + status — placed BELOW desk for clarity
     const labelX = dx + deskW / 2;
     const labelY = dy + deskH + nameSize + 2;
-    ctx.font = `bold ${nameSize}px 'Share Tech Mono', monospace`;
+
+    // Bold agent name
+    ctx.font = `bold ${Math.max(9, nameSize * 1.1)}px 'Share Tech Mono', monospace`;
     ctx.fillStyle = a.color;
     ctx.textAlign = 'center';
     ctx.fillText(a.name, labelX, labelY);
-    ctx.font = `${statSize}px 'Share Tech Mono', monospace`;
-    ctx.fillStyle = activity.busy ? '#00ff88' : 'rgba(255,255,255,0.5)';
-    ctx.fillText('● ' + activity.label, labelX, labelY + statSize + 2);
+
+    // Activity status — bigger, clearer
+    ctx.font = `bold ${Math.max(7, statSize * 1.2)}px 'Share Tech Mono', monospace`;
+    if (activity.busy) {
+      ctx.fillStyle = '#00ff88';
+      // Animate pulse effect
+      const pulse = Math.sin(Date.now() * 0.003) * 0.3 + 0.7;
+      ctx.globalAlpha = pulse;
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillText(activity.icon + ' ' + activity.label, labelX, labelY + statSize + 3);
+    ctx.globalAlpha = 1;
   });
 
   // ── FOOTER: KPI strip ──

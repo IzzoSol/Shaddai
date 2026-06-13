@@ -144,5 +144,41 @@
     "purchases": 0,
     "rating": 4.8,
     "createdAt": "2026-05-24T00:00:00.000Z"
+  },
+  {
+    "id": "pack-mpyfl0z4",
+    "name": "Test Pack",
+    "author": "Audit",
+    "target_agent": "NEXUS",
+    "system_prompt": "You are helpful.",
+    "price_credits": 0,
+    "tools": [],
+    "purchases": 0,
+    "rating": 0,
+    "createdAt": "2026-06-03T18:59:53.776Z"
+  },
+  {
+    "id": "pack-mpz89yww",
+    "name": "Test Pack",
+    "author": "Audit",
+    "target_agent": "NEXUS",
+    "system_prompt": "You are helpful.",
+    "price_credits": 0,
+    "tools": [],
+    "purchases": 0,
+    "rating": 0,
+    "createdAt": "2026-06-04T08:23:06.752Z"
+  },
+  {
+    "id": "pack-mpzlszb5",
+    "name": "Test Pack",
+    "author": "Audit",
+    "target_agent": "NEXUS",
+    "system_prompt": "You are helpful.",
+    "price_credits": 0,
+    "tools": [],
+    "purchases": 0,
+    "rating": 0,
+    "createdAt": "2026-06-04T14:41:48.737Z"
   }
 ]

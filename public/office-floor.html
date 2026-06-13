@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SHADDAI v91 — Neon Agency Floor</title>
+
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #060912;
+      --bg2: #0a0e1a;
+      --cyan: #00c8ff;
+      --teal: #00e5a0;
+      --magenta: #ff3da8;
+      --gold: #ffd24a;
+      --orange: #ff7b3d;
+      --red: #ff4d6a;
+      --disp: 'Chakra Petch', sans-serif;
+      --mono: 'JetBrains Mono', monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: #ccc; font-family: var(--mono); overflow: hidden; }
+
+    /* Grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        linear-gradient(0deg, transparent 24%, rgba(0,200,255,.04) 25%, rgba(0,200,255,.04) 26%, transparent 27%, transparent 74%, rgba(0,200,255,.04) 75%, rgba(0,200,255,.04) 76%, transparent 77%, transparent),
+        linear-gradient(90deg, transparent 24%, rgba(0,200,255,.04) 25%, rgba(0,200,255,.04) 26%, transparent 27%, transparent 74%, rgba(0,200,255,.04) 75%, rgba(0,200,255,.04) 76%, transparent 77%, transparent);
+      background-size: 60px 60px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Scan lines */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(0deg, transparent 0px, transparent 2px, rgba(0,200,255,0.02) 2px, rgba(0,200,255,0.02) 4px);
+      pointer-events: none;
+      z-index: 2;
+      animation: scanDown 8s linear infinite;
+    }
+
+    @keyframes scanDown { 0% { transform: translateY(-100%); } 100% { transform: translateY(100vh); } }
+
+    #root {
+      position: relative;
+      display: flex;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+    }
+
+    /* Main canvas area */
+    #officeCanvas {
+      flex: 1;
+      background: linear-gradient(135deg, rgba(6,9,18,0.9) 0%, rgba(10,14,26,0.9) 100%);
+      position: relative;
+      overflow: hidden;
+      border-right: 1px solid rgba(0,200,255,0.15);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* HUD Header */
+    #officeHUD {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      font-family: var(--disp);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--cyan);
+      text-shadow: 0 0 20px rgba(0,200,255,0.5);
+      z-index: 20;
+      letter-spacing: 1px;
+    }
+
+    #officeStats {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      display: flex;
+      gap: 20px;
+      font-size: 11px;
+      color: #999;
+      z-index: 20;
+      font-family: var(--mono);
+    }
+
+    .stat-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-label { color: var(--teal); font-weight: bold; }
+
+    /* Right sidebar */
+    #sidebar {
+      width: 320px;
+      background: linear-gradient(180deg, rgba(10,14,26,0.95) 0%, rgba(6,9,18,0.95) 100%);
+      border-left: 1px solid rgba(0,200,255,0.15);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 20px;
+      gap: 20px;
+      z-index: 10;
+    }
+
+    .sidebar-section {
+      border-top: 1px solid rgba(0,200,255,0.15);
+      padding-top: 15px;
+    }
+
+    .sidebar-section h3 {
+      font-family: var(--disp);
+      color: var(--cyan);
+      font-size: 13px;
+      margin: 0 0 12px 0;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      text-shadow: 0 0 10px rgba(0,200,255,0.4);
+    }
+
+    .agent-card {
+      background: rgba(0,229,160,0.08);
+      border: 1px solid rgba(0,229,160,0.2);
+      border-radius: 4px;
+      padding: 12px;
+      margin-bottom: 10px;
+      font-size: 10px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .agent-card:hover {
+      background: rgba(0,229,160,0.15);
+      border-color: var(--teal);
+      box-shadow: 0 0 20px rgba(0,229,160,0.3);
+      transform: translateX(-3px);
+    }
+
+    .agent-card.active {
+      background: rgba(0,229,160,0.2);
+      border-color: var(--teal);
+      box-shadow: inset 0 0 10px rgba(0,229,160,0.2), 0 0 20px rgba(0,229,160,0.3);
+    }
+
+    .agent-name {
+      font-family: var(--disp);
+      font-weight: 600;
+      color: var(--teal);
+      margin-bottom: 6px;
+      font-size: 11px;
+    }
+
+    .agent-status {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      color: #999;
+      margin-bottom: 4px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.5s infinite;
+    }
+
+    .status-dot.working { background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+    .status-dot.idle { background: #666; }
+
+    @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+
+    .earnings-stat {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      font-size: 9px;
+      border-bottom: 1px solid rgba(0,200,255,0.1);
+      color: #999;
+    }
+
+    .earnings-stat:last-child { border: none; }
+    .earnings-value { color: var(--teal); font-weight: bold; }
+
+    .task-item {
+      background: rgba(0,200,255,0.08);
+      border: 1px solid rgba(0,200,255,0.2);
+      border-radius: 3px;
+      padding: 8px;
+      margin-bottom: 8px;
+      font-size: 9px;
+      color: #999;
+    }
+
+    .task-name {
+      font-weight: bold;
+      color: var(--cyan);
+      margin-bottom: 4px;
+      font-size: 10px;
+    }
+
+    .task-progress {
+      width: 100%;
+      height: 3px;
+      background: rgba(0,200,255,0.1);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .task-progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--teal), var(--cyan));
+      border-radius: 2px;
+      animation: taskProgress 3s ease-in-out;
+    }
+
+    @keyframes taskProgress {
+      0% { width: 0%; }
+      50% { width: 70%; }
+      100% { width: 100%; }
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 6px 8px;
+      background: rgba(0,200,255,0.15);
+      border: 1px solid rgba(0,200,255,0.3);
+      color: var(--cyan);
+      cursor: pointer;
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 9px;
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .btn:hover {
+      background: rgba(0,200,255,0.25);
+      box-shadow: 0 0 15px rgba(0,200,255,0.4);
+      transform: translateY(-1px);
+    }
+
+    .btn.secondary {
+      background: rgba(0,229,160,0.15);
+      border-color: rgba(0,229,160,0.3);
+      color: var(--teal);
+    }
+
+    .btn.secondary:hover {
+      box-shadow: 0 0 15px rgba(0,229,160,0.4);
+    }
+
+    /* Scrollbar */
+    #sidebar::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #sidebar::-webkit-scrollbar-track {
+      background: rgba(0,200,255,0.05);
+    }
+
+    #sidebar::-webkit-scrollbar-thumb {
+      background: rgba(0,200,255,0.3);
+      border-radius: 3px;
+    }
+
+    #sidebar::-webkit-scrollbar-thumb:hover {
+      background: rgba(0,200,255,0.6);
+    }
+
+    /* Marketplace peek */
+    .marketplace-peek {
+      background: rgba(255,61,168,0.08);
+      border: 1px solid rgba(255,61,168,0.2);
+      border-radius: 4px;
+      padding: 12px;
+      font-size: 10px;
+    }
+
+    .marketplace-agent {
+      padding: 6px;
+      background: rgba(255,61,168,0.05);
+      border-left: 2px solid rgba(255,61,168,0.3);
+      margin-bottom: 6px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .marketplace-agent:hover {
+      background: rgba(255,61,168,0.12);
+      border-left-color: var(--magenta);
+      padding-left: 10px;
+    }
+
+    .mkt-name {
+      color: var(--magenta);
+      font-weight: bold;
+      font-size: 10px;
+      margin-bottom: 3px;
+    }
+
+    .mkt-meta {
+      color: #666;
+      font-size: 8px;
+    }
+
+    /* AURA upgrade indicator */
+    .aura-badge {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      background: linear-gradient(135deg, rgba(0,200,255,0.1) 0%, rgba(0,229,160,0.1) 100%);
+      border: 1px solid rgba(0,229,160,0.3);
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-size: 9px;
+      color: var(--teal);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      z-index: 20;
+      text-align: center;
+      box-shadow: 0 0 15px rgba(0,229,160,0.2);
+    }
+
+    .aura-badge.active {
+      background: linear-gradient(135deg, rgba(0,200,255,0.2) 0%, rgba(0,229,160,0.2) 100%);
+      box-shadow: 0 0 25px rgba(0,229,160,0.4);
+      animation: auraPulse 2s infinite;
+    }
+
+    @keyframes auraPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <!-- Canvas office floor -->
+    <div id="officeCanvas">
+      <div id="officeHUD">⚡ NEON AGENCY FLOOR</div>
+      <div id="officeStats">
+        <div class="stat-item">
+          <span>OPERATIVES</span>
+          <span class="stat-label" id="operativeCount">7/7</span>
+        </div>
+        <div class="stat-item">
+          <span>ACTIVE TASKS</span>
+          <span class="stat-label" id="taskCount">3</span>
+        </div>
+        <div class="stat-item">
+          <span>24H VOLUME</span>
+          <span class="stat-label" id="volumeCount">$2,847</span>
+        </div>
+      </div>
+      <canvas id="agentCanvas"></canvas>
+      <div class="aura-badge" id="auraBadge">
+        🔋 AURA UPGRADE<br>INACTIVE
+      </div>
+    </div>
+
+    <!-- Right sidebar -->
+    <div id="sidebar">
+      <!-- Your Agents Section -->
+      <div class="sidebar-section">
+        <h3>👥 Your Agents</h3>
+        <div class="agent-card active">
+          <div class="agent-name">NEXUS</div>
+          <div class="agent-status">
+            <span><span class="status-dot working"></span> Working</span>
+            <span>⭐ 4.8</span>
+          </div>
+          <div class="earnings-stat">
+            <span>Today</span>
+            <span class="earnings-value">+$124</span>
+          </div>
+          <div class="earnings-stat">
+            <span>7-day</span>
+            <span class="earnings-value">+$892</span>
+          </div>
+        </div>
+
+        <div class="agent-card">
+          <div class="agent-name">QUILL</div>
+          <div class="agent-status">
+            <span><span class="status-dot idle"></span> Idle</span>
+            <span>⭐ 4.8</span>
+          </div>
+          <div class="earnings-stat">
+            <span>Today</span>
+            <span class="earnings-value">+$67</span>
+          </div>
+          <div class="earnings-stat">
+            <span>7-day</span>
+            <span class="earnings-value">+$445</span>
+          </div>
+        </div>
+
+        <div class="agent-card">
+          <div class="agent-name">PIKADON</div>
+          <div class="agent-status">
+            <span><span class="status-dot working"></span> Working</span>
+            <span>⭐ 5.0</span>
+          </div>
+          <div class="earnings-stat">
+            <span>Today</span>
+            <span class="earnings-value">+$203</span>
+          </div>
+          <div class="earnings-stat">
+            <span>7-day</span>
+            <span class="earnings-value">+$1,342</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Tasks Section -->
+      <div class="sidebar-section">
+        <h3>⚙️ Active Tasks</h3>
+        <div class="task-item">
+          <div class="task-name">Market Research</div>
+          <span style="color: #666;">ORACLE analyzing prices...</span>
+          <div class="task-progress">
+            <div class="task-progress-bar"></div>
+          </div>
+        </div>
+        <div class="task-item">
+          <div class="task-name">Security Audit</div>
+          <span style="color: #666;">PIKADON scanning code...</span>
+          <div class="task-progress">
+            <div class="task-progress-bar" style="animation-delay: 0.5s;"></div>
+          </div>
+        </div>
+        <div class="task-item">
+          <div class="task-name">Content Generation</div>
+          <span style="color: #666;">QUILL writing report...</span>
+          <div class="task-progress">
+            <div class="task-progress-bar" style="animation-delay: 1s;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Marketplace Peek -->
+      <div class="sidebar-section">
+        <h3>🛍️ Available Agents</h3>
+        <div class="marketplace-peek">
+          <div class="marketplace-agent">
+            <div class="mkt-name">ORACLE</div>
+            <div class="mkt-meta">Research · $2.50/call</div>
+          </div>
+          <div class="marketplace-agent">
+            <div class="mkt-name">ZEROX</div>
+            <div class="mkt-meta">Revenue · $3.00/call</div>
+          </div>
+          <div class="marketplace-agent">
+            <div class="mkt-name">TURTLE</div>
+            <div class="mkt-meta">Design · $3.50/call</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="sidebar-section">
+        <h3>🎮 Actions</h3>
+        <div class="btn-group">
+          <button class="btn">+ Add Agent</button>
+          <button class="btn secondary">⚙ Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ─ Canvas setup ─
+    const cv = document.getElementById('agentCanvas');
+    const ctx = cv.getContext('2d');
+    let W = cv.width = window.innerWidth - 320;
+    let H = cv.height = window.innerHeight;
+    const DPR = window.devicePixelRatio || 1;
+    ctx.scale(DPR, DPR);
+
+    // ─ Agents data ─
+    const AGENTS = [
+      { id: 'SHADDAI', color: '#ffd24a', x: 100, y: 150, task: 'Orchestrating...', working: false },
+      { id: 'NEXUS', color: '#00c8ff', x: 250, y: 200, task: 'Building APIs...', working: true },
+      { id: 'ZEROX', color: '#00e5a0', x: 400, y: 180, task: 'Idle', working: false },
+      { id: 'ORACLE', color: '#b794ff', x: 150, y: 320, task: 'Researching...', working: true },
+      { id: 'TURTLE', color: '#2ee6c8', x: 350, y: 280, task: 'Designing...', working: true },
+      { id: 'QUILL', color: '#ff7b3d', x: 500, y: 240, task: 'Writing...', working: true },
+      { id: 'PIKADON', color: '#ff4d6a', x: 300, y: 100, task: 'Auditing...', working: true }
+    ];
+
+    // ─ Animation loop ─
+    function drawAgent(agent, t) {
+      const x = agent.x;
+      const y = agent.y + Math.sin(t * 0.005 + agent.id.charCodeAt(0)) * 3;
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 20, 18, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glow (if working)
+      if (agent.working) {
+        ctx.fillStyle = agent.color + '44';
+        ctx.beginPath();
+        ctx.arc(x, y, 32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Body
+      ctx.fillStyle = agent.color;
+      ctx.fillRect(x - 10, y - 12, 20, 24);
+
+      // Head
+      ctx.fillStyle = '#0c1322';
+      ctx.beginPath();
+      ctx.arc(x, y - 15, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = agent.color;
+      ctx.beginPath();
+      ctx.arc(x, y - 15, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label
+      ctx.font = `700 11px ${getComputedStyle(document.documentElement).getPropertyValue('--disp')}`;
+      ctx.fillStyle = agent.color;
+      ctx.textAlign = 'center';
+      ctx.fillText(agent.id[0], x, y - 13);
+
+      // Task indicator
+      ctx.font = `9px ${getComputedStyle(document.documentElement).getPropertyValue('--mono')}`;
+      ctx.fillStyle = '#666';
+      ctx.textAlign = 'center';
+      ctx.fillText(agent.task, x, y + 35);
+    }
+
+    function drawFloor(t) {
+      // Background gradient
+      const grad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H));
+      grad.addColorStop(0, '#0a0e1a');
+      grad.addColorStop(1, '#060912');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(0,200,255,0.08)';
+      ctx.lineWidth = 0.5;
+      for (let x = 0; x < W; x += 60) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 60) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      // Scan sweep
+      const sweep = ((t * 0.0001) % 1) * H;
+      const g = ctx.createLinearGradient(0, sweep - 40, 0, sweep + 40);
+      g.addColorStop(0, 'rgba(0,229,160,0)');
+      g.addColorStop(0.5, 'rgba(0,229,160,0.12)');
+      g.addColorStop(1, 'rgba(0,229,160,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, sweep - 40, W, 80);
+    }
+
+    function loop(t) {
+      drawFloor(t);
+
+      AGENTS.forEach(agent => drawAgent(agent, t));
+
+      // Update stats
+      const workingCount = AGENTS.filter(a => a.working).length;
+      document.getElementById('operativeCount').textContent = `${workingCount}/7`;
+
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', () => {
+      W = cv.width = window.innerWidth - 320;
+      H = cv.height = window.innerHeight;
+      ctx.scale(DPR, DPR);
+    });
+
+    requestAnimationFrame(loop);
+
+    // ─ Sidebar interactions ─
+    document.querySelectorAll('.agent-card').forEach(card => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.agent-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('.marketplace-agent').forEach(agent => {
+      agent.addEventListener('click', () => {
+        console.log('Hire agent from marketplace');
+        alert('In production: open hire modal with full agent details + subscription options');
+      });
+    });
+  </script>
+</body>
+</html>
