@@ -5595,8 +5595,13 @@ body.ly-sb-right #topBar,body.ly-sb-right #agentBar,body.ly-sb-right #resourcePa
         if(!name){$('ofConsole').textContent='⚠ give your operator a CODENAME first.';return false}
         const r=await j('/api/brains/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,persona:personaFull(),brainId:chosenBrain(),tools:[...skills]})});
         if(!silent){
-          $('ofConsole').textContent=r.ok?`⬡ FORGED "${name}" · brain=${chosenBrain()} · ${skills.size} skills equipped.`:'⚠ '+(r.error||'forge failed');
-          if(r.ok)await loadGallery();
+          $('ofConsole').textContent=r.ok?`⬡ FORGED "${name}" · brain=${chosenBrain()} · ${skills.size} skills equipped. ⚡ NOW IN OFFICE`:'⚠ '+(r.error||'forge failed');
+          if(r.ok){
+            // Add the forged agent to the Office immediately
+            const color = '#' + Math.floor(Math.random()*16777215).toString(16).padStart(6, '0');
+            addForgedAgent(name, personaFull(), chosenBrain(), [...skills], color);
+            await loadGallery();
+          }
         }
         return r.ok;
       }
@@ -10347,6 +10352,8 @@ const S = {
     { id: 6, name: 'PIKADON', domain: 'SECURITY', role: 'Defense Shield', color: '#ef4444', status: 'IDLE', model: 'phi3:mini', caps: ['security', 'audit', 'protection', 'monitoring'], mem: [], x: 650, y: 180, tx: null, ty: null, desk: true, dx: 650, dy: 180, frame: 0, systemPrompt: 'You are PIKADON, the Defense Shield. Monitor security, audit APIs, and protect the system.' }
   ],
 
+  customAgents: [],  // ── User-forged agents appear here and in the Office ──
+
   tasks: [],
   deals: [],
   notes: [],
@@ -10367,6 +10374,49 @@ const S = {
     { id: 'project', name: 'Project' }
   ]
 };
+
+// ─── CUSTOM AGENT INTEGRATION ─ Forge → Office ───────────────────────────────
+function addForgedAgent(name, persona, brain, skills, color) {
+  // Create a new agent and add to Office
+  const customAgent = {
+    id: 10000 + S.customAgents.length,
+    name: name.toUpperCase().substring(0, 12),
+    domain: 'CUSTOM',
+    role: 'Forged Agent',
+    color: color || '#00c8ff',
+    status: 'ONLINE',
+    model: brain || 'llama3.2:3b',
+    caps: skills || [],
+    mem: [],
+    x: 100 + (S.customAgents.length * 80),
+    y: 250,
+    tx: null,
+    ty: null,
+    desk: true,
+    dx: 100 + (S.customAgents.length * 80),
+    dy: 250,
+    frame: 0,
+    persona: persona || '',
+    earnings: 0,
+    hired: Date.now(),
+    systemPrompt: `You are ${name.toUpperCase()}, a custom forged agent. Persona: ${persona}. Skills: ${skills.join(', ')}.`
+  };
+
+  S.customAgents.push(customAgent);
+  save();
+
+  // Trigger Office redraw
+  if (typeof drawPixelOffice === 'function') {
+    drawPixelOffice();
+  }
+
+  return customAgent;
+}
+
+function getAllAgents() {
+  // Return both official agents and custom agents for the Office
+  return [...S.agents, ...S.customAgents];
+}
 
 // API Auth storage - NEVER persisted to localStorage
 const _apiAuthValues = {};
@@ -35346,9 +35396,11 @@ function drawPixelOffice() {
 
   // Real-time earnings on right
   ctx.textAlign = 'right';
-  const agentsWorking = (AGENT_REGISTRY || []).filter(a => _getAgentActivity(a.name)?.busy).length;
+  const allAgents = getAllAgents();
+  const agentsWorking = allAgents.filter(a => _getAgentActivity(a.name)?.busy).length;
+  const customAgentCount = S.customAgents.length;
   const totalEarnings = (S.ledger || []).reduce((sum, e) => sum + (e.amount || 0), 0);
-  const metricsText = `${agentsWorking} AGENTS WORKING · $${totalEarnings.toLocaleString()} EARNINGS · ${new Date().toLocaleTimeString()}`;
+  const metricsText = `${agentsWorking} WORKING · ${customAgentCount} FORGED · $${totalEarnings.toLocaleString()} · ${new Date().toLocaleTimeString()}`;
   ctx.fillStyle = '#00e5a0aa';
   ctx.fillText(metricsText, W - 12, headerH);
 
@@ -35411,9 +35463,9 @@ function drawPixelOffice() {
   const tableH = Math.min(50, midRowH * 0.5);
   _drawMeetingTable(ctx, W/2 - tableW/2, midRowY + (midRowH - tableH)/2, tableW, tableH);
 
-  // 6 desks total split into 4 in mid row (2 each side) and 2 in bottom row (center-bot)
-  // Use AGENT_REGISTRY so agents have proper outfits and colors
-  const others = AGENT_REGISTRY.filter(a => a.name !== 'SHADDAI');
+  // Render all agents: official council + custom forged agents
+  const allAgentsToRender = getAllAgents();
+  const others = allAgentsToRender.filter(a => a.name !== 'SHADDAI');
   const order = ['ZEROX','ORACLE','NEXUS','TURTLE','QUILL','PIKADON'];
   const sorted = order.map(n => others.find(a => a.name === n)).filter(Boolean);
   const equipDrawers = [_drawTradingStation, _drawScrolls, _drawCodeTerminal, _drawArtEasel, _drawWritingDesk, _drawShieldStation];
@@ -35448,6 +35500,18 @@ function drawPixelOffice() {
   // Map sorted agents -> positions in this order: ZEROX, ORACLE, NEXUS, TURTLE, QUILL, PIKADON
   // Layout assignment: ZEROX→midPos[0], ORACLE→midPos[1], NEXUS→botPos[0], TURTLE→midPos[2], QUILL→midPos[3], PIKADON→botPos[1]
   const layoutMap = [midPos[0], midPos[1], botPos[0], midPos[2], midPos[3], botPos[1]];
+
+  // For custom agents beyond the 6 official ones, add them to expanding rows at the bottom
+  const customRowY = botRowY + botRowH + 10;
+  for (let i = 6; i < sorted.length; i++) {
+    const customCol = (i - 6) % 4;  // 4 per row
+    const customRow = Math.floor((i - 6) / 4);
+    layoutMap.push({
+      x: 12 + (customCol * (deskW + 20)),
+      y: customRowY + (customRow * (deskH + 20)),
+      side: customCol % 2 === 0 ? 'L' : 'R'
+    });
+  }
 
   sorted.forEach((a, i) => {
     const pos = layoutMap[i];
