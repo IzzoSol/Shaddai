@@ -21,7 +21,7 @@ const {
   InsufficientFundsError,
   ValidationError
 } = require('./economy-service');
-const { rateLimit, timingSafeTokenMatch } = require('./auth-guard');
+const { rateLimit, timingSafeTokenMatch, resolveMoneyUserId } = require('./auth-guard');
 
 // Shaddai-Arcade issue #3 (PIKADON cross-service auth review): /grant and
 // /spend used to accept ONLY the master ADMIN_TOKEN -- the same secret that
@@ -129,8 +129,14 @@ function createRouter(serviceOverride) {
   router.post('/catalog/purchase', async (req, res) => {
     try {
       const body = req.body || {};
-      const userId = resolveUserId(req, body.userId);
-      if (!userId) return res.status(400).json({ ok: false, error: 'userId required', code: 'VALIDATION' });
+      // PIKADON gap (A): user-facing money-moving route — require a verified
+      // session identity in production; never a caller-supplied body userId.
+      const userId = resolveMoneyUserId(req, body.userId);
+      if (!userId) {
+        return process.env.NODE_ENV === 'production'
+          ? res.status(401).json({ ok: false, error: 'Authentication required', code: 'UNAUTHENTICATED' })
+          : res.status(400).json({ ok: false, error: 'userId required', code: 'VALIDATION' });
+      }
 
       const catalogId = body.catalogId;
       if (typeof catalogId !== 'string' || !catalogId.trim()) {

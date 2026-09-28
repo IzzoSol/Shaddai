@@ -2012,6 +2012,12 @@ app.use('/api/mp', require('./multiplayer'));                         // multipl
 app.use('/api/economy', softAuth, require('./economy-routes')());     // Sparks ledger (append-only, idempotent; Postgres or atomic dev store) — economy-routes exports a factory; must be CALLED; softAuth sets req.userId so resolveUserId() stops trusting caller-supplied body/query userId once authenticated
 // Seed the shop catalog once (idempotent; only if empty) so /api/economy/catalog has items.
 try { require('./catalog-seed').seedCatalog(require('./economy-service').getDefault(), { onlyIfEmpty: true }).catch(e => console.error('[catalog-seed]', e.message)); } catch (e) { console.error('[catalog-seed]', e.message); }
+// City v3: HUB_HOME_* (tenancy/rent/checkin) + GATE_START/PIT_* (race entry/results).
+// Both sit on the same Sparks ledger as /api/economy above. softAuth so
+// resolveMoneyUserId() (home-routes.js / race-routes.js) sees the verified
+// session instead of falling back to a caller-supplied body/query userId.
+app.use('/api/home', softAuth, require('./home-routes')());
+app.use('/api/race', softAuth, require('./race-routes')());
 app.use('/api/sub-billing', require('./sub-billing-routes'));         // Stripe subscriptions + per-deliverable unlock paywall
 app.use('/api/work', softAuth, require('./work-sessions'));           // agent work loop: real work -> Sparks payout + while-away summary + live feed; softAuth so userId comes from the verified session, not a caller-supplied body field
 // AURA — cost layer: /chat cache-check (called before any paid provider), /record, /stats, /route
@@ -3140,7 +3146,10 @@ try { app.use(require('./hall/routes')()); console.log('[prod] casino (blackjack
 catch (e) { console.warn('[prod] casino platform failed:', e.message); }
 try { app.use('/api/realms', require('./realms-routes')); console.log('[prod] shaddai realms mounted'); }
 catch (e) { console.warn('[prod] realms failed:', e.message); }
-try { app.use(require('./bazaar-routes')); console.log('[prod] bazaar marketplace mounted'); }
+// softAuth so bazaar buyer identity (buy/purchase) comes from the verified
+// session, never a caller-supplied body field -- see the SECURITY comments
+// inside bazaar-routes.js (PIKADON audit, 2026-09-27).
+try { app.use(softAuth, require('./bazaar-routes')); console.log('[prod] bazaar marketplace mounted'); }
 catch (e) { console.warn('[prod] bazaar failed:', e.message); }
 try { app.use(require('./results-routes')); console.log('[prod] results inbox mounted'); }
 catch (e) { console.warn('[prod] results-routes failed:', e.message); }

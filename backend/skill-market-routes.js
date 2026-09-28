@@ -22,6 +22,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { resolveMoneyUserId } = require('./auth-guard');
 
 const router = express.Router();
 
@@ -156,11 +157,17 @@ router.get('/listings/:id', (req, res) => {
 // soft TODO — do NOT hard-require x402 here so credit-based buys keep working.
 // ---------------------------------------------------------------------------
 router.post('/listings/:id/buy', (req, res) => {
-  // SECURITY: buyer comes from the verified session, never the request body
-  // — otherwise anyone could record a "purchase" (and receive the install
-  // payload) attributed to another user's account.
-  const buyer = req.userId ? String(req.userId) : String((req.body && req.body.buyer) || '');
-  if (!buyer) return res.status(400).json({ error: 'buyer is required' });
+  // PIKADON gap (A): buyer comes from the VERIFIED session in production
+  // (resolveMoneyUserId), never the request body — otherwise anyone could
+  // record a "purchase" (and receive the install payload) attributed to
+  // another user's account, or every signed-out caller could share one
+  // 'local' purchase history.
+  const buyer = resolveMoneyUserId(req, req.body && req.body.buyer);
+  if (!buyer) {
+    return process.env.NODE_ENV === 'production'
+      ? res.status(401).json({ ok: false, error: 'Authentication required', code: 'UNAUTHENTICATED' })
+      : res.status(400).json({ error: 'buyer is required' });
+  }
 
   const listings = loadJSON(LISTINGS_FILE, []);
   const idx = listings.findIndex(l => l.id === req.params.id);
@@ -168,13 +175,25 @@ router.post('/listings/:id/buy', (req, res) => {
 
   const listing = listings[idx];
 
-  // Record the purchase.
+  // PIKADON gap (D): an Idempotency-Key (header or body) dedupes a client
+  // retry — replaying the same key for the same buyer+listing returns the
+  // ORIGINAL purchase record (and does not bump the sales counter again)
+  // instead of recording (and, once this route charges Sparks/Credits,
+  // paying for) the same install twice.
+  const idempotencyKey = req.get('Idempotency-Key') || (req.body && req.body.idempotencyKey) || null;
   const purchases = loadJSON(PURCHASES_FILE, []);
+  if (idempotencyKey) {
+    const existing = purchases.find(p => p.listingId === listing.id && p.buyer === buyer && p.idempotencyKey === idempotencyKey);
+    if (existing) return res.json({ ok: true, purchase: existing, install: listing.payload, replayed: true });
+  }
+
+  // Record the purchase.
   const purchase = {
     id: genPurchaseId(),
     listingId: listing.id,
     buyer: String(buyer),
     price: listing.price,
+    idempotencyKey: idempotencyKey || null,
     at: new Date().toISOString(),
   };
   purchases.push(purchase);

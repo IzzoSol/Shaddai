@@ -308,4 +308,38 @@ async function isAdminUser(req) {
   return false;
 }
 
-module.exports = { rateLimit, softAuth, verifyFirebaseToken, requireAdmin, requireAdminUser, isAdminUser, adminEmails, timingSafeTokenMatch };
+// resolveMoneyUserId — the ONE way any money-moving route (Sparks spend/grant,
+// SHAD-Credits charge, marketplace buy) should turn a request into a user id.
+//
+// PIKADON audit (2026-09-27): every route that previously rolled its own
+// `resolveUserId(req, provided)` treated `req.userId` as trustworthy the
+// moment it was truthy — but softAuth ALWAYS sets req.userId (falling back to
+// the literal string 'local' for anyone unauthenticated) and ALSO leaves
+// req.isAuthenticated=false in that case. Checking only "is req.userId a
+// string" therefore let every signed-out caller land on the same shared
+// 'local' balance, and once that check passed a route never even looked at
+// its own body/query fallback — so the "dev fallback" was actually live in
+// production, not a dev-only convenience.
+//
+// This helper fixes that: in production it accepts ONLY a verified identity
+// (req.user.id from an auth middleware, or req.userId when
+// req.isAuthenticated is true and not the 'local' sentinel) and returns null
+// otherwise — the caller must then respond 401, never silently charge
+// 'local' or trust a caller-supplied body/query userId. Outside production
+// the old dev fallbacks (req.userId as set by softAuth, then body/query
+// `provided`) still work so local tooling keeps functioning unauthenticated.
+function resolveMoneyUserId(req, provided) {
+  if (req.user && typeof req.user.id === 'string' && req.user.id) return req.user.id;
+  if (req.isAuthenticated && typeof req.userId === 'string' && req.userId && req.userId !== 'local') {
+    return req.userId;
+  }
+  if (process.env.NODE_ENV === 'production') return null; // never fall back to body/query/'local' in prod
+  if (typeof req.userId === 'string' && req.userId) return req.userId;
+  if (typeof provided === 'string' && provided) return provided;
+  return null;
+}
+
+module.exports = {
+  rateLimit, softAuth, verifyFirebaseToken, requireAdmin, requireAdminUser, isAdminUser,
+  adminEmails, timingSafeTokenMatch, resolveMoneyUserId
+};

@@ -19,6 +19,15 @@ const FORGE_STATE_FILE = path.join(DATA_DIR, 'forge-state.json');
 const PURCHASES_FILE = path.join(DATA_DIR, 'bazaar-purchases.json'); // pending/settled buy records (incl. Solana Pay)
 let x402 = null; try { x402 = require('./x402-routes'); } catch (e) {}
 let adminGate = null; try { adminGate = require('./admin-routes').canManage; } catch (e) {}
+const { resolveMoneyUserId } = require('./auth-guard');
+
+// PIKADON gap (C): buyer used to come straight from req.body.buyer (anyone
+// could spend from anyone else's account by naming them in the body). Mount
+// this router with softAuth (see server-production.js) so req.userId /
+// req.isAuthenticated are populated; resolveMoneyUserId then requires a
+// VERIFIED session identity in production. Seller already comes from the
+// listing record (resolveItem()/item.seller), never the request body.
+function resolveBuyer(req, provided) { return resolveMoneyUserId(req, provided); }
 
 const read = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { return { listings: [], orders: [] }; } };
 const write = (d) => { try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(d, null, 2)); } catch (e) {} };
@@ -168,17 +177,37 @@ router.post('/api/bazaar/list-item', json, (req, res) => {
 // settle a purchase through the x402 ledger (reuses the charge logic via internal HTTP-free call)
 router.post('/api/bazaar/buy', json, async (req, res) => {
   const { id, buyer } = req.body || {};
+  const idempotencyKey = req.get('Idempotency-Key') || (req.body && req.body.idempotencyKey) || null;
   const db = read(); const item = db.listings.find(x => x.id === id);
   if (!item) return res.status(404).json({ ok: false, error: 'listing not found' });
   if (item.status === 'sold') return res.status(409).json({ ok: false, error: 'already sold' });
-  const user = String(buyer || 'guest');
+  const user = resolveBuyer(req, buyer);
+  if (!user) {
+    return process.env.NODE_ENV === 'production'
+      ? res.status(401).json({ ok: false, error: 'Authentication required', code: 'UNAUTHENTICATED' })
+      : res.status(400).json({ ok: false, error: 'buyer required', code: 'VALIDATION' });
+  }
   if (user === item.seller) return res.status(400).json({ ok: false, error: "you can't buy your own listing" });
-  // settle via x402 charge: debit buyer, net to seller, 5% fee to treasury (x402-routes does the math)
+  if (!x402 || !x402.chargeCredits) return res.status(503).json({ ok: false, error: 'ledger unavailable' });
+  // PIKADON fix (2026-09-27): this used to settle via an internal HTTP
+  // self-call to POST /api/x402/charge. That call never forwarded the
+  // buyer's session (no Authorization/x-user-id header on a server-to-server
+  // fetch), so x402-routes.js's own softAuth saw every such request as
+  // anonymous and set req.userId='local' -- which /charge then preferred
+  // over the `user` field in the JSON body, so EVERY bazaar buy charged (and
+  // credited) the shared 'local' account regardless of who the real buyer
+  // was. Fixed the same way hire-routes.js already was: call chargeCredits()
+  // directly, in-process, with the already-resolved, trusted buyer id.
+  //
+  // PIKADON gap (D): an Idempotency-Key (header or body) is forwarded as the
+  // charge's `nonce` so a client retry (e.g. after a dropped response) is
+  // rejected as a replay by x402-security's checkReplay() instead of charging
+  // the buyer twice for the same listing.
   try {
-    const base = process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + (process.env.PORT || 8099));
-    const r = await fetch(base + '/api/x402/charge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, amount: item.price, reason: 'bazaar: ' + item.name, payee: item.seller }) });
-    const d = await r.json().catch(() => ({}));
-    if (r.status === 402) return res.status(402).json({ ok: false, error: 'Insufficient SHAD-Credits', x402: d.x402 });
+    const result = await x402.chargeCredits({ user, amount: item.price, reason: 'bazaar: ' + item.name, payee: item.seller, nonce: idempotencyKey || undefined });
+    const d = result.body || {};
+    if (result.status === 402) return res.status(402).json({ ok: false, error: 'Insufficient SHAD-Credits', x402: d.x402 });
+    if (result.status === 409) return res.status(409).json({ ok: false, error: 'duplicate request (replay detected)', code: 'REPLAY' });
     if (!d.ok) return res.status(502).json({ ok: false, error: 'payment failed' });
     // items become sold; skills/services stay listed (repeatable)
     if (item.kind === 'item') { item.status = 'sold'; item.buyer = user; item.soldAt = Date.now(); }
@@ -219,7 +248,16 @@ router.post('/api/bazaar/order-external', json, (req, res) => {
 router.post('/api/bazaar/purchase', json, async (req, res) => {
   try {
     const { itemId, method = 'credits', buyer } = req.body || {};
-    const user = String(buyer || 'guest').slice(0, 64);
+    const idempotencyKey = req.get('Idempotency-Key') || (req.body && req.body.idempotencyKey) || null;
+    // PIKADON gap (C): buyer comes from the verified session in production,
+    // never a caller-supplied body field; seller already comes from the
+    // resolved listing/collectible/operative record (desc.seller), never the body.
+    const user = resolveBuyer(req, buyer);
+    if (!user) {
+      return process.env.NODE_ENV === 'production'
+        ? res.status(401).json({ ok: false, error: 'Authentication required', code: 'UNAUTHENTICATED' })
+        : res.status(400).json({ ok: false, error: 'buyer required', code: 'VALIDATION' });
+    }
     const desc = resolveItem(itemId);
     if (!desc.sellable) return res.status(desc.reason === 'itemId required' ? 400 : 404).json({ ok: false, error: desc.reason || 'item not available', item: desc.name || null });
     if (user === desc.seller) return res.status(400).json({ ok: false, error: "you can't buy your own item" });
@@ -228,15 +266,18 @@ router.post('/api/bazaar/purchase', json, async (req, res) => {
 
     // ── Off-chain SHAD-Credits path ──────────────────────────────────────
     if (method === 'credits') {
+      if (!x402 || !x402.chargeCredits) return res.status(503).json({ ok: false, error: 'ledger unavailable' });
       let d = {};
+      // PIKADON fix (2026-09-27): same self-HTTP-call identity loss as /buy
+      // above (see its comment) — call chargeCredits() in-process instead,
+      // and forward an Idempotency-Key as `nonce` (gap D) so a client retry
+      // doesn't double-charge for the same item.
       try {
-        const r = await fetch(API_BASE() + '/api/x402/charge', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user, amount: price, reason: 'bazaar buy: ' + desc.name, payee: desc.seller })
-        });
-        d = await r.json().catch(() => ({}));
-        if (r.status === 402) return res.status(402).json({ ok: false, error: 'Insufficient SHAD-Credits', x402: d.x402 || null });
-        if (!r.ok || !d.ok) return res.status(502).json({ ok: false, error: (d && d.error) || 'payment failed' });
+        const result = await x402.chargeCredits({ user, amount: price, reason: 'bazaar buy: ' + desc.name, payee: desc.seller, nonce: idempotencyKey || undefined });
+        d = result.body || {};
+        if (result.status === 402) return res.status(402).json({ ok: false, error: 'Insufficient SHAD-Credits', x402: d.x402 || null });
+        if (result.status === 409) return res.status(409).json({ ok: false, error: 'duplicate request (replay detected)', code: 'REPLAY' });
+        if (!d.ok) return res.status(502).json({ ok: false, error: (d && d.error) || 'payment failed' });
       } catch (e) { return res.status(502).json({ ok: false, error: 'credit ledger unreachable: ' + e.message }); }
 
       if (!commitOwnership(desc, user)) {

@@ -7,7 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const json = express.json();
-const { softAuth } = require('./auth-guard');
+const { softAuth, resolveMoneyUserId } = require('./auth-guard');
 let ae = null; try { ae = require('./agent-engine'); } catch (e) {}
 let neo = null; try { neo = require('./lib/neocortex'); } catch (e) {}
 // SECURITY/CORRECTNESS (2026-09-11): this used to settle via an internal HTTP
@@ -34,15 +34,29 @@ router.post('/api/hire/:agent', softAuth, json, async (req, res) => {
   const agent = String(req.params.agent || '').toUpperCase();
   const rate = RATES[agent];
   if (!rate) return res.status(400).json({ ok: false, error: 'unknown agent (one of: ' + Object.keys(RATES).join(', ') + ')' });
-  // Identity comes from the verified session (req.userId, set by softAuth) —
-  // never a caller-supplied body field, matching every other charge in this
-  // codebase. Falls back to body.user only when genuinely anonymous.
-  const user = req.userId ? String(req.userId) : String((req.body && req.body.user) || 'guest');
+  // PIKADON gap (A): identity comes from the VERIFIED session
+  // (resolveMoneyUserId — req.userId set by softAuth, only when
+  // req.isAuthenticated) — never a caller-supplied body field. The old check
+  // (`req.userId ? ... : ...`) always passed because softAuth sets
+  // req.userId='local' even when unauthenticated, so every signed-out hire
+  // silently charged that one shared account. In production an unverified
+  // caller is now refused (401) instead of falling back to 'local' or 'guest'.
+  const user = resolveMoneyUserId(req, req.body && req.body.user);
+  if (!user) {
+    return process.env.NODE_ENV === 'production'
+      ? res.status(401).json({ ok: false, error: 'Authentication required', code: 'UNAUTHENTICATED' })
+      : res.status(400).json({ ok: false, error: 'user required', code: 'VALIDATION' });
+  }
   const { task } = req.body || {};
   if (!task) return res.status(400).json({ ok: false, error: 'task required' });
   if (!x402 || !x402.chargeCredits) return res.status(503).json({ ok: false, error: 'ledger unavailable' });
+  // PIKADON gap (D): an Idempotency-Key (header or body) is forwarded as the
+  // charge's `nonce` so a client retry of the same hire request is rejected
+  // as a replay instead of charging the deposit twice.
+  const idempotencyKey = req.get('Idempotency-Key') || (req.body && req.body.idempotencyKey) || null;
   // 1) charge the deposit (base fee) up front
-  const pay = await x402.chargeCredits({ user, amount: rate.base, reason: 'hire ' + agent, payee: agent });
+  const pay = await x402.chargeCredits({ user, amount: rate.base, reason: 'hire ' + agent, payee: agent, nonce: idempotencyKey || undefined });
+  if (pay.status === 409) return res.status(409).json({ ok: false, error: 'duplicate request (replay detected)', code: 'REPLAY' });
   if (pay.status === 402) return res.status(402).json({ ok: false, error: 'INSUFFICIENT_CREDITS', x402: pay.body.x402 });
   if (!pay.body.ok) return res.status(502).json({ ok: false, error: 'deposit charge failed' });
   // 2) start the task on the agent engine. Stash the paying user on the task's
