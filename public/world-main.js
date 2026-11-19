@@ -2328,7 +2328,7 @@ function _pcPreload(code){
   if(!code) return;
   code = String(code).toUpperCase();
   if(_pcCache[code]) return _pcCache[code];
-  const url = (window.WorldOperatives && /^FORGE-/.test(code)) ? window.WorldOperatives.glbFor(code) : '/assets/agents/'+encodeURIComponent(code)+'.glb?v=14';  // FORGE-<id> = free base operatives (Forge 3D archetypes)
+  const url = (window.WorldOperatives && /^FORGE-/.test(code)) ? window.WorldOperatives.glbFor(code) : '/assets/agents/'+encodeURIComponent(code)+'.glb?v=15';  // FORGE-<id> = free base operatives (Forge 3D archetypes)
   _pcCache[code] = new Promise(function(res, rej){ agentBodyLoader.load(url, res, undefined, rej); });
   return _pcCache[code];
 }
@@ -2370,7 +2370,7 @@ function _nextAgentBody(){
   // 3D architect model they picked in the Forge (entry.a.model, UPPERCASE key).
   // If that GLB 404s, the error handler below leaves the billboard/ring fallback up.
   const modelKey = (entry.a.isOperative && entry.a.model) ? String(entry.a.model).toUpperCase() : code;
-  const url = '/assets/agents/' + encodeURIComponent(modelKey) + '.glb?v=14';  // v12 = SHADDAI rigged; v10 = TURTLE→Neon Valkyrie (dance idle/walk/run/vault); Meshy-rigged bodies
+  const url = '/assets/agents/' + encodeURIComponent(modelKey) + '.glb?v=15';  // v12 = SHADDAI rigged; v10 = TURTLE→Neon Valkyrie (dance idle/walk/run/vault); Meshy-rigged bodies
   agentBodyLoader.load(url, (gltf)=>{
     try{
       const body = gltf.scene;
