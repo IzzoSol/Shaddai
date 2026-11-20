@@ -236,7 +236,8 @@
     var btn = document.createElement('div'); btn.id = 'naviBtn'; btn.textContent = 'NAVI [Y]'; btn.onclick = toggle; document.body.appendChild(btn);
     var wp = document.createElement('div'); wp.id = 'naviWp'; document.body.appendChild(wp);
     var ts = document.createElement('div'); ts.id = 'naviToasts'; document.body.appendChild(ts);
-    root.addEventListener('wheel', function (e) { if (e.target.closest && e.target.closest('.plate')) return; setModule(step(e.deltaY > 0 ? 1 : -1)); e.preventDefault(); }, { passive: false });
+    var _wheelAt = 0;
+    root.addEventListener('wheel', function (e) { if (e.target.closest && e.target.closest('.plate')) return; e.preventDefault(); var now = performance.now(); if (now - _wheelAt < 150) return; _wheelAt = now; setModule(step(e.deltaY > 0 ? 1 : -1)); }, { passive: false });   /* FIX 4B: one module switch per 150 ms max — every wheel tick used to full-render both plates (innerHTML rebuild + live state re-scan) */
     var tx = null; root.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; }, { passive: true });
     root.addEventListener('touchend', function (e) { if (tx == null) return; var d = e.changedTouches[0].clientX - tx; if (Math.abs(d) > 60 && !(e.target.closest && e.target.closest('.plate'))) setModule(step(d < 0 ? 1 : -1)); tx = null; }, { passive: true });
   }
@@ -741,13 +742,13 @@
     if (!root) build(); if (S.open) return;
     var ti = window.__getQualityTier ? window.__getQualityTier() : 0, bg = root.querySelector('.bg');
     var hq = ti >= 3 && !low(); bg.style.backdropFilter = bg.style.webkitBackdropFilter = hq ? 'blur(3px)' : 'none'; root.classList.toggle('hq', hq);   // full-screen + plate blur only on HIGH+ (a fill-rate tax)
-    if (ti > 2 && window.__setQualityTier) { capped = ti; window.__setQualityTier(2, 1e6); }              // Navi open: cap at MEDIUM; the world keeps running behind it
+    /* FIX 4A: no quality-tier change on Navi open. The old round-trip (drop to MEDIUM on open, restore on close) reallocated every composer target and recreated the shadow map per open/close — that reallocation WAS the Navi freeze. A UI overlay must not re-tier the renderer. */
     wasLocked = !!document.pointerLockElement; if (wasLocked && document.exitPointerLock) try { document.exitPointerLock(); } catch (e) { }
     S.open = true; root.classList.add('on'); document.body.classList.add('navi-open'); render(); requestAnimationFrame(function () { root.classList.add('show'); }); emit('open');
   }
   function close() {
     if (!S.open) return; closeModal(); S.open = false; document.body.classList.remove('navi-open'); root.classList.remove('show');
-    if (capped != null && window.__setQualityTier) { window.__setQualityTier(capped, 6); capped = null; }   // give the tier back (the governor may re-drop it if the machine cannot hold it)
+    capped = null;   /* FIX 4A: nothing to restore — open() no longer changes the tier */
     setTimeout(function () { if (!S.open) root.classList.remove('on'); }, 280);
     var r = window.__w3dDebug && window.__w3dDebug.renderer; if (wasLocked && r && r.domElement.requestPointerLock) try { r.domElement.requestPointerLock(); } catch (e) { }
     persist(); emit('close');
