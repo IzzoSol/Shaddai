@@ -2272,7 +2272,7 @@ if(MAP_V4){
   sun2.visible = false; rim.visible = false;            // one directional light only: the sky drives `sun`
   _ldBegin('sky'); _loadScript('/world-sky-v4.js?v=20261011k').then(function(){
     _v4Sky = window.buildWorldSkyV4({ THREE, scene, renderer, camera, sunLight: sun, hemiLight: hemi, ambientLight: ambient,
-      fog: scene.fog, water: _v4Water, dayLengthMin: 24,
+      fog: scene.fog, respectThemeLock: false, water: _v4Water, dayLengthMin: 24,   // FIX 5 (stopgap): sky-v4 owns background+fog+lights every frame; the theme engine's _themeLocked can no longer freeze the background at a flat colour while day-strength light plays over night art. Trade-off: ⚙ themes stop changing sky/fog/lighting until the full reconciliation (design task) lands.
       shadows: /[?&]shadows\b/.test(location.search) });   // PERF: shadow pass OFF by default (measured ~4,900 casters = a 2nd full scene draw on an HD 620); add ?shadows for it
     window.__w3dDebug.skyV4 = _v4Sky;
   }).catch(function(e){ console.warn('[map-v4] sky failed:', e && e.message); }).then(function(){ _ldEnd('sky'); });
