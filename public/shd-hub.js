@@ -107,9 +107,9 @@
       h('div', { class: 'sc-card-big' }, [h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', text: '×', onclick: function () { sc.remove(); sc = null; } }), h('div', { class: 'sc-top' }, [h('div', null, [h('div', { class: 'pl-kick', text: 'SHOP' }), h('h2', { class: 'pl-h', text: 'Showcase' })]), bal]), tabs, grid, msg,
         h('div', { class: 'sc-foot' }, [h('button', { type: 'button', class: 'hb-chip', text: 'Open the full shop', onclick: function () { sc.remove(); sc = null; try { if (window.Shop) Shop.open(); } catch (e) { /* ignore */ } } }), h('button', { type: 'button', class: 'hb-chip', text: 'Membership', onclick: function () { if (window.shdPlans) shdPlans.open(); } })])])]);
     document.body.appendChild(sc);
-    Promise.all([api('GET', '/api/economy/catalog'), uid() ? api('GET', '/api/economy/balance?userId=' + encodeURIComponent(uid())) : Promise.resolve({})]).then(function (r) {
+    Promise.race([Promise.all([api('GET', '/api/economy/catalog'), uid() ? api('GET', '/api/economy/balance?userId=' + encodeURIComponent(uid())) : Promise.resolve({})]), new Promise(function (_, rej) { setTimeout(function () { rej(new Error('shop-timeout')); }, 10000); })]).then(function (r) {
       var c = r[0] || {}, b = r[1] || {}; items = c.items || []; sc._offline = !!c._offline; bal.textContent = b.sparks_balance != null ? '⬡ ' + b.sparks_balance : (uid() ? '⬡ —' : 'Sign in for your balance'); render();
-    });
+    }).catch(function () { sc._offline = true; items = items || []; render(); });   /* P1-1: hung/rejected shop fetch now lands in the existing offline branch instead of spinning forever */
   }
 
   function wire() {
