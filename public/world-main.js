@@ -555,7 +555,7 @@ function _loadScript(src){ return new Promise(function(res, rej){ const s=docume
 //    _ldStep(name, fn) wraps a promise-chain step; _ldBegin/_ldEnd bracket callback-driven builders. The same
 //    step list drives the loading-screen progress bar (_ldProgress → window.__loadProgress).
 const __LD = window.__LD = { steps: {}, order: [], long: [], t0: 0, done: false,
-  plan: MAP_V4 ? ['terrain','realm-modules','buildings','canon','city-v3','first-frame','fill','clusters','grid-fabric','dragons','wildlife','dragon-ride','goto','hud','city-actions','void-castle','sky-traffic','interiors-v3','sky']
+  plan: MAP_V4 ? ['terrain','realm-modules','buildings','canon','city-v3','first-frame','fill','clusters','grid-fabric','city-plan','dragons','wildlife','dragon-ride','goto','hud','city-actions','void-castle','sky-traffic','interiors-v3','sky']
                : ['buildings','first-frame'],
   // steps the SPAWN AREA needs before the loading screen lifts (the light loader's progress bar); the rest streams after entry
   critical: MAP_V4 ? ['terrain','realm-modules','buildings','canon','grid-fabric','city-v3','sky'] : ['buildings'] };
@@ -873,6 +873,16 @@ window.__worldBuilt = false;
           onMaterial: function(mat){ const I = window.__clustersV4Internals, g = I && I.glowFor ? I.glowFor(mat) : null; if(g && _v4Sky && _v4Sky.addEmissive) _v4Sky.addEmissive(mat, g); } });   // night glow: real emissive materials only (glass/trim/skylight/artslot/default buckets)   // full <250 m · lod1 <900 · block lod2 <2600
       }).then(function(c){ window.__w3dDebug.gridFabricV4 = c; }).catch(function(e){ console.warn('[map-v4] grid fabric failed:', e && e.message); });
       return api;   // PERF: don't wait for the fabric - it streams in behind the loading screen
+    }))
+    .then(_ldStep('city-plan', function(api){   // GRID CITY FROM PLAN (world-city-build.js): the designed 318-building Grid from grid-city-v4.json, instanced - ?cityplan=1 opt-in until founder-verified, then flip the gate
+      if(!api) return api;
+      if(!/[?&]cityplan=1\b/.test(location.search)) return api;
+      _loadScript('/world-city-build.js?v=1').then(function(){ return fetch('/assets/world/grid-city-v4.json'); }).then(function(r){ return r.json(); }).then(function(plan){
+        window.__cityPlan = window.buildWorldCityFromPlan({ THREE: THREE, scene: scene, heightAt: api.heightAt, plan: plan, layout: window.WORLD_LAYOUT });
+        if(window.buildWorldCollision && window.WORLD_LAYOUT) window.buildWorldCollision(window.WORLD_LAYOUT);   // same rebuild canon performs after pushing its colliders
+        console.log('[city-plan] built', window.__cityPlan && window.__cityPlan.stats);
+      }).catch(function(e){ console.warn('[city-plan] failed:', e && e.message); });
+      return api;   // never block entry on the city
     }))
     .then(_ldStep('city-v3', function(api){   // MAP v4 CITY v3 RUNTIME (world-city-v3.js ← markers/plots/art-slots-v4.json): E-prompts, plot beacons (lights = ledger), art slots
       if(!api) return api;
@@ -4888,7 +4898,7 @@ window.removeAgent = function(a){
     setTimeout(function(){ if(!window.__loadPlayable){ var sl = document.getElementById('liteSlow'); if(sl){ sl.style.display = 'block'; sl.textContent = 'First visit downloads the whole world (about 30 MB). It is still working - later visits load much faster.'; } } }, 40000);   // honest slow-load note, never a silent wait
     try{ if(window.WorldLoadingSlides) window.__liteSlides = window.WorldLoadingSlides.start(document.getElementById('liteSlides')); }catch(_){ }   // agent art slideshow behind the progress bar
     var bar=document.getElementById('liteBar'), pct=document.getElementById('litePct'), stepEl=document.getElementById('liteStep'), tipEl=document.getElementById('liteTip');
-    var LABEL={ terrain:'Loading the ground', 'realm-modules':'Raising the realms', buildings:'Building the council towers', canon:'Building the Grid', 'grid-fabric':'Filling the city blocks', 'city-v3':'Lighting the plots', sky:'Painting the sky', warm:'Warming up the renderer' };
+    var LABEL={ terrain:'Loading the ground', 'realm-modules':'Raising the realms', buildings:'Building the council towers', canon:'Building the Grid', 'grid-fabric':'Filling the city blocks', 'city-plan':'Raising the Grid city', 'city-v3':'Lighting the plots', sky:'Painting the sky', warm:'Warming up the renderer' };
     var TIPS=['Press <span>V</span> to switch first / third person.','Hold <span>Shift</span> to sprint.','Press <span>E</span> at a glowing marker to interact.','Press <span>N</span> to fast-forward the day.','The gold ring is the maglev: walk onto a station and press <span>E</span>.','Beat a crossing dragon and its bridge stays open for good.','Press <span>Tab</span> to free the cursor.'];
     var ti=Math.floor(Math.random()*TIPS.length); tipEl.innerHTML=TIPS[ti]; setInterval(function(){ ti=(ti+1)%TIPS.length; tipEl.innerHTML=TIPS[ti]; }, 4500);
     var shown=0, t0=Date.now(), warm=false;
