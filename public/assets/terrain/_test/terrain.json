@@ -1,0 +1,8 @@
+{
+  "half_units": 19450,
+  "min_m": -80,
+  "max_m": 620,
+  "sea_level_m": 0,
+  "size_px": 1024,
+  "generator": "tools/terrain/make-test-terrain.cjs"
+}

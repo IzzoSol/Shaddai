@@ -442,21 +442,54 @@ const PROVIDER_CHAIN = [
  * @param {number}  [options.temperature] Sampling temperature (0–1). Default: provider default.
  * @param {number}  [options.maxTokens]   Max tokens to generate. Default: 1500.
  * @param {string}  [options.agentName]   For logging only. e.g. "ZEROX"
+ * @param {string[]} [options.providers]  HARD allow-list of provider names.
+ *   When present, ONLY these providers may be used — the chain does NOT fall
+ *   through to any other provider, so a caller can pin a free tier
+ *   (e.g. ['groq']) and be certain no paid provider is ever reached.
+ *   `options.provider` below is only a PRIORITY hint (it reorders the chain);
+ *   `options.providers` is the one that RESTRICTS it.
  *
  * @returns {Promise<{content: string, provider: string, model: string, tokens: {input: number, output: number}}>}
  *
- * @throws {Error} If all providers fail.
+ * @throws {Error} If all providers fail, or if the allow-list names no
+ *   configured provider.
  */
 async function callLLM(messages, options = {}) {
   const errors = [];
 
-  // brains.js may request a specific provider first (per-agent brain); still fall back through the chain.
-  const chain = options.provider
-    ? [...PROVIDER_CHAIN].sort((a, b) => (a.name === options.provider ? -1 : b.name === options.provider ? 1 : 0))
-    : PROVIDER_CHAIN;
+  // ── HARD allow-list ────────────────────────────────────────────────────────
+  // `options.provider` only REORDERS the chain, so on its own it cannot stop a
+  // request from falling through to a paid provider. `options.providers` is the
+  // restrictive form: the chain is filtered to exactly those providers and
+  // nothing else is ever tried.
+  let chain = PROVIDER_CHAIN;
+  const allowed = Array.isArray(options.providers)
+    ? options.providers.map(p => String(p || '').trim().toLowerCase()).filter(Boolean)
+    : null;
+
+  if (allowed && allowed.length) {
+    const allowSet = new Set(allowed);
+    chain = PROVIDER_CHAIN.filter(p => allowSet.has(p.name));
+    if (!chain.length) {
+      throw new Error(`No allowed LLM provider (requested: ${allowed.join(', ')})`);
+    }
+  }
+
+  // brains.js may request a specific provider first (per-agent brain); still fall back
+  // through the chain — but never past an explicit allow-list.
+  if (options.provider) {
+    chain = [...chain].sort((a, b) => (a.name === options.provider ? -1 : b.name === options.provider ? 1 : 0));
+  }
 
   for (const provider of chain) {
-    if (!provider.enabled()) continue;
+    if (!provider.enabled()) {
+      // Only worth reporting when the caller pinned the chain — otherwise a
+      // provider without a key is just skipped, as before.
+      if (allowed && allowed.length) {
+        errors.push(`${provider.name}: not configured`);
+      }
+      continue;
+    }
 
     try {
       const result = await provider.call(messages, options);
@@ -486,8 +519,18 @@ function getAvailableProviders() {
 }
 
 // ─── Exports ──────────────────────────────────────────────────────────────────
+
+// Providers that are SAFE to use without a paid plan: Groq's free tier and the
+// local Ollama fallback. OpenRouter / Anthropic / OpenAI / Ollama Cloud are
+// metered and are deliberately NOT in this list.
+//
+// Use it as `callLLM(msgs, { providers: FREE_PROVIDERS })` to guarantee a
+// request can never fall through to a billable provider.
+const FREE_PROVIDERS = ['groq', 'ollama'];
+
 module.exports = {
   callLLM,
   getAvailableProviders,
+  FREE_PROVIDERS,
   trimMessages  // exported for testing
 };

@@ -261,9 +261,16 @@ async function runTool(name, args, onProgress) {
           raw: hits.map(h => ({ doc: h.docName, text: h.chunkText })),
         };
       }
-      // Evolving brain: store this Q→A back into the agent's KB (best-effort,
-      // never throws) so future questions can recall it as learned knowledge.
-      knowledge.learn(id, args.question, answer);
+      // SECURITY (2026-11-05, PIKADON audit H3): the "evolving brain" write-back
+      // was REMOVED here. It wrote every Q→A into the agent's SHARED kb_<agent>
+      // namespace, and layer 5 of contextFor() injects that namespace back into
+      // the SYSTEM prompt of every future answer. On an unauthenticated surface
+      // that is a cross-user prompt-poisoning sink: anyone could plant text
+      // that every later answer would read as trusted context.
+      // Learn now happens only on an authenticated, per-user path
+      // (lib/agent-tool-run.js), where it is namespaced per user and marked
+      // untrusted. If you want the brain to grow from MCP usage, gate it
+      // behind an admin identity — do not restore the global write.
       if (onProgress) onProgress(1, 'Answer ready');
       return { agent: id, kb: kbOf(id), answer, sources, grounded: !!fullContext };
     }
@@ -312,6 +319,13 @@ async function runTool(name, args, onProgress) {
       const agentId = normalizeAgent(args);
       const opts = { user: 'mcp-claude', source: 'mcp-rag-bridge' };
       if (args.maxIter) opts.maxIter = args.maxIter;
+      // SECURITY (2026-11-05, PIKADON audit C1): this is the MCP stdio
+      // surface — the OPERATOR runs it locally on their own machine, and
+      // reaching it already requires local process access. Code execution is
+      // therefore granted here (unlike the HTTP routes, which need an admin
+      // identity). The sandbox itself is hardened, so the grant is a
+      // convenience, not the security boundary.
+      opts.allowCodeExec = true;
       const task = engine.createTask(args.goal, agentId === 'SHADDAI' ? undefined : agentId, opts);
 
       // Live progress via the engine's event bus (tool-start / tool-done / llm / done).
