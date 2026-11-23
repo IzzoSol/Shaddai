@@ -1060,7 +1060,7 @@ window.__worldBuilt = false;
     }))
     .then(_ldStep('hud', function(api){   // MAP v4 HUD (world-hud-v4.js): HP / stamina bars, dragon boss bar, pack-hunting chip, SPARKS + city ping toasts
       if(!api) return api;
-      return _loadScript('/world-hud-v4.js?v=20260927a').then(function(){
+      return _loadScript('/world-hud-v4.js?v=20261123a').then(function(){
         window.__hudV4 = window.buildHudV4({
           getHP: ()=> window.__playerHP == null ? 100 : window.__playerHP,
           getStamina: ()=> (_rideOn()) ? window.__dragonRide.stamina() : ((_pctlOut && _pctlOut.stamina != null) ? _pctlOut.stamina : 1),

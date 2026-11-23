@@ -163,6 +163,9 @@
         if (d && d.defeated) return;                 // a bowed dragon never "engages"
         B = { id: id, name: (d && d.name) || String(id), hp01: 1, last: t, defeatedAt: null };
       }
+      /* P1-3: a dead or despawned dragon must not keep the bar alive - if the dragons system still reports it as attacker after death, B.last refreshed every tick and bossVisible() never went false (the sticky bar). */
+      if (d && (d.defeated || (d.hpMax > 0 && d.hp <= 0))) { if (B.defeatedAt == null) B.defeatedAt = t; B.hp01 = 0; return; }
+      if (!d && B.defeatedAt == null) { B.defeatedAt = t; return; }   // despawned: fade through the defeat path
       B.last = t;
       if (hp01 != null) B.hp01 = clamp(hp01, 0, 1); else if (d && d.hpMax > 0) B.hp01 = clamp(d.hp / d.hpMax, 0, 1);
     }
@@ -206,7 +209,8 @@
       if (dragons && typeof dragons.stats === 'function') {
         var att = safe(function () { return dragons.stats().attacker; }, null);
         if (att != null) contact(att, null);
-        else if (B && B.defeatedAt == null) { var d = findDragon(B.id); if (d && d.hpMax > 0) B.hp01 = clamp(d.hp / d.hpMax, 0, 1); }
+        else if (B && B.defeatedAt == null) { var d = findDragon(B.id); if (!d || (d.hpMax > 0 && d.hp <= 0)) { B.hp01 = 0; B.defeatedAt = t; }   // P1-3: tracked dragon despawned/dead -> end the encounter
+          else if (d && d.hpMax > 0) B.hp01 = clamp(d.hp / d.hpMax, 0, 1); }
       }
       var vis = bossVisible();
       put(boss, 'bC', 'hv-boss' + (vis ? ' on' : '') + (B && B.defeatedAt != null ? ' down' : ''), 'class');
