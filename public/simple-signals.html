@@ -770,6 +770,15 @@ header #live.s-loading,header #live.s-sim{color:#aab8c8!important}
       <div id="pb-wallets"></div>
       <div class="hnote">Send <b>1 USDC</b> to an address below, then paste your Solscan txn in the Ask box to get ZEROX's full read on any coin.</div>
     </div>
+        <div class="paycard" id="user-wallet-card">
+      <div class="ph"><span>Your Wallet</span><span class="ch">read-only</span></div>
+      <input class="ain" id="user-wallet" placeholder="Paste your Solana wallet address…" spellcheck="false">
+      <div class="act" style="margin-top:4px">
+        <button class="tg-btn" id="btn-save-wallet">SAVE WALLET</button>
+        <button class="tg-btn" id="btn-refresh-wallets">REFRESH WALLETS</button>
+      </div>
+      <div class="hnote" id="user-wallet-note">Your wallet stays on this device. Trading still needs PayBox approval; this view does not move funds.</div>
+    </div>
     <div class="askcard" id="ask-card">
       <div class="ph"><span>Ask ZEROX · $1</span><span class="ch">1 USDC / question</span></div>
       <input class="ain" id="ask-mint" placeholder="Coin mint or symbol (e.g. pump.fun mint / ZCAT)" spellcheck="false">
@@ -1902,6 +1911,19 @@ function loadTicker(){ var t=document.getElementById('ttrack'); if(!t)return; fe
 loadWeather();
 loadTicker();
 initPnlImages().then(renderPNL);
+/* user wallet (local, read-only) */
+(function(){
+  var input=el('user-wallet'), note=el('user-wallet-note');
+  function show(){
+    var w=''; try{w=localStorage.getItem('shd_signals_wallet')||''}catch(e){}
+    if(input&&w)input.value=w;
+    if(note)note.innerHTML=w?('Saved wallet: <b>'+w.slice(0,6)+'…'+w.slice(-6)+'</b> · <a href="https://solscan.io/account/'+encodeURIComponent(w)+'" target="_blank" rel="noopener">Solscan ↗</a> · Trading still needs PayBox approval.'):'Your wallet stays on this device. Trading still needs PayBox approval; this view does not move funds.';
+  }
+  var save=el('btn-save-wallet'); if(save)save.addEventListener('click',function(){var w=(input&&input.value||'').trim(); try{localStorage.setItem('shd_signals_wallet',w)}catch(e){} show();});
+  var ref=el('btn-refresh-wallets'); if(ref)ref.addEventListener('click',function(){loadWallets().then(renderWallet);});
+  show();
+})();
+
 (function boot() {
   try { var cached = sessionStorage.getItem('ss_feed'); if (cached) { var arr = JSON.parse(cached); if (Array.isArray(arr) && arr.length) { state.feed = arr; state.firstFeed = false; Fresh.cached = true; } } } catch (e) {}
   renderAll();
