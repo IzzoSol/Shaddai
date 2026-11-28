@@ -56,3 +56,6 @@ backend/data/agent-memory.json
 x402-ledger.json
 runtime-keys.json
 user-keys.json
+
+# local agent/tool settings (machine-specific, never shipped)
+.claude/settings.local.json
