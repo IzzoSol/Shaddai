@@ -211,3 +211,12 @@ fal-assets/production/models/*-obj/
 # Outside-bot bridge store: token hashes, runs, private owner<->bot chat. Never commit.
 backend/data/bridge.json
 backend/data/bridge.json.tmp-*
+
+# Live runtime state (regenerable; written by the backend on every run)
+backend/data/agent-rooms.json
+backend/data/inbox.json
+backend/execution-logs/
+generated-output/
+
+# local agent/tool settings (machine-specific, never shipped)
+.claude/settings.local.json
