@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>TURTLE vs ZEROX — Simulator (game + studio + turtle GLBs)</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.180.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.180.0/examples/jsm/"
+} }
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#020604;color:#e8fff5;font-family:'Segoe UI',system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.bar{position:fixed;left:0;right:0;height:7vh;background:#000;z-index:20}
+#top{top:0}#bot{bottom:0}
+#hud{position:fixed;inset:7vh 0;z-index:15;pointer-events:none}
+#title{position:absolute;top:10px;left:14px;font-size:12px;letter-spacing:.22em;color:#1de9b6;font-family:'IBM Plex Mono',monospace}
+#logos{position:absolute;top:10px;right:14px;font-size:12px;letter-spacing:.15em;color:#4ade80;font-family:'IBM Plex Mono',monospace;animation:flick 3s infinite}
+@keyframes flick{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.2}94%{opacity:1}96%{opacity:.4}97%{opacity:1}}
+#shot{position:absolute;bottom:52px;left:14px;font-size:14px;background:rgba(0,0,0,.6);padding:6px 10px;border:1px solid #1de9b6;border-radius:8px;font-family:'IBM Plex Mono',monospace}
+#sub{position:absolute;bottom:14px;left:14px;right:14px;text-align:center;font-size:13px;text-shadow:0 2px 8px #000}
+#phone{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:#06110d;border:1px solid #1de9b6;border-radius:14px;padding:14px 20px;display:none;text-align:center}
+#ctl{position:fixed;bottom:calc(7vh + 8px);right:12px;z-index:30;display:flex;gap:8px}
+button{pointer-events:auto;background:#06231b;color:#a7f3d0;border:1px solid #1de9b6;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:14px}
+#boot{position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 50% 40%,#06251c,#020604 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .6s}
+#boot.gone{opacity:0;pointer-events:none}
+#boot h1{font-size:clamp(26px,5vw,52px);letter-spacing:.18em;color:#1de9b6}
+#boot .sub{font-size:11px;letter-spacing:.35em;color:#7f93b8;font-family:'IBM Plex Mono',monospace}
+#bootBar{width:min(420px,70vw);height:4px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden}
+#bootFill{height:100%;width:0;background:linear-gradient(90deg,#22d3ee,#4ade80);transition:width .25s}
+#err{position:fixed;left:10px;bottom:calc(7vh + 8px);z-index:40;max-width:60vw;font-family:'IBM Plex Mono',monospace;font-size:10px;color:#ff9090;white-space:pre-wrap;pointer-events:none}
+#grade{position:fixed;inset:0;z-index:5;pointer-events:none;mix-blend-mode:overlay;transition:background 1s}
+.portrait{position:absolute;top:34px;width:86px;height:86px;border-radius:14px;object-fit:cover;object-position:top;border:2px solid;box-shadow:0 0 18px rgba(0,0,0,.6)}
+#pt{left:14px;border-color:#22d3ee;box-shadow:0 0 18px #22d3ee66}
+#pz{right:14px;border-color:#4ade80;box-shadow:0 0 18px #4ade8066}
+.hpwrap{position:absolute;top:40px;height:14px;width:min(34vw,320px);background:rgba(0,0,0,.65);border:1px solid #ffffff33;border-radius:7px;overflow:hidden}
+#hpt{left:110px}#hpz{right:110px}
+.hpwrap>i{display:block;height:100%;width:100%;transition:width .6s}
+#hpt>i{background:linear-gradient(90deg,#22d3ee,#a5f3fc)}
+#hpz>i{background:linear-gradient(90deg,#bbf7d0,#4ade80)}
+.hpname{position:absolute;top:56px;font-size:10px;letter-spacing:.2em;font-family:'IBM Plex Mono',monospace}
+#hnt{left:110px;color:#22d3ee}#hnz{right:110px;color:#4ade80}
+#card{position:absolute;inset:0;display:none;align-items:center;justify-content:center;gap:18px;background:rgba(2,6,4,.72);animation:cardin .3s ease}
+#card.show{display:flex}
+#card img{max-height:62%;max-width:38%;border-radius:12px;border:1px solid #1de9b6;box-shadow:0 0 40px #1de9b644;object-fit:contain;background:#0a0f0c}
+#card .vs{font-size:34px;color:#1de9b6;font-weight:900;letter-spacing:.1em}
+@keyframes cardin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas><div id="grade"></div>
+<div class="bar" id="top"></div><div class="bar" id="bot"></div>
+<div id="hud"><div id="title">ELSH // SHADDAI AI SIMULATOR — TURTLE vs ZEROX</div><div id="logos">ELSH ⬢ SHADDAI AI</div>
+<img class="portrait" id="pt" src="/assets/fighters/turtle-relaxed.png" alt="TURTLE"/>
+<img class="portrait" id="pz" src="/assets/fighters/zerox-tpose.png" alt="ZEROX"/>
+<div class="hpwrap" id="hpt"><i></i></div><div class="hpname" id="hnt">TURTLE</div>
+<div class="hpwrap" id="hpz"><i></i></div><div class="hpname" id="hnz">ZEROX</div>
+<div id="card"></div>
+<div id="shot"></div><div id="sub"></div>
+<div id="phone"><div style="font-size:11px;opacity:.7">holographic message</div><div style="font-size:20px;margin:6px 0">Your tacos are done. 🌮</div></div></div>
+<div id="ctl"><button id="prev">◀</button><button id="play">⏸</button><button id="next">▶</button></div>
+<div id="boot"><div class="sub">SHADDAI GAME FORGE × TURTLE STUDIO</div><h1>TURTLE vs ZEROX</h1><div id="bootBar"><div id="bootFill"></div></div><div class="sub" id="bootMsg">loading fighters…</div></div>
+<div id="err"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const errEl=document.getElementById('err');
+const boot=document.getElementById('boot'),fill=document.getElementById('bootFill'),msg=document.getElementById('bootMsg');
+const setP=(p,m)=>{fill.style.width=(p*100)+'%';if(m)msg.textContent=m;};
+// — shell (XTO pattern): renderer/scene/camera/loop —
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(innerWidth,innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x020604);scene.fog=new THREE.FogExp2(0x031008,0.03);
+const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,300);camera.position.set(0,2,5);
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();},{passive:true});
+scene.add(new THREE.HemisphereLight(0x9fffd0,0x020604,.75));
+const key=new THREE.DirectionalLight(0xffffff,1.5);key.position.set(4,8,6);scene.add(key);
+const rim=new THREE.DirectionalLight(0x1de9b6,1.3);rim.position.set(-6,4,-6);scene.add(rim);
+const grid=new THREE.GridHelper(80,80,0x1de9b6,0x0a3d2c);grid.material.transparent=true;grid.material.opacity=.55;scene.add(grid);
+// — fighters: rig wrapper per NEXUS player.js — fit to 1.9m, feet y=0, strict clips —
+const loader=new GLTFLoader();
+const TARGET_H=1.9;
+function fitHero(obj){
+  obj.updateWorldMatrix(true,true);
+  const box=new THREE.Box3().setFromObject(obj);const size=new THREE.Vector3();box.getSize(size);
+  obj.scale.setScalar(TARGET_H/(size.y>1e-4?size.y:1));
+  obj.updateWorldMatrix(true,true);
+  const b2=new THREE.Box3().setFromObject(obj);const c=new THREE.Vector3();b2.getCenter(c);
+  obj.position.x-=c.x;obj.position.z-=c.z;obj.position.y-=b2.min.y;
+  obj.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});
+  return obj;
+}
+function procedural(color){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.24,.7,6,14),new THREE.MeshStandardMaterial({color:0x0b0e0e,roughness:.4,metalness:.5}));body.position.y=1;g.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.17,18,18),new THREE.MeshStandardMaterial({color:0x8d5a3b,roughness:.6}));head.position.y=1.72;g.add(head);
+  const hm=new THREE.MeshStandardMaterial({color,roughness:.6});
+  for(const dx of[-.14,.14]){const b=new THREE.Mesh(new THREE.SphereGeometry(.12,14,14),hm);b.position.set(dx,1.96,0);g.add(b);}
+  return fitHero(g);
+}
+const RE_IDLE=/idle|stand|breath/i, RE_ATK=/attack|slash|punch|kick|hit|combo|skill/i;
+async function loadFighter(urls,fallColor){
+  const rig=new THREE.Group();scene.add(rig);
+  let clips=[],from='fallback';
+  for(const u of urls){try{const g=await loader.loadAsync(u);const m=fitHero(g.scene||g.scenes[0]);rig.add(m);clips=g.animations||[];from=u;break;}catch(e){}}
+  if(!rig.children.length){rig.add(procedural(fallColor));}
+  // strict classify — NEVER clips[0] fallback (that played dances in XTO)
+  let idle=null,atk=null;
+  for(const c of clips){const nm=c.name||'';if(!idle&&RE_IDLE.test(nm))idle=c;else if(!atk&&RE_ATK.test(nm))atk=c;}
+  let mixer=null,actIdle=null,actAtk=null;
+  if(clips.length){mixer=new THREE.AnimationMixer(rig);
+    if(idle){actIdle=mixer.clipAction(idle);actIdle.play();}
+    if(atk){actAtk=mixer.clipAction(atk);actAtk.setLoop(THREE.LoopOnce,1);actAtk.clampWhenFinished=true;}
+  }
+  return{rig,mixer,actIdle,actAtk,cur:actIdle,from,
+    strike(){if(!this.mixer||!this.actAtk)return;const a=this.actAtk;a.reset().play();this.cur=a;},
+    settle(){if(this.actIdle&&this.cur!==this.actIdle){this.actIdle.reset().play();this.cur=this.actIdle;}}};
+}
+function nameTag(text,color){
+  const cv=document.createElement('canvas');cv.width=256;cv.height=64;const x=cv.getContext('2d');
+  x.font='bold 36px monospace';x.textAlign='center';x.shadowColor=color;x.shadowBlur=12;x.fillStyle=color;x.fillText(text,128,44);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthTest:false}));sp.scale.set(1.4,.35,1);return sp;
+}
+function teamRing(color){
+  const r=new THREE.Mesh(new THREE.TorusGeometry(.55,.03,8,40),new THREE.MeshStandardMaterial({color:0x111111,emissive:color,emissiveIntensity:2}));
+  r.rotation.x=Math.PI/2;r.position.y=.03;return r;
+}
+function attachWeapons(A,B){
+  const cyan=new THREE.MeshStandardMaterial({color:0x111111,emissive:0x22d3ee,emissiveIntensity:2.4});
+  const blade=new THREE.Mesh(new THREE.BoxGeometry(.05,1.0,.015),cyan);blade.position.set(.45,1.5,.2);blade.rotation.z=-.4;A.add(blade);
+  const steel=new THREE.MeshStandardMaterial({color:0x555555,metalness:.9,roughness:.3});
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(.16,14,14),steel);ball.position.set(.5,1.4,.25);B.add(ball);
+  const glow=new THREE.PointLight(0x4ade80,4,6);glow.position.set(.5,1.4,.25);B.add(glow);
+  const clash=new THREE.PointLight(0xa7f3d0,0,9);clash.position.set(0,1.4,.5);scene.add(clash);scene.userData.clash=clash;
+}
+setP(.2,'loading TURTLE…');
+const T=await loadFighter(['/assets/agents/TURTLE.glb','/assets/models/chars/turtle.glb'],0x1b2a6b);
+setP(.5,'loading ZEROX…');
+const Z=await loadFighter(['/assets/agents/ZEROX.glb','/assets/models/chars/zerox.glb'],0x0a7a3d);
+// face-off staging: 2.2m apart, team rings + name tags
+T.rig.position.set(-1.1,0,0);Z.rig.position.set(1.1,0,0);
+T.rig.add(teamRing(0x22d3ee));Z.rig.add(teamRing(0x4ade80));
+const tagT=nameTag('TURTLE','#22d3ee');tagT.position.y=2.3;T.rig.add(tagT);
+const tagZ=nameTag('ZEROX','#4ade80');tagZ.position.y=2.3;Z.rig.add(tagZ);
+attachWeapons(T.rig,Z.rig);
+const HIT_SHOTS=new Set([2,3,7,9]); // 0-indexed: airstrip, punch, kick, climax
+// reference-art round cards + chip damage [turtleDmg, zeroxDmg] per shot
+const F='/assets/fighters/';
+const CARDS=[
+ {img:[F+'turtle-relaxed.png',F+'zerox-tpose2.png'],dmg:[0,0]},
+ {img:[F+'turtle-guard.png'],dmg:[0,8]},
+ {img:[F+'zerox-dual.png'],dmg:[10,0]},
+ {img:[F+'zerox-swing.png'],dmg:[0,15]},
+ {img:[F+'turtle-slash-cyan.png'],dmg:[0,6]},
+ {img:[F+'turtle-lunge.png'],dmg:[6,0]},
+ {img:[F+'turtle-draw.png'],dmg:[0,0]},
+ {img:[F+'turtle-overhead.png'],dmg:[0,12]},
+ {img:[F+'zerox-grip.png'],dmg:[0,0]},
+ {img:[F+'turtle-overhead.png',F+'zerox-victory.png'],dmg:[12,12]},
+ {img:[],dmg:[0,0]},{img:[],dmg:[0,0]},{img:[],dmg:[0,0]},
+];
+let hpT=100,hpZ=100,cardTimer=null;
+const cardEl=document.getElementById('card');
+function paintHp(){
+  document.querySelector('#hpt>i').style.width=Math.max(0,hpT)+'%';
+  document.querySelector('#hpz>i').style.width=Math.max(0,hpZ)+'%';
+}
+function showCard(i){
+  clearTimeout(cardTimer);const c=CARDS[i];
+  hpT-=c.dmg[0];hpZ-=c.dmg[1];paintHp();
+  if(!c.img.length)return;
+  cardEl.innerHTML=c.img.map(u=>`<img src="${u}"/>`).join('<div class="vs">VS</div>');
+  cardEl.classList.add('show');
+  cardTimer=setTimeout(()=>cardEl.classList.remove('show'),1400);
+}
+let lastSi=-1;
+// era props + particles
+function points(n,color,size){const ge=new THREE.BufferGeometry();const p=new Float32Array(n*3);
+  for(let i=0;i<n;i++){p[i*3]=(Math.random()-.5)*7;p[i*3+1]=Math.random()*3.2;p[i*3+2]=(Math.random()-.5)*7;}
+  ge.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const m=new THREE.Points(ge,new THREE.PointsMaterial({color,size,transparent:true,opacity:.9}));scene.add(m);return m;}
+const sparks=points(220,0xa7f3d0,.05),petals=points(140,0xffb7c5,.07),sweat=points(120,0xbfefff,.045);
+petals.visible=sweat.visible=false;
+const rail=new THREE.Mesh(new THREE.BoxGeometry(12,.12,.12),new THREE.MeshStandardMaterial({color:0x5a3d2b}));rail.position.set(0,1.1,-2);rail.visible=false;scene.add(rail);
+const sunBall=new THREE.Mesh(new THREE.SphereGeometry(2,16,16),new THREE.MeshBasicMaterial({color:0xffd9a0}));sunBall.position.set(-14,6,-30);sunBall.visible=false;scene.add(sunBall);
+const grade=document.getElementById('grade'),shotEl=document.getElementById('shot'),subEl=document.getElementById('sub'),phone=document.getElementById('phone');
+const SHOTS=[
+ {n:'1 · Simulator Boot-Up',d:8,g:'radial-gradient(circle,#06251c,transparent)',s:'Grid floods in. Cyan blade ignites. Flail hums. ELSH // SHADDAI AI pulse.',c:t=>[[Math.sin(t*.5)*4,1.8,Math.cos(t*.5)*4+3],[0,1.2,0]]},
+ {n:'2 · Suspension Bridge',d:6,g:'linear-gradient(#1e3a5f33,#000)',s:'Grid glitches to bridge dusk. TURTLE pins ZEROX on railing. No fall.',c:t=>[[2.5-t*.2,2,4],[0,1.1,0]],fx:()=>{rail.visible=true;scene.fog.color.set(0x1e3a5f);}},
+ {n:'3 · Military Airstrip',d:6,g:'linear-gradient(#fff7cc22,#000)',s:'ZEROX elbow + disarm. Dust bursts.',c:t=>[[-3+t*.4,1.2,3.5],[0,1,0]],fx:()=>{sunBall.visible=true;key.intensity=2.2;}},
+ {n:'4 ★ SLOW-MO PUNCH',d:8,g:'radial-gradient(circle,#3a1c00aa,transparent)',s:'Slip → counter-cross. 240fps: sweat hangs, ropes ripple.',c:()=>[[1.6,1.5,2.4],[0,1.4,0]],slow:.18,fx:()=>{sweat.visible=true;}},
+ {n:'5 · Neon Alley',d:7,g:'linear-gradient(90deg,#ff2fb322,#22d3ee22)',s:'Blade lock spark burst. Hologram flickers.',c:t=>[[Math.sin(t*2)*3,1.4,3],[0,1.2,0]]},
+ {n:'6 · Bullet Train Roof',d:6,g:'linear-gradient(#0af3,#000)',s:'ZEROX ducks gantry, staff-block. Train blurs.',c:t=>[[0,1.1,4-t*.3],[0,1.2,0]]},
+ {n:'7 · Samurai Sunset',d:8,g:'radial-gradient(circle,#ff9a3c55,transparent)',s:'Lacquered armor overlay. Slow draw. Petals freeze.',c:t=>[[-4,2,6-t*.2],[0,1.2,0]],fx:()=>{petals.visible=true;sunBall.visible=true;sunBall.material.color.set(0xff9a3c);}},
+ {n:'8 ★ SLOW-MO KICK',d:8,g:'radial-gradient(circle,#ff6a0055,transparent)',s:'Aerial flip roundhouse. Tiles crack outward.',c:t=>[[Math.cos(t*.8)*3,1,3],[0,1.1,0]],slow:.18,fx:()=>{petals.visible=true;}},
+ {n:'9 · Underwater Abyss',d:7,g:'linear-gradient(#0a4a5f66,#001)',s:'Diver gear, no tanks. Bubbles stream.',c:t=>[[Math.sin(t*.4)*2,1.6,4],[0,1.1,0]],fx:()=>{scene.fog.color.set(0x0a4a5f);scene.background.set(0x01202a);}},
+ {n:'10 · Climax: Simulator',d:8,g:'radial-gradient(circle,#1de9b655,transparent)',s:'Cyan × green collision. Spark storm.',c:t=>[[Math.sin(t*2.4)*3.4,1.8,3],[0,1.2,0]],fx:()=>{scene.background.set(0x020604);scene.fog.color.set(0x031008);if(scene.userData.clash)scene.userData.clash.intensity=30;}},
+ {n:'11 · Taco Interrupt',d:6,g:'radial-gradient(circle,#0000,transparent)',s:'“Your tacos are done.” Weapons lower.',c:()=>[[0,1.5,3.6],[0,1.3,0]],fx:()=>{phone.style.display='block';if(scene.userData.clash)scene.userData.clash.intensity=0;}},
+ {n:'12 · Power Down',d:5,g:'linear-gradient(#031008,#000)',s:'Grid + logos cascade off.',c:t=>[[0,1.8,6+t],[0,1.1,0]],fx:()=>{grid.material.opacity=.12;}},
+ {n:'13 · Aftermath: Tacos',d:8,g:'radial-gradient(circle,#ff9a3c33,transparent)',s:'Casual over suits, buns intact. Warm glow.',c:t=>[[Math.sin(t*.3)*1.5,1.6,3.6],[0,1.2,0]],fx:()=>{grid.material.opacity=.55;}},
+];
+let si=((parseInt(new URLSearchParams(location.search).get('shot')||'1')-1)||0),st=0,playing=true,last=performance.now();
+function setShot(i){si=(i+SHOTS.length)%SHOTS.length;st=0;
+ rail.visible=sunBall.visible=false;petals.visible=sweat.visible=false;phone.style.display='none';
+ key.intensity=1.5;grid.material.opacity=.55;grid.material.color.set(0x1de9b6);scene.background.set(0x020604);scene.fog.color.set(0x031008);
+  const s=SHOTS[si];grade.style.background=s.g;shotEl.textContent=s.n+(s.slow?' · 240fps':'');subEl.textContent=s.s;if(s.fx)s.fx();showCard(si);}
+document.getElementById('prev').onclick=()=>setShot(si-1);
+document.getElementById('next').onclick=()=>setShot(si+1);
+const playB=document.getElementById('play');
+playB.onclick=()=>{playing=!playing;playB.textContent=playing?'⏸':'▶';};
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();playB.onclick();}if(e.code==='ArrowRight')setShot(si+1);if(e.code==='ArrowLeft')setShot(si-1);});
+setShot(si);setP(1,'ready');boot.classList.add('gone');
+const clock=new THREE.Clock();
+function tick(now){requestAnimationFrame(tick);
+ const rawDt=Math.min((now-last)/1000,.05);last=now;const s=SHOTS[si];
+ if(playing)st+=rawDt;if(st>=s.d)setShot(si+1);
+  const inSlow=s.slow&&(st>s.d*.35&&st<s.d*.7);const dt=rawDt*(inSlow?s.slow:1);
+  if(T.mixer)T.mixer.update(dt*(inSlow?.25:1));
+  if(Z.mixer)Z.mixer.update(dt*(inSlow?.25:1));
+  // face-off: yaw toward each other, lunge on hit beats
+  T.rig.lookAt(Z.rig.position.x,0,Z.rig.position.z);
+  Z.rig.lookAt(T.rig.position.x,0,T.rig.position.z);
+  if(si!==lastSi){lastSi=si;
+    if(HIT_SHOTS.has(si)){T.strike();Z.strike();}
+    else{T.settle();Z.settle();}
+  }
+  const t=st,clash=Math.sin(t*3)*.1+.1;
+  T.rig.position.x=-1.1+clash*.5;Z.rig.position.x=1.1-clash*.5;
+  if(scene.userData.clash)scene.userData.clash.intensity=(HIT_SHOTS.has(si)?14:3)+Math.sin(t*6)*2;
+  sparks.rotation.y+=rawDt*.2;petals.rotation.y-=rawDt*.12;
+ const[p,l]=s.c(Math.min(t,s.d));camera.position.set(...p);camera.lookAt(...l);
+ renderer.render(scene,camera);}
+requestAnimationFrame(t=>{last=t;tick(t);});
+</script></body></html>
