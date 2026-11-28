@@ -2822,20 +2822,25 @@ const TOOLS = {
   },
 
   send_telegram: {
-    description: 'Send a Telegram message via bot. Requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID env vars.',
-    params: ['message', 'chat_id'],
+    description: 'Send a Telegram message via bot. Requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID env vars. Pass signal:true to format as a market signal (header + code block).',
+    params: ['message', 'chat_id', 'signal'],
     execute: async (params) => {
       const token = process.env.TELEGRAM_BOT_TOKEN;
-      if (!token) return 'TELEGRAM_BOT_TOKEN not set in .env';
+      if (!token) return 'TELEGRAM_BOT_TOKEN not set in .env — create a bot via @BotFather on Telegram';
       const chatId = params.chat_id || process.env.TELEGRAM_CHAT_ID;
-      if (!chatId) return 'No chat_id provided and TELEGRAM_CHAT_ID not set';
+      if (!chatId) return 'No chat_id provided and TELEGRAM_CHAT_ID not set in .env';
+      const raw = params.message || params.text || '';
+      // Markdown (legacy) is more forgiving than MarkdownV2 — fewer chars need escaping.
+      const text = params.signal
+        ? `🚨 *SHADDAI SIGNAL* | ${new Date().toISOString().slice(0,16).replace('T',' ')} UTC\n\`\`\`\n${raw}\n\`\`\``
+        : raw;
       const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text: params.message || params.text || '', parse_mode: 'Markdown' }),
+        body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
         signal: AbortSignal.timeout(10000)
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ ok: false, description: 'invalid JSON from Telegram' }));
       return d.ok ? `Telegram message sent to ${chatId}` : `Telegram error: ${d.description}`;
     }
   },
