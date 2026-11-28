@@ -2834,14 +2834,24 @@ const TOOLS = {
       const text = params.signal
         ? `🚨 *SHADDAI SIGNAL* | ${new Date().toISOString().slice(0,16).replace('T',' ')} UTC\n\`\`\`\n${raw}\n\`\`\``
         : raw;
-      const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
-        signal: AbortSignal.timeout(10000)
-      });
-      const d = await r.json().catch(() => ({ ok: false, description: 'invalid JSON from Telegram' }));
-      return d.ok ? `Telegram message sent to ${chatId}` : `Telegram error: ${d.description}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
+          signal: controller.signal
+        });
+        const d = await r.json().catch(() => ({ ok: false, description: 'invalid JSON from Telegram' }));
+        return d.ok ? `Telegram message sent to ${chatId}` : `Telegram error: ${d.description}`;
+      } catch (e) {
+        // AbortController gives us a clean timeout signal instead of an unhandled
+        // AbortSignal.timeout() rejection escaping to the caller.
+        return e.name === 'AbortError' ? 'Telegram timeout (10s)' : `Telegram fetch failed: ${e.message}`;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   },
 
