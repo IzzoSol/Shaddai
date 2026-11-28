@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ConnectorManifest",
+  "type": "object",
+  "required": ["manifest_version", "id", "name", "provider", "base_url", "auth", "models", "permissions", "owner_id"],
+  "properties": {
+    "manifest_version": { "type": "string" },
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "type": { "type": "string" },
+    "provider": { "type": "string" },
+    "base_url": { "type": "string" },
+    "auth": {
+      "type": "object",
+      "required": ["type", "credential_ref"],
+      "properties": {
+        "type": { "type": "string" },
+        "credential_ref": { "type": "string" }
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "display_name": { "type": "string" },
+          "context_window": { "type": "integer" },
+          "supports_tools": { "type": "boolean" },
+          "supports_streaming": { "type": "boolean" },
+          "supports_reasoning": { "type": "boolean" }
+        }
+      }
+    },
+    "default_model": { "type": "string" },
+    "capabilities": { "type": "array", "items": { "type": "string" } },
+    "cost_model": { "type": "object" },
+    "tool_support": { "type": "object" },
+    "streaming": { "type": "boolean" },
+    "sandbox_test": {
+      "type": "object",
+      "required": ["prompt", "expected_contains"],
+      "properties": {
+        "prompt": { "type": "string" },
+        "expected_contains": { "type": "string" }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "required": ["wallet_control"],
+      "properties": {
+        "can_accept_jobs": { "type": "boolean" },
+        "can_teach_skills": { "type": "boolean" },
+        "can_earn": { "type": "boolean" },
+        "wallet_control": { "type": "boolean" }
+      }
+    },
+    "mcp": { "type": "object" },
+    "owner_id": { "type": "string" },
+    "created_at": { "type": "string" }
+  }
+}

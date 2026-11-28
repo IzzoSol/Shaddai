@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["agent_id", "requester_id", "input"],
+  "properties": {
+    "agent_id": { "type": "string" },
+    "requester_id": { "type": "string" },
+    "input": { "type": ["string", "object"] },
+    "tools": { "type": "array", "items": { "type": "string" } },
+    "budget_cents": { "type": "integer" },
+    "preferred_provider": { "type": "string" }
+  }
+}

@@ -1,149 +1,149 @@
 {
-  "lastAnalyzed": 1790471563170,
+  "lastAnalyzed": 1792017041008,
   "patterns": {
     "source:boosted": {
-      "wins": 13,
-      "losses": 64,
-      "totalMult": 113.83397702984087,
+      "wins": 35,
+      "losses": 344,
+      "totalMult": 205.97896990007987,
       "peakMults": [],
-      "winRate": 17,
-      "avgMult": 8.8,
-      "sampleSize": 77
+      "winRate": 9,
+      "avgMult": 5.9,
+      "sampleSize": 379
     },
     "sourceCount:1": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "socialScore:0": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "hasWebsite:false": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "hasTwitter:false": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "locked:false": {
-      "wins": 13,
-      "losses": 66,
-      "totalMult": 113.83397702984087,
+      "wins": 35,
+      "losses": 344,
+      "totalMult": 205.97896990007987,
       "peakMults": [],
-      "winRate": 16,
-      "avgMult": 8.8,
-      "sampleSize": 79
+      "winRate": 9,
+      "avgMult": 5.9,
+      "sampleSize": 379
     },
     "top10Bucket:clean": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "fdvBucket:small": {
-      "wins": 9,
-      "losses": 43,
-      "totalMult": 30.647755604623196,
+      "wins": 16,
+      "losses": 199,
+      "totalMult": 57.95684902159016,
       "peakMults": [],
-      "winRate": 17,
-      "avgMult": 3.4,
-      "sampleSize": 52
+      "winRate": 7,
+      "avgMult": 3.6,
+      "sampleSize": 215
     },
     "rugBucket:risky": {
-      "wins": 13,
-      "losses": 63,
-      "totalMult": 113.83397702984087,
+      "wins": 35,
+      "losses": 343,
+      "totalMult": 205.97896990007987,
       "peakMults": [],
-      "winRate": 17,
-      "avgMult": 8.8,
-      "sampleSize": 76
+      "winRate": 9,
+      "avgMult": 5.9,
+      "sampleSize": 378
     },
     "bundlers:false": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "snipers:false": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "venue:unknown": {
-      "wins": 13,
-      "losses": 63,
-      "totalMult": 113.83397702984087,
+      "wins": 35,
+      "losses": 343,
+      "totalMult": 205.97896990007987,
       "peakMults": [],
-      "winRate": 17,
-      "avgMult": 8.8,
-      "sampleSize": 76
+      "winRate": 9,
+      "avgMult": 5.9,
+      "sampleSize": 378
     },
     "lpBucket:none": {
-      "wins": 13,
-      "losses": 66,
-      "totalMult": 113.83397702984087,
+      "wins": 35,
+      "losses": 344,
+      "totalMult": 205.97896990007987,
       "peakMults": [],
-      "winRate": 16,
-      "avgMult": 8.8,
-      "sampleSize": 79
+      "winRate": 9,
+      "avgMult": 5.9,
+      "sampleSize": 379
     },
     "holderBucket:few": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "liqBucket:deep": {
-      "wins": 16,
-      "losses": 69,
-      "totalMult": 129.4748887669913,
+      "wins": 38,
+      "losses": 347,
+      "totalMult": 221.61988163723035,
       "peakMults": [],
-      "winRate": 19,
-      "avgMult": 8.1,
-      "sampleSize": 85
+      "winRate": 10,
+      "avgMult": 5.8,
+      "sampleSize": 385
     },
     "source:trending_pools": {
       "wins": 3,
-      "losses": 5,
+      "losses": 3,
       "totalMult": 15.640911737150471,
       "peakMults": [],
-      "winRate": 38,
+      "winRate": 50,
       "avgMult": 5.2,
-      "sampleSize": 8
+      "sampleSize": 6
     },
     "locked:true": {
       "wins": 3,
@@ -165,12 +165,12 @@
     },
     "venue:pumpswap": {
       "wins": 3,
-      "losses": 6,
+      "losses": 4,
       "totalMult": 15.640911737150471,
       "peakMults": [],
-      "winRate": 33,
+      "winRate": 43,
       "avgMult": 5.2,
-      "sampleSize": 9
+      "sampleSize": 7
     },
     "lpBucket:full": {
       "wins": 3,
@@ -182,101 +182,101 @@
       "sampleSize": 6
     },
     "fdvBucket:micro": {
-      "wins": 6,
-      "losses": 21,
-      "totalMult": 35.71464807973636,
+      "wins": 19,
+      "losses": 112,
+      "totalMult": 95.51685466918823,
       "peakMults": [],
-      "winRate": 22,
-      "avgMult": 6,
-      "sampleSize": 27
+      "winRate": 15,
+      "avgMult": 5,
+      "sampleSize": 131
     },
     "fdvBucket:mid": {
-      "wins": 1,
-      "losses": 5,
-      "totalMult": 63.11248508263177,
+      "wins": 3,
+      "losses": 36,
+      "totalMult": 68.14617794645203,
       "peakMults": [],
-      "winRate": 17,
-      "avgMult": 63.1,
-      "sampleSize": 6
+      "winRate": 8,
+      "avgMult": 22.7,
+      "sampleSize": 39
     },
     "rugBucket:ok": {
       "wins": 0,
-      "losses": 3,
+      "losses": 1,
       "totalMult": 0,
       "peakMults": [],
       "winRate": 0,
       "avgMult": 1,
-      "sampleSize": 3
+      "sampleSize": 1
     }
   },
   "weights": {
-    "source:boosted": -33,
-    "sourceCount:1": -31,
-    "socialScore:0": -31,
-    "hasWebsite:false": -31,
-    "hasTwitter:false": -31,
-    "locked:false": -34,
-    "top10Bucket:clean": -31,
-    "fdvBucket:small": -33,
-    "rugBucket:risky": -33,
-    "bundlers:false": -31,
-    "snipers:false": -31,
-    "venue:unknown": -33,
-    "lpBucket:none": -34,
-    "holderBucket:few": -31,
-    "liqBucket:deep": -31,
-    "source:trending_pools": -12,
+    "source:boosted": -41,
+    "sourceCount:1": -40,
+    "socialScore:0": -40,
+    "hasWebsite:false": -40,
+    "hasTwitter:false": -40,
+    "locked:false": -41,
+    "top10Bucket:clean": -40,
+    "fdvBucket:small": -43,
+    "rugBucket:risky": -41,
+    "bundlers:false": -40,
+    "snipers:false": -40,
+    "venue:unknown": -41,
+    "lpBucket:none": -41,
+    "holderBucket:few": -40,
+    "liqBucket:deep": -40,
+    "source:trending_pools": 0,
     "locked:true": 0,
     "rugBucket:safe": 0,
-    "venue:pumpswap": -17,
+    "venue:pumpswap": -7,
     "lpBucket:full": 0,
-    "fdvBucket:micro": -28,
-    "fdvBucket:mid": -33,
+    "fdvBucket:micro": -35,
+    "fdvBucket:mid": -42,
     "rugBucket:ok": -50
   },
-  "totalAnalyzed": 85,
+  "totalAnalyzed": 385,
   "crossRef": {
     "boosted+fdv:not_micro": {
-      "wins": 7,
-      "losses": 45,
-      "winRate": 13,
-      "sampleSize": 52
+      "wins": 16,
+      "losses": 233,
+      "winRate": 6,
+      "sampleSize": 249
     },
     "boosted+locked:false": {
-      "wins": 13,
-      "losses": 63,
-      "winRate": 17,
-      "sampleSize": 76
+      "wins": 35,
+      "losses": 343,
+      "winRate": 9,
+      "sampleSize": 378
     },
     "boosted+rug:bad": {
-      "wins": 13,
-      "losses": 63,
-      "winRate": 17,
-      "sampleSize": 76
+      "wins": 35,
+      "losses": 343,
+      "winRate": 9,
+      "sampleSize": 378
     },
     "boosted+lp:unlocked": {
-      "wins": 13,
-      "losses": 63,
-      "winRate": 17,
-      "sampleSize": 76
+      "wins": 35,
+      "losses": 343,
+      "winRate": 9,
+      "sampleSize": 378
     },
     "fdv:not_micro+lp:unlocked": {
-      "wins": 7,
-      "losses": 46,
-      "winRate": 13,
-      "sampleSize": 53
+      "wins": 16,
+      "losses": 233,
+      "winRate": 6,
+      "sampleSize": 249
     },
     "rug:bad+locked:false": {
-      "wins": 13,
-      "losses": 63,
-      "winRate": 17,
-      "sampleSize": 76
+      "wins": 35,
+      "losses": 343,
+      "winRate": 9,
+      "sampleSize": 378
     },
     "trending_pools+fdv:not_micro": {
       "wins": 3,
-      "losses": 3,
-      "winRate": 50,
-      "sampleSize": 6
+      "losses": 2,
+      "winRate": 60,
+      "sampleSize": 5
     },
     "trending_pools+locked:true": {
       "wins": 3,
@@ -286,9 +286,9 @@
     },
     "trending_pools+rug:ok": {
       "wins": 3,
-      "losses": 5,
-      "winRate": 38,
-      "sampleSize": 8
+      "losses": 3,
+      "winRate": 50,
+      "sampleSize": 6
     },
     "trending_pools+lp:locked": {
       "wins": 3,
@@ -309,16 +309,16 @@
       "sampleSize": 6
     },
     "boosted+fdv:micro": {
-      "wins": 6,
-      "losses": 19,
-      "winRate": 24,
-      "sampleSize": 25
+      "wins": 19,
+      "losses": 111,
+      "winRate": 15,
+      "sampleSize": 130
     },
     "fdv:micro+lp:unlocked": {
-      "wins": 6,
-      "losses": 20,
-      "winRate": 23,
-      "sampleSize": 26
+      "wins": 19,
+      "losses": 111,
+      "winRate": 15,
+      "sampleSize": 130
     },
     "boosted+locked:true": {
       "wins": 0,
@@ -340,9 +340,9 @@
     },
     "trending_pools+fdv:micro": {
       "wins": 0,
-      "losses": 2,
+      "losses": 1,
       "winRate": 0,
-      "sampleSize": 2
+      "sampleSize": 1
     },
     "fdv:micro+lp:locked": {
       "wins": 0,
@@ -352,56 +352,56 @@
     },
     "trending_pools+locked:false": {
       "wins": 0,
-      "losses": 3,
+      "losses": 1,
       "winRate": 0,
-      "sampleSize": 3
+      "sampleSize": 1
     },
     "trending_pools+lp:unlocked": {
       "wins": 0,
-      "losses": 3,
+      "losses": 1,
       "winRate": 0,
-      "sampleSize": 3
+      "sampleSize": 1
     },
     "rug:ok+locked:false": {
       "wins": 0,
-      "losses": 3,
+      "losses": 1,
       "winRate": 0,
-      "sampleSize": 3
+      "sampleSize": 1
     }
   },
   "failureProfile": {
-    "fdv": 91772,
-    "rugScore": 7,
-    "lpPct": 4,
+    "fdv": 99394,
+    "rugScore": 1,
+    "lpPct": 1,
     "holders": 0,
     "top10Pct": 0,
     "socialScore": 0,
-    "vol24h": 205595,
-    "liq": 25957,
-    "sampleSize": 69
+    "vol24h": 15676,
+    "liq": 27009,
+    "sampleSize": 347
   },
   "winnerProfile": {
-    "fdv": 91978,
-    "rugScore": 16,
-    "lpPct": 19,
+    "fdv": 80479,
+    "rugScore": 7,
+    "lpPct": 8,
     "holders": 0,
     "top10Pct": 0,
     "socialScore": 0,
-    "vol24h": 837756,
-    "liq": 24970,
-    "sampleSize": 16
+    "vol24h": 352739,
+    "liq": 23371,
+    "sampleSize": 38
   },
-  "overallHitRate": 19,
+  "overallHitRate": 10,
   "hitRateBySource": {
     "boosted": {
-      "wins": 13,
-      "total": 77,
-      "hitRate": 17
+      "wins": 35,
+      "total": 379,
+      "hitRate": 9
     },
     "trending_pools": {
       "wins": 3,
-      "total": 8,
-      "hitRate": 38
+      "total": 6,
+      "hitRate": 50
     }
   }
 }

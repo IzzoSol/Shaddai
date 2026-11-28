@@ -1,0 +1,83 @@
+---
+# Ansible playbook: deploy QEMU GPUDirect P2P wrapper on OpenStack compute nodes
+# Usage: ansible-playbook deploy-qemu-p2p-wrapper.yml -i inventory.ini --limit compute-nodes
+# Prereq: nvidia-smi topo -p2p r run on host; GPU_CLIQUE_MAP customized per hardware
+
+- name: Deploy QEMU GPUDirect P2P wrapper on OpenStack compute nodes
+  hosts: compute_nodes
+  become: yes
+  vars:
+    real_qemu_path: /usr/bin/qemu-system-x86_64.real
+    wrapper_path: /usr/bin/qemu-system-x86_64
+    wrapper_script_src: ./qemu-gpudirect-p2p-wrapper.sh
+    log_file: /var/log/qemu-p2p-wrapper.log
+    enable_logging: "0"
+
+  tasks:
+    - name: Verify QEMU binary exists
+      stat:
+        path: "{{ real_qemu_path }}"
+      register: real_qemu_stat
+      failed_when: false
+
+    - name: Backup original QEMU binary (only if not already backed up)
+      command: mv /usr/bin/qemu-system-x86_64 {{ real_qemu_path }}
+      when: not real_qemu_stat.stat.exists
+      args:
+        creates: "{{ real_qemu_path }}"
+
+    - name: Deploy wrapper script
+      copy:
+        src: "{{ wrapper_script_src }}"
+        dest: "{{ wrapper_path }}"
+        mode: '0755'
+        owner: root
+        group: root
+      notify: restart_services
+
+    - name: Ensure log file exists
+      file:
+        path: "{{ log_file }}"
+        state: touch
+        mode: '0644'
+        owner: root
+        group: root
+
+    - name: Restart libvirtd and nova-compute
+      systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - libvirtd
+        - nova-compute
+      when: enable_logging == "1" or true
+
+  handlers:
+    - name: restart_services
+      systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - libvirtd
+        - nova-compute
+
+  post_tasks:
+    - name: Verify wrapper is in place
+      stat:
+        path: "{{ wrapper_path }}"
+      register: wrapper_stat
+
+    - name: Confirm wrapper executable
+      assert:
+        that:
+          - wrapper_stat.stat.exists
+          - wrapper_stat.stat.mode == '0755'
+        fail_msg: "Wrapper not deployed correctly"
+        success_msg: "QEMU P2P wrapper deployed successfully"
+
+    - name: Print debug instructions
+      debug:
+        msg: >
+          To debug, set QEMU_P2P_WRAPPER_LOG=1 in the environment and check
+          {{ log_file }}. Run 'nvidia-smi topo -p2p r' inside a VM to confirm
+          P2P shows OK instead of NS.

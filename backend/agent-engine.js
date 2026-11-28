@@ -3080,7 +3080,20 @@ function trimMessages(msgs, maxChars = 8000) {
 // ── BASE TOOLS: every agent (council AND forged) always gets these — research, compute,
 //    memory, skill search, and full skill execution. run_skill bridges all 3,437 skills, so a
 //    forged agent is genuinely useful out of the box and gains its domain via run_skill.
-const BASE_TOOLS = ['search_web','run_js','save_memory','search_skills','read_obsidian_skill','run_skill'];
+const BASE_TOOLS = ['search_web','save_memory','search_skills','read_obsidian_skill','run_skill'];
+
+// SECURITY (2026-11-05, PIKADON audit C1): 'run_js' was REMOVED from the
+// always-on BASE_TOOLS set. Code execution is not a capability every agent -
+// least of all every owner-forged agent - should inherit by default. NEXUS and
+// SHADDAI keep it through their own explicit `tools` lists, and it can be
+// re-equipped deliberately through a custom loadout. It is additionally gated
+// per-task by CODE_EXEC_TOOLS below.
+//
+// Tools that execute code. They only run when the TASK carries an explicit
+// code-execution grant (options.allowCodeExec), which the HTTP routes set from
+// a real admin check. The skill-execution routes - the unauthenticated path
+// into the agent loop - default to DENY.
+const CODE_EXEC_TOOLS = new Set(['run_js', 'run_python']);
 
 async function callLLM(messages, agentName, options = {}) {
   const agent = resolveAgent(agentName) || AGENTS.SHADDAI;
@@ -3439,7 +3452,7 @@ Use tools for real data, then give a concise final answer.` };
 // TOOL EXECUTOR — extract and run [TOOL:name:{params}]
 // ═══════════════════════════════════════════════════════════════════
 
-async function extractAndRunTools(text, agentName, taskId = null, allowed = null) {
+async function extractAndRunTools(text, agentName, taskId = null, allowed = null, execOpts = {}) {
   // Match [TOOL:name:{...}] — allow MCP-prefixed names (mcp__server__tool), digits, hyphens.
   // The `TOOL:` prefix is optional: smaller local models (phi4-mini) sometimes emit [name:{...}]
   // directly, which we still want to execute as a tool call.
@@ -3460,6 +3473,14 @@ async function extractAndRunTools(text, agentName, taskId = null, allowed = null
     const allowList = [...new Set([...BASE_TOOLS, ...((Array.isArray(allowed) && allowed.length) ? allowed : (agentDef && agentDef.tools) || [])])];
     if (!isMcp && allowList && !allowList.includes(toolName)) {
       results.push({ tool: toolName, result: `${agentName} does not have access to ${toolName}` });
+      continue;
+    }
+    // SECURITY (2026-11-05, PIKADON audit C1): code execution is privileged.
+    // The task must carry an explicit grant. The unauthenticated skill routes
+    // do NOT grant it, so an anonymous POST can no longer drive the agent loop
+    // into a code-execution tool.
+    if (CODE_EXEC_TOOLS.has(toolName) && execOpts.allowCodeExec !== true) {
+      results.push({ tool: toolName, result: `Code execution is not permitted for this task (${toolName} requires an admin-authorized run).` });
       continue;
     }
     const t0 = Date.now();
@@ -3572,7 +3593,7 @@ async function runAgentLoop(taskId) {
       const response = await callLLM(messages, task.agentName, { user: task.options?.user || task.user, provider: task.options?.provider, model: task.options?.model, tools: task.options?.tools });
       step.llm_response = response.slice(0, 600) + (response.length > 600 ? '…' : '');
 
-      const toolResults = await extractAndRunTools(response, task.agentName, task.id, task.options?.tools);
+      const toolResults = await extractAndRunTools(response, task.agentName, task.id, task.options?.tools, { allowCodeExec: task.options?.allowCodeExec === true });
 
       if (toolResults.length === 0) {
         // ── GUARD: ANTI-LARP ──────────────────────────────────────────────────────
@@ -3712,7 +3733,7 @@ async function runWorkflow(steps, options = {}) {
     const goal = prevOutput
       ? `${step.goal}\n\nContext from previous step:\n${prevOutput.slice(0, 1200)}`
       : step.goal;
-    const task = createTask(goal, step.agent, { provider: step.provider, model: step.model });
+    const task = createTask(goal, step.agent, { provider: step.provider, model: step.model, allowCodeExec: options.allowCodeExec === true });
     await runAgentLoop(task.id);
     const t = getTask(task.id);
     results.push({ step: i+1, agent: t.agentName, goal: step.goal, result: t.result, status: t.status, tools: t.tools_used });

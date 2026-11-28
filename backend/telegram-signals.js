@@ -26,9 +26,11 @@ const path = require('path');
 const fs = require('fs');
 
 // bot banner images — used as fallback when a token has no DexScreener imageUrl
+// (2026-10-12: new AI-generated brand set — img-1..img-10.jpg; the old png set
+// lives in old-basic/ as backup)
 const _BOT_IMG_DIR = path.join(__dirname, '../public/assets/bot');
 const _BOT_IMGS = (() => {
-  try { return fs.readdirSync(_BOT_IMG_DIR).filter(f => f.startsWith('img-') && f.endsWith('.png')).map(f => path.join(_BOT_IMG_DIR, f)); }
+  try { return fs.readdirSync(_BOT_IMG_DIR).filter(f => /^img-.*\.(png|jpe?g)$/i.test(f)).sort().map(f => path.join(_BOT_IMG_DIR, f)); }
   catch (e) { return []; }
 })();
 function _randomBotImg() { return _BOT_IMGS.length ? _BOT_IMGS[Math.floor(Math.random() * _BOT_IMGS.length)] : null; }
@@ -222,7 +224,7 @@ const _ENRICH_CAP = 18;           // max token-detail fetches per trending poll 
 //   pancakeswap:43 — BSC DEX leaking into Solana feed; zero wins
 //   meteora-dbc:36, meteora-damm-v2:9, raydium-launchlab:3 — historically dead
 // venue:unknown (818 calls, 21% win rate) = real Raydium pairs — intentionally NOT blocked
-const _BAD_VENUES = new Set(['pumpswap', 'pump-fun', 'pancakeswap', 'meteora-dbc', 'meteora-damm-v2', 'raydium-launchlab']);
+const _BAD_VENUES = new Set(['pancakeswap', 'meteora-dbc', 'meteora-damm-v2', 'raydium-launchlab']);
 
 // Scam symbol + name blocklist. Strip non-alphanumeric before testing.
 // Patterns confirmed 0% win rate over 700+ calls in corpus:
@@ -493,6 +495,11 @@ function _cfg() {
     bonded: cc.bonded !== false,
     newpools: cc.newpools !== false,
     trending: cc.trending !== false,
+    // DexScreener paid boosts — OFF by default (2026-10-11). The 683-call
+    // backtest: boosted = 79% of slots, >=2x rate indistinguishable from
+    // baseline (p=0.62), while trending/seed hit 47-62% (p<0.02). Its poller
+    // also hard-fails on timeout spam. Re-enable: "boosted": true in tg-config.json.
+    boosted: cc.boosted === true,
     rugFilter: cc.rugFilter !== false,
     rugMinScore: Number(cc.rugMinScore) || 60,
     minHolders: Number(cc.minHolders) || 40,
@@ -509,6 +516,8 @@ function _cfg() {
     minTop10Pct: Number(cc.minTop10Pct) || 0,
     maxBundlerPct: Number(cc.maxBundlerPct) || 12,
     maxSnipersPct: Number(cc.maxSnipersPct) || 0,
+    maxInsiders: Number(cc.maxInsiders) || 3,     // insider/sniper wallet COUNT cap (X consensus: 0-3)
+    devMaxPct: Number(cc.devMaxPct) || 7,         // launch/dev wallet % of supply (Photon base: 5-7%)
     minVolM5: Number(cc.minVolM5) || 0,
     requireNoSnipers: cc.requireNoSnipers === true,
     requireNoBundlers: cc.requireNoBundlers === true,
@@ -529,7 +538,7 @@ const HARD_FDV_CAP = 5000000;  // $5M absolute ceiling
 const HARD_FDV_CAP_MAX = HARD_FDV_CAP;  // alias — used by validator/audit endpoint
 const HARD_FDV_CAP_TRENDING = 2000000;  // $2M for trending (tighter filter)
 const RUG_MIN_SCORE = 60;               // default cfg.rugMinScore floor (matches _cfg() default)
-const AGE_GATE_SECONDS = 30;            // matches _passesAgeGate's 30s minimum
+const AGE_GATE_SECONDS = 300;           // matches _passesAgeGate's 5-minute minimum (product spec 2026-10-12)
 const MULTIPLIER_CAP_DISCOVERY = 3;     // matches _passesMultiplierGate's 3x cap
 const LP_LOCK_PERCENT_MINIMUM = 80;     // matches _lpLockedOk's 80% requirement
 const BUNDLE_MAX_PERCENT = 12;          // matches _cfg() default maxBundlerPct
@@ -551,11 +560,13 @@ function _passesMultiplierGate(curFdv, entryFdv) {
   const mult = curFdv / entryFdv;
   return mult <= 3;  // reject if already 3x+
 }
-// Age gate — reject tokens created < 30 seconds ago (too fresh to trade safely)
+// Age gate — reject tokens created < 5 minutes ago (product spec 2026-10-12:
+// the first minutes of a pool are the most rug-dense window, and a signal
+// channel subscriber needs 1-2 minutes just to open the chart)
 function _passesAgeGate(createdAtMs) {
   if (!createdAtMs || createdAtMs <= 0) return true;  // no timestamp = allow
   const ageMs = Date.now() - createdAtMs;
-  return ageMs >= 30000;  // require at least 30 seconds old
+  return ageMs >= 300000;  // require at least 5 minutes old
 }
 // holders gate — must clear the minimum when we have the data
 function _holdersOk(cfg, rs) { return !(rs && rs.checked && rs.holders && rs.holders < cfg.minHolders); }
@@ -573,14 +584,27 @@ function _bundlersOk(cfg, rs) {
   if (!rs || !rs.checked || !cfg.maxBundlerPct) return true;
   return !(rs.hasBundlers && (rs.bundlePct || 0) > cfg.maxBundlerPct);
 }
-// sniper/bundler gate — reject if snipers+bundlers combined ≥ 10% of holders
+// sniper/bundler gate — reject if snipers+bundlers combined ≥ 10% of holders,
+// or if the insider-wallet COUNT exceeds maxInsiders (X consensus: 0-3).
 function _snipersOk(cfg, rs) {
   if (!rs || !rs.checked) return true;  // fail-open if no data
+  if (cfg.maxInsiders && rs.insiders != null && rs.insiders > cfg.maxInsiders) return false;
   if (!cfg.maxSnipersPct) return true;
   const total = rs.holders || 100;
   const bad = (rs.hasSnipers ? 1 : 0) + (rs.hasBundlers ? 1 : 0);
   const pct = total > 0 ? (bad / total * 100) : 0;
   return pct < cfg.maxSnipersPct;
+}
+
+// dev/launch-wallet concentration gate (spec 2026-10-12: dev ≤ 5-7%, Photon
+// popular base 0-7%). A launch wallet holding more than devMaxPct % of supply
+// can dump the book at will — hard reject. Fail-open when no holder data.
+function _devOk(cfg, rs) {
+  try {
+    const lw = wallets.analyzeLaunchWallet((rs && rs.topHolders) || [], rs);
+    if (lw && lw.pct > (Number(cfg.devMaxPct) || 7)) return false;
+  } catch (e) {}
+  return true;
 }
 
 // ── GOPLUS SECURITY (Solana, free, no key) ────────────────────────────────────
@@ -699,10 +723,10 @@ function _holderConvictionScore(topHolders, totalHolders, cfg) {
 // Fail-open: if the API errors, return a neutral score so good calls aren't lost.
 // SNIPER/BUNDLER DETECTION: top10 concentration, insider flags, similar amounts
 async function _rugScore(mint) {
-  if (!mint) return { checked: false, score: 60, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false };
+  if (!mint) return { checked: false, score: 0, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false };
   try {
     const r = await fetch('https://api.rugcheck.xyz/v1/tokens/' + mint + '/report', { signal: AbortSignal.timeout(9000) });
-    if (!r.ok) return { checked: false, score: 60, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false };
+    if (!r.ok) return { checked: false, score: 0, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false };
     const j = await r.json();
     let score = 100; const notes = [];
     // LP locked %
@@ -778,7 +802,7 @@ async function _rugScore(mint) {
         insider: !!h.insider,
       })),
       label: `🛡 Safety ${badge} <b>${score}/100</b>${notes.length ? '  ·  ' + notes.join(' ') : ''}` };
-  } catch (e) { return { checked: false, score: 60, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false }; }
+  } catch (e) { return { checked: false, score: 0, label: '', top10Pct: 0, hasSnipers: false, hasBundlers: false }; }
 }
 
 // ── SOCIAL SCORE (website, X, TG, Discord, Instagram, locked) — 0..10 ────────
@@ -1170,7 +1194,12 @@ async function _pollOnce() {
     const _tFdv2 = Number(pair.fdv || pair.marketCap || 0);
     if (rs && rs.checked && rs.score < _trendRugMin) { _logReject('rug_score', _tSym2, _tFdv2, { score: rs.score, min: _trendRugMin }, addr); _seen.add(addr); continue; }
     if (!_holdersOk(cfg, rs)) { _logReject('min_holders', _tSym2, _tFdv2, { holders: rs && rs.holders }); _seen.add(addr); continue; }
-    if (!_lpLockedOk(cfg, rs)) { _logReject('lp_not_locked', _tSym2, _tFdv2, {}, addr); _seen.add(addr); continue; }
+      // 2026-10-14 LP-DEFER: unvetted (rugcheck not indexed yet) must not
+      // permanently skip a token — plain continue retries next poll.
+      if (!_lpLockedOk(cfg, rs)) {
+        if (rs && rs.checked) { _logReject('lp_not_locked', _tSym2, _tFdv2, {}, addr); _seen.add(addr); continue; }   // vetted: genuinely unlocked
+        continue;   // unvetted — re-check next poll
+      }
     // REJECT paid boosts that don't meet core gates (no flex bonus for poor holders/distribution)
     let _isDexFlex = false;
     if (!_top10Ok(cfg, rs) || !_snipersOk(cfg, rs) || !_bundlersOk(cfg, rs)) {
@@ -1187,11 +1216,15 @@ async function _pollOnce() {
     }
     if (!_liqMatches(cfg, Number(pair.liquidity && pair.liquidity.usd || 0), _tFdv2)) { _logReject('liq_mismatch', _tSym2, _tFdv2, { liq: Number(pair.liquidity && pair.liquidity.usd || 0) }); _seen.add(addr); continue; }
     if (_overCap(cfg, _tFdv2, rs)) { _logReject('over_fdv_cap', _tSym2, _tFdv2, {}); _seen.add(addr); continue; }
+    // ≥1 real social (spec 2026-10-12) — measured score floor, fail-open on API loss
+    if (!_passesSocial(cfg, social)) { _logReject('social_fail', _tSym2, _tFdv2, { social: social && social.score }); _seen.add(addr); continue; }
+    // dev/launch wallet ≤ devMaxPct of supply
+    if (!_devOk(cfg, rs)) { _logReject('dev_concentration', _tSym2, _tFdv2, {}); _seen.add(addr); continue; }
     // wallet cross-reference disabled (wallet tracker turned off — too many rug alerts from seeded wallets)
     const walletLine = '';
     // launch wallet / dev analysis
     let launchLine = '';
-    try { const lw = wallets.analyzeLaunchWallet((rs && rs.topHolders) || [], rs); if (lw && lw.pct > 15) launchLine = `\n⚠️ <b>Dev wallet</b> ${_esc(lw.shortAddr)} holds ${lw.pct.toFixed(1)}%`; } catch (e) {}
+    try { const lw = wallets.analyzeLaunchWallet((rs && rs.topHolders) || [], rs); if (lw && lw.pct > 3) launchLine = `\n⚠️ <b>Dev wallet</b> ${_esc(lw.shortAddr)} holds ${lw.pct.toFixed(1)}%`; } catch (e) {}
     // scam filter — symbol + name patterns + cooldown
     const _sym = pair.baseToken && pair.baseToken.symbol;
     const _tName = pair.baseToken && pair.baseToken.name;
@@ -1205,14 +1238,20 @@ async function _pollOnce() {
     const _flexLine = _isDexFlex ? '\n\n🟡 <b>DEX FLEX</b> — paid boost · metrics slightly outside standard gates · verify extra carefully' : '';
     const _profData = _profileMap.get(addr);
     const _ctoTag = (_profData && _profData.cto) ? '\n👥 <b>CTO</b> — community takeover project' : '';
-    // GoPlus: warn on mintable/honeypot flags but don't hard-block trending (already rug-checked)
+    // GoPlus: HARD BLOCK on mintable supply / hidden owner / pausable / sell tax
+    // (spec 2026-10-12: clean contract permissions + no honeypot. Warn-only let
+    // dev-controlled supply through on the highest-volume feed.)
     let _gpTrendLabel = '';
     if (chain === 'solana') {
-      try { const _gpT = await _goplusCheck(addr); if (_gpT && _gpT.label) _gpTrendLabel = '\n' + _gpT.label; } catch (e) {}
+      try {
+        const _gpT = await _goplusCheck(addr);
+        if (_gpT && !_gpT.ok) { _logReject('goplus_block', _tSym2, _tFdv2, { flags: _gpT.label }); _seen.add(addr); continue; }
+        if (_gpT && _gpT.label) _gpTrendLabel = '\n' + _gpT.label;
+      } catch (e) {}
     }
     const _boostData = _boostInfo(addr);
     const _brainTrend = await _brainInsight({ top10Pct: rs && rs.top10Pct, liqPct: _tFdv2 > 0 ? (Number(pair.liquidity && pair.liquidity.usd || 0) / _tFdv2 * 100) : 0, boosted: !!_boostData, volAccel: !!_accel, fdv: _tFdv2, source: 'trending' });
-    const _msg = '🆕 <b>NEW SIGNAL</b>\n' + card + _detailBlock(rs, social, _extra) + (_brainTrend || '') + walletLine + launchLine + _gpTrendLabel + _accel + _hourTag + _ctoTag + _flexLine;
+    const _msg = '🆕 <b>NEW SIGNAL</b> · <i>TRENDING</i>\n' + card + _detailBlock(rs, social, _extra) + (_brainTrend || '') + walletLine + launchLine + _gpTrendLabel + _accel + _hourTag + _ctoTag + _flexLine;
     // Image priority: SHADDAI LABS branded card (FLUX bg + crisp text) > profile icon > pair image
     const _imgUrl = (_profData && _profData.icon) || (_boostData && _boostData.icon) || (pair.info && pair.info.imageUrl) || _randomBotImg();
     let _cardBuf = null;
@@ -1281,33 +1320,36 @@ function _bondCard(c, socialLabel, opts) {
 }
 async function _pollBonded() {
   const cfg = _cfg();
-  if (!cfg.token || !cfg.bonded) return;
-  // Prefer the ADVANCED pump.fun API (rich: holders, snipers, dev%, ATH, bonding progress); fall back to frontend-v3.
-  let list = [];
-  try {
-    const r = await fetch(PF_GRADUATED, { headers: PF_HEADERS });
-    if (r.ok) {
-      const j = await r.json();
-      const arr = Array.isArray(j) ? j : (j && (j.data || j.coins)) || [];
-      list = arr.map(c => ({
-        mint: c.coinMint, name: c.name, symbol: c.ticker,
-        pumpMc: Number(c.marketCap) || 0, pumpAth: Number(c.allTimeHighMarketCap) || 0,
-        holders: Number(c.numHolders) || 0, snipers: Number(c.sniperCount) || 0,
-        devPct: Number(c.devHoldingsPercentage) || 0, bcProg: Number(c.bondingCurveProgress) || 0,
-        imageUri: c.image_uri || c.imageUri || '',
-      })).filter(c => c.mint);
-    }
-  } catch (e) {}
-  if (!list.length) {   // fallback → frontend-api-v3
-    try {
-      const r = await fetch(PF_COINS, { headers: PF_HEADERS });
-      if (!r.ok) { if (!_bondSeeded) console.warn('[tg-signals] pump.fun bonded poll HTTP', r.status); return; }
-      const coins = await r.json();
-      const arr = Array.isArray(coins) ? coins : (coins && coins.coins) || [];
-      list = arr.filter(c => c.complete === true || !!c.raydium_pool || c.graduated === true)
-                .map(c => ({ mint: c.mint || c.address, name: c.name, symbol: c.symbol, holders: 0, devPct: 0, snipers: 0, imageUri: c.image_uri || '' }));
-    } catch (e) { return; }
-  }
+   if (!cfg.token || !cfg.bonded) return;
+   // ── 2026-10-14: pump.fun's unofficial APIs are DEAD ─────────────────────
+   // advanced-api-v2 → Cloudflare error 1016 (zone gone); frontend-api-v3 →
+   // bot-challenge 403 on every poll. The bonded feed now reads FRESH
+   // GRADUATIONS from DexScreener instead: a new PumpSwap pair = a pump.fun
+   // token that just graduated to the AMM. Same gates as always; the
+   // pump.fun-native extras (snipers/dev% from the advanced API) are gone —
+   // rugcheck's composite covers those signals. The PRE-BOND feed (curve
+   // tokens approaching graduation) has no non-pump.fun data source and is
+   // paused via config until one exists.
+   let list = [];
+   try {
+     // 2026-10-14 v2: gecko new_pools is the graduation source — every fresh
+     // pumpswap pool creation IS a graduation, and pump.fun mints end in
+     // "pump" by design. DexScreener search never surfaces brand-new pairs
+     // (ranks by relevance, not freshness), which is why the first rewire
+     // saw zero. The 2026-10-14 forensic (SAINDRA 7x, CYBERAXE live) showed
+     // EVERY path to these tokens was closed; this is the dedicated lane.
+     const pools = await geckoPools('new_pools');
+     const nowMs = Date.now();
+     list = pools
+       .filter(p => p.mint && p.mint.endsWith('pump') &&
+                    (p.fdv || 0) >= 15000 && (p.fdv || 0) <= 80000 &&
+                    p.createdAt && (nowMs - p.createdAt) < 2 * 3600 * 1000)
+       .map(p => ({ mint: p.mint, name: p.name || '', symbol: p.symbol || '', pumpMc: p.fdv || 0, holders: 0, devPct: 0, snipers: 0, imageUri: '' }));
+   } catch (e) {}
+   if (!_bondSeeded && !list.length) console.warn('[tg-signals] bonded feed: no fresh pump.fun graduations in band this poll');
+   // SURGE WATCHLIST: every in-band graduation sighting is recorded — called
+   // or not — so the surge watcher can alert when one runs to 100k+ later.
+   if (list.length) { for (const g of list) { try { pnl.recordGraduation({ mint: g.mint, symbol: g.symbol, name: g.name, gradFdv: g.pumpMc || 0 }); } catch (e) {} } }
   const _bondEffMaxPer = _isDeadHour() ? 1 : (_isPeakHour() ? Math.min(cfg.maxPer + 3, 10) : _isWeekend() ? Math.min(cfg.maxPer + 3, 10) : cfg.maxPer);
   // Always sort low-FDV first: <$5K bonded = 54% 5x rate (9.5x avg). Guarantees micro plays
   // get first slot in the _bondEffMaxPer budget before higher-FDV tokens consume it.
@@ -1408,12 +1450,28 @@ async function _pollBonded() {
     let card = _bondCard(c, _bondSocial.label, { vol1h: Number(pair.volume && pair.volume.h1) || 0, hasBanner: _bondHasBanner, price: Number(pair.priceUsd) || 0, bannerLabel: _bondBannerLabel, buyPressure: _bp.label });
     if (cfg.rugFilter) {
       if (rs.checked && rs.score < cfg.rugMinScore) { _markBadMint(mint); continue; }
-      // Bonded hard cap: $20K — corpus shows $25-75K bonded = 52% rug rate, 19% 2x (net negative).
-      // <$10K bonded = 60% 2x, 5% rug. $10-25K = 31% 2x, 31% rug. Cut everything above $20K.
-      if (usdMc > 20000) { _seenBond.add(mint); continue; }
+      // Bonded band cap: was a $20K hard cap (old corpus: $25-75K bonded = 52%
+      // rug — measured PRE-tightening, before vetted gates and the banner
+      // rule existed). 2026-10-12: the audit showed bonded was the BEST real
+      // source (60% 2x+, 27% 5x+, n=15) and the $20K cap made bonded
+      // impossible under the $20K global floor (only exactly-$20K coins could
+      // pass = zero calls). Cap is now the band top; every gate still applies,
+      // INCLUDING the $200-banner requirement at $30-75K.
+      if (usdMc > (cfg.maxFdv || 80000)) { _seenBond.add(mint); continue; }
       if (_overCap(cfg, usdMc, rs)) continue;         // standard maxFdv check (catches anything above global maxFdv)
       if (!_holdersOk(cfg, rs)) continue;
-      if (!_lpLockedOk(cfg, rs)) { _markBadMint(mint); continue; }
+      // 2026-10-14 LP-DEFER: a minutes-old pool is often not in rugcheck yet —
+      // missing LP-lock data reads as "unlocked" and the old code PERMANENTLY
+      // bad-minted the token for it, banning exactly the fast graduations this
+      // feed exists to catch. Unvetted now defers (retry next poll, give up
+      // after 6 ≈ 12 min); vetted-but-unlocked is a real fail and still bans.
+      if (!_lpLockedOk(cfg, rs)) {
+        if (rs && rs.checked) { _markBadMint(mint); continue; }   // vetted: LP genuinely unlocked
+        c._lpRetries = (c._lpRetries || 0) + 1;
+        _seenBond.delete(mint);
+        if (c._lpRetries >= 6) { _seenBond.add(mint); continue; }
+        continue;   // rugcheck hasn't indexed this fresh pool yet — re-check next poll
+      }
       // No paid-boost flex on concentration/sniper/bundler checks (removed 2026-08-27):
       // live data showed 'bonded' scoring 15/100 (worst of all real sources) — a paid boost
       // does not make a concentrated/sniped/bundled token safer, so it no longer earns
@@ -1421,6 +1479,8 @@ async function _pollBonded() {
       if (!_top10Ok(cfg, rs)) continue;
       if (!_snipersOk(cfg, rs)) continue;
       if (!_bundlersOk(cfg, rs)) continue;
+      if (!_devOk(cfg, rs)) continue;                                  // dev/launch wallet ≤7% (spec 2026-10-12)
+      if (!_passesFdv(cfg, usdMc)) { _seenBond.add(mint); continue; }   // enforce the $20k floor — bonded never checked a minimum before (spec 2026-10-12)
     }
     // BANNER REQUIRED at $30K–$75K FDV: DexScreener banners cost ~$200 to publish.
     // Projects that paid for a banner at this MC are committed — rugs don't pay $200 to brand
@@ -1495,7 +1555,7 @@ async function _pollBonded() {
 // ── PRE-BONDING FEED (pump.fun bonding curve — approaching graduation) ────────
 // Watches the hottest NON-graduated pump.fun tokens. Posts when they're approaching
 // graduation ($45K-$68K MC) with strong volume + community, before the bond-dump crowd.
-const PF_VOLUME_HOT = 'https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=volume&order=DESC&includeNsfw=false';
+const PF_VOLUME_HOT = 'https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=market_cap&order=DESC&includeNsfw=false';
 const _seenPreBond = new Set();
 const _preBondBannerAlerted = new Set();  // track which pre-bond mints we've sent a "DEX BANNER PAID" alert for
 let _preBondSeeded = false;
@@ -1578,6 +1638,22 @@ async function _pollPreBonded() {
       const sym = c.symbol || '';
       if (sym && _isScamSym(sym)) continue;
       if (!_symCooldownOk(sym)) continue;
+
+      // ── SAFETY GATES (2026-10-12): this feed previously posted on community
+      // replies ALONE — no rugcheck, no holders, no dev, no insiders. That was
+      // an accuracy hole, not a speed feature. Curve tokens are naturally
+      // exempt from the LP-lock gate (the pump.fun bonding curve IS the pool;
+      // no AMM LP exists pre-graduation), but every other gate applies.
+      if (cfg.rugFilter) {
+        const rs = await _rugScore(mint);
+        if (rs && rs.checked && rs.score < cfg.rugMinScore) { _markBadMint(mint); continue; }
+        if (!_holdersOk(cfg, rs)) continue;
+        if (!_top10Ok(cfg, rs)) continue;
+        if (!_snipersOk(cfg, rs)) continue;
+        if (!_bundlersOk(cfg, rs)) continue;
+        if (!_devOk(cfg, rs)) continue;
+      }
+
       const card = _preBondCard(c);
       const _preBondBrain = await _brainInsight({ fdv: Number(c.usd_market_cap) || 0, source: 'pre_bonding' });
       const _preBondMsg = card + (_preBondBrain || '');
@@ -1625,8 +1701,7 @@ function _poolCard(net, kind, a, addr) {
     `📊 Vol24h <b>${vol}</b>   Vol1h <b>${vol1h}</b>\n` +
     `💵 <b>${_esc(price)}</b>   ${volHealth} Vol/Liq ${volLiqRatio.toFixed(1)}x\n` +
     (addr ? `\n<code>${_esc(addr)}</code>\n` : '') +
-    (url ? `🔗 <a href="${_esc(url)}">Chart</a>` : '') +
-    `\n\n<i>NFA · rug-check first</i>`
+    (url ? `🔗 <a href="${_esc(url)}">Chart</a>` : '')
   );
 }
 
@@ -1636,17 +1711,13 @@ function _detailBlock(rs, social, extra) {
   const e = extra || {};
   const parts = [];
 
-  // ── CONTRACT ADDRESS + KEY DATA ───────────────────────────────────────
+  // ── CONTRACT + FLOW — only what the base card does NOT already show ───
+  // MC / Liq / Vol live in the base card (_signalCard / _poolCard / _bondCard).
+  // Repeating them here in a second format made every card state the same
+  // number twice, differently ("$150.0K" and "FDV: $0.2M" for one token).
+  // Holders lives in the SAFETY block below, not here.
   parts.push('\n━━ 📋 DATA ━━');
-  if (e.mint) {
-    const shortMint = e.mint.slice(0, 4) + '…' + e.mint.slice(-4);
-    parts.push(`<code>${e.mint}</code>`);
-    parts.push(`<b>CA:</b> ${shortMint}`);
-  }
-  if (e.fdv) parts.push(`<b>FDV:</b> $${(e.fdv/1000000).toFixed(1)}M`);
-  if (e.liq) parts.push(`<b>Liq:</b> $${(e.liq/1000).toFixed(0)}K`);
-  if (rs && rs.holders) parts.push(`<b>Holders:</b> ${rs.holders.toLocaleString()}`);
-  if (e.vol24) parts.push(`<b>Vol 24h:</b> $${(e.vol24/1000).toFixed(0)}K`);
+  if (e.mint) parts.push(`<code>${_esc(e.mint)}</code>`);
   // SUPPLY — derived from FDV ÷ price (no extra API call). Shows the full minted supply
   // so subscribers see dilution potential: a huge supply with tiny FDV = micro-cap dump risk.
   if (e.supply != null && Number(e.supply) > 0) {
@@ -1661,20 +1732,19 @@ function _detailBlock(rs, social, extra) {
     parts.push(`${icon} <b>Buys ${bs.buys}</b>  ·  <b>Sells ${bs.sells}</b>  (${Math.round(bs.ratio*100)}% buys)`);
   }
 
-  // ── ENTRY / EXIT / STOP LOSS BLOCK ────────────────────────────────────
-  // Calculate TP targets from entry price at call time
+  // ── PLAN — the discipline the model portfolio actually follows ─────────
+  // The old block printed "TP 1.5x / 3x / 5x, SL -15%" that nothing executed:
+  // the PNL tracker announces 2x/5x/10x milestone wins (never stop-outs), the
+  // 683-call backtest showed a 9.8% median capture of peak, and a -15% stop on
+  // micro-caps is fantasy (they gap through it in minutes). This is the real
+  // plan: ladder at the levels the channel celebrates, trail the runner,
+  // stop at 0.50x. Paper-tracked by the PNL engine from the moment it posts.
   if (e.entryPrice && typeof e.entryPrice === 'number' && e.entryPrice > 0) {
     const entry = e.entryPrice;
-    const tp1 = entry * 1.5;
-    const tp2 = entry * 3;
-    const tp3 = entry * 5;
-    const sl = entry * 0.85;  // 15% stop loss
-    parts.push('\n━━ 🎯 ENTRY / EXIT ━━');
-    parts.push(`📍 ENTRY   <b>${_fmtPrice(entry)}</b>`);
-    parts.push(`✅ 1TP (50%)   <b>${_fmtPrice(tp1)}</b>`);
-    parts.push(`✅ 2TP (200%)  <b>${_fmtPrice(tp2)}</b>`);
-    parts.push(`✅ 3TP (500%)  <b>${_fmtPrice(tp3)}</b>`);
-    parts.push(`⛔ STOP     <b>${_fmtPrice(sl)}</b>  (-15%)`);
+    parts.push('\n━━ 🎯 PLAN ━━');
+    parts.push(`📍 Entry <b>${_fmtPrice(entry)}</b>`);
+    parts.push(`🪜 Ladder <b>2x→20% · 3x→20% · 5x→25% · 10x→25%</b> of the book, 10% runner`);
+    parts.push(`🧵 Runner trails −25% from peak (arms at 1.5x) · ⛔ stop <b>${_fmtPrice(entry * 0.5)}</b> (0.50x)`);
   }
 
   // ── SAFETY BLOCK ──────────────────────────────────────────────────────
@@ -1736,16 +1806,13 @@ function _detailBlock(rs, social, extra) {
   if (e.url) linkParts.push(`📊 <a href="${_esc(e.url)}">Chart</a>`);
   if (linkParts.length) parts.push('\n' + linkParts.join('  '));
 
-  // ── CONTRACT ADDRESS ──────────────────────────────────────────────────
-  if (e.mint) parts.push(`\n<code>${_esc(e.mint)}</code>`);
-
-  // ── PNL TRACKING ──────────────────────────────────────────────────────
-  parts.push('\n━━ 📊 PNL TRACKING ━━');
-  parts.push('<i>🖼 PNL images generated on call + real-time updates</i>');
-  parts.push('<b>ZEROX SIGNALS</b> — AI-powered trading intelligence');
-
   // ── FOOTER ────────────────────────────────────────────────────────────
-  parts.push('\n<i>NFA · DYOR</i>');
+  // One honest line. These calls are paper-tracked by the PNL engine
+  // (recordCall -> 2x/5x/10x milestone wins) and the PLAN block above is
+  // what the model portfolio follows — subscribers deserve to know both.
+  // The old card ended with a 3-line "PNL TRACKING / ZEROX SIGNALS" promo
+  // block plus a repeated CA; neither earned its channel space.
+  parts.push('\n<i>🧪 Model portfolio · ladder-tracked · not financial advice</i>');
 
   return '\n' + parts.join('\n');
 }
@@ -1889,24 +1956,53 @@ async function _pollGecko() {
         const a = p && p.attributes; const id = p && p.id; if (!a || !id) continue;
         if (_seenPool.has(id)) continue;
         const liq = Number(a.reserve_in_usd) || 0, vol = Number(a.volume_usd && a.volume_usd.h24) || 0, fdv = Number(a.fdv_usd) || 0;
+        const _bt = (p.relationships && p.relationships.base_token && p.relationships.base_token.data && p.relationships.base_token.data.id) || '';
+        const _taddr = _bt.indexOf('_') >= 0 ? _bt.slice(_bt.indexOf('_') + 1) : _bt;
         // new_pools FDV gates (corpus audit 2026-08-06):
         // <$5K = 2% 3x rate — let bonded handle micro-FDV via pump.fun graduation
         // $10-25K = 48% rug rate, 23% 2x — net negative, skip. Sweet spot is $5-10K (27% 2x, 25% rug).
+        // 2026-10-14 CURATED LAUNCHPAD ALLOWLIST (owner spec): pump + stonkfun
+        // ONLY — other launchpads "don't float but dump even after running up,
+        // no room to take profit" (owner). pump.fun mints are identified by
+        // the definitive "pump" suffix; non-pump candidates get ONE Jupiter
+        // launchpad lookup (cached 60s) and pass only if launchpad === stonkfun.
+        // Fail-closed: unknown launchpad = not allowed.
+        let _isPumpGrad = false;
+        if (fdv >= 15000 && fdv <= 100000 && _taddr) {
+          if (_taddr.endsWith('pump')) _isPumpGrad = true;
+          else {
+            try {
+              const jr = await fetch('https://lite-api.jup.ag/tokens/v2/search?query=' + encodeURIComponent(_taddr), { signal: AbortSignal.timeout(8000) });
+              if (jr.ok) {
+                const jup = await jr.json();
+                const t0 = Array.isArray(jup) && jup[0];
+                if (t0 && t0.launchpad === 'stonkfun') _isPumpGrad = true;
+              }
+            } catch (e) {}
+          }
+        }
         if (kind === 'new_pools' && fdv > 0 && fdv < 5000) { _seenPool.add(id); continue; }
-        if (kind === 'new_pools' && fdv > 10000) { _seenPool.add(id); continue; }
-        // Age gate: reject tokens < 30 seconds old (too fresh for safe entry)
+        if (kind === 'new_pools' && fdv > 10000 && !_isPumpGrad) { _seenPool.add(id); continue; }
+        // allowlisted graduation sighting -> surge watchlist (called or not)
+        if (_isPumpGrad) { try { pnl.recordGraduation({ mint: _taddr, symbol: (a.name || '').split('/')[0].trim(), name: a.name || '', gradFdv: fdv }); } catch (e) {} }
+        // Age gate: reject tokens < 5 minutes old (too fresh for safe entry)
         const createdAtMs = a.pool_created_at ? new Date(a.pool_created_at).getTime() : 0;
         if (createdAtMs > 0 && !_passesAgeGate(createdAtMs)) { _seenPool.add(id); continue; }
         // Micro-FDV relative volume gate: tokens under $15K FDV cannot have $15K+ 24h vol by definition.
         // Use vol/fdv ratio instead — Debt($7K,36x), speedun($9K,10x) had ~3-5x daily turnover.
+        // 2026-10-14 FRESH-POOL VOLUME FIX: a minutes-old pool CANNOT have $20k of 24h
+        // volume — the flat vol24 floor here is how fresh graduations silently died
+        // before any real gate ran (zero reject-log entries for 4 days while coins
+        // bonded). Pools < 90 min old now need only vol1h >= $2,000.
+        const _poolAgeMin = createdAtMs > 0 ? (Date.now() - createdAtMs) / 60000 : null;
         const _volOk = fdv > 0 && fdv < 15000
-          ? (vol / fdv) >= 1.5   // at least 150% daily turnover = explosive for its size
-          : vol >= cfg.minVol24h;
+          ? (vol / fdv) >= 1.5
+          : (_poolAgeMin !== null && _poolAgeMin < 90)
+            ? (Number(a.volume_usd && a.volume_usd.h1) || 0) >= 2000
+            : vol >= cfg.minVol24h;
         if (liq < cfg.minLiq || !_volOk || !_passesFdv(cfg, fdv)) continue;
         const _chg = Number(a.price_change_percentage && a.price_change_percentage.h24);
         if (cfg.bullishOnly && isFinite(_chg) && _chg < -10) continue;   // skip bearish (funnel)
-        const _bt = (p.relationships && p.relationships.base_token && p.relationships.base_token.data && p.relationships.base_token.data.id) || '';
-        const _taddr = _bt.indexOf('_') >= 0 ? _bt.slice(_bt.indexOf('_') + 1) : _bt;
         const _dk = _taddr || id;   // dedupe key: token address if present, else the pool id (always present)
         if (core.wasAlerted(_dk)) continue;   // GLOBAL persistent de-dupe (fixes GeckoTerminal repeats)
         if (_badMint(_dk)) continue;          // persisted rug/scam reject cache
@@ -1946,9 +2042,11 @@ async function _pollGecko() {
           if (rs && rs.checked && rs.score < cfg.rugMinScore) { _markBadMint(_dk); continue; }   // below safety floor
           if (!_holdersOk(cfg, rs)) continue;                            // must have holders
           if (!_top10Ok(cfg, rs)) continue;                              // top10 concentration
-          if (!_lpLockedOk(cfg, rs)) { _markBadMint(_dk); continue; }    // LP must be locked ≥80%
+          if (!_lpLockedOk(cfg, rs)) { if (rs && rs.checked) _markBadMint(_dk); continue; }    // LP must be locked ≥80% (transient API blip = retry next cycle, NOT a permanent bad-mint)
           if (!_snipersOk(cfg, rs)) continue;                            // no snipers/bundlers
           if (!_bundlersOk(cfg, rs)) continue;                           // no BIG bundles (>maxBundlerPct)
+          if (!_devOk(cfg, rs)) continue;                               // dev/launch wallet ≤7% (spec 2026-10-12)
+          if (cfg.rugFilter) { const gp = await _goplusCheck(_taddr || _dk); if (gp && !gp.ok) continue; }  // no honeypot / mintable / hidden owner
           if (!_liqMatches(cfg, liq, fdv)) continue;                     // liq must match mcap
           if (_overCap(cfg, fdv, rs)) continue;                          // >maxFdv unless premium safety
           const _u = a.address ? `https://www.geckoterminal.com/${net}/pools/${a.address}` : '';
@@ -2091,6 +2189,8 @@ async function _pollHelius() {
     if (!_holdersOk(cfg, rs) || !_top10Ok(cfg, rs)) { _heliusSeen.add(mint); continue; }
     if (!_lpLockedOk(cfg, rs)) { _markBadMint(mint); _heliusSeen.add(mint); continue; }
     if (!_snipersOk(cfg, rs) || !_bundlersOk(cfg, rs)) { _heliusSeen.add(mint); continue; }
+    if (!_devOk(cfg, rs)) { _heliusSeen.add(mint); continue; }               // dev/launch wallet ≤7% (spec 2026-10-12)
+    if (cfg.rugFilter) { const gp = await _goplusCheck(mint); if (gp && !gp.ok) { _heliusSeen.add(mint); continue; } }  // no honeypot / mintable / hidden owner
     if (!_liqMatches(cfg, liq, fdv) || _overCap(cfg, fdv, rs)) { _heliusSeen.add(mint); continue; }
 
     // Gecko-shaped card data so _poolCard/_detailBlock reuse the exact same rendering.
@@ -2182,7 +2282,7 @@ async function _pollBoosts() {
       // being the highest-volume source, dragging overall win rate down the most). A paid
       // DexScreener boost signals marketing budget, not fundamentals — high-FDV boosted plays
       // are disproportionately late-stage pumps bought as exit liquidity.
-      if (fdv > 150000) continue;
+      if (fdv > (cfg.maxFdv || 100000)) continue;   // 2026-10-14: band top (re-enabled by owner under full gates)
       if (liq < cfg.minLiq) continue;
       // Buy pressure check — skip if clearly dumping
       const _bp = _buyPressure(pair);
@@ -2200,7 +2300,7 @@ async function _pollBoosts() {
       if (!_top10Ok(cfg, rs)) continue;
       if (!_snipersOk(cfg, rs)) continue;
       if (!_bundlersOk(cfg, rs)) continue;
-      if (!_lpLockedOk(cfg, rs)) { _markBadMint(mint); continue; }
+      if (!_lpLockedOk(cfg, rs)) { if (rs && rs.checked) _markBadMint(mint); continue; }   // vetted-unlocked bans; unvetted (not indexed yet) retries next poll
       // GoPlus hard block
       const gp = await _goplusCheck(mint);
       if (gp && !gp.ok) continue;
@@ -2303,10 +2403,17 @@ function startTelegramSignals() {
     const _preBondTimer = setInterval(() => { _pollPreBonded().catch(() => {}); }, 3 * 60000);   // every 3 min
     if (_preBondTimer.unref) _preBondTimer.unref();
   }
-  // Boost watcher — DexScreener paid boosts with active 1h volume spike
-  setTimeout(() => { _pollBoosts().catch(() => {}); }, 7000);
-  _boostTimer = setInterval(() => { _pollBoosts().catch(() => {}); }, 5 * 60000);   // every 5 min
-  if (_boostTimer.unref) _boostTimer.unref();
+  // Boost watcher — DexScreener paid boosts with active 1h volume spike.
+  // Toggled OFF by default 2026-10-11: worst-performing source in the record
+  // (38 deaths vs 6 wins on aged calls, per the 2026-08-27 tightening note)
+  // and the poller was timing out on every pass. Config: "boosted": true.
+  if (cfg.boosted) {
+    setTimeout(() => { _pollBoosts().catch(() => {}); }, 7000);
+    _boostTimer = setInterval(() => { _pollBoosts().catch(() => {}); }, 5 * 60000);   // every 5 min
+    if (_boostTimer.unref) _boostTimer.unref();
+  } else {
+    console.log('[tg-signals] boosted feed OFF — worst source in the backtest; re-enable with "boosted": true in tg-config.json');
+  }
   // GeckoTerminal new/trending pools — seed first, then post only NEW pools
   setTimeout(() => { _pollGecko().catch(() => {}); }, 6000);
   _geckoTimer = setInterval(() => { _pollGecko().catch(() => {}); }, cfg.geckoInterval);
@@ -2376,6 +2483,7 @@ async function _pipelineCycle(pipeline) {
 module.exports = {
   startTelegramSignals,
   _pollOnce, _pollBonded, _pollGecko, _pollHelius, _pollBoosts,
+  _signalCard, _detailBlock, _chgStr, _fmtUsd, _fmtPrice,
   _socialScore, _passesSocial, _brainInsight, _brainAngle,
   // Analytics exports for /api/signals/analytics endpoint
   _analyzeDeadCoins,

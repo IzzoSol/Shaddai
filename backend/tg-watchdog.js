@@ -1,6 +1,11 @@
-// SHADDAI bot watchdog — keeps the Temple bot + signals worker alive on this PC.
+// SHADDAI bot watchdog — keeps the signals worker alive on this PC.
 // Checks by command-line fragment, restarts any that are missing. Safe to
 // run every few minutes (no overlap: marks each runner with a unique spawn).
+//
+// ONE target only: tg-signals-standalone.js already starts the command bot
+// (telegram-bot.startTelegramBot) + signals + news in-process. Also spawning
+// telegram-bot.js here opens a SECOND long-poll getUpdates loop on the same
+// token -> Telegram 409s and commands/signals drop intermittently.
 const { execFile } = require('child_process');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -8,13 +13,6 @@ const path = require('path');
 const BACKEND = 'C:/Users/Brittany/Shaddai/backend';
 
 const TARGETS = [
-  {
-    name: 'tg-temple',
-    match: (cmd) => /(^|\s)telegram-bot\.js/.test(cmd || ''),
-    args: ['telegram-bot.js'],
-    out: 'telegram-bot.out.log',
-    err: 'telegram-bot.err.log',
-  },
   {
     name: 'tg-signals',
     match: (cmd) => /(^|\s)tg-signals-standalone\.js/.test(cmd || ''),
@@ -50,6 +48,9 @@ function start(target) {
 
 async function main() {
   const cmds = await listNodeProcs();
+  // An EMPTY list is almost certainly a powershell failure, not a dead machine.
+  // Spawning on a failed check is how duplicates get created (-> getUpdates 409).
+  if (!cmds.length) { console.log(`[${new Date().toISOString()}] process list unavailable - skipping this cycle`); return; }
   const results = [];
   for (const t of TARGETS) {
     const alive = cmds.some(t.match);

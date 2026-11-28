@@ -186,7 +186,15 @@ async function runAgentWithTools(agentName, task, opts = {}) {
     persona + ' Use the provided tools to actually DO the task with real data — ' +
     'call a tool when it gives you real information, then answer concisely and concretely based on what the tools returned. ' +
     'Do not invent data a tool could fetch. No self-description, no product pitch.';
-  try { const kctx = kb().contextFor(A, task); if (kctx) sysContent += '\n\n' + kctx; } catch (_) {}
+  // SECURITY (2026-11-05, PIKADON audit H3): the caller's identity scopes
+  // BOTH what this run may recall (its own learned layer, as untrusted data)
+  // and where its answer is written back to. An unidentified caller learns
+  // nothing and recalls nothing.
+  const callerUser = String(opts.user || '').trim();
+  try {
+    const kctx = kb().contextFor(A, task, callerUser ? { user: callerUser } : undefined);
+    if (kctx) sysContent += '\n\n' + kctx;
+  } catch (_) {}
   const messages = [
     { role: 'system', content: sysContent },
     { role: 'user', content: String(task) },
@@ -202,7 +210,9 @@ async function runAgentWithTools(agentName, task, opts = {}) {
     messages.push(msg);
     const calls = msg.tool_calls || [];
     if (!calls.length) {
-      try { kb().learn(A, task, msg.content || ''); } catch (_) {}
+      // SECURITY (H3): learned content is scoped to the caller's identity.
+      // With no identity this is a no-op — the learned layer is not shared.
+      try { kb().learn(A, task, msg.content || '', callerUser); } catch (_) {}
       try { if (msg.content) aura().recordAnswer(String(task), msg.content, { scope: A }); } catch (_) {}
       tally(true, toolsUsed.join(','));
       return { response: msg.content || '', toolsUsed, steps: step + 1, model: lastModel, provider: lastProvider };
@@ -279,10 +289,17 @@ async function handler(req, res) {
     }
 
     const t0 = Date.now();
+    // SECURITY (2026-11-05, PIKADON audit H3): scope the learned layer to
+    // the caller's identity. `req.userId` is set by softAuth (mounted ahead
+    // of this route) from a VERIFIED Firebase bearer token in production;
+    // unsigned callers get 'local', which is treated as anonymous — no
+    // learned write, no learned recall. Fail closed if softAuth never ran.
+    const callerUser = String((req && req.userId) || '').trim();
     const out = await runAgentWithTools(b.agent, task, {
       apiKey: b.apiKey,
       tools: toolOverride || undefined,
       persona: personaOverride || undefined,
+      user: callerUser || undefined,
     });
     res.json(Object.assign({ agent: agentUp, routedByCouncil: !!routedByCouncil, durationMs: Date.now() - t0 }, out));
   } catch (e) {

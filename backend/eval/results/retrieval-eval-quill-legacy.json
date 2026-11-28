@@ -1,0 +1,1353 @@
+{
+  "label": "quill-legacy",
+  "generatedAt": "2026-11-05T17:57:31.446Z",
+  "durationMs": 2452,
+  "agentScope": "QUILL",
+  "flags": {
+    "SHADDAI_RAG_SOURCE_ALIAS": "0"
+  },
+  "labeledSet": {
+    "version": 1,
+    "source": "backend/knowledge/routes.json",
+    "agents": [
+      "SHADDAI",
+      "ORACLE",
+      "ZEROX",
+      "NEXUS",
+      "TURTLE",
+      "QUILL",
+      "PIKADON"
+    ],
+    "routes": 15
+  },
+  "cutoffs": [
+    1,
+    3,
+    5,
+    10
+  ],
+  "selfCheck": {
+    "total": 0,
+    "passed": 0,
+    "failed": []
+  },
+  "rows": [
+    {
+      "id": "QUILL/write-to-move",
+      "agent": "QUILL",
+      "routeId": "write-to-move",
+      "title": "Writing that moves people",
+      "queryKind": "title",
+      "query": "Writing that moves people",
+      "expectedSources": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "expectedResolvable": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "contextLen": 2100,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 3,
+      "contextHitNormalizedCount": 3,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": null,
+            "DIGEST_jordan_peterson_power_writing": null,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": 4,
+            "DIGEST_jordan_peterson_power_writing": 1,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": 4,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": 1,
+              "retrievedAt": {
+                "1": true,
+                "3": true,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 1,
+            "3": 1,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0.3333,
+            "3": 0.3333,
+            "5": 0.6667,
+            "10": 0.6667
+          },
+          "mrr": 1
+        },
+        "hitDocs": [
+          "jordan_peterson_power_writing",
+          "jordan_peterson_reading_writing_path",
+          "dale_carnegie_win_friends",
+          "pulitzer_writing_process",
+          "jordan_peterson_reading_writing_path",
+          "pulitzer_writing_process",
+          "blackthought_flex_freestyle",
+          "pulitzer_writing_process",
+          "jordan_peterson_reading_writing_path",
+          "jordan_peterson_reading_writing_path"
+        ],
+        "hitScores": [
+          0.152,
+          0.1415,
+          0.1108,
+          0.1108,
+          0.0967,
+          0.0908,
+          0.0902,
+          0.0759,
+          0.0677,
+          0.0665
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": true,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "static",
+        "tools",
+        "learned"
+      ]
+    },
+    {
+      "id": "QUILL/write-to-move",
+      "agent": "QUILL",
+      "routeId": "write-to-move",
+      "title": "Writing that moves people",
+      "queryKind": "template",
+      "query": "How should I writing that moves people? I'm focused on write, writing, copy, persuade.",
+      "expectedSources": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "expectedResolvable": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "contextLen": 2100,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 3,
+      "contextHitNormalizedCount": 3,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": null,
+            "DIGEST_jordan_peterson_power_writing": null,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": 5,
+            "DIGEST_jordan_peterson_power_writing": 1,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": 5,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": 1,
+              "retrievedAt": {
+                "1": true,
+                "3": true,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 1,
+            "3": 1,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0.3333,
+            "3": 0.3333,
+            "5": 0.6667,
+            "10": 0.6667
+          },
+          "mrr": 1
+        },
+        "hitDocs": [
+          "jordan_peterson_power_writing",
+          "jordan_peterson_reading_writing_path",
+          "jordan_peterson_reading_writing_path",
+          "jordan_peterson_reading_writing_path",
+          "pulitzer_writing_process",
+          "jordan_peterson_reading_writing_path",
+          "pulitzer_writing_process",
+          "dale_carnegie_win_friends",
+          "pulitzer_writing_process",
+          "jordan_peterson_reading_writing_path"
+        ],
+        "hitScores": [
+          0.1955,
+          0.1807,
+          0.1314,
+          0.1248,
+          0.1184,
+          0.0909,
+          0.0883,
+          0.0876,
+          0.0839,
+          0.0814
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": true,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "static",
+        "tools",
+        "learned"
+      ]
+    },
+    {
+      "id": "QUILL/write-to-move",
+      "agent": "QUILL",
+      "routeId": "write-to-move",
+      "title": "Writing that moves people",
+      "queryKind": "keywords",
+      "query": "write writing copy persuade voice edit clarity",
+      "expectedSources": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "expectedResolvable": [
+        "DIGEST_pulitzer_writing_process",
+        "DIGEST_jordan_peterson_power_writing",
+        "DIGEST_rhetoric_get_what_you_want"
+      ],
+      "contextLen": 2085,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 3,
+      "contextHitNormalizedCount": 3,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": null,
+            "DIGEST_jordan_peterson_power_writing": null,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 3,
+          "ranks": {
+            "DIGEST_pulitzer_writing_process": 5,
+            "DIGEST_jordan_peterson_power_writing": 4,
+            "DIGEST_rhetoric_get_what_you_want": null
+          },
+          "perSource": {
+            "DIGEST_pulitzer_writing_process": {
+              "rank": 5,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_jordan_peterson_power_writing": {
+              "rank": 4,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_rhetoric_get_what_you_want": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0.6667,
+            "10": 0.6667
+          },
+          "mrr": 0.25
+        },
+        "hitDocs": [
+          "vocal_branding_voice_shapes",
+          "jordan_peterson_reading_writing_path",
+          "vocal_branding_voice_shapes",
+          "jordan_peterson_power_writing",
+          "pulitzer_writing_process",
+          "vocal_branding_voice_shapes",
+          "jordan_peterson_reading_writing_path",
+          "pulitzer_writing_process",
+          "marcus_aurelius_12_books_stoicism",
+          "jordan_peterson_reading_writing_path"
+        ],
+        "hitScores": [
+          0.154,
+          0.1505,
+          0.1374,
+          0.1286,
+          0.1105,
+          0.1067,
+          0.1056,
+          0.0881,
+          0.088,
+          0.0823
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": false
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "static",
+        "tools",
+        "learned"
+      ]
+    },
+    {
+      "id": "QUILL/influence-without-friction",
+      "agent": "QUILL",
+      "routeId": "influence-without-friction",
+      "title": "Influence & human relations",
+      "queryKind": "title",
+      "query": "Influence & human relations",
+      "expectedSources": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "expectedResolvable": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "contextLen": 1552,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 2,
+      "contextHitNormalizedCount": 2,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": null,
+            "DIGEST_stoic_self_discipline": null
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": 4,
+            "DIGEST_stoic_self_discipline": 9
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": 4,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": 9,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": true
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0.5,
+            "10": 1
+          },
+          "mrr": 0.25
+        },
+        "hitDocs": [
+          "marcus_aurelius_speak_leader",
+          "marcus_aurelius_speak_leader",
+          "wittgenstein_complete_philosophy",
+          "dale_carnegie_win_friends",
+          "pulitzer_writing_process",
+          "wittgenstein_complete_philosophy",
+          "dale_carnegie_win_friends",
+          "dale_carnegie_win_friends",
+          "stoic_self_discipline",
+          "wittgenstein_complete_philosophy"
+        ],
+        "hitScores": [
+          0.2566,
+          0.2437,
+          0.1019,
+          0.0992,
+          0.0967,
+          0.0928,
+          0.0874,
+          0.0844,
+          0.0752,
+          0.061
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": false
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "tools",
+        "learned"
+      ]
+    },
+    {
+      "id": "QUILL/influence-without-friction",
+      "agent": "QUILL",
+      "routeId": "influence-without-friction",
+      "title": "Influence & human relations",
+      "queryKind": "template",
+      "query": "How should I influence & human relations? I'm focused on influence, persuasion, people, negotiate.",
+      "expectedSources": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "expectedResolvable": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "contextLen": 1976,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 2,
+      "contextHitNormalizedCount": 2,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": null,
+            "DIGEST_stoic_self_discipline": null
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": 9,
+            "DIGEST_stoic_self_discipline": 7
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": 9,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": true
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": 7,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": true
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 1
+          },
+          "mrr": 0.1429
+        },
+        "hitDocs": [
+          "marcus_aurelius_speak_leader",
+          "marcus_aurelius_speak_leader",
+          "wittgenstein_complete_philosophy",
+          "wittgenstein_complete_philosophy",
+          "marcus_aurelius_12_books_stoicism",
+          "jordan_peterson_power_writing",
+          "stoic_self_discipline",
+          "rhetoric_get_what_you_want",
+          "dale_carnegie_win_friends",
+          "jordan_peterson_reading_writing_path"
+        ],
+        "hitScores": [
+          0.2788,
+          0.2679,
+          0.1015,
+          0.0997,
+          0.0893,
+          0.0869,
+          0.0808,
+          0.075,
+          0.0742,
+          0.0707
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": false
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "static",
+        "tools",
+        "learned"
+      ]
+    },
+    {
+      "id": "QUILL/influence-without-friction",
+      "agent": "QUILL",
+      "routeId": "influence-without-friction",
+      "title": "Influence & human relations",
+      "queryKind": "keywords",
+      "query": "influence persuasion people negotiate friends communicate",
+      "expectedSources": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "expectedResolvable": [
+        "DIGEST_dale_carnegie_win_friends",
+        "DIGEST_stoic_self_discipline"
+      ],
+      "contextLen": 2037,
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1,
+      "contextHitCount": 2,
+      "contextHitNormalizedCount": 2,
+      "retrieval": {
+        "strict": {
+          "mode": "strict",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": null,
+            "DIGEST_stoic_self_discipline": null
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0
+        },
+        "normalized": {
+          "mode": "normalized",
+          "expected": 2,
+          "ranks": {
+            "DIGEST_dale_carnegie_win_friends": 3,
+            "DIGEST_stoic_self_discipline": null
+          },
+          "perSource": {
+            "DIGEST_dale_carnegie_win_friends": {
+              "rank": 3,
+              "retrievedAt": {
+                "1": false,
+                "3": true,
+                "5": true,
+                "10": true
+              }
+            },
+            "DIGEST_stoic_self_discipline": {
+              "rank": null,
+              "retrievedAt": {
+                "1": false,
+                "3": false,
+                "5": false,
+                "10": false
+              }
+            }
+          },
+          "recallAtK": {
+            "1": 0,
+            "3": 1,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0.5,
+            "5": 0.5,
+            "10": 0.5
+          },
+          "mrr": 0.3333
+        },
+        "hitDocs": [
+          "marcus_aurelius_speak_leader",
+          "marcus_aurelius_speak_leader",
+          "dale_carnegie_win_friends",
+          "rhetoric_get_what_you_want",
+          "dale_carnegie_win_friends",
+          "dale_carnegie_win_friends",
+          "jordan_peterson_power_writing",
+          "dale_carnegie_win_friends",
+          "jordan_peterson_reading_writing_path",
+          "wittgenstein_complete_philosophy"
+        ],
+        "hitScores": [
+          0.2171,
+          0.1807,
+          0.1081,
+          0.0961,
+          0.0912,
+          0.0847,
+          0.0785,
+          0.0716,
+          0.0697,
+          0.0639
+        ]
+      },
+      "attribution": {
+        "named": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": false
+        },
+        "mentioned": {
+          "route": true,
+          "digest": false,
+          "static": false,
+          "tools": false,
+          "learned": true
+        },
+        "toolsAmplified": false
+      },
+      "layersPresent": [
+        "route",
+        "static",
+        "tools",
+        "learned"
+      ]
+    }
+  ],
+  "aggregate": {
+    "overall": {
+      "n": 6,
+      "strict": {
+        "n": 6,
+        "recallAtK": {
+          "1": 0,
+          "3": 0,
+          "5": 0,
+          "10": 0
+        },
+        "setCoverageAtK": {
+          "1": 0,
+          "3": 0,
+          "5": 0,
+          "10": 0
+        },
+        "mrr": 0,
+        "sumRecallAtK": {
+          "1": 0,
+          "3": 0,
+          "5": 0,
+          "10": 0
+        },
+        "sumSetCoverageAtK": {
+          "1": 0,
+          "3": 0,
+          "5": 0,
+          "10": 0
+        },
+        "sumMrr": 0
+      },
+      "normalized": {
+        "n": 6,
+        "recallAtK": {
+          "1": 0.3333,
+          "3": 0.5,
+          "5": 0.8333,
+          "10": 1
+        },
+        "setCoverageAtK": {
+          "1": 0.1111,
+          "3": 0.1944,
+          "5": 0.5,
+          "10": 0.75
+        },
+        "mrr": 0.496,
+        "sumRecallAtK": {
+          "1": 2,
+          "3": 3,
+          "5": 5,
+          "10": 6
+        },
+        "sumSetCoverageAtK": {
+          "1": 0.6666,
+          "3": 1.1666,
+          "5": 3.0001,
+          "10": 4.5001
+        },
+        "sumMrr": 2.9762
+      },
+      "contextHitStrict": 1,
+      "contextHitNormalized": 1
+    },
+    "perAgent": {
+      "QUILL": {
+        "n": 6,
+        "strict": {
+          "n": 6,
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0,
+          "sumRecallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumSetCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumMrr": 0
+        },
+        "normalized": {
+          "n": 6,
+          "recallAtK": {
+            "1": 0.3333,
+            "3": 0.5,
+            "5": 0.8333,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0.1111,
+            "3": 0.1944,
+            "5": 0.5,
+            "10": 0.75
+          },
+          "mrr": 0.496,
+          "sumRecallAtK": {
+            "1": 2,
+            "3": 3,
+            "5": 5,
+            "10": 6
+          },
+          "sumSetCoverageAtK": {
+            "1": 0.6666,
+            "3": 1.1666,
+            "5": 3.0001,
+            "10": 4.5001
+          },
+          "sumMrr": 2.9762
+        },
+        "contextHitStrict": 1,
+        "contextHitNormalized": 1
+      }
+    },
+    "perQueryVariant": {
+      "title": {
+        "n": 2,
+        "strict": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0,
+          "sumRecallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumSetCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumMrr": 0
+        },
+        "normalized": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0.5,
+            "3": 0.5,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0.1667,
+            "3": 0.1667,
+            "5": 0.5834,
+            "10": 0.8334
+          },
+          "mrr": 0.625,
+          "sumRecallAtK": {
+            "1": 1,
+            "3": 1,
+            "5": 2,
+            "10": 2
+          },
+          "sumSetCoverageAtK": {
+            "1": 0.3333,
+            "3": 0.3333,
+            "5": 1.1667,
+            "10": 1.6667
+          },
+          "sumMrr": 1.25
+        },
+        "contextHitStrict": 1,
+        "contextHitNormalized": 1
+      },
+      "template": {
+        "n": 2,
+        "strict": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0,
+          "sumRecallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumSetCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumMrr": 0
+        },
+        "normalized": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0.5,
+            "3": 0.5,
+            "5": 0.5,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0.1667,
+            "3": 0.1667,
+            "5": 0.3334,
+            "10": 0.8334
+          },
+          "mrr": 0.5715,
+          "sumRecallAtK": {
+            "1": 1,
+            "3": 1,
+            "5": 1,
+            "10": 2
+          },
+          "sumSetCoverageAtK": {
+            "1": 0.3333,
+            "3": 0.3333,
+            "5": 0.6667,
+            "10": 1.6667
+          },
+          "sumMrr": 1.1429
+        },
+        "contextHitStrict": 1,
+        "contextHitNormalized": 1
+      },
+      "keywords": {
+        "n": 2,
+        "strict": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "mrr": 0,
+          "sumRecallAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumSetCoverageAtK": {
+            "1": 0,
+            "3": 0,
+            "5": 0,
+            "10": 0
+          },
+          "sumMrr": 0
+        },
+        "normalized": {
+          "n": 2,
+          "recallAtK": {
+            "1": 0,
+            "3": 0.5,
+            "5": 1,
+            "10": 1
+          },
+          "setCoverageAtK": {
+            "1": 0,
+            "3": 0.25,
+            "5": 0.5834,
+            "10": 0.5834
+          },
+          "mrr": 0.2916,
+          "sumRecallAtK": {
+            "1": 0,
+            "3": 1,
+            "5": 2,
+            "10": 2
+          },
+          "sumSetCoverageAtK": {
+            "1": 0,
+            "3": 0.5,
+            "5": 1.1667,
+            "10": 1.1667
+          },
+          "sumMrr": 0.5833
+        },
+        "contextHitStrict": 1,
+        "contextHitNormalized": 1
+      }
+    }
+  },
+  "attribution": {
+    "rows": 6,
+    "named": {
+      "route": 6,
+      "digest": 0,
+      "static": 0,
+      "tools": 0,
+      "learned": 2
+    },
+    "mentioned": {
+      "route": 6,
+      "digest": 0,
+      "static": 2,
+      "tools": 0,
+      "learned": 6
+    },
+    "toolsAmplified": 0,
+    "rowsWithAnyNamed": 6
+  }
+}

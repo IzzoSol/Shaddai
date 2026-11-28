@@ -57,6 +57,20 @@ const MAX_RAG_CHUNKS = 8;
 const ragIndex = require('./rag-index');
 const knowledge = require('./lib/knowledge');
 
+// Retrieval-quality harness (backend/eval/retrieval-eval.js). Loaded LAZILY
+// and defensively: the harness pulls in lib/knowledge + the labeled route set,
+// and a deployment that ships the MCP without the eval/ directory must still
+// start. A missing harness degrades this one tool, not the whole server.
+let _evalRunner = null;
+let _evalRunnerTried = false;
+function loadEvalRunner() {
+  if (!_evalRunnerTried) {
+    _evalRunnerTried = true;
+    try { _evalRunner = require('./eval/retrieval-eval'); } catch (_) { _evalRunner = null; }
+  }
+  return _evalRunner;
+}
+
 // The 7 agents are a fixed part of the SHADDAI identity; used for fast arg
 // validation WITHOUT loading the heavy engine. list_agents/rag_ask/run_agent
 // lazy-load the live registry so tool counts and roles stay accurate.
@@ -133,6 +147,18 @@ const TOOLS = [
       type: 'object',
       properties: {
         agent: { type: 'string', enum: STATIC_AGENT_IDS, description: 'Agent whose digests to list (default SHADDAI)' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'eval_retrieval',
+    description: "Retrieval-quality harness for the SHADDAI knowledge base. Builds a labeled set from knowledge/routes.json (15 routes × 3 query variants), runs every query through the retrieval stack, and reports recall@1/3/5/10, set coverage and MRR per agent and overall, in BOTH 'strict' (exact source-id match) and 'normalized' (DIGEST_/MASTERY_ prefix stripped) matching — plus the end-to-end grounding-context hit rate and a per-layer attribution breakdown (route / digest / static / tools / learned). Deterministic and offline: no LLM, no network, no writes. Use 'normalized' as the meaningful number — the corpus stores source ids bare, so strict understates what the store can return.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', enum: STATIC_AGENT_IDS, description: "Scope the run to one agent (default: all 7 agents)" },
+        label: { type: 'string', description: 'Optional label for this run (default "current")' },
       },
       required: [],
     },
@@ -261,9 +287,16 @@ async function runTool(name, args, onProgress) {
           raw: hits.map(h => ({ doc: h.docName, text: h.chunkText })),
         };
       }
-      // Evolving brain: store this Q→A back into the agent's KB (best-effort,
-      // never throws) so future questions can recall it as learned knowledge.
-      knowledge.learn(id, args.question, answer);
+      // SECURITY (2026-11-05, PIKADON audit H3): the "evolving brain" write-back
+      // was REMOVED here. It wrote every Q→A into the agent's SHARED kb_<agent>
+      // namespace, and layer 5 of contextFor() injects that namespace back into
+      // the SYSTEM prompt of every future answer. On an unauthenticated surface
+      // that is a cross-user prompt-poisoning sink: anyone could plant text
+      // that every later answer would read as trusted context.
+      // Learn now happens only on an authenticated, per-user path
+      // (lib/agent-tool-run.js), where it is namespaced per user and marked
+      // untrusted. If you want the brain to grow from MCP usage, gate it
+      // behind an admin identity — do not restore the global write.
       if (onProgress) onProgress(1, 'Answer ready');
       return { agent: id, kb: kbOf(id), answer, sources, grounded: !!fullContext };
     }
@@ -305,6 +338,66 @@ async function runTool(name, args, onProgress) {
       return { agent: id, count: digests.length, digests };
     }
 
+    case 'eval_retrieval': {
+      const runner = loadEvalRunner();
+      if (!runner || typeof runner.runEval !== 'function') {
+        throw new Error('The retrieval eval harness is unavailable in this deployment (backend/eval/retrieval-eval.js is missing or failed to load).');
+      }
+      const id = args?.agent ? String(args.agent).toUpperCase().trim() : null;
+      if (id) assertAgent(id);
+      const label = args?.label ? String(args.label).slice(0, 64) : 'current';
+      // write:false — the MCP must never touch backend/eval/results/ from a
+      // tool call. quiet:true — no stdout noise on the stdio transport.
+      const report = await runner.runEval({
+        agent: id,
+        label,
+        variants: ['title', 'template', 'keywords'],
+        flags: {},
+        write: false,
+        quiet: true,
+      });
+      report.aggregate = runner.aggregateRows(report.rows);
+      report.attribution = runner.attributeSummary(report.rows);
+      const ov = report.aggregate.overall || {};
+      const pick = (m) => m ? {
+        recallAtK: m.recallAtK,
+        setCoverageAtK: m.setCoverageAtK,
+        mrr: m.mrr,
+      } : null;
+      const perAgent = {};
+      for (const [a, v] of Object.entries(report.aggregate.perAgent || {})) {
+        perAgent[a] = {
+          n: v.n,
+          strict: pick(v.strict),
+          normalized: pick(v.normalized),
+          contextHitStrict: v.contextHitStrict,
+          contextHitNormalized: v.contextHitNormalized,
+        };
+      }
+      return {
+        scope: id || 'ALL',
+        label: report.label,
+        generatedAt: report.generatedAt,
+        durationMs: report.durationMs,
+        labeledSet: report.labeledSet,
+        overall: {
+          n: ov.n,
+          strict: pick(ov.strict),
+          normalized: pick(ov.normalized),
+          contextHitStrict: ov.contextHitStrict,
+          contextHitNormalized: ov.contextHitNormalized,
+        },
+        perAgent,
+        selfCheck: {
+          total: report.selfCheck.total,
+          passed: report.selfCheck.passed,
+          failed: (report.selfCheck.failed || []).map(f => ({ source: f.source, probe: f.probe, rank: f.rank })),
+        },
+        attribution: report.attribution,
+        note: "'strict' matches the exact source id (DIGEST_/MASTERY_ prefix included); 'normalized' strips the prefix. The corpus stores source ids bare, so normalized is the achievable ceiling and is the number to judge. contextHit* measures the end-to-end grounding block, not the store.",
+      };
+    }
+
     case 'run_agent': {
       if (!args?.goal || typeof args.goal !== 'string') throw new TypeError('"goal" (string) is required');
       if (onProgress) onProgress(0.02, 'Loading agent engine…');
@@ -312,6 +405,13 @@ async function runTool(name, args, onProgress) {
       const agentId = normalizeAgent(args);
       const opts = { user: 'mcp-claude', source: 'mcp-rag-bridge' };
       if (args.maxIter) opts.maxIter = args.maxIter;
+      // SECURITY (2026-11-05, PIKADON audit C1): this is the MCP stdio
+      // surface — the OPERATOR runs it locally on their own machine, and
+      // reaching it already requires local process access. Code execution is
+      // therefore granted here (unlike the HTTP routes, which need an admin
+      // identity). The sandbox itself is hardened, so the grant is a
+      // convenience, not the security boundary.
+      opts.allowCodeExec = true;
       const task = engine.createTask(args.goal, agentId === 'SHADDAI' ? undefined : agentId, opts);
 
       // Live progress via the engine's event bus (tool-start / tool-done / llm / done).
@@ -578,8 +678,8 @@ async function selfTest(full) {
     send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     const tl = await wait(2);
     const names = (tl.result?.tools || []).map(t => t.name);
-    ok('tools/list has 7 tools', names.length === 7, names.join(','));
-    ['list_agents', 'list_rag_docs', 'rag_search', 'rag_ask', 'get_route', 'list_digests', 'run_agent'].forEach(n => ok(`  has ${n}`, names.includes(n)));
+    ok('tools/list has 8 tools', names.length === 8, names.join(','));
+    ['list_agents', 'list_rag_docs', 'rag_search', 'rag_ask', 'get_route', 'list_digests', 'eval_retrieval', 'run_agent'].forEach(n => ok(`  has ${n}`, names.includes(n)));
 
     // resources/list
     send({ jsonrpc: '2.0', id: 3, method: 'resources/list', params: {} });
@@ -620,6 +720,16 @@ async function selfTest(full) {
     const rt = await wait(21);
     const rtData = JSON.parse(rt.result?.content?.[0]?.text || '{}');
     ok('get_route responds (found or not)', typeof rtData.found === 'boolean', JSON.stringify(rtData).slice(0, 150));
+
+    // eval_retrieval — real metrics, not zeros and not an error.
+    // Scoped to ONE agent so the self-test stays fast (6 of 45 labeled cases).
+    send({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'eval_retrieval', arguments: { agent: 'ZEROX' } } });
+    const ev = await wait(22);
+    const evData = JSON.parse(ev.result?.content?.[0]?.text || '{}');
+    ok('eval_retrieval returns real metrics',
+       !!evData.overall && !!evData.overall.normalized && !!evData.overall.normalized.recallAtK &&
+       evData.selfCheck && evData.selfCheck.total > 0,
+       JSON.stringify(evData).slice(0, 200));
 
     // unknown tool → clean error, not a crash
     send({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'not_a_tool', arguments: {} } });

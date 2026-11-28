@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "uuid-v4",
+  "type": "agent_spawn",
+  "ts": "2026-10-13T12:34:56Z",
+  "actor": { "type": "agent", "id": "agent-uuid" },
+  "payload": {}
+}

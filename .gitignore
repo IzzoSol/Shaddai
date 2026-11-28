@@ -208,3 +208,6 @@ backend/data/*pre-repair-backup*
 fal-assets/production/models/*.glb
 fal-assets/production/models/*.obj
 fal-assets/production/models/*-obj/
+
+# Blender/AI asset backups (local only, not shipped)
+fal-assets/backups/

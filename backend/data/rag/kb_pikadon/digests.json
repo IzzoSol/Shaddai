@@ -1028,6 +1028,63 @@
       ],
       "mergedFromMastery": false,
       "docId": "doc_1787410492520_78mrm7"
+    },
+    {
+      "name": "DIGEST_pikadon_pentagi_doctrine",
+      "agent": "PIKADON",
+      "engine": "doctrine-v1",
+      "videoId": null,
+      "url": null,
+      "words": 620,
+      "durationSec": 0,
+      "tsMode": "estimate",
+      "generatedAt": "2026-10-13T02:45:36.816Z",
+      "contentHash": "pikadon-pentagi-v1",
+      "title": "PIKADON PentAGI doctrine: swarm offense + hard defense",
+      "thesis": "PentAGI (vxcontrol/pentagi) is an agent swarm for authorized pentesting: primary_agent orchestrates, generator/refiner plan, pentester/coder/searcher execute in Docker sandboxes with pgvector memory. The same architecture tells defense exactly what to block: privileged containers, unbounded tool calls, unmasked secrets, per-tenant leaks.",
+      "chapters": [
+        {
+          "idx": 1,
+          "label": "Swarm offense chain",
+          "t0": 0,
+          "t1": 60,
+          "insights": [
+            "primary_agent decomposes flows; generator/refiner re-plan after every subtask",
+            "terminal+file tools run in per-flow Docker; web_search mode=exploit finds PoCs",
+            "SearchGuide memory first; store only novel anonymized English guides",
+            "16KB result caps, 1KB args, barrier-tool close; scope file required"
+          ]
+        },
+        {
+          "idx": 2,
+          "label": "Hard defense blocks",
+          "t0": 60,
+          "t1": 120,
+          "insights": [
+            "deny privileged, SYS_ADMIN/SYS_MODULE/NET_ADMIN, host net, sock mounts",
+            "executor bounds 16KB/1KB/3h cap/10s fail-closed writes",
+            "PrivilegesRequired per route + login throttle; 8-72B passwords",
+            "GraphQL introspection is public; mask secrets; tenant-isolated memory"
+          ]
+        },
+        {
+          "idx": 3,
+          "label": "Act as one",
+          "t0": 120,
+          "t1": 180,
+          "insights": [
+            "SHADDAI scopes, ORACLE searches, NEXUS isolates, PIKADON gates/vetoes",
+            "ZEROX caps spend, TURTLE sanitizes UI, QUILL two-channel logs",
+            "defense always on with IOC alerts; monthly swarm drill"
+          ]
+        }
+      ],
+      "quotes": [
+        {
+          "text": "No scope file = no offensive run. PIKADON holds the veto.",
+          "t0": 0
+        }
+      ]
     }
   ]
 }

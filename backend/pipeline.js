@@ -46,6 +46,7 @@ async function _discover() {
   const now = Date.now();
   const cfg = core.getConfig();
   if (!cfg.signals && !cfg.newpools && !cfg.trending) return;
+  const chains = String(cfg.chains || 'solana').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
   // DexScreener boosts (every 20s)
   if (now - _lastDex >= 20000) {
@@ -56,7 +57,7 @@ async function _discover() {
         for (const item of boosts) {
           const chain = String(item.chainId || '').toLowerCase();
           const addr = item.tokenAddress;
-          if (!addr || !cfg.chains.includes(chain)) continue;
+          if (!addr || !chains.includes(chain)) continue;
           if (_cooldowns.has(addr) && now - _cooldowns.get(addr) < COOLDOWN_MS) continue;
           _addCandidate(addr, chain, 'dexscreener', { boost: true });
         }
@@ -64,10 +65,16 @@ async function _discover() {
     } catch (e) {}
   }
 
-  // GeckoTerminal new pools (every 30s)
-  if (now - _lastGt >= 30000) {
+  // GeckoTerminal new pools — 3-minute cadence (was 30s). 2026-10-12: at 30s
+  // this stage alone burned ~4 req/min against gecko's 30/min sliding free
+  // tier, and combined with the gecko feeds + OHLCV enrichment it tripped the
+  // circuit breaker on a loop ("circuit OPEN — cooling down 5 min") — which
+  // killed ALL gecko-dependent discovery and was a big part of "no signals".
+  // New pools do not appear faster than this; the 20s STAGING cycle below
+  // still advances existing candidates between fetches.
+  if (now - _lastGt >= 180000) {
     _lastGt = now;
-    for (const chain of cfg.chains) {
+    for (const chain of chains) {
       if (!cfg.newpools && !cfg.trending) continue;
       try {
         const kinds = [];
@@ -86,7 +93,15 @@ async function _discover() {
             const fdv = Number(a.fdv_usd) || 0;
             const liq = Number(a.reserve_in_usd) || 0;
             const vol = Number(a.volume_usd && a.volume_usd.h24) || 0;
-            if (liq < (cfg.minLiq || 1000) || vol < (cfg.minVol24h || 500)) continue;
+            // 2026-10-14 FRESH-POOL VOLUME FIX (SAINDRA/CYBERAXE forensic): a
+            // minutes-old pool cannot have $20k of 24h volume — the flat vol24
+            // floor silently killed every fresh graduation before any gate
+            // ran. Pools < 90 min old need only vol1h >= $2,000.
+            const ageMin = a.pool_created_at ? (Date.now() - Date.parse(a.pool_created_at)) / 60000 : null;
+            const volOk = (ageMin !== null && ageMin < 90)
+              ? (Number(a.volume_usd && a.volume_usd.h1) || 0) >= 2000
+              : vol >= (cfg.minVol24h || 500);
+            if (liq < (cfg.minLiq || 1000) || !volOk) continue;
             if (cfg.maxFdv && fdv > cfg.maxFdv) continue;
             _addCandidate(addr, chain, 'geckoterminal', { fdv, liq, vol, name: a.name, kind });
           }
@@ -308,7 +323,16 @@ async function _enrich() {
 
     // final filters
     if (!c.metrics.fdv || c.metrics.fdv <= 0) { _reject(c, 'unknown mcap — cannot size'); continue; }   // no mcap = no post
+    // 2026-10-12 user bar: the $3k-coin leak. The pipeline checked maxFdv but
+    // NEVER a minimum — microcaps sailed through this stage into the channel.
+    if (c.metrics.fdv < (cfg.minFdv || 20000)) { _reject(c, 'fdv $' + Math.round(c.metrics.fdv) + ' < $' + Math.round(cfg.minFdv || 20000) + ' floor'); continue; }
     if (cfg.maxFdv && c.metrics.fdv > cfg.maxFdv) { _reject(c, 'fdv $' + (c.metrics.fdv/1000).toFixed(0) + 'K > $' + (cfg.maxFdv/1000).toFixed(0) + 'K'); continue; }
+    // hard volume floor regardless of config: no calls under $1k volume (user spec 2026-10-12)
+    if (c.metrics.vol24h < 1000) { _reject(c, 'vol $' + c.metrics.vol24h.toFixed(0) + ' < $1K hard floor'); continue; }
+    // no weird bundles: a detected bundler cluster in the top holders is a batch-buy
+    // footprint — reject outright (user spec 2026-10-12). Main feeds use maxBundlerPct;
+    // the pipeline detects clusters and previously only FLAGGED them on the card.
+    if (c.metrics.bundlers) { _reject(c, 'bundler cluster detected in top holders'); continue; }
     if (cfg.minLiq && c.metrics.liq < cfg.minLiq) { _reject(c, 'liq $' + c.metrics.liq.toFixed(0) + ' < $' + cfg.minLiq); continue; }
     // OWNER RULE: liquidity must "match" the token — ≥ minLiqPct% of mcap (thin book vs big mcap = drainable)
     if (cfg.minLiqPct && (c.metrics.liq / c.metrics.fdv * 100) < cfg.minLiqPct) { _reject(c, 'liq ' + (c.metrics.liq / c.metrics.fdv * 100).toFixed(1) + '% of mcap < ' + cfg.minLiqPct + '%'); continue; }

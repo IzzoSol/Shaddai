@@ -1,22 +1,6 @@
 {
-  "reasons": {
-    "low_rug_score": {
-      "count": 63,
-      "avgCurMult": 1.2,
-      "sources": {
-        "boosted": 63
-      }
-    },
-    "no_holders": {
-      "count": 6,
-      "avgCurMult": 1.2,
-      "sources": {
-        "boosted": 1,
-        "trending_pools": 5
-      }
-    }
-  },
+  "reasons": {},
   "bySource": {},
   "byFdv": {},
-  "lastUpdated": 1790471563174
+  "lastUpdated": 1795872569167
 }

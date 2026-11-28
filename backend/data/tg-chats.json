@@ -5,12 +5,6 @@
     "title": "The Emerald Vine Open Lounge",
     "at": 1784084470745
   },
-  "-1002652224228": {
-    "id": -1002652224228,
-    "type": "supergroup",
-    "title": "ShaddaiAI",
-    "at": 1786816200131
-  },
   "7438006447": {
     "id": 7438006447,
     "type": "private",
@@ -22,5 +16,17 @@
     "type": "private",
     "title": "CountryyG",
     "at": 1788703328051
+  },
+  "-1002967979169": {
+    "id": -1002967979169,
+    "type": "supergroup",
+    "title": "The Emerald Vine Private",
+    "at": 1792789995510
+  },
+  "-1004433718662": {
+    "id": -1004433718662,
+    "type": "channel",
+    "title": "Shaddai AI",
+    "at": 1793359250545
   }
 }

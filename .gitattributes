@@ -1,0 +1,4 @@
+public/assets/bot/video/*.mp4 filter=lfs diff=lfs merge=lfs -text
+public/assets/bot/old-basic/* filter=lfs diff=lfs merge=lfs -text
+public/assets/bot/*.jpg filter=lfs diff=lfs merge=lfs -text
+public/assets/kits/_shots/*.png filter=lfs diff=lfs merge=lfs -text

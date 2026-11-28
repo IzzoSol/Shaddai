@@ -7,7 +7,24 @@
 const express = require('express');
 const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
-const { softAuth, requireAdmin } = require('./auth-guard');
+const { softAuth, requireAdmin, isAdminUser } = require('./auth-guard');
+
+// SECURITY (2026-11-05, PIKADON audit C1): code execution is a PRIVILEGE.
+// A client must never be able to grant it to itself by putting
+// `options.allowCodeExec: true` in a request body. This helper decides the
+// grant server-side, from the caller's verified identity only.
+//
+// - `isAdminUser` is deliberately NOT `requireAdmin`: requireAdmin is
+//   dev-permissive (it lets everything through when ADMIN_TOKEN is unset),
+//   which is fine for "don't break the dashboard" but wrong for granting a
+//   capability. `isAdminUser` returns false unless a master admin token
+//   matches, or a Firebase-verified email is in the ADMIN_EMAILS allowlist.
+// - Result is a boolean we attach to the task options. It is NEVER taken
+//   from the request body.
+async function resolveCodeExecGrant(req) {
+  try { return (await isAdminUser(req)) === true; }
+  catch (_) { return false; }
+}
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
 router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner((req.userId && req.userId !== 'local') ? req.userId : (req.headers['x-user-id'] || '')); } catch (_) {} next(); });
@@ -6864,10 +6881,19 @@ router.post('/agent/run', require('./demo-limit').middleware, async (req, res) =
   const { goal, agent, workflow, options } = req.body;
   if (!goal && !workflow) return res.status(400).json({ error: 'goal or workflow required' });
 
+  // SECURITY (C1): `options` comes straight from the client body. A caller
+  // could set options.allowCodeExec:true and self-grant code execution, so
+  // the flag is STRIPPED from the client options and re-derived here from
+  // the verified identity. Only an admin gets it.
+  const allowCodeExec = await resolveCodeExecGrant(req);
+  const taskOptions = Object.assign({}, options || {});
+  delete taskOptions.allowCodeExec;
+  taskOptions.allowCodeExec = allowCodeExec;
+
   if (workflow && Array.isArray(workflow)) {
     // Multi-step workflow — run synchronously (may be slow), return full result
     try {
-      const result = await agentEngine.runWorkflow(workflow);
+      const result = await agentEngine.runWorkflow(workflow, { allowCodeExec });
       return res.json({ success: true, workflow: true, ...result });
     } catch(e) {
       return fail(res, 500, 'internal_error', e.message);
@@ -6875,7 +6901,7 @@ router.post('/agent/run', require('./demo-limit').middleware, async (req, res) =
   }
 
   // Single task — create and run async (options propagates user → skill pack injection)
-  const task = agentEngine.createTask(goal, agent, options || {});
+  const task = agentEngine.createTask(goal, agent, taskOptions);
   res.json({ success: true, taskId: task.id, agentName: task.agentName, status: 'pending' });
 
   // Run in background
@@ -7285,7 +7311,11 @@ router.post('/agent/skill/:agentName/:skillId', async (req, res) => {
   }
 
   const goal = `Execute skill "${skillDesc}" for agent ${agentName}.${input ? '\n\nUser input: ' + input : ''}${context ? '\n\nContext: ' + context : ''}`;
-  const task = agentEngine.createTask(goal, agentName);
+  // SECURITY (C1): this route was the unauthenticated path into the agent
+  // loop. Code execution is granted only to a verified admin; everyone else
+  // gets the agent without run_js/run_python.
+  const allowCodeExec = await resolveCodeExecGrant(req);
+  const task = agentEngine.createTask(goal, agentName, { allowCodeExec });
   res.json({ success: true, taskId: task.id, agentName, skillId, goal });
   agentEngine.runAgentLoop(task.id).catch(e => console.error('[skill route]', e.message));
 });
@@ -7525,7 +7555,9 @@ router.post('/agent/skill/run', async (req, res) => {
   }
 
   const goal = `Execute skill: ${skillDesc}${input ? '\n\nUser input: ' + input : ''}\n\nUse your real tools to deliver concrete results. Save the output to a file.`;
-  const task = agentEngine.createTask(goal, agentUp);
+  // SECURITY (C1): code execution is admin-granted only — never client-supplied.
+  const allowCodeExec = await resolveCodeExecGrant(req);
+  const task = agentEngine.createTask(goal, agentUp, { allowCodeExec });
   try {
     await agentEngine.runAgentLoop(task.id);
     const done = agentEngine.getTask(task.id);

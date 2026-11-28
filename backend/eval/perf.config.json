@@ -1,0 +1,80 @@
+{
+  "description": "SHADDAI RAG brain performance harness (rag-perf port). Profiling pass (per-stage + per-layer) plus an in-process load phase and a candidates x topK sweep over two live corpora: the small per-agent KB (backend/rag-index.js) and the 401,767-chunk brain corpus (backend/brain-index.js compact vec index).",
+  "notes": "Methodology ported from the NVIDIA rag-perf skill (config-driven run, per-stage profiling, sweep axes, percentile load metrics, explicit bottleneck inference). The skill's own tooling needs a deployed Blueprint server + aiperf + uv + Python 3.11 + an OpenAI-compatible endpoint; none exist here, so the load phase is implemented in pure Node with no new dependencies. The synthetic-query phase derives queries from the existing labeled set (backend/eval/labeled-set.js) and from the corpus itself instead of calling an LLM. Every field below can be overridden by a CLI flag; see `node backend/eval/perf-eval.js --help`.",
+
+  "target": {
+    "backend": "shaddai-api",
+    "url": "http://localhost:3000",
+    "timeout_s": 30,
+    "probe_health": true
+  },
+
+  "aiperf": {
+    "enabled": false
+  },
+
+  "load": {
+    "enabled": true,
+    "mode": "sequential",
+    "concurrency": 1,
+    "warmup_requests": 5,
+    "total_requests": 120,
+    "duration_s": null,
+    "profile_requests": 20,
+    "iterations": 1,
+    "sleep_between_points_s": 0,
+    "corpora": ["small-kb", "brain-vec"]
+  },
+
+  "rag": {
+    "candidates": [10, 20, 50, 100],
+    "top_k": [1, 3, 5, 10],
+    "expansion_weight": [0, 0.3, 0.6],
+    "digest_boost": 1.35,
+    "namespaces": ["kb_shaddai", "kb_oracle", "kb_zerox", "kb_nexus", "kb_turtle", "kb_quill", "kb_pikadon"],
+    "agents": ["SHADDAI", "NEXUS", "ZEROX", "ORACLE", "TURTLE", "QUILL", "PIKADON"],
+    "enable_reranker": true,
+    "confidence_threshold": 0.0
+  },
+
+  "synthetic": {
+    "mode": "both",
+    "num_queries": 60,
+    "seed": 42,
+    "variants": ["title", "template", "keywords"],
+    "corpus_sample_per_agent": 12,
+    "corpus_query_terms": 5
+  },
+
+  "input": {
+    "file": null,
+    "sampling": "sequential",
+    "seed": 42
+  },
+
+  "profiling": {
+    "stages": ["load_docs", "load_idf", "heal", "tokenize", "query_vectorize", "score", "rank_sort", "post_process"],
+    "layers": ["route", "digest", "static", "tools", "learned"],
+    "vec_cold_load": {
+      "enabled": true,
+      "agents": ["SHADDAI", "NEXUS", "ZEROX", "ORACLE", "TURTLE", "QUILL", "PIKADON"],
+      "validate_agents": ["NEXUS"],
+      "measure_streaming_alternative": true,
+      "probe_queries": 5,
+      "warm_queries": 15,
+      "child_timeout_ms": 900000
+    },
+    "sweep": {
+      "enabled": true,
+      "queries_per_point": 5,
+      "max_points": 64
+    }
+  },
+
+  "output": {
+    "dir": "backend/eval/results",
+    "formats": ["json", "md"],
+    "markdown_report": true,
+    "experiment_name": "perf-baseline"
+  }
+}

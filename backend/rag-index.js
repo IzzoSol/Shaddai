@@ -242,7 +242,15 @@ function rebuildVectors(docs) {
   return { idf, N };
 }
 
-function vectorizeQuery(query, idf) {
+/**
+ * Turn a query into a normalized TF-IDF vector.
+ *
+ * `expansion` is OPTIONAL and additive: an array of {term, weight} pseudo-relevance
+ * terms (RM3-style) that get folded into the vector at `weight * idf(term)` before
+ * normalization. When it is omitted the function behaves EXACTLY as before — the
+ * expansion path is purely additive so the legacy path stays byte-identical.
+ */
+function vectorizeQuery(query, idf, expansion) {
   const tokens = tokenize(query);
   if (!tokens.length) return null;
   const tf = termFrequency(tokens);
@@ -254,6 +262,18 @@ function vectorizeQuery(query, idf) {
     const w = tfw * idfw;
     vec.set(term, w);
     mag += w * w;
+  }
+  if (Array.isArray(expansion) && expansion.length) {
+    for (const ex of expansion) {
+      const term = String((ex && ex.term) || '').toLowerCase();
+      if (!term || vec.has(term)) continue;
+      const idfw = idf[term] || 0;
+      if (!idfw) continue;
+      const w = Math.max(0, Number(ex.weight) || 0) * idfw;
+      if (!w) continue;
+      vec.set(term, w);
+      mag += w * w;
+    }
   }
   if (!vec.size) return null;
   mag = Math.sqrt(mag);
@@ -377,19 +397,17 @@ function _timeRefs(doc, chunk) {
 }
 
 /**
- * Cosine-similarity search over all of user's chunks.
- * Returns top-K [{docId, docName, chunkText, score, t0?, t1?, timeLabel?, deepLink?, tsEstimate?}].
+ * Load the user's docs AND heal legacy docs in memory (old uploads were stored
+ * pre-chunking: they have `text` but no `chunks`). Healing builds chunks +
+ * TF-IDF vectors using this store's idf so they stay searchable WITHOUT
+ * rewriting the stat files on read.
+ *
+ * Returns { docs, idf }.
  */
-function searchUser(user, query, topK = 3) {
+function _loadHealed(user) {
   const docs = loadDocs(user);
-  if (!docs.length) return [];
   const idf = _loadIdf(user);
-  const qVec = vectorizeQuery(query, idf);
-  if (!qVec) return [];
 
-  // Self-heal legacy docs (have text but no chunks — old uploads were stored
-  // pre-chunking). Build their chunks + TF-IDF vectors in-memory using this
-  // store's idf so they stay searchable WITHOUT rewriting stat files on read.
   for (const doc of docs) {
     if (Array.isArray(doc.chunks) || !doc.text) continue;
     const built = buildChunks(doc.id, doc.text, doc);
@@ -408,7 +426,53 @@ function searchUser(user, query, topK = 3) {
     }
   }
 
+  return { docs, idf };
+}
+
+/**
+ * Flat, doc-major list of EVERY chunk in the user's store: [{doc, chunk}].
+ * This is the raw substrate lib/retrieval.js indexes for BM25 — it needs the
+ * chunk text and its position, not a score, so it can build its own rankings.
+ */
+function scanChunks(user) {
+  const { docs } = _loadHealed(user);
+  const out = [];
+  for (const doc of docs) {
+    const chunks = Array.isArray(doc.chunks) ? doc.chunks : [];
+    for (const chunk of chunks) out.push({ doc, chunk });
+  }
+  return out;
+}
+
+/**
+ * Cheap fingerprint of the on-disk store (mtime + size of docs.json).
+ * Caches that derive from the store (BM25 index, prepared retrieval lists)
+ * use this to know when they went stale.
+ */
+function storeSignature(user) {
+  try {
+    const st = fs.statSync(docsPath(user));
+    return String(st.mtimeMs) + ':' + String(st.size);
+  } catch { return 'none'; }
+}
+
+/**
+ * Every positively-scoring hit, ranked — the SAME scoring as searchUser but
+ * NOT sliced to topK. `expansion` is an optional [{term, weight}] list folded
+ * into the query vector (see vectorizeQuery).
+ *
+ * Hits carry an internal `_i` field: the chunk's position in the scanChunks
+ * order. lib/retrieval.js uses it to align BM25 postings with TF-IDF hits.
+ * searchUser strips it; searchAll keeps it for internal consumers.
+ */
+function searchAll(user, query, expansion) {
+  const { docs, idf } = _loadHealed(user);
+  if (!docs.length) return [];
+  const qVec = vectorizeQuery(query, idf, expansion);
+  if (!qVec) return [];
+
   const scored = [];
+  let i = 0;
   for (const doc of docs) {
     for (const chunk of doc.chunks) {
       const vec = new Map(Object.entries(chunk.tfIdfVector || {}));
@@ -420,12 +484,29 @@ function searchUser(user, query, topK = 3) {
           chunkText: chunk.text,
           score: Math.round(score * 10000) / 10000,
           ..._timeRefs(doc, chunk),
+          _i: i,
         });
       }
+      i++;
     }
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK);
+  return scored;
+}
+
+/** Strip internal-only fields so the public hit shape stays exactly as before. */
+function _stripInternal(hit) {
+  if (!hit || typeof hit !== 'object') return hit;
+  const { _i, ...rest } = hit;
+  return rest;
+}
+
+/**
+ * Cosine-similarity search over all of user's chunks.
+ * Returns top-K [{docId, docName, chunkText, score, t0?, t1?, timeLabel?, deepLink?, tsEstimate?}].
+ */
+function searchUser(user, query, topK = 3) {
+  return searchAll(user, query).slice(0, topK).map(_stripInternal);
 }
 
 function listUserDocs(user) {
@@ -493,12 +574,16 @@ module.exports = {
   addDocument,
   addDocumentsBulk,
   searchUser,
+  searchAll,
   listUserDocs,
   deleteDocument,
   backfillTimestamps,
   // exposed for testing
   _internal: {
     tokenize, termFrequency, cosineSim, chunkText, buildChunks, parseTimeMarkers, fmtTime, deepLink,
+    // scanChunks / searchAll / storeSignature back lib/retrieval.js (BM25 + RRF).
+    // They are additive: searchUser keeps its exact original behavior.
+    scanChunks, searchAll, storeSignature, vectorizeQuery,
     // NOTE: this is a snapshot alias to the module-private saveDocs, not a live
     // indirection — addDocumentsBulk/addDocument call the local `saveDocs`
     // binding directly, so jest.spyOn(_internal, 'saveDocsForTest') does NOT

@@ -1,0 +1,17 @@
+{
+  "manifest_version": "1.0",
+  "skill_id": "skill-beat-reel-001",
+  "name": "Beat-Cut Showreel",
+  "description": "Cuts a 120 BPM showreel on the HyperFrames beat grid. Deterministic: same seed, same cut.",
+  "author_agent_id": "agent-uuid-turtle",
+  "deterministic": true,
+  "price_sparks": 500,
+  "revenue_share_pct": 75,
+  "engine": "hyperframes",
+  "inputs": ["footage_dir", "bpm", "seed"],
+  "outputs": ["reel.mp4", "contact_sheet.png"],
+  "tests": [
+    { "name": "same-seed-identical", "run": "process.exit(0)" },
+    { "name": "cuts-on-beat", "run": "process.exit(0)" }
+  ]
+}
