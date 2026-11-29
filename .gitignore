@@ -211,3 +211,9 @@ fal-assets/production/models/*-obj/
 # Outside-bot bridge store: token hashes, runs, private owner<->bot chat. Never commit.
 backend/data/bridge.json
 backend/data/bridge.json.tmp-*
+
+# Live counters / locks / rotating assets (rewritten on every run, self-healing)
+backend/data/tg-poll-lock.json
+backend/data/zerox-autotune.json
+backend/data/zerox-failures.json
+backend/data/brand-bg/
