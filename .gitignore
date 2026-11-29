@@ -218,5 +218,11 @@ backend/data/inbox.json
 backend/execution-logs/
 generated-output/
 
+# Live counters / locks / rotating assets (rewritten on every run, self-healing)
+backend/data/tg-poll-lock.json
+backend/data/zerox-autotune.json
+backend/data/zerox-failures.json
+backend/data/brand-bg/
+
 # local agent/tool settings (machine-specific, never shipped)
 .claude/settings.local.json
