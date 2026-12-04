@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
 const JOURNAL = path.join(__dirname, '..', 'data', 'tg-code-journal.json');
 const STATE = path.join(__dirname, '..', 'data', 'tg-code-state.json');
@@ -58,58 +57,25 @@ function toStr(x, depth) {
   return String(x);
 }
 
-function runCode(code, chatId) {
-  const out = [];
-  const state = loadState();
-  const terminal = {
-    read: (name) => readDataFile(name),
-    calls: (limit) => {
-      const d = readDataFile('tg-calls.json');
-      const arr = d && Array.isArray(d.calls) ? d.calls : (Array.isArray(d) ? d : null);
-      if (!arr) return d;
-      return arr.slice(0, Math.min(parseInt(limit, 10) || 5, 50));
-    },
-    state: () => Object.assign({}, state),
-    save: (k, v) => {
-      if (k === undefined || k === null) return { err: 'key required' };
-      const key = String(k).slice(0, 60);
-      const str = typeof v === 'string' ? v : JSON.stringify(v);
-      if (!str || str.length > 5000) return { err: 'value > 5000 chars' };
-      state[key] = str.slice(0, 5000);
-      if (Object.keys(state).length > 200) delete state[Object.keys(state)[0]];
-      saveState(state);
-      return { saved: key, keys: Object.keys(state).length };
-    },
-    load: (k) => (k === undefined ? undefined : state[String(k)]),
-    env: (k) => safeEnv(k),
-    now: () => new Date().toISOString()
-  };
-  const sb = {
-    console: {
-      log: (...a) => out.push(a.map((x) => (typeof x === 'object' ? toStr(x) : String(x))).join(' ')),
-      error: (...a) => out.push('ERR ' + a.map((x) => (typeof x === 'object' ? toStr(x) : String(x))).join(' ')),
-      warn: (...a) => out.push('WARN ' + a.map((x) => (typeof x === 'object' ? toStr(x) : String(x))).join(' ')),
-    },
-    terminal, state,
-    Math, Date, JSON, String, Number, Boolean, Array, Object, RegExp, Error,
-    parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
-    setTimeout, clearTimeout
-  };
-  sb.globalThis = sb;
-  let err = null, result;
-  try {
-    const script = new vm.Script('(function(){' + code + '\n})()', { timeout: 4000 });
-    result = script.runInContext(vm.createContext(sb));
-  } catch (e) { err = e && e.message || String(e); }
-  if (result && typeof result.then === 'function') { result = '(promise)'; }
-  const text = out.join('\n');
-  const value = result === undefined ? '' : toStr(result);
+/**
+ * runCode — SECURITY (2026-12 sweep C1/M3): no more node:vm with host objects
+ * (that escaped to `process`). Code runs only through lib/sandbox.js, which is
+ * disabled unless CODE_EXECUTION_ENABLED=true and then uses isolated-vm with no
+ * host objects. The old terminal.read/env helpers are gone on purpose: nothing
+ * from the host process is reachable from submitted code.
+ */
+async function runCode(code, chatId) {
+  const { runSandboxedJs } = require('./sandbox');
+  const r = await runSandboxedJs(String(code || ''), { timeoutMs: 4000 });
+  const text = (r.output || []).join('\n');
+  const value = r.result || '';
   const entry = {
     t: Date.now(),
     chat: String(chatId || 'terminal'),
     code: String(code).slice(0, 500),
     result: (text + (text && value ? '\n' : '') + value).slice(0, 2000),
-    err, len: String(code).length
+    err: r.success ? null : r.error,
+    len: String(code).length
   };
   logEntry(entry);
   return entry;

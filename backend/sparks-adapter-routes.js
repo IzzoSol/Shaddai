@@ -42,11 +42,20 @@ const {
 
 const SIGNUP_SPARKS = 100; // starting Sparks, once per user (unchanged from the MMO routes)
 
-/* same rule as cloudUid() (server/sparksRoutes.js, game.html:2258): real ids only */
+/* SECURITY (sweep C7): identity is the VERIFIED session from softAuth
+   (req.userId) — never the raw x-user-id header, which let anyone spend or
+   read any wallet and mint 100 signup Sparks per invented id. softAuth only
+   honours x-user-id off-production (local tooling/tests). Guests (guest:* JWTs
+   and legacy guest-* ids) get no server wallet. */
 function cloudUid(req) {
-  const u = String(req.headers['x-user-id'] || '').trim();
-  if (!u || u.length > 128 || u === 'local' || u.indexOf('guest') === 0) return null;
+  const u = String((req && req.userId) || '').trim();
+  if (!u || !req.isAuthenticated || u.length > 128 || u === 'local' || u.indexOf('guest') === 0) return null;
   return u;
+}
+/* Client-supplied idempotency key (retry-safe), else a fresh one. */
+function clientKey(req) {
+  const k = String((req.headers && req.headers['idempotency-key']) || '').trim();
+  return /^[A-Za-z0-9_\-:.]{8,100}$/.test(k) ? k : null;
 }
 function auth(req, res, next) {
   const uid = cloudUid(req);
@@ -77,6 +86,11 @@ function createRouter(serviceOverride) {
   const router = express.Router();
   const svc = serviceOverride || getDefault();
   const json = express.json({ limit: '4kb' });
+  try {
+    const g = require('./auth-guard');
+    router.use(g.rateLimit({ windowMs: 60000, max: 120 }));
+    router.use(g.softAuth);
+  } catch (_) { /* auth-guard unavailable → every caller is anonymous (401) */ }
 
   // Idempotent once-per-user signup grant (replay-safe: a second call for
   // the same user returns replayed=true and grants nothing).
@@ -118,7 +132,7 @@ function createRouter(serviceOverride) {
       await ensureSignup(req.uid);
       const b0 = await balanceOf(req.uid);
       if (b0.sparks < n) return res.status(400).json({ success: false, error: 'Insufficient Sparks', balance: b0.sparks, balance_units: b0.units });
-      const r = await svc.spendSparks(req.uid, n, 'spend:' + String((req.body && req.body.kind) || 'misc').slice(0, 24), 'sparks-spend:' + req.uid + ':' + newKey());
+      const r = await svc.spendSparks(req.uid, n, 'spend:' + String((req.body && req.body.kind) || 'misc').slice(0, 24), 'sparks-spend:' + req.uid + ':' + (clientKey(req) || newKey()));
       const b = unitsToSparks(r.balance);
       res.json({ success: true, balance: b, balance_units: r.balance });
     } catch (e) { sendError(res, e); }
@@ -148,8 +162,9 @@ function createRouter(serviceOverride) {
       await ensureSignup(req.uid);
       const b0 = await balanceOf(req.uid);
       if (b0.sparks < it.price) return res.status(400).json({ success: false, error: 'Insufficient Sparks', price: it.price, balance: b0.sparks, balance_units: b0.units });
-      const r = await svc.spendSparks(req.uid, it.price, 'vendor:' + it.kind, 'sparks-vendor:' + req.uid + ':' + newKey());
-      await svc.grantItem(req.uid, it.item, 1, 'sparks-vendor-item:' + req.uid + ':' + newKey());
+      const k = clientKey(req) || newKey();
+      const r = await svc.spendSparks(req.uid, it.price, 'vendor:' + it.kind, 'sparks-vendor:' + req.uid + ':' + k);
+      await svc.grantItem(req.uid, it.item, 1, 'sparks-vendor-item:' + req.uid + ':' + k);
       res.json({ success: true, balance: unitsToSparks(r.balance), balance_units: r.balance, item: it.item, name: it.name, price: it.price });
     } catch (e) { sendError(res, e); }
   });
@@ -162,7 +177,8 @@ function createRouter(serviceOverride) {
     } catch (e) { sendError(res, e); }
   });
 
-  router.get('/summary', async (req, res) => {
+  // L4: economy-wide totals are an admin view, not public.
+  router.get('/summary', (req, res, next) => { try { return require('./auth-guard').requireAdminUser(req, res, next); } catch (_) { return res.status(403).json({ success: false }); } }, async (req, res) => {
     try {
       const s = await svc.getSummary();
       const byKind = {};

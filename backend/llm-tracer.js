@@ -79,4 +79,4 @@ function getStats() {
   };
 }
 
-module.exports = { trace, getStats };
+module.exports = { trace, getStats, estimateCost, COST_TABLE };

@@ -1055,13 +1055,14 @@ async function _handle(cfg, update) {
       const tcx = require('./lib/tg-code');
       const adminId = String(process.env.SHADDAI_ADMIN_ID || '').trim();
       const caller = String(update.message && update.message.from ? update.message.from.id : chatId);
-      if (adminId && caller !== adminId) {
+      // SECURITY (sweep M3): fail CLOSED — with no admin pin, nobody may run code.
+      if (!adminId || caller !== adminId) {
         return _send(t, chatId, '⛔ <b>Admin only.</b> Set <code>SHADDAI_ADMIN_ID</code> to your Telegram id to unlock <code>/code</code>.');
       }
       if (!arg) {
         return _send(t, chatId, '🧪 <b>Terminal Code Runner</b>\n\nRun sandboxed JS on the backend — no fs/network, 4s cap.\n\n<code>/code Math.max(2,7) + 1 &#8226; 8</code>\n<code>/code const a=[3,1,2]; a.sort()</code>\n<code>/code Date.now()</code>\n\nResults land in the terminal\u2019s <b>TG</b> tab.');
       }
-      const e = tcx.runCode(arg, caller);
+      const e = await tcx.runCode(arg, caller);
       const body = '🧪 <b>exec</b>\n<code>' + _esc(e.code) + '</code>\n━━━━━━━━━━━━━━━\n' +
         ((e.err ? '❌ <i>' + _esc(e.err) + '</i>' : '<b>▶ ok</b>') + (e.result ? '\n<code>' + _esc(e.result) + '</code>' : '') +
         '\n<i>TS ' + new Date(e.t).toLocaleTimeString() + ' · logged to terminal TG tab</i>');

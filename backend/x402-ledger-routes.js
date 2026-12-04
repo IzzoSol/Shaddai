@@ -6,8 +6,16 @@ const router = require('express').Router();
 const ledger = require('./lib/x402-ledger');
 const { requireAdmin } = require('./auth-guard');
 
+// SECURITY (sweep M10): an account's balance/history is visible only to that
+// account's verified owner, or an admin.
+async function ownerOrAdmin(req, res, next) {
+  const g = require('./auth-guard');
+  if (req.userId && req.isAuthenticated && String(req.params.account) === String(req.userId)) return next();
+  if (await g.isAdminUser(req)) return next();
+  return res.status(403).json({ error: 'not your account' });
+}
 // GET /balance/:account → { account, balance }
-router.get('/balance/:account', (req, res) => {
+router.get('/balance/:account', require('./auth-guard').softAuth, ownerOrAdmin, (req, res) => {
   const account = req.params.account;
   res.json({ account, balance: ledger.getBalance(account) });
 });
@@ -60,14 +68,14 @@ router.post('/debit', requireAdmin, (req, res) => {
 });
 
 // GET /history/:account → recent entries
-router.get('/history/:account', (req, res) => {
+router.get('/history/:account', require('./auth-guard').softAuth, ownerOrAdmin, (req, res) => {
   const account = req.params.account;
   const limit = req.query.limit;
   res.json({ account, history: ledger.history(account, limit) });
 });
 
 // GET /stats → ledger stats
-router.get('/stats', (req, res) => {
+router.get('/stats', requireAdmin, (req, res) => {
   res.json(ledger.stats());
 });
 

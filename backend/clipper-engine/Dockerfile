@@ -25,7 +25,11 @@ RUN npm ci --only=production
 COPY server.js ./
 
 # Create uploads directory
-RUN mkdir -p /app/uploads /app/output /app/temp
+RUN mkdir -p /app/uploads /app/output /app/temp /app/data && chown -R node:node /app
+
+# run unprivileged (sweep L6); in a container the engine must listen on all interfaces of its own netns
+USER node
+ENV CLIPPER_HOST=0.0.0.0
 
 EXPOSE 8787
 

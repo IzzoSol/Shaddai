@@ -324,15 +324,7 @@ const RECIPES = {
     ]
   },
 
-  'js-eval': {
-    agent: 'NEXUS',
-    description: 'Run JavaScript code in a sandbox.',
-    params: ['code'],
-    steps: [
-      { tool: 'run_js', params: { code: '{{input.code}}' } }
-    ],
-    synthesize: 'Explain what the code did and its result.'
-  },
+  // 'js-eval' recipe removed (sweep C2): it exposed run_js to anonymous callers of /api/skills/run.
 
   'python-eval': {
     agent: 'NEXUS',

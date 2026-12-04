@@ -29,15 +29,17 @@ router.get('/status', async (req, res) => {
     const r = await self('/api/media/status');
     const d = r.ok ? await r.json() : {};
     out.media = { up: !!d.engineUp, engine: d.engine, services: (d.services || []).length, audit: d.audit };
-  } catch (e) { out.media.error = e.message; }
+  } catch (_) { out.media.error = 'unavailable'; }
   try {
     const r = await fetch(CLIPPER_ORIGIN + '/clipper/health', { signal: AbortSignal.timeout(6000) });
-    out.clipper = { up: true, upstream: CLIPPER_ORIGIN, engine: r.ok ? await r.text().catch(() => '') : null };
-  } catch (e) { out.clipper = { up: false, upstream: CLIPPER_ORIGIN, error: e.message }; }
+    out.clipper = { up: r.ok };
+  } catch (_) { out.clipper = { up: false }; }
   res.json(out);
 });
 
-router.post('/run', async (req, res) => {
+// SECURITY: /run fetches URLs and drives the clip engine, so signed-in users only, 20/min.
+const _guard = (() => { try { const g = require('./auth-guard'); return [g.softAuth, g.requireRealUser, g.rateLimit({ windowMs: 60000, max: 20 })]; } catch (_) { return [(req, res) => res.status(503).json({ ok: false, error: 'auth unavailable' })]; } })();
+router.post('/run', ..._guard, async (req, res) => {
   const mode = String((req.body && req.body.mode) || '').trim().toLowerCase();
   const url = String((req.body && req.body.url) || '').trim();
   if (!['media', 'scrape', 'clip'].includes(mode)) {
@@ -48,7 +50,7 @@ router.post('/run', async (req, res) => {
   if (mode === 'scrape') {
     let scraper;
     try { scraper = require('./lib/web-scrape'); }
-    catch (e) { return res.json({ ok: false, error: 'scraper unavailable: ' + e.message }); }
+    catch (_) { return res.json({ ok: false, error: 'scraper unavailable' }); }
     try {
       const maxChars = Math.min(MAX_SCRAPE, Math.max(300, Number(req.body.max_chars) || MAX_SCRAPE));
       const r = await scraper.scrape({ url, maxChars });
@@ -76,7 +78,7 @@ router.post('/run', async (req, res) => {
       const d = r.ok ? await r.json() : { ok: false, error: 'gateway HTTP ' + r.status };
       return res.json({ mode: 'media', ...d });
     } catch (e) {
-      return res.json({ ok: false, mode: 'media', error: 'media engine unreachable: ' + e.message });
+      return res.json({ ok: false, mode: 'media', error: 'media engine unreachable' });
     }
   }
 
@@ -94,14 +96,15 @@ router.post('/run', async (req, res) => {
     const target = CLIPPER_ORIGIN + '/clipper' + safePath;
     const up = await fetch(target, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': 'ShaddaiCapture/2.0', host: new URL(CLIPPER_ORIGIN).host },
+      headers: { 'content-type': 'application/json', 'user-agent': 'ShaddaiCapture/2.0', host: new URL(CLIPPER_ORIGIN).host, ...(process.env.CLIPPER_TOKEN ? { 'x-clipper-token': process.env.CLIPPER_TOKEN } : {}) },
       body: JSON.stringify(req.body && req.body.payload ? req.body.payload : {}),
       signal: AbortSignal.timeout(25000)
     });
     const text = await up.text();
-    return res.status(up.status).json({ ok: up.ok, mode: 'clip', upstream: CLIPPER_ORIGIN, status: up.status, engine: text });
+    return res.status(up.status).json({ ok: up.ok, mode: 'clip', status: up.status, engine: text });
   } catch (e) {
-    return res.status(502).json({ ok: false, mode: 'clip', upstream: CLIPPER_ORIGIN, error: 'clipper unreachable: ' + e.message });
+    console.warn('[capture] clipper unreachable:', e && e.message);
+    return res.status(502).json({ ok: false, mode: 'clip', error: 'clipper unreachable' });
   }
 });
 

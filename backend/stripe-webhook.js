@@ -83,13 +83,13 @@ module.exports = async function stripeWebhook(req, res) {
   if (!secret || !Stripe) {
     return res.status(503).json({ ok: false, error: 'webhook not configured — set STRIPE_WEBHOOK_SECRET' });
   }
-  const stripe = Stripe(process.env.STRIPE_SECRET_KEY || 'sk_live_placeholder');
+  const stripe = Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_signature_check_only'); // constructEvent needs no real key
 
   let event;
   try {
     event = stripe.webhooks.constructEvent(req.body, sig, secret);   // req.body MUST be the raw Buffer
   } catch (e) {
-    return res.status(400).json({ ok: false, error: 'bad signature: ' + e.message });
+    return res.status(400).json({ ok: false, error: 'bad signature' });
   }
 
   try {
@@ -105,6 +105,18 @@ module.exports = async function stripeWebhook(req, res) {
         // Capture the Stripe customer id so later subscription/invoice events resolve to this uid.
         if (s.customer) { mapCustomer(s.customer, uid); linkBillingRecord(uid, s.customer); }
         const g = GRANTS[item];
+        // PAID SPARKS (durable ledger): packs land in the append-only,
+        // idempotent ledger as integer micro-Sparks (billing credits × 10,000,
+        // since 100 billing credits = 1 Spark). ensureAccount runs FIRST so the one-time legacy
+        // migration snapshot can never also count this purchase. If the ledger
+        // write fails we return 500 WITHOUT marking the session processed, so
+        // Stripe retries; the idempotency key makes the retry safe.
+        if (g && g.credits) {
+          const cm = require('./credit-meter');
+          try { await cm.ensureAccount(uid); } catch (_) { /* migration is best-effort */ }
+          await require('./lib/credits/credit-ledger').getDefault()
+            .grant(uid, Math.round(g.credits * cm.MICROS_PER_BILLING_CREDIT), 'stripe_purchase', 'stripe:' + s.id + ':credits', { ref: item });
+        }
         if (g) {
           if (g.tier)    { try { await billing.updateSubscription(uid, g.tier); } catch (e) { console.warn('[stripe-webhook] tier grant failed:', e.message); } }
           if (g.credits) { try { billing.credit(uid, g.credits, 'stripe:' + item); } catch (e) { console.warn('[stripe-webhook] credit grant failed:', e.message); } }

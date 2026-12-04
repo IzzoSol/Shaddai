@@ -60,7 +60,8 @@ function appendLedger(entry) {
   return l;
 }
 
-function ownerOf(req) { return String((req.userId) || (req.user && req.user.id) || (req.body && req.body.userId) || (req.query && req.query.userId) || 'anon'); }
+// SECURITY: owner comes from the verified session only (body/query userId was client-trusted).
+function ownerOf(req) { return String((req.userId) || (req.user && req.user.id) || 'anon'); }
 
 function findPolicy(list, id) { return list.find(p => p.id === id); }
 
@@ -105,8 +106,6 @@ async function runOwnKey(prompt, { provider, model, key }) {
     temperature: 0.4
   };
 
-  if (provider === 'anthropic' && false) { /* placeholder for claude-specific shape if needed */ }
-
   if (provider === 'gemini' && url.includes('generativelanguage')) {
     const resp = await fetch(url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: body.messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) }) });
     const data = await resp.json().catch(() => ({}));
@@ -121,9 +120,9 @@ async function runOwnKey(prompt, { provider, model, key }) {
 }
 
 // ── AUTH-adjacent helpers (reused from auth-guard; never hard-require) ─────────
-let requireAdmin = (req, res, next) => next();
-let softAuth = (req, res, next) => next();
-try { const ag = require('../auth-guard'); if (ag.requireAdmin) requireAdmin = ag.requireAdmin; if (ag.softAuth) softAuth = ag.softAuth; } catch (_) {}
+// Fail closed: without auth-guard every request is refused (was: pass-through).
+let softAuth = (req, res) => res.status(503).json({ ok: false, error: 'auth unavailable' });
+try { const ag = require('../auth-guard'); if (ag.softAuth) softAuth = ag.softAuth; } catch (_) {}
 
 // PIKADON: identify the caller BEFORE any route runs so ownerOf() below reflects
 // a verified req.userId (from softAuth) instead of falling through to the
@@ -131,6 +130,12 @@ try { const ag = require('../auth-guard'); if (ag.requireAdmin) requireAdmin = a
 // any owner to list/edit/revoke/read another user's agent. Same pattern as
 // brains.js (`router.use(rateLimit(...), softAuth)`).
 router.use(softAuth);
+// No shared 'anon' owner: reads return nothing and writes need a signed-in user.
+router.use((req, res, next) => {
+  if (ownerOf(req) !== 'anon') return next();
+  if (req.method === 'GET') return res.json({ ok: true, agents: [], signedIn: false });
+  return res.status(401).json({ ok: false, error: 'sign in first' });
+});
 
 // ── ENDPOINTS ──────────────────────────────────────────────────────────────────
 // POST /api/policy/agent  { name, userId?, wallet_label?, daily_cap_usd?, per_call_cap_usd?, allowed_tools?[] }
@@ -228,6 +233,7 @@ router.post('/agent/:id/execute', json, async (req, res) => {
   if (!p) return res.status(404).json({ ok: false, error: 'agent not found' });
   if (p.owner !== ownerOf(req)) return res.status(403).json({ ok: false, error: 'not your agent' });
   if (p.revoked) return res.status(403).json({ ok: false, error: 'agent revoked — spending disabled' });
+  if (ownerOf(req) === 'anon' || /^guest[:_-]/.test(ownerOf(req))) return res.status(401).json({ ok: false, error: 'sign in to run a spending agent' });
 
   const b = req.body || {};
   const task = String(b.task || '').trim();
@@ -247,7 +253,8 @@ router.post('/agent/:id/execute', json, async (req, res) => {
       appendLedger({ kind: 'agent_refused', agent: p.id, tool, status: 'refused', reason: 'tool not allowed' });
       return res.status(403).json({ ok: false, status: 'refused', reason: `tool "${tool}" not allowed for this agent` });
     }
-    const est = Math.max(0, Number(b.est_cost_usd || 0));
+    const est = Number(b.est_cost_usd || 0);
+    if (!Number.isFinite(est) || est < 0) return res.status(400).json({ ok: false, status: 'refused', reason: 'est_cost_usd must be a number >= 0' });
     if (est > p.per_call_cap_usd) {
       appendLedger({ kind: 'agent_refused', agent: p.id, tool, status: 'refused', reason: 'per-call cap', amount_usd: est });
       return res.status(403).json({ ok: false, status: 'refused', reason: `est $${est} exceeds per-call cap $${p.per_call_cap_usd}` });
@@ -260,7 +267,7 @@ router.post('/agent/:id/execute', json, async (req, res) => {
     // Load the chronological daily spend from the ledger for this agent today.
     try {
       const guard = require('../paybox-guard');
-      const g = await guard.guardedPayboxCall({ tool, args: b.args || {}, est_cost_usd: est, agentKey: p.name, userId: p.owner });
+      const g = await guard.guardedPayboxCall({ tool, args: b.args || {}, est_cost_usd: est, agentKey: p.name, userId: p.owner, dry_run: b.dry_run === true, approval_id: b.approval_id, idempotency_key: req.headers['idempotency-key'] || b.idempotency_key });
       if (!g.ok) {
         appendLedger({ kind: 'agent_spend', agent: p.id, tool, status: 'refused', reason: (g.reason || g.output || 'guard refused').slice(0, 300), amount_usd: est });
         return res.status(200).json({ ok: false, status: 'refused', reason: g.reason || g.output || 'guard refused', detail: g });

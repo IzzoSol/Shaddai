@@ -22,8 +22,21 @@ module.exports = {
     '/forge/',
     '<rootDir>/lib/',
     '<rootDir>/economy-service.test.js',
-    '<rootDir>/portal-admin-routes.test.js'
+    '<rootDir>/portal-admin-routes.test.js',
+    '<rootDir>/tests/security/',
+    // self-running node scripts that live under tests/ (run by gate-node.js)
+    '<rootDir>/tests/platform-bridge.test.js',
+    '<rootDir>/tests/platform-bridge.sparks.test.js',
+    '<rootDir>/tests/navi-signals.test.js',
+    '<rootDir>/tests/economy-identity.test.js',
+    '<rootDir>/tests/paybox-agent-wallets.test.js',
+    '<rootDir>/tests/arena-routes.test.js',
+    '<rootDir>/tests/world-agents-routes.test.js',
+    '<rootDir>/tests/deep-loop.test.js',
+    '<rootDir>/tests/free-stack.test.js',
+    '<rootDir>/tests/pricing-consistency.test.js',
   ],
+  setupFiles: ['<rootDir>/tests/jest.setup.js'],
   // These suites spin up timers/servers; force-exit avoids hanging the gate.
   forceExit: true,
   detectOpenHandles: false,

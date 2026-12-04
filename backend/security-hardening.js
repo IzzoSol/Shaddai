@@ -125,18 +125,20 @@ try {
  * @param {string} apiKey - The plaintext API key
  * @returns {Promise<string>} - The hashed key
  */
+function _apiKeyMac(apiKey) {
+  const pepper = process.env.API_KEY_PEPPER || process.env.API_KEY_SALT || '';
+  if (!pepper && process.env.NODE_ENV === 'production') throw new Error('API_KEY_PEPPER is required in production');
+  return crypto.createHmac('sha384', pepper || 'dev-only-pepper').update(String(apiKey)).digest('hex');
+}
+
 const hashApiKey = async (apiKey) => {
   if (bcrypt) {
     return await bcrypt.hash(apiKey, 12); // 12 salt rounds
   }
 
-  // Fallback to PBKDF2
-  return new Promise((resolve, reject) => {
-    crypto.pbkdf2(apiKey, process.env.API_KEY_SALT || 'default-salt', 100000, 32, 'sha256', (err, derivedKey) => {
-      if (err) reject(err);
-      resolve(derivedKey.toString('hex'));
-    });
-  });
+  // Fallback: API keys are 256-bit random, so a keyed HMAC-SHA-384 is the right
+  // primitive (no fixed default salt). Requires API_KEY_PEPPER in production.
+  return 'h384$' + _apiKeyMac(apiKey);
 };
 
 /**
@@ -150,13 +152,9 @@ const verifyApiKey = async (apiKey, hash) => {
     return await bcrypt.compare(apiKey, hash);
   }
 
-  // Fallback to PBKDF2
-  return new Promise((resolve, reject) => {
-    crypto.pbkdf2(apiKey, process.env.API_KEY_SALT || 'default-salt', 100000, 32, 'sha256', (err, derivedKey) => {
-      if (err) reject(err);
-      resolve(derivedKey.toString('hex') === hash);
-    });
-  });
+  const want = Buffer.from('h384$' + _apiKeyMac(apiKey));
+  const got = Buffer.from(String(hash || ''));
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
 };
 
 /**
@@ -209,7 +207,8 @@ const decryptData = (encrypted) => {
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
 
-    const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, ENCRYPTION_KEY, iv);
+    if (authTag.length !== 16) throw new Error('bad auth tag length');
+    const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, ENCRYPTION_KEY, iv, { authTagLength: 16 });
     decipher.setAuthTag(authTag);
 
     let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');

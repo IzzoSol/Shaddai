@@ -156,23 +156,23 @@ router.post('/fetch', async (req, res) => {
     pub = assertPublicUrl(url);
     if (!(await assertPublicHost(pub.host))) throw new Error('private host blocked');
   } catch (e) {
-    audit({ kind: 'fetch', user: req.headers['x-user-id'] || '', ip, url, result: 'blocked:' + e.message });
+    audit({ kind: 'fetch', user: req.userId || '', ip, url, result: 'blocked:' + e.message });
     return res.status(403).json({ ok: false, error: e.message });
   }
 
   try {
     const r = await callEngine('POST', '/', { url, downloadMode: downloadMode || 'auto' });
     if (r.json && r.json.error) {
-      audit({ kind: 'fetch', user: req.headers['x-user-id'] || '', ip, url, result: 'engine:' + r.json.error.code });
+      audit({ kind: 'fetch', user: req.userId || '', ip, url, result: 'engine:' + r.json.error.code });
       return res.status(r.json.error.code === 'error.api.auth.quota_exceeded' ? 429 : (r.status >= 500 ? 502 : 400))
         .json({ ok: false, error: r.json.error.code, context: r.json.error.context || null });
     }
     const out = r.json && typeof r.json === 'object' ? r.json : { status: 'stream', url: r.text };
     const downloadUrl = out.url ? '/api/media/dl?url=' + encodeURIComponent(out.url) : null;
-    audit({ kind: 'fetch', user: req.headers['x-user-id'] || '', ip, url, result: 'ok:' + (out.status || 'stream'), filename: out.filename || '' });
+    audit({ kind: 'fetch', user: req.userId || '', ip, url, result: 'ok:' + (out.status || 'stream'), filename: out.filename || '' });
     res.json({ ok: true, status: out.status, filename: out.filename || '', url: downloadUrl, size: out.size || out.contentLength || null });
   } catch (e) {
-    audit({ kind: 'fetch', user: req.headers['x-user-id'] || '', ip, url, result: 'fail:' + e.message });
+    audit({ kind: 'fetch', user: req.userId || '', ip, url, result: 'fail:' + e.message });
     res.status(502).json({ ok: false, error: 'engine unreachable' });
   }
 });
@@ -201,7 +201,7 @@ router.get('/dl', async (req, res) => {
     const est = Number((ur.headers['estimated-content-length'] || '').toString()) || 0;
     if (est > DL_MAX_BYTES) {
       ur.destroy();
-      audit({ kind: 'dl', user: req.headers['x-user-id'] || '', ip: req.socket.remoteAddress, url: raw, result: 'size-cap' });
+      audit({ kind: 'dl', user: req.userId || '', ip: req.socket.remoteAddress, url: raw, result: 'size-cap' });
       return res.status(413).json({ ok: false, error: 'media too large' });
     }
     res.statusCode = 200;
@@ -216,7 +216,7 @@ router.get('/dl', async (req, res) => {
     });
     ur.on('end', () => {
       if (!capped) res.end();
-      audit({ kind: 'dl', user: req.headers['x-user-id'] || '', ip: req.socket.remoteAddress, url: raw, result: 'ok:' + sent });
+      audit({ kind: 'dl', user: req.userId || '', ip: req.socket.remoteAddress, url: raw, result: 'ok:' + sent });
     });
     ur.on('error', () => { if (!res.writableEnded) res.destroy(); });
   });

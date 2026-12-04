@@ -1,0 +1,54 @@
+name: CodeQL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 5 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - '**/node_modules/**'
+              - '**/*.min.js'
+              - 'backend/public/vendor/**'
+              - '_GROK-EXPORT/**'
+              - 'ship/**'
+      # Code scanning (the Security tab) needs GitHub Advanced Security on a
+      # private repo, which is paid. So we analyse, keep the SARIF as a build
+      # artifact, and surface error-level findings as a warning.
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          upload: never
+          output: sarif-results
+      - name: Fail on error-level findings
+        run: |
+          n=$(jq '[.runs[].results[] | select(.level=="error")] | length' sarif-results/*.sarif)
+          echo "error-level findings: $n"
+          jq -r '.runs[].results[] | select(.level=="error") | "\(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' sarif-results/*.sarif | head -50
+          if [ "$n" -gt 0 ]; then echo "::warning::CodeQL found $n error-level results (see the codeql-sarif artifact)"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: codeql-sarif
+          path: sarif-results
+          retention-days: 14

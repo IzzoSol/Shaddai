@@ -19,7 +19,18 @@ const app = express();
 const PORT = process.env.PORT || 8787;
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
-app.use(cors());
+// SECURITY (sweep M11): local sidecar. No wildcard CORS (only the main app talks to it, server-to-server),
+// loopback bind by default, and a shared token when CLIPPER_TOKEN is set (the main app forwards it).
+const ALLOWED = String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({ origin: (o, cb) => cb(null, !o || ALLOWED.includes(o)) }));
+app.use((req, res, next) => {
+  const tok = process.env.CLIPPER_TOKEN;
+  if (!tok || req.path === '/clipper/health' || req.path === '/health') return next();
+  const got = String(req.headers['x-clipper-token'] || '');
+  const a = Buffer.from(got), b = Buffer.from(tok);
+  if (a.length === b.length && require('crypto').timingSafeEqual(a, b)) return next();
+  res.status(401).json({ error: 'unauthorized' });
+});
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -32,14 +43,16 @@ const tempDir = path.join(dataRoot, 'temp');
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.mp4';
+    // never trust the client's extension (path tricks / odd types): fixed allowlist, else .mp4
+    const ext0 = String(path.extname(file.originalname || '')).toLowerCase();
+    const ext = ['.mp4', '.mov', '.webm', '.mkv', '.m4v', '.mp3', '.wav', '.m4a', '.aac', '.ogg'].includes(ext0) ? ext0 : '.mp4';
     cb(null, `${uuidv4()}${ext}`);
   }
 });
 
 const upload = multer({ 
   storage,
-  limits: { fileSize: 500 * 1024 * 1024 }, // 500MB
+  limits: { fileSize: (+process.env.CLIPPER_MAX_MB || 300) * 1024 * 1024, files: 1 }, // default 300 MB
   fileFilter: (req, file, cb) => {
     if (file.mimetype.startsWith('video/') || file.mimetype.startsWith('audio/')) {
       cb(null, true);
@@ -365,7 +378,7 @@ async function findFile(dir, name) {
 fs.mkdir(uploadDir, { recursive: true })
   .then(() => fs.mkdir(outputDir, { recursive: true }))
   .then(() => fs.mkdir(tempDir, { recursive: true }))
-  .then(() => app.listen(PORT, '0.0.0.0', () => {
+  .then(() => app.listen(PORT, process.env.CLIPPER_HOST || '127.0.0.1', () => {
     console.log(`SHADDAI Clipper Backend running on port ${PORT}`);
     console.log(`Health: http://localhost:${PORT}/clipper/health`);
   }))

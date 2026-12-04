@@ -56,8 +56,10 @@ runAll('academy-instance', {
     const src = fs.readFileSync(SERVER, 'utf8');
     assert.ok(/app\.use\('\/api\/school'/.test(src), 'school router is not mounted');
     assert.ok(/createSchoolRouter/.test(src));
-    assert.ok(/runner:\s*getRunner\(\)/.test(src), 'the agent runner must be passed to the school router');
-    assert.ok(/agentAuth:\s*_ext\w*\.agentAuth/.test(src), 'bot routes must use the existing bearer middleware');
+    assert.ok(/runner:\s*[\w.]*getRunner\(\)/.test(src), 'the agent runner must be passed to the school router');
+    // Owner decision (docs/V119-WORKLIST.md WP7): the bot-side /xagent surface stays
+    // OFF until it is signed off, so no agentAuth is passed to the school router yet.
+    assert.ok(!/createSchoolRouter\(\{[^}]*agentAuth:/.test(src), 'bot routes must stay off until WP7');
     assert.ok(src.indexOf("app.use('/api/school'") > src.indexOf("app.use('/api/academy'"));
   }
 });

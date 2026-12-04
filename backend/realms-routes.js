@@ -27,7 +27,7 @@ const json = express.json();
 
 let softAuth;
 try { ({ softAuth } = require('./auth-guard')); }
-catch (_) { softAuth = (req, _res, next) => { req.userId = req.headers['x-user-id'] || 'local'; next(); }; }
+catch (_) { softAuth = (req, _res, next) => { req.userId = req.userId || null; next(); }; }
 
 // ── storage ──────────────────────────────────────────────────────────────────
 const DATA_DIR = path.join(__dirname, 'data');

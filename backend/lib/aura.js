@@ -273,6 +273,16 @@ function normalize(prompt) {
     .replace(/\s+/g, ' ')        // collapse whitespace
     .trim();
 }
+/* SECURITY (Dec 2026): an entry is visible only to its owner (opts.scope — callers pass a
+   per-USER scope such as 'u:<uid>|<agent>'), or to everyone when it was stored with
+   shared:true (deterministic compute / curated facts). Legacy unowned LLM answers are
+   no longer served, so nothing cached from one person's chat can reach another. */
+function _visible(e, opts) {
+  if (!e) return false;
+  if (e.owner) return !!(opts && opts.scope) && e.owner === opts.scope;
+  return e.shared === true;
+}
+function _scopedKey(scope, prompt) { return hashKey(String(scope) + '\u0000' + String(prompt || '')); }
 function hashKey(prompt) {
   return crypto.createHash('sha256').update(normalize(prompt)).digest('hex');
 }
@@ -1608,10 +1618,11 @@ function route(prompt, opts = {}) {
     const volatile = isVolatile(p);   // time-sensitive → never serve a cached LLM answer
 
     // 1) FETCH — exact normalized match (O(1) hash lookup — always cheapest first)
-    const key = hashKey(p);
-    const exact = cache[key];
-    // Only serve a cached answer that is the caller's own (or unowned/shared).
-    if (!volatile && exact && (!exact.owner || exact.owner === opts.scope) && (exact.ts + (exact.ttl || DEFAULT_TTL_MS)) >= Date.now()) {
+    // Owned answers live under a per-owner key, so two users never collide or overwrite.
+    const key = opts.scope ? _scopedKey(opts.scope, p) : hashKey(p);
+    const exact = cache[key] || (opts.scope ? cache[hashKey(p)] : undefined);
+    // Only serve the caller's own answer, or an entry explicitly marked shared.
+    if (!volatile && exact && _visible(exact, opts) && (exact.ts + (exact.ttl || DEFAULT_TTL_MS)) >= Date.now()) {
       const saved = estTokens(p) + estTokens(exact.answer);
       bumpStats((s) => {
         s.hits++; s.byMethod.fetch++; s.tokensSaved += saved;
@@ -1650,7 +1661,7 @@ function route(prompt, opts = {}) {
         if (s.recentSaves.length > MAX_RECENT_SAVES) s.recentSaves.length = MAX_RECENT_SAVES;
       });
       // Cache compute results so identical future prompts get an O(1) FETCH hit.
-      try { recordAnswer(p, computed, opts); } catch (_) { /* ignore */ }
+      try { recordAnswer(p, computed, { ...opts, scope: undefined, shared: true }); } catch (_) { /* ignore */ }   // deterministic → safe to share
       auditLog({ query: p, method: 'compute', hit: true, latencyMs: Date.now() - _t0 });
       return { hit: true, method: 'compute', answer: computed, savedTokensEst: saved };
     }
@@ -1683,8 +1694,8 @@ function route(prompt, opts = {}) {
     for (const k of Object.keys(cache)) {
       const e = cache[k];
       if (!e) continue;
-      // SECURITY: never fuzzy-match another user's cached answer (unowned/shared only).
-      if (e.owner && e.owner !== opts.scope) continue;
+      // SECURITY: never fuzzy-match another user's cached answer.
+      if (!_visible(e, opts)) continue;
       // Raw cosine similarity (existing path)
       const simRaw = cosineSim(p, e.prompt);
       // Stop-word-filtered cosine — catches "what is X?" vs "X" near-duplicates
@@ -1764,8 +1775,10 @@ function recordAnswer(prompt, answer, opts = {}) {
     const p = String(prompt || '');
     if (!p.trim() || answer === undefined || answer === null) return false;
     if (isVolatile(p)) { bumpStats((s) => { s.volatileSkips = (s.volatileSkips || 0) + 1; }); return false; }
+    // No owner and not explicitly shared → don't cache (would be served to everyone).
+    if (!opts.scope && opts.shared !== true) return false;
     const cache = pruneCache(loadCache());
-    const key   = hashKey(p);
+    const key   = opts.scope ? _scopedKey(opts.scope, p) : hashKey(p);
     const norm  = normalize(p);
 
     // Determine TTL — promote frequently-missed queries to a 30-day lifetime.
@@ -1783,7 +1796,7 @@ function recordAnswer(prompt, answer, opts = {}) {
     // SECURITY: tag the owner so a recorded LLM answer is only re-served to the SAME
     // user (opts.scope). Deterministic/compute entries pass scope too; unowned entries
     // (legacy) stay shared. Prevents one user's cached answer leaking to another.
-    cache[key] = { prompt: p, answer: String(answer), ts: Date.now(), ttl, owner: opts.scope || null };
+    cache[key] = { prompt: p, answer: String(answer), ts: Date.now(), ttl, owner: opts.scope || null, ...(opts.scope ? {} : { shared: true }) };
     pruneCache(cache);
     return writeJson(CACHE_FILE, cache);
   } catch (_) {
@@ -2056,7 +2069,7 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
           s.recentSaves.unshift({ ts: Date.now(), method: 'compute', snippet: p.slice(0, 60), tokens: savedTotal });
           if (s.recentSaves.length > MAX_RECENT_SAVES) s.recentSaves.length = MAX_RECENT_SAVES;
         });
-        try { recordAnswer(p, computed, {}); } catch (_) {}
+        try { recordAnswer(p, computed, { shared: true }); } catch (_) {}
         return { hit: true, answer: computed, prompt: p, system: sys,
           tools: selIn || own, history: hist,
           saved: { total: savedTotal, cache: savedTotal, compress: 0, tools: 0, history: 0 },

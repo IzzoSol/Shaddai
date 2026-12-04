@@ -54,12 +54,29 @@ function getBrains() {
 // Response: { ok: true, content, provider, model }
 //           { ok: false, error: string }            on any failure
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/chat', json, async (req, res) => {
+// SECURITY / CREDITS: this proxy spends the platform's LLM keys, so every call
+// is metered — free daily demo pool first, then prepaid LLM Credits
+// (reserve → settle on the real cost). Game Sparks are never touched here.
+const { softAuth } = require('./auth-guard');
+const llmMeter = require('./lib/credits/llm-meter').createLlmMeter();
+// Only these caller options reach the provider: callers can no longer pick a
+// premium model/provider, inject a key or base URL, or ask for 100k tokens.
+function safeOptions(o) {
+  const out = {};
+  if (!o || typeof o !== 'object') return out;
+  const t = Number(o.temperature); if (Number.isFinite(t)) out.temperature = Math.min(2, Math.max(0, t));
+  const m = Number(o.maxTokens != null ? o.maxTokens : o.max_tokens);
+  out.maxTokens = Number.isFinite(m) && m > 0 ? Math.min(Math.floor(m), Number(process.env.LLM_MAX_TOKENS_PER_CALL) || 2048) : 1024;
+  if (o.json === true || o.format === 'json') out.json = true;
+  return out;
+}
+
+router.post('/chat', json, softAuth, llmMeter, async (req, res) => {
   try {
     const { messages, agent, taskTier, options } = req.body || {};
 
     // Validate messages
-    if (!Array.isArray(messages) || messages.length === 0) {
+    if (!Array.isArray(messages) || messages.length === 0 || messages.length > 64) {
       return res.status(400).json({ ok: false, error: 'messages must be a non-empty array' });
     }
 
@@ -77,16 +94,26 @@ router.post('/chat', json, async (req, res) => {
         agent:     String(agent).slice(0, 64),
         messages:  safeMessages,
         taskTier:  taskTier ? String(taskTier).slice(0, 32) : 'standard',
-        options:   (options && typeof options === 'object') ? options : {}
+        options:   safeOptions(options),
+        _metered:  true
       });
     } else {
       const { callLLM } = getLLMClient();
       result = await callLLM(
         safeMessages,
-        (options && typeof options === 'object') ? options : {}
+        safeOptions(options)
       );
     }
 
+    // Feed the real cost to the meter (settled on response finish).
+    if (result) {
+      const u = result.usage || {};
+      const inT = Number(result.inputTokens != null ? result.inputTokens : u.prompt_tokens) || 0;
+      const outT = Number(result.outputTokens != null ? result.outputTokens : u.completion_tokens) || 0;
+      if (inT + outT > 0) res.locals.llmUsage = { provider: result.provider, model: result.model, inputTokens: inT, outputTokens: outT };
+      else if (typeof result.costUSD === 'number') { res.locals.llmCostUsd = result.costUSD; res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
+      else if (Number(u.total_tokens) > 0) { res.locals.llmTokens = Number(u.total_tokens); res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
+    }
     // Return only safe fields — never echo keys or internal state
     return res.json({
       ok:       true,
@@ -97,7 +124,7 @@ router.post('/chat', json, async (req, res) => {
 
   } catch (err) {
     console.error('[llm-proxy] /chat error:', err.message);
-    return res.status(500).json({ ok: false, error: String(err.message || 'LLM call failed') });
+    return res.status(502).json({ ok: false, error: 'LLM call failed' });
   }
 });
 

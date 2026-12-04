@@ -16,6 +16,8 @@ router.use(express.json({ limit: '512kb' }));
 // JWT bearer) and only falls back to the header off-prod; req.userId is the
 // only trustworthy scope to key the cache by.
 router.use(softAuth);
+// Cache scope = the verified, signed-in user. Guests/anonymous get shared (deterministic) entries only.
+function _scope(req) { return (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId : null; }
 
 // Pull the last user message text out of an OpenAI-style messages array.
 function lastUserPrompt(messages) {
@@ -33,7 +35,7 @@ router.post('/chat', (req, res) => {
   try {
     const prompt = lastUserPrompt(req.body && req.body.messages);
     if (!prompt) return res.json({ ok: true, cached: false });
-    const r = aura.route(prompt, { scope: req.userId || '' });
+    const r = aura.route(prompt, { scope: _scope(req) });
     if (r.hit) {
       return res.json({ ok: true, cached: true, response: r.answer, method: r.method,
         tokens_saved: r.savedTokensEst, similarity: r.similarity });
@@ -46,7 +48,9 @@ router.post('/chat', (req, res) => {
 router.post('/record', (req, res) => {
   try {
     const { prompt, answer } = req.body || {};
-    const ok = aura.recordAnswer(prompt, answer, { scope: req.userId || '' });
+    const sc = _scope(req);
+    if (!sc) return res.status(401).json({ ok: false, error: 'sign in to save answers' });
+    const ok = aura.recordAnswer(prompt, answer, { scope: sc });
     res.json({ ok });
   } catch (e) { res.json({ ok: false, error: String(e && e.message || e) }); }
 });

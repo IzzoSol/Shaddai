@@ -60,7 +60,29 @@ const SCRIPTS = [
   'lib/academy/curriculum.test.js',
   'academy-press-routes.test.js',
   'lib/academy/agent-runner.test.js',
-  'academy-learn-route.test.js'
+  'academy-learn-route.test.js',
+  // self-running scripts under tests/ (excluded from jest)
+  'tests/platform-bridge.test.js',
+  'tests/platform-bridge.sparks.test.js',
+  'tests/navi-signals.test.js',
+  'tests/economy-identity.test.js',
+  'tests/paybox-agent-wallets.test.js',
+  'tests/arena-routes.test.js',
+  'tests/world-agents-routes.test.js',
+  'tests/deep-loop.test.js',
+  'tests/free-stack.test.js',
+  'tests/pricing-consistency.test.js',
+  // security hardening + credits (node:test)
+  'tests/security/page-gate.test.js',
+  'tests/security/engine-preflight.test.js',
+  'tests/security/crypto.test.js',
+  'tests/security/credits.test.js',
+  'tests/security/hardening.test.js',
+  'tests/security/routes.test.js',
+  'tests/security/csp-nonce.test.js',
+  'tests/security/safe-errors.test.js',
+  'tests/security/money-paths.test.js',
+  'sparks-adapter.test.js'
 ];
 
 let passed = 0, failed = 0;
@@ -73,7 +95,8 @@ for (const rel of SCRIPTS) {
     continue;
   }
   try {
-    execFileSync(process.execPath, [abs], { stdio: 'pipe', cwd: __dirname, timeout: 120000 });
+    execFileSync(process.execPath, [abs], { stdio: 'pipe', cwd: __dirname, timeout: 120000,
+      env: Object.assign({}, process.env, { NODE_ENV: 'test', SHADDAI_DB_PATH: ':memory:' }) });
     console.log(`PASS  ${rel}`);
     passed++;
   } catch (e) {

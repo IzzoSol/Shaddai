@@ -640,10 +640,16 @@ class EconomyService {
       this.store = opts.store;
     } else if (process.env.DATABASE_URL) {
       this.store = new PostgresStore(process.env.DATABASE_URL);
-    } else {
+    } else if (opts.filePath || process.env.ECONOMY_FILE || process.env.ECONOMY_STORE === 'file') {
       // ECONOMY_FILE lets tests / a local server run against a throwaway
-      // store instead of backend/data/economy.json. Never set it in prod.
+      // JSON store. Never use the file store in prod: free PaaS disks are
+      // ephemeral and a JSON file is not a ledger.
       this.store = new DevFileStore(opts.filePath || process.env.ECONOMY_FILE);
+    } else {
+      // Default: durable SQLite (node:sqlite, WAL, append-only log). Imports a
+      // legacy backend/data/economy.json once on first boot.
+      const { SqliteEconomyStore } = require('./lib/economy-sqlite-store');
+      this.store = new SqliteEconomyStore({ InsufficientFundsError });
     }
   }
 

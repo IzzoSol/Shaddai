@@ -6,7 +6,10 @@
 
 const http = require('http');
 const { spawn } = require('child_process');
+// Shared secret between the main app and the engine (sweep M11). Random per boot unless the operator sets one.
+if (!process.env.CLIPPER_TOKEN) process.env.CLIPPER_TOKEN = require('crypto').randomBytes(24).toString('hex');
 const path = require('path');
+const { missingDeps } = require('./lib/engine-preflight');
 
 const PORT = Number(process.env.CLIPPER_PORT) || 8787;
 const HOST = '127.0.0.1';
@@ -28,7 +31,9 @@ function up(timeout) {
 }
 
 function start() {
-  child = spawn(ENGINE_NODE, ['server.js'], { cwd: ENGINE_DIR, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // The engine reads PORT; without this it inherited the main app's PORT (Render sets one) and died with EADDRINUSE.
+  const env = Object.assign({}, process.env, { PORT: String(PORT), CLIPPER_HOST: process.env.CLIPPER_HOST || HOST });
+  child = spawn(ENGINE_NODE, ['server.js'], { cwd: ENGINE_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const tag = '[clipper-engine]';
   child.stdout.on('data', (d) => process.stdout.write(tag + ' ' + d));
   child.stderr.on('data', (d) => process.stderr.write(tag + ' ' + d));
@@ -42,9 +47,15 @@ function start() {
 }
 
 async function ensure() {
+  if (process.env.CLIPPER_ENGINE_DISABLED === '1') return false;
   if (await up()) {
     if (started) console.log('[clipper-engine] already reachable on ' + HOST + ':' + PORT);
     return true;
+  }
+  const missing = missingDeps(ENGINE_DIR, ENGINE_DIR);
+  if (missing.length) {
+    console.log('[clipper-engine] skipped: dependencies not installed (' + missing.join(', ') + '). Run: npm run setup:engines   (or set CLIPPER_ENGINE_DISABLED=1)');
+    return false;
   }
   start();
   for (let i = 0; i < 12; i++) {
