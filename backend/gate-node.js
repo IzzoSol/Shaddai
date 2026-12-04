@@ -77,6 +77,7 @@ const SCRIPTS = [
   'tests/security/credits.test.js',
   'tests/security/hardening.test.js',
   'tests/security/routes.test.js',
+  'tests/security/csp-nonce.test.js',
   'sparks-adapter.test.js'
 ];
 

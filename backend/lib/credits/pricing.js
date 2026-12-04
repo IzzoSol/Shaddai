@@ -58,9 +58,18 @@ function estimateInputTokens(messages) {
   return Math.ceil(chars / 4) + messages.length * 4;
 }
 
-/** Upper-bound USD estimate before a call (assumes the full output budget is used). */
+/** Highest known hosted rate — the safe default when the model is picked after the quote. */
+function worstRates() {
+  let best = rates('default');
+  const names = new Set([...Object.keys(envPrices() || {}), ...Object.keys(tracerTable() || {})]);
+  for (const n of names) { const r = rates(n); if (r.in + r.out > best.in + best.out) best = r; }
+  return best;
+}
+
+/** Upper-bound USD estimate before a call (full output budget at the priciest known rate unless a model is named). */
 function estimateUsd({ messages, maxOutputTokens, model }) {
-  const r = rates(model || process.env.LLM_ESTIMATE_MODEL || 'default');
+  const named = model || process.env.LLM_ESTIMATE_MODEL;
+  const r = named ? rates(named) : worstRates();
   return (estimateInputTokens(messages) * r.in + Math.max(0, maxOutputTokens || 0) * r.out) / 1e6;
 }
 

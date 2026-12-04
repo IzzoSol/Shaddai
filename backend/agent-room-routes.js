@@ -106,7 +106,8 @@ function betaCodes() {
 // Ambiguous letters/numbers dropped so codes are easy to read back.
 function genCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const p = n => { let s = ''; for (let i = 0; i < n; i++) s += A[Math.floor(Math.random() * A.length)]; return s; };
+  // A Player Code is an identity, so it must be unguessable: CSPRNG, not Math.random.
+  const p = n => { let s = ''; for (let i = 0; i < n; i++) s += A[require('crypto').randomInt(A.length)]; return s; };
   return 'SHD-' + p(4) + '-' + p(4);
 }
 

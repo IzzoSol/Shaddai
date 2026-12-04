@@ -517,6 +517,93 @@ app.post('/api/demo/unlock', express.json({ limit: '1kb' }), (req, res) => { if 
 app.post('/api/demo/wallets', express.json({ limit: '1kb' }), (req, res) => { if (!_demoGate(req, res)) return;
   res.set('Content-Disposition', 'attachment; filename="shaddai-tracked-wallets.json"'); res.sendFile(path.join(__dirname, 'data', 'tracked-wallets.json')); });
 
+// Security headers + CSP. Mounted BEFORE every static router so static HTML gets them too
+// (previously express.static ran first and static pages were served with no CSP at all).
+// Scripts: per-request nonce (lib/security/csp-nonce.js stamps every <script> in HTML).
+// 'unsafe-inline' stays only as a fallback for pre-CSP2 browsers — any browser that
+// understands nonces ignores it. CSP_LEGACY=1 restores the old inline policy if needed.
+const _IS_PROD = process.env.NODE_ENV === 'production';
+const _CSP_LEGACY = process.env.CSP_LEGACY === '1';
+app.use(require('./lib/security/csp-nonce').cspNonce);
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: [
+        "'self'", "'unsafe-inline'",
+        ...(_CSP_LEGACY ? [] : [(req, res) => "'nonce-" + res.locals.cspNonce + "'"]),
+        "'wasm-unsafe-eval'",   // WASM only (NOT js eval) — Meshopt/Draco decoders the 3D world's GLB models need WebAssembly.instantiate()
+        "https://cdnjs.cloudflare.com",
+        "https://unpkg.com",
+        "https://s3.tradingview.com",
+        "https://s.tradingview.com",
+        "https://www.gstatic.com",   // Firebase SDK
+        "https://apis.google.com"    // Google / Firebase auth
+      ],
+      // The dashboard UI is built on inline event handlers (onclick=, onchange=, …).
+      // Helmet's default is scriptSrcAttr:'none', which SILENTLY BLOCKS all of them —
+      // making buttons/chat/SEND appear "dead". Explicitly allow inline handlers so the
+      // existing UI actually works. (Consistent with scriptSrc 'unsafe-inline' above.)
+      scriptSrcAttr: ["'unsafe-inline'"],
+      connectSrc: [
+        "'self'", "wss:", "blob:", "data:",   // blob:/data: → GLTFLoader fetch()es embedded GLB textures via blob URLs
+
+        "https://*.googleapis.com", "https://*.firebaseapp.com",
+        ...(_IS_PROD ? [] : ["http://localhost:3000", "ws://localhost:3000",
+        "http://localhost:8000", "http://localhost:8001", "http://localhost:8002",
+        "http://localhost:8003", "http://localhost:8004", "http://localhost:8005",
+        "http://localhost:8008", "http://localhost:8010",
+        "http://localhost:11434"]),
+        "https://api.github.com",
+        "https://api.anthropic.com",
+        "https://openrouter.ai",
+        "https://api.openai.com",
+        "https://generativelanguage.googleapis.com",
+        "https://api.telegram.org",
+        "https://mainnet.helius-rpc.com",
+        "https://api.coinlore.net",
+        "https://api.coingecko.com",
+        "https://api.dexscreener.com",
+        "https://quote-api.jup.ag",
+        "https://lite.rpc.solana.com",
+        "https://serpapi.com",
+        "https://api.elevenlabs.io",
+        "https://api.acedata.cloud",
+        "https://pollinations.ai",
+        "https://image.pollinations.ai",
+        "https://api.minimax.chat",
+        "https://api.together.xyz",
+        "https://api.openweathermap.org",
+        "https://newsapi.org",
+        // Firebase auth
+        "https://www.googleapis.com",
+        "https://securetoken.googleapis.com",
+        "https://identitytoolkit.googleapis.com",
+        "https://shaddai999.firebaseapp.com",
+        // SHADDAI Clipper engine (local only — backend/clipper-engine, no hosted deploy)
+        ...(_IS_PROD ? [] : ["http://localhost:8787", "http://127.0.0.1:8787"]),
+        // Fontshare CSS
+        "https://api.fontshare.com"
+      ],
+      imgSrc: ["'self'", "data:", "blob:", "https:", ...(_IS_PROD ? [] : ["http:"])],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
+      styleSrcElem: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
+      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
+      frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
+        "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
+        ...(_IS_PROD ? [] : ["http://localhost:8787"])],
+      mediaSrc: ["'self'", "blob:", "data:"],
+      workerSrc: ["'self'", "blob:"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'", "https://checkout.stripe.com"],
+      frameAncestors: ["'self'"],
+      ...(_IS_PROD ? { upgradeInsecureRequests: [] } : {})
+    }
+  },
+  crossOriginEmbedderPolicy: false
+}));
+
 // Serve MiroFish React app
 app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), {
   index: 'index.html',
@@ -631,80 +718,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// Security — restrict CORS to localhost origins only (prevents malicious pages from calling our file APIs)
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: [
-        "'self'", "'unsafe-inline'",
-        "'wasm-unsafe-eval'",   // WASM only (NOT js eval) — Meshopt/Draco decoders the 3D world's GLB models need WebAssembly.instantiate()
-        "https://cdnjs.cloudflare.com",
-        "https://unpkg.com",
-        "https://s3.tradingview.com",
-        "https://s.tradingview.com",
-        "https://www.gstatic.com",   // Firebase SDK
-        "https://apis.google.com"    // Google / Firebase auth
-      ],
-      // The dashboard UI is built on inline event handlers (onclick=, onchange=, …).
-      // Helmet's default is scriptSrcAttr:'none', which SILENTLY BLOCKS all of them —
-      // making buttons/chat/SEND appear "dead". Explicitly allow inline handlers so the
-      // existing UI actually works. (Consistent with scriptSrc 'unsafe-inline' above.)
-      scriptSrcAttr: ["'unsafe-inline'"],
-      connectSrc: [
-        "'self'", "wss:", "blob:", "data:",   // blob:/data: → GLTFLoader fetch()es embedded GLB textures via blob URLs
-
-        "https://*.googleapis.com", "https://*.firebaseapp.com",
-        "http://localhost:3000", "ws://localhost:3000",
-        "http://localhost:8000", "http://localhost:8001", "http://localhost:8002",
-        "http://localhost:8003", "http://localhost:8004", "http://localhost:8005",
-        "http://localhost:8008", "http://localhost:8010",
-        "http://localhost:11434",
-        "https://api.github.com",
-        "https://api.anthropic.com",
-        "https://openrouter.ai",
-        "https://api.openai.com",
-        "https://generativelanguage.googleapis.com",
-        "https://api.telegram.org",
-        "https://mainnet.helius-rpc.com",
-        "https://api.coinlore.net",
-        "https://api.coingecko.com",
-        "https://api.dexscreener.com",
-        "https://quote-api.jup.ag",
-        "https://lite.rpc.solana.com",
-        "https://serpapi.com",
-        "https://api.elevenlabs.io",
-        "https://api.acedata.cloud",
-        "https://pollinations.ai",
-        "https://image.pollinations.ai",
-        "https://api.minimax.chat",
-        "https://api.together.xyz",
-        "https://api.openweathermap.org",
-        "https://newsapi.org",
-        // Firebase auth
-        "https://www.googleapis.com",
-        "https://securetoken.googleapis.com",
-        "https://identitytoolkit.googleapis.com",
-        "https://shaddai999.firebaseapp.com",
-        // SHADDAI Clipper engine (local only — backend/clipper-engine, no hosted deploy)
-        "http://localhost:8787", "http://127.0.0.1:8787",
-        // Fontshare CSS
-        "https://api.fontshare.com"
-      ],
-      imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
-      styleSrcElem: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
-      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
-      frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
-        "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
-        "http://localhost:8787"],
-      mediaSrc: ["'self'", "blob:", "data:"],
-      workerSrc: ["'self'", "blob:"],
-      objectSrc: ["'none'"]
-    }
-  },
-  crossOriginEmbedderPolicy: false
-}));
 app.use(cors({
   origin: (origin, cb) => {
     // Allow: no origin (same-origin, curl), file:// (string 'null'), localhost/127.0.0.1,
