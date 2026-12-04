@@ -367,7 +367,7 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-transit-kit.js?v=20261015a"></script>
 <script src="/world-realm-interiors.js?v=20261022a"></script>
 <script src="/world-realm-kits.js?v=20261022a"></script>
-<script src="/world-townsfolk.js?v=20261023b"></script>
+<script src="/world-townsfolk.js?v=20261203a"></script>
 <script src="/world-realm-dress.js?v=20261024c"></script>
 <script src="/world-perf-guard.js?v=20261107b"></script><script src="/world-light-budget.js?v=20261105a"></script>
 <script src="/world-underground-bazaar.js?v=20261105f"></script>   <!-- K32 underground bazaar: centre lift, cavern city, Colosseum + Undersea lines; ?bazaar=0 = off -->
@@ -417,7 +417,8 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-hovercars.js?v=20261015a"></script>
 <script src="/world-race-select.js?v=20261016sx"></script><script src="/world-race-hq.js?v=20261023m"></script><script src="/world-home-deeds.js?v=20261016a"></script>   <!-- realm-town homes for Sparks (server deeds) -->   <!-- Race HQ: Blender K27 building beside Dragon Gate, race desk + showroom (E) -->   <!-- Mario-Kart style race select: cup/circuit map, hover car + board picker, Grand Prix series -->   <!-- hover car kit: air traffic + rideable cars (owner refs: retro hover cars + Rimba pod) -->
 <script src="/world-copy.js?v=20261001a"></script>   <!-- copy bank: citizen chatter, agent greetings, vendor + toast lines -->
-<script src="/world-crowd.js?v=20261001a"></script>   <!-- ~90 citizens walking the city -->
+<script src="/world-nav.js?v=20261203a"></script>   <!-- lazy Recast/Detour navmesh worker for NPC routes; ?nav=0 = off -->
+<script src="/world-crowd.js?v=20261203a"></script>   <!-- ~90 citizens walking the city (navmesh routes) -->
 <script src="/world-trick-score.js?v=20261009c"></script><script src="/world-shops.js?v=20261009c"></script><script src="/world-skatejam.js?v=20261009c"></script>   <!-- Skate Jam trick game (I > Races) -->
 <script src="/world-race-challenge.js?v=20261001a"></script>   <!-- challenge races + Sparks wagers (I > Races) -->
 <script src="/world-colosseum-vendors.js?v=20261011a"></script>   <!-- concourse vendors: E at any kiosk (snacks, drinks, gear, mounts, cosmetics, wagers) -->
@@ -476,7 +477,7 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 </template>
 <script>/* BOOT BUNDLES (2026-10-24, docs/SPEED-BRIEF-20261024.md): the scripts in #boot-scripts above are minified + concatenated in this order into
    public/dist by `node tools/build-dist.cjs` (rerun after editing any of them). ?bundle=0 = load the original files one by one. */
-window.__BOOT_BUNDLES = ["/dist/boot-1.cbf6f307bd.js","/dist/boot-2.e43ecc7dfa.js","/dist/boot-3.4cfe7b2c93.js"];
+window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.js","/dist/boot-3.4cfe7b2c93.js"];
 (function(){
   function inject(srcs){
     srcs.forEach(function(s){ var el = document.createElement('script'); el.src = s; el.async = false; document.head.appendChild(el); });
@@ -498,7 +499,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.cbf6f307bd.js","/dist/boot-2.e43ecc7dfa.j
   inject(window.__BOOT_BUNDLES);
 })();
 </script>
-<script type="module" src="/world-main.js?v=0628d62ab5"></script>
+<script type="module" src="/world-main.js?v=40908cd739"></script>
 <!-- ════════ AGENT DISTRICTS ════════ -->
 <div id="district" class="dist"><div class="dist-card">
   <button class="dist-x" onclick="closeDistrict()">✕ EXIT</button>

@@ -7,7 +7,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installKitColorFix } from '/kit-color-fix.js?v=20261022a'; installKitColorFix(GLTFLoader);   // 2026-10-22 owner-approved: kit vertex colours were linearized twice (13x dark); ?kitcolorfix=0 = old
-import { installKTX2 } from '/world-ktx2.js?v=20261115a';   // KTX2 phase 0 (2026-11-15): vendor + ?ktx2=1 wiring only, no .ktx2 assets yet; install call sits after the renderer exists — flag off = untouched
+import { installKTX2 } from '/world-ktx2.js?v=20261115a';
+import { installAssetOpt } from '/world-asset-opt.js?v=20261203a';   // optimized GLB copies (tools/realm-assets); ?opt=0 = originals   // KTX2 phase 0 (2026-11-15): vendor + ?ktx2=1 wiring only, no .ktx2 assets yet; install call sits after the renderer exists — flag off = untouched
 // DEVKIT (world-devkit.js, plan S0a): every GLTF (Meshy included) gets its normals sanitized before use; ?devkit=1 F8 freeze / F9 suspects; ?gui=1
 window.__devkit = window.WorldDevkit ? window.WorldDevkit.create({ THREE }) : null;
 if(window.__devkit) window.__devkit.patchGLTFLoader(GLTFLoader);
@@ -142,7 +143,7 @@ let renderer;
 try{ renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance' }); }  // AA off: the bloom composer already softens edges, and MSAA under a render-target composer is wasted GPU
 catch(e){ try{ window.__showGfxPaused && window.__showGfxPaused('The 3D world could not start: ' + (e && e.message ? e.message : 'your browser or device does not support WebGL2.') + ' Try reloading, or play the Classic 2D world instead.'); }catch(_){} throw e; }   // 2026-11-14 realm-polish: creation failure (three r180 "Error creating WebGL context.") was an uncaught throw — loader froze at 0% with the error buried under it. Same pattern as world3d.html P0-6.
 renderer.setPixelRatio(_MOBILE_LITE ? Math.min(devicePixelRatio, 0.55) : Math.min(devicePixelRatio,1.5));  // cap for smoothness on high-DPI screens // MOBILE LITE (FIX-C): POTATO ratio from the very first allocation — the EffectComposer + bloom chain built at L2290 capture the renderer's ratio at construction, ~3,100 lines before _applyQualityTier first runs, so mobile otherwise peaks at 1.5x targets pre-entry
-installKTX2(GLTFLoader, renderer);   // KTX2 phase 0 (2026-11-15): ?ktx2=1 only — returns false + touches nothing when off; no .ktx2 assets ship yet, so flag-on only arms the loader for future converted GLBs
+installAssetOpt(GLTFLoader, MeshoptDecoder); installKTX2(GLTFLoader, renderer);   // KTX2 phase 0 (2026-11-15): ?ktx2=1 only — returns false + touches nothing when off; no .ktx2 assets ship yet, so flag-on only arms the loader for future converted GLBs
 // CONTEXT LOSS (2026-11-08, spec §1.2): phones / iframes drop the GL context under memory pressure. Was a silent freeze; now a clear reload card.
 canvas.addEventListener('webglcontextlost', function(e){ e.preventDefault(); console.warn('[world] WebGL context lost');
   if(_MOBILE_LITE && window.__showGfxPaused){ try{ window.__showGfxPaused('The 3D view was paused to save memory on your phone. Your progress is saved. Reload, or play the Classic 2D world instead.'); }catch(_){} return; }   // MOBILE LITE (FIX-D): phones get the paused screen with the 2D exit; desktop keeps the #glLost card below. (A full Jetsam kill runs no JS at all — the defence for that is the lower peak memory from FIX-A/B/C.)
@@ -1145,7 +1146,7 @@ window.__worldBuilt = false;
     .then(_ldStep('interiors-v3', function(api){   // MAP v4 INTERIORS v3 (world-interiors-v3.js): 3,349 walk-in shops/offices/labs/market/homes/culture lane/deed office/campus (docs/INTERIORS-V3.md). Lazy: data index only until you are within 40 m.
       if(!api) return api;
       // furniture library (world-furniture.js, Blender kit K12): registers at once, GLB loads in the background; rooms laid out before it lands keep the box fallback. ?furniture=0 = boxes only
-      const furn = /[?&]furniture=0/.test(location.search) ? Promise.resolve() : _loadScript('/world-furniture.js?v=20261015a', 'low').then(function(){ if(window.SHADDAI_FURNITURE) window.SHADDAI_FURNITURE.load(THREE, GLTFLoader); }).catch(function(e){ console.warn('[furniture] loader failed', e); });
+      const furn = /[?&]furniture=0/.test(location.search) ? Promise.resolve() : _loadScript('/world-furniture.js?v=20261203a', 'low').then(function(){ if(window.SHADDAI_FURNITURE) window.SHADDAI_FURNITURE.load(THREE, GLTFLoader); }).catch(function(e){ console.warn('[furniture] loader failed', e); });
       return furn.then(function(){ return _loadScript('/world-interiors-v3.js?v=20261024a', 'low'); }).then(function(){
         window.__interiorsV3 = window.buildWorldInteriorsV3({ THREE, scene, heightAt: api.heightAt, city: window.__cityV3,
           getPlayer: ()=> ({ pos: (_interiors && _interiors.isInside()) ? null : playerPos }),
@@ -7333,6 +7334,13 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
 animate();
 // dev: overhead camera for screenshots — ?overhead=tx,tz overrides to a top-down view of that point
 { const _oh=new URLSearchParams(location.search).get('overhead'); if(_oh){ const p=_oh.split(',').map(Number); (function ohLoop(){ requestAnimationFrame(ohLoop); camera.position.set(p[0]||0, 95, (p[1]||0)+34); camera.lookAt(p[0]||0, 0, p[1]||0); })(); } }
+// REALM FX (world-realm-fx.js, 2026-12): CC0 HDRI day/night light, MSAA, shader facades (windows/trim/weathering), Jolt crates. ?fx=0 = off
+if(!/[?&]fx=0\b/.test(location.search)){ (function _fxGo(){ if(!window.__loadPlayable){ setTimeout(_fxGo, 1000); return; }
+  import('/world-realm-fx.js?v=20261203a').then(function(m){ m.installRealmFx({ THREE, scene, camera, renderer, composer, mobile: _MOBILE_LITE, U: V4_U,
+    getSky: function(){ return window.__w3dDebug && window.__w3dDebug.skyV4; }, getCanon: function(){ return window.__w3dDebug && window.__w3dDebug.canonV4; },
+    getTerrain: function(){ return window.__w3dDebug && window.__w3dDebug.terrainV4; }, getPlayer: function(){ return playerPos; } }); }).catch(function(e){ console.warn('[realm-fx] not loaded:', e && e.message); }); })(); }
+// dev: free camera for milestone screenshots — ?cam=px,py,pz,lx,ly,lz, or (?shots=1) window.__camOverride = { p:[px,py,pz,lx,ly,lz] }
+{ const _q=new URLSearchParams(location.search), _cm=_q.get('cam'); if(_cm || _q.get('shots')==='1'){ (function camLoop(){ requestAnimationFrame(camLoop); const o=window.__camOverride || (_cm && { p:_cm.split(',').map(Number) }); if(!o || !o.p || o.p.length < 6) return; camera.position.set(o.p[0], o.p[1], o.p[2]); camera.lookAt(o.p[3], o.p[4], o.p[5]); })(); } }
 // studio deep-links — ?room=observatory|library|museum spawns the camera facing that hall
 // (used by the Athenaeum's "In the World" buttons). Override loop keeps the view pinned,
 // the same way ?overhead does for screenshots.
