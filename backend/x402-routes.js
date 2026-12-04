@@ -15,7 +15,8 @@ const X = require('./x402-security');   // Phase 0 #2: kill-switch / replay / bu
 let sparksBridge = null; try { sparksBridge = require('./lib/economy-x402-bridge'); } catch (e) { /* bridge unavailable — additive only */ }
 
 const LEDGER = path.join(__dirname, 'data', 'x402-ledger.json');
-const START_CREDITS = 100;        // every new wallet starts with demo credits
+// Demo credits for new ids: 100 in dev/tests, 0 in production unless X402_DEMO_CREDITS is set (no free money from nothing).
+const START_CREDITS = Math.max(0, Math.floor(Number(process.env.X402_DEMO_CREDITS ?? (process.env.NODE_ENV === 'production' ? 0 : 100)) || 0));        // every new wallet starts with demo credits
 const FEE_RATE = 0.05;            // 5% marketplace fee
 const TREASURY = 'SHADDAI_TREASURY';
 

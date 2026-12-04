@@ -12,7 +12,7 @@
     return e;
   }
   function hdr(json) { var o = {}; if (json) o['Content-Type'] = 'application/json'; try { var t = localStorage.getItem('shd_token'); if (t) o.Authorization = 'Bearer ' + t; } catch (e) { /* ignore */ } return o; }
-  function api(method, path, body) { return fetch(path, { method: method, headers: hdr(!!body), credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { d._s = r.status; return d; }); }).catch(function () { return { _s: 0, _offline: true }; }); }
+  function api(method, path, body, extra) { var hh = hdr(!!body); if (extra) Object.keys(extra).forEach(function (k) { hh[k] = extra[k]; }); return fetch(path, { method: method, headers: hh, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { d._s = r.status; return d; }); }).catch(function () { return { _s: 0, _offline: true }; }); }
   function uid() { try { return localStorage.getItem('shd_userid') || ''; } catch (e) { return ''; } }
   function fmt(n) { return (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
@@ -24,7 +24,7 @@
   function card(a) {
     var meta = ROLE[a.agent] || ['Forged agent', '#00e5a0'], color = meta[1];
     var note = { set textContent(t) { say(t); } };
-    var amt = h('input', { class: 'pbw-amt', type: 'number', min: '0.01', step: '0.01', value: '1', 'aria-label': 'Credits to tip ' + a.agent });
+    var amt = h('input', { class: 'pbw-amt', type: 'number', min: '1', max: '1000', step: '1', value: '1', inputmode: 'numeric', 'aria-label': 'Credits to tip ' + a.agent });
     var fund = h('button', { type: 'button', class: 'pbw-btn ghost', text: 'Add funds', onclick: function () {
       note.textContent = 'Asking PAYBOX…';
       api('GET', '/api/paybox/tip-link?agent=' + encodeURIComponent(a.agent)).then(function (d) {
@@ -33,12 +33,13 @@
       }); } });
     var tip = h('button', { type: 'button', class: 'pbw-btn', text: 'Tip', onclick: function () {
       if (!uid()) { note.textContent = 'Sign in first.'; return; }
-      var v = Number(amt.value); if (!(v > 0)) { note.textContent = 'Enter an amount above 0.'; return; }
+      var v = Number(amt.value); if (!(Number.isInteger(v) && v >= 1 && v <= 1000)) { note.textContent = 'Enter a whole number from 1 to 1000.'; return; }
+      var key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
       tip.disabled = true; note.textContent = 'Sending…';
-      api('POST', '/api/paybox/agent-tip', { buyerUserId: uid(), agentCodename: a.agent, amountCredits: v }).then(function (d) {
+      api('POST', '/api/paybox/agent-tip', { agentCodename: a.agent, amountCredits: v }, { 'Idempotency-Key': 'tip_' + key }).then(function (d) {
         tip.disabled = false;
         if (d.ok) { note.textContent = 'Sent ' + fmt(v) + ' credits. Net to ' + a.agent + ': ' + fmt(d.net != null ? d.net : v) + '.'; load(); return; }
-        note.textContent = d._offline ? "Can't reach the server right now." : (d.error === 'INSUFFICIENT_CREDITS' ? 'Not enough credits.' : (d.error || 'Could not send.'));
+        note.textContent = d._offline ? "Can't reach the server right now." : (d.error === 'INSUFFICIENT_CREDITS' ? 'Not enough credits.' : (d._s === 401 ? 'Sign in first.' : (d._s === 429 ? 'Too many tips. Try again in a minute.' : ((d.reasons && d.reasons[0]) || d.error || 'Could not send.'))));
       }); } });
     return h('div', { class: 'pbw-card', style: '--c:' + color }, [
       h('div', { class: 'pbw-name', text: a.agent }), h('div', { class: 'pbw-role', text: meta[0] }),
@@ -54,7 +55,7 @@
     }).then(function (d) {
       grid.textContent = ''; tiles.textContent = '';
       if (!d || !d.ok) { grid.appendChild(h('div', { class: 'pbw-empty', text: d && d._offline ? "Can't reach PAYBOX right now." : 'Wallets are not available yet.' })); status.textContent = 'PAYBOX · offline'; return; }
-      status.textContent = 'PAYBOX · live'; var total = 0, funded = 0; d.agents.forEach(function (a) { total += a.balance; if (a.balance > 0) funded++; grid.appendChild(card(a)); });
+      status.textContent = 'PAYBOX · connected'; var total = 0, funded = 0; d.agents.forEach(function (a) { total += a.balance; if (a.balance > 0) funded++; grid.appendChild(card(a)); });
       [['Total balance', fmt(total) + ' cr'], ['Wallets funded', funded + ' / ' + d.agents.length], ['Agents', String(d.agents.length)]].forEach(function (t) { tiles.appendChild(h('div', { class: 'pbw-tile' }, [h('b', { text: t[1] }), h('small', { text: t[0] })])); });
     });
   }
@@ -65,6 +66,12 @@
         h('div', { class: 'pbw-chips' }, [status, chip('Solana · coming soon'), chip('Hyperliquid · coming soon'), h('button', { type: 'button', class: 'pbw-btn ghost', text: 'Refresh', onclick: load })])]),
       msg, tiles, grid]);
     host.appendChild(mount); load();
+    /* say plainly whether real money can move: off (default), test mode (dry-run), or live */
+    api('GET', '/api/paybox/status').then(function (st) {
+      var m = st && st.mode, label = m === 'live' ? 'Live payments' : (m === 'dry-run' ? 'Test mode · no money moves' : 'Agent payments off');
+      var c = chip(label, m === 'live' ? 'live' : ''); c.title = m === 'live' ? ('Caps: $' + st.per_call_cap_usd + ' per call, $' + st.daily_budget_usd + ' per day; above $' + st.approval_threshold_usd + ' needs your approval.') : 'Agents cannot spend real money right now.';
+      var chips = mount.querySelector('.pbw-chips'); if (chips) chips.insertBefore(c, chips.children[1] || null);
+    });
     /* refresh whenever the panel scrolls or tabs into view, so a balance is never stale when you look at it */
     try { new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting; }) && Date.now() - lastLoad > 8000) load(); }).observe(mount); } catch (e) { /* ignore */ } clearInterval(timer); timer = setInterval(function () { if (!document.hidden && mount && mount.offsetParent) load(); }, 60000);
   }

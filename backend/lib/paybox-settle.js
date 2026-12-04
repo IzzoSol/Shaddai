@@ -21,11 +21,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.PAYBOX_DATA_DIR || path.join(__dirname, '..', 'data'); // override for tests
 const LEDGER = path.join(DATA_DIR, 'x402-ledger.json');
 const RECEIPTS = path.join(DATA_DIR, 'paybox-receipts.json');
 const ESCROW = path.join(DATA_DIR, 'x402-escrow.json');
-const START_CREDITS = 100;   // matches x402-routes.js — every new user starts with demo credits
+// Demo credits for new ids: 100 in dev/tests, 0 in production unless X402_DEMO_CREDITS is set (no free money from nothing).
+const START_CREDITS = Math.max(0, Math.floor(Number(process.env.X402_DEMO_CREDITS ?? (process.env.NODE_ENV === 'production' ? 0 : 100)) || 0));   // matches x402-routes.js — every new user starts with demo credits
 const FEE_RATE = 0.05;       // 5% marketplace fee
 
 fs.mkdirSync(DATA_DIR, { recursive: true });

@@ -3469,7 +3469,7 @@ Use tools for real data, then give a concise final answer.` };
 // results, MCP tools), text the model writes afterwards may be attacker-steered, so side-effect tools
 // (files, money, posting, delegation, code) are refused for the rest of that task. AGENT_TAINT_GUARD=0 disables.
 const _UNTRUSTED_TOOL = /^(fetch_url|search_web|web_search|web_scrape|scrape_url|read_url|browse_url|wikipedia_search|read_rss|news_search|youtube_transcript|mcp__)/;
-const _SENSITIVE_TOOLS = new Set(['write_file', 'delete_file', 'run_js', 'run_python', 'execute_trade', 'pay_api_call',
+const _SENSITIVE_TOOLS = new Set(['write_file', 'delete_file', 'run_js', 'run_python', 'execute_trade', 'pay_api_call', 'paybox_pay',
   'post_discord', 'send_telegram', 'post_webhook', 'create_github_issue', 'install_skill_pack', 'create_skill_pack',
   'delegate_to_agent', 'mint_collectible', 'list_collectible', 'complete_job', 'bid_on_job', 'save_memory',
   'remember_fact', 'save_to_inbox', 'set_agent_room_state', 'save_room_layout']);

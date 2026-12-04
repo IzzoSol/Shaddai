@@ -8,7 +8,7 @@ delete process.env.DATABASE_URL;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { open } = require('../../lib/db');
-const { CreditLedger, InsufficientCreditsError, CapExceededError, microsForUsd, LEGACY_CURRENCY } = require('../../lib/credits/credit-ledger');
+const { CreditLedger, InsufficientCreditsError, microsForUsd, LEGACY_CURRENCY } = require('../../lib/credits/credit-ledger');
 const cc = require('../../lib/credits/config');
 const { createBridge } = require('../../lib/credits/bridge');
 const { EconomyService, InsufficientFundsError } = require('../../economy-service');

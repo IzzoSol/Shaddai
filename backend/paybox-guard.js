@@ -36,9 +36,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const CONFIG_PATH  = path.join(__dirname, 'data', 'paybox-config.json');
-const LEDGER_PATH  = path.join(__dirname, 'data', 'paybox-ledger.json');
-const PENDING_PATH = path.join(__dirname, 'data', 'paybox-pending.json');
+const PBX_DIR = process.env.PAYBOX_DATA_DIR || path.join(__dirname, 'data'); // override for tests
+const CONFIG_PATH  = path.join(PBX_DIR, 'paybox-config.json');
+const LEDGER_PATH  = path.join(PBX_DIR, 'paybox-ledger.json');
+const PENDING_PATH = path.join(PBX_DIR, 'paybox-pending.json');
 
 const DEFAULT_CONFIG = {
   enabled: false,                 // master switch — OFF until you opt in
@@ -68,7 +69,38 @@ function writeJson(p, v) {
   fs.writeFileSync(p, JSON.stringify(v, null, 2));
 }
 
-function getConfig() { return { ...DEFAULT_CONFIG, ...readJson(CONFIG_PATH, {}) }; }
+function getConfig() {
+  const cfg = { ...DEFAULT_CONFIG, ...readJson(CONFIG_PATH, {}) };
+  // The Bearer key is sent to base_url, so it is pinned: only PAYBOX_BASE_URL (env) can change it.
+  cfg.base_url = process.env.PAYBOX_BASE_URL || DEFAULT_CONFIG.base_url;
+  for (const k of ['per_call_cap_usd', 'daily_budget_usd', 'approval_threshold_usd']) {
+    const v = Number(cfg[k]);
+    cfg[k] = Number.isFinite(v) && v >= 0 ? v : DEFAULT_CONFIG[k];
+  }
+  return cfg;
+}
+
+// ── money-path helpers ───────────────────────────────────────────────────────
+// Real-money calls need BOTH paybox-config.json enabled:true AND env PAYBOX_LIVE_ENABLED=1.
+// PAYBOX_DRY_RUN=1 (or a.dry_run) runs every check and returns what would happen, calling nothing.
+function liveEnabled() { return process.env.PAYBOX_LIVE_ENABLED === '1'; }
+function dryRunForced() { return process.env.PAYBOX_DRY_RUN === '1'; }
+function mode() { const c = getConfig(); return dryRunForced() ? 'dry-run' : (c.enabled && liveEnabled() ? 'live' : 'off'); }
+// USD value we can read from the args themselves. The caller's est_cost_usd is only trusted upward:
+// the checked value is max(estimate, what the args say). Unknown value (token amounts) => always approval.
+const USD_KEYS = ['amount_usd', 'usd', 'value_usd', 'max_usd', 'price_usd', 'amountUsd', 'usdAmount'];
+function derivedUsd(args) {
+  if (!args || typeof args !== 'object') return null;
+  for (const k of USD_KEYS) { const v = Number(args[k]); if (Number.isFinite(v) && v >= 0) return v; }
+  const tok = String(args.token || args.asset || args.currency || args.symbol || '').toUpperCase();
+  if (/^(USDC|USDT|USD|PYUSD|DAI)$/.test(tok)) { const v = Number(args.amount); if (Number.isFinite(v) && v >= 0) return v; }
+  return null;
+}
+function argsHash(tool, args) {
+  const stable = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((o, k) => (o[k] = stable(v[k]), o), {}) : (Array.isArray(v) ? v.map(stable) : v);
+  return require('crypto').createHash('sha256').update(tool + '\n' + JSON.stringify(stable(args || {}))).digest('hex');
+}
+function findByIdem(key) { if (!key) return null; return getLedger().calls.find(c => c.idempotency_key === key) || null; }
 function setConfig(patch) {
   const cfg = { ...getConfig(), ...patch };
   writeJson(CONFIG_PATH, cfg);
@@ -98,7 +130,7 @@ function recordSpend(entry) {
 function getPending() { return readJson(PENDING_PATH, []); }
 function addPending(entry) {
   const list = getPending();
-  const p = { id: 'pbx_' + Date.now().toString(36), status: 'pending', ...entry };
+  const p = { id: 'pbx_' + require('crypto').randomBytes(9).toString('base64url'), status: 'pending', ...entry };
   list.push(p);
   writeJson(PENDING_PATH, list);
   return p;
@@ -177,12 +209,25 @@ async function guardedPayboxCall(a = {}) {
   if (!tool) return { ok: false, refused: true, reason: '"tool" required (e.g. "request_transfer")' };
   if (READ_ONLY_TOOLS.has(tool)) return payboxRead(tool, a.args, a.agentKey);
   if (!GATED_TOOLS.has(tool)) return { ok: false, refused: true, reason: `Unknown Paybox tool "${tool}" — not in the read-only or gated list. Refusing rather than guessing.` };
+  const dryRun = a.dry_run === true || dryRunForced();
 
-  if (!cfg.enabled) {
+  if (!dryRun && !cfg.enabled) {
     return { ok: false, refused: true, reason: 'Paybox is disabled. Set enabled:true in backend/data/paybox-config.json to allow agent spending.' };
   }
+  if (!dryRun && !liveEnabled()) {
+    return { ok: false, refused: true, reason: 'Real-money Paybox calls are off (set PAYBOX_LIVE_ENABLED=1 on the server to allow them).' };
+  }
 
-  const est = Number(a.est_cost_usd || 0);
+  // Idempotency: the same key never fires twice (Paybox warns re-firing can double-spend).
+  const idem = a.idempotency_key ? String(a.idempotency_key).slice(0, 128) : null;
+  const prior = !dryRun && findByIdem(idem);
+  if (prior) return { ok: true, replay: true, output: { request_id: prior.request_id }, cost_usd: prior.cost_usd };
+
+  const reported = Number(a.est_cost_usd == null ? 0 : a.est_cost_usd);
+  if (!Number.isFinite(reported) || reported < 0) return { ok: false, refused: true, reason: 'est_cost_usd must be a number >= 0' };
+  const fromArgs = derivedUsd(a.args);
+  const est = Math.max(reported, fromArgs || 0);
+  const valueUnknown = fromArgs == null; // includes x402 calls without max_usd
 
   if (est > cfg.per_call_cap_usd) {
     return { ok: false, refused: true, reason: `Estimated $${est} exceeds per-call cap $${cfg.per_call_cap_usd}` };
@@ -193,25 +238,33 @@ async function guardedPayboxCall(a = {}) {
     return { ok: false, refused: true, reason: `Daily budget would be exceeded: spent $${today.toFixed(4)} + est $${est} > $${cfg.daily_budget_usd}` };
   }
 
-  if (cfg.require_approval && est > cfg.approval_threshold_usd) {
+  const hash = argsHash(tool, a.args);
+  const needsApproval = valueUnknown || (cfg.require_approval && est > cfg.approval_threshold_usd);
+  if (needsApproval) {
+    if (dryRun) return { ok: true, dry_run: true, would: 'need_approval', tool, est_cost_usd: est, value_known: !valueUnknown };
     if (!a.approval_id) {
-      const p = addPending({ tool, args: a.args || null, est_cost_usd: est, agentKey: a.agentKey || null });
-      return { ok: false, pending: true, approval_id: p.id, reason: `Needs human approval (est $${est} > threshold $${cfg.approval_threshold_usd}). Approve via /api/paybox/approve.` };
+      const p = addPending({ tool, args: a.args || null, args_hash: hash, est_cost_usd: est, agentKey: a.agentKey || null, userId: a.userId || null, created_at: new Date().toISOString() });
+      return { ok: false, pending: true, approval_id: p.id, reason: valueUnknown ? 'Needs human approval (the USD value of this call could not be read from its arguments).' : `Needs human approval (est $${est} > threshold $${cfg.approval_threshold_usd}).` };
     }
     const pending = getPending().find(x => x.id === a.approval_id);
     if (!pending || pending.status !== 'approved') {
       return { ok: false, refused: true, reason: `Approval ${a.approval_id} not approved (status: ${pending ? pending.status : 'unknown'}).` };
     }
+    // An approval covers exactly the call that was approved, once.
+    if (pending.tool !== tool || (pending.args_hash && pending.args_hash !== hash) || est > Number(pending.est_cost_usd || 0) + 1e-9) {
+      return { ok: false, refused: true, reason: 'Approval does not match this call (tool, arguments or amount changed).' };
+    }
+    setPendingStatus(pending.id, 'used');
   }
 
+  if (dryRun) return { ok: true, dry_run: true, would: 'call', tool, est_cost_usd: est, spent_today: today, daily_budget: cfg.daily_budget_usd };
+
   const res = await callPaybox(tool, a.args, a.agentKey);
-  if (!res.ok) return { ok: false, reason: `Paybox call failed (nothing recorded as spent): ${res.output}` };
+  if (!res.ok) return { ok: false, reason: `Paybox call failed (nothing recorded as spent): ${typeof res.output === 'string' ? res.output.slice(0, 200) : 'error'}` };
 
   // The estimate IS the recorded spend here — Paybox's own request is async
-  // (pending_signature/pending_approval/pending_settlement), so there is no
-  // final on-chain cost to reconcile against yet. checkPayboxRequest() can be
-  // used later to confirm the request actually reached "success".
-  const dayTotal = recordSpend({ tool, cost_usd: est, agentKey: a.agentKey || null, request_id: res.output && res.output.request_id });
+  // (pending_signature/pending_approval/pending_settlement). checkPayboxRequest() confirms it later.
+  const dayTotal = recordSpend({ tool, cost_usd: est, agentKey: a.agentKey || null, request_id: res.output && res.output.request_id, idempotency_key: idem, args_hash: hash });
   _debitBillingCreditsLocal(a.userId, est);
   return { ok: true, output: res.output, cost_usd: est, spent_today: dayTotal, daily_budget: cfg.daily_budget_usd };
 }
@@ -238,5 +291,6 @@ module.exports = {
   getLedger, spentToday,
   getPending, addPending, setPendingStatus,
   payboxRead, guardedPayboxCall, checkPayboxRequest,
+  mode, liveEnabled, derivedUsd, argsHash,
   READ_ONLY_TOOLS, GATED_TOOLS,
 };

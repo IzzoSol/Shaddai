@@ -71,6 +71,26 @@ function createCreditsRouter(opts = {}) {
     } catch (e) { send(res, e); }
   });
 
+  // One read for every surface (dashboard, game HUD, LLM meter): both Sparks pools in the same unit
+  // (1 Spark = USD_PER_SPARK). Paid Sparks pay for model usage; game Sparks pay for items. Read-only.
+  router.get('/wallet', requireUser, async (req, res) => {
+    try {
+      const paid = await getLedger().balance(req.userId);
+      let game = null;
+      try {
+        const econ = require('../economy-service');
+        const units = await econ.getDefault().getBalance(req.userId);
+        const per = Number(econ.UNITS_PER_SPARK) || 100;
+        game = { units, sparks: Math.floor(units) / per };
+      } catch (_) { game = { units: 0, sparks: 0, unavailable: true }; }
+      const usdPerSpark = Number(require('../lib/credits/config').USD_PER_SPARK || 1);
+      res.json({ ok: true, usdPerSpark,
+        paid: { sparks: Number(paid.availableSparks), reservedMicros: paid.reserved, availableMicros: paid.available, use: 'AI model usage' },
+        game: { sparks: game.sparks, units: game.units, use: 'items, vendors, arena, city actions', unavailable: game.unavailable || undefined },
+        totalSparks: Number(paid.availableSparks) + game.sparks });
+    } catch (e) { send(res, e); }
+  });
+
   router.get('/history', requireUser, async (req, res) => {
     try {
       const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));

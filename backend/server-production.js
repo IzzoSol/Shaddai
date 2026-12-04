@@ -474,7 +474,7 @@ app.use(compression({
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), require('./stripe-webhook'));
 // Sparks/subscription paywall webhook — also raw body, also BEFORE express.json().
 app.post('/api/sub-billing/webhook', express.raw({ type: 'application/json' }), require('./sub-billing-webhook'));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { if (String(req.url || '').startsWith('/api/billing/webhook/')) req.rawBody = Buffer.from(buf); } })); // raw bytes kept for webhook HMACs
 // SECURITY (sweep H4): resolve identity ONCE from the verified bearer (Firebase
 // ID token / session JWT). In production the raw x-user-id / x-user-email /
 // x-telegram-user-id headers are stripped and x-user-id is re-set to the
@@ -2014,16 +2014,24 @@ app.post('/api/billing/webhook/paybox', express.json({ limit: '64kb' }), async (
     const sig = req.headers['x-paybox-signature'] || '';
     const secret = process.env.PAYBOX_WEBHOOK_SECRET || process.env.PAYBOX_SECRET || '';
     if (!secret) { res.status(503).json({ ok: false, error: 'paybox webhook not configured' }); return; }
-    const crypto = require('crypto');
-    const expect = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('hex');
-    const ok = sig && crypto.timingSafeEqual(Buffer.from(expect), Buffer.from(String(sig)));
-    if (!ok) { res.status(401).json({ ok: false, error: 'bad signature' }); return; }
+    // HMAC over the exact bytes received (re-serialised JSON can differ); optional x-paybox-timestamp window.
+    const v = require('./lib/security/webhook-hmac').verifyWebhookHmac({ raw: req.rawBody || Buffer.from(JSON.stringify(req.body || {})), signature: sig, secret, timestamp: req.headers['x-paybox-timestamp'] });
+    if (!v.ok) { res.status(401).json({ ok: false, error: v.reason === 'stale' ? 'stale webhook' : 'bad signature' }); return; }
     const body = req.body || {};
     if (body.status === 'completed') {
       try {
         const payboxRoutes = require('./paybox-routes');
         // Reuse the same confirmation logic against the orders store.
         const orderId = body.order_id || body.orderId || body.reference;
+        // Amount check: if the event carries an amount, it must cover the order before Sparks are granted.
+        const paid = Number(body.amount_usd != null ? body.amount_usd : body.amount);
+        const ord = orderId && (payboxRoutes.findOrder ? payboxRoutes.findOrder(orderId) : null);
+        const owed = ord ? Number(ord.usdc != null ? ord.usdc : (ord.amountUsdc != null ? ord.amountUsdc : ord.sparks)) : NaN;
+        if (ord && Number.isFinite(paid) && Number.isFinite(owed) && paid + 1e-9 < owed) {
+          console.warn('[paybox webhook] underpaid order', orderId, paid, '<', owed);
+          res.json({ ok: true, reconciled: false, reason: 'amount below order' });
+          return;
+        }
         if (orderId) {
           const result = await (payboxRoutes.confirmOrder ? payboxRoutes.confirmOrder(orderId) : null);
           res.json({ ok: true, reconciled: orderId, result: result || 'ok' });
