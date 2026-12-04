@@ -7,6 +7,8 @@
 // Load env from backend/.env (next to this file) regardless of where node is launched.
 // On Render, env vars come from the dashboard and are already in process.env.
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+require('./lib/security/boot-check').enforce();
+try { require('./lib/security/config').bootWarnings(); } catch (_) {}
 
 const express = require('express');
 const http = require('http');
@@ -472,7 +474,16 @@ app.use(compression({
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), require('./stripe-webhook'));
 // Sparks/subscription paywall webhook — also raw body, also BEFORE express.json().
 app.post('/api/sub-billing/webhook', express.raw({ type: 'application/json' }), require('./sub-billing-webhook'));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { if (String(req.url || '').startsWith('/api/billing/webhook/')) req.rawBody = Buffer.from(buf); } })); // raw bytes kept for webhook HMACs
+// SECURITY (sweep H4): resolve identity ONCE from the verified bearer (Firebase
+// ID token / session JWT). In production the raw x-user-id / x-user-email /
+// x-telegram-user-id headers are stripped and x-user-id is re-set to the
+// verified uid only, so legacy handlers that still read the header can no
+// longer be pointed at someone else's account.
+app.use(require('./auth-guard').identityContext);
+app.use(require('./lib/security/safe-errors').safeErrors());   // sweep M8: no exception text in 5xx bodies in production
+// CSRF: cookie-carrying unsafe requests must come from our own origin.
+app.use('/api', require('./lib/security/origin-guard').originGuard);
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 // Phase 0 · DID identity — attach req.did/req.didDocument when a did:key is presented
 // (X-DID header / Authorization: DID <did> / ?did= / body.did). Never blocks a request.
@@ -506,6 +517,93 @@ function _demoGate(req, res) {
 app.post('/api/demo/unlock', express.json({ limit: '1kb' }), (req, res) => { if (_demoGate(req, res)) res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || 'https://t.me/+jiuVgyyQK6ZkY2Rh', bot: process.env.DEMO_BOT_URL || 'https://t.me/+RvXnjjRax6hjMTlh' }); });
 app.post('/api/demo/wallets', express.json({ limit: '1kb' }), (req, res) => { if (!_demoGate(req, res)) return;
   res.set('Content-Disposition', 'attachment; filename="shaddai-tracked-wallets.json"'); res.sendFile(path.join(__dirname, 'data', 'tracked-wallets.json')); });
+
+// Security headers + CSP. Mounted BEFORE every static router so static HTML gets them too
+// (previously express.static ran first and static pages were served with no CSP at all).
+// Scripts: per-request nonce (lib/security/csp-nonce.js stamps every <script> in HTML).
+// 'unsafe-inline' stays only as a fallback for pre-CSP2 browsers — any browser that
+// understands nonces ignores it. CSP_LEGACY=1 restores the old inline policy if needed.
+const _IS_PROD = process.env.NODE_ENV === 'production';
+const _CSP_LEGACY = process.env.CSP_LEGACY === '1';
+app.use(require('./lib/security/csp-nonce').cspNonce);
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: [
+        "'self'", "'unsafe-inline'",
+        ...(_CSP_LEGACY ? [] : [(req, res) => "'nonce-" + res.locals.cspNonce + "'"]),
+        "'wasm-unsafe-eval'",   // WASM only (NOT js eval) — Meshopt/Draco decoders the 3D world's GLB models need WebAssembly.instantiate()
+        "https://cdnjs.cloudflare.com",
+        "https://unpkg.com",
+        "https://s3.tradingview.com",
+        "https://s.tradingview.com",
+        "https://www.gstatic.com",   // Firebase SDK
+        "https://apis.google.com"    // Google / Firebase auth
+      ],
+      // The dashboard UI is built on inline event handlers (onclick=, onchange=, …).
+      // Helmet's default is scriptSrcAttr:'none', which SILENTLY BLOCKS all of them —
+      // making buttons/chat/SEND appear "dead". Explicitly allow inline handlers so the
+      // existing UI actually works. (Consistent with scriptSrc 'unsafe-inline' above.)
+      scriptSrcAttr: ["'unsafe-inline'"],
+      connectSrc: [
+        "'self'", "wss:", "blob:", "data:",   // blob:/data: → GLTFLoader fetch()es embedded GLB textures via blob URLs
+
+        "https://*.googleapis.com", "https://*.firebaseapp.com",
+        ...(_IS_PROD ? [] : ["http://localhost:3000", "ws://localhost:3000",
+        "http://localhost:8000", "http://localhost:8001", "http://localhost:8002",
+        "http://localhost:8003", "http://localhost:8004", "http://localhost:8005",
+        "http://localhost:8008", "http://localhost:8010",
+        "http://localhost:11434"]),
+        "https://api.github.com",
+        "https://api.anthropic.com",
+        "https://openrouter.ai",
+        "https://api.openai.com",
+        "https://generativelanguage.googleapis.com",
+        "https://api.telegram.org",
+        "https://mainnet.helius-rpc.com",
+        "https://api.coinlore.net",
+        "https://api.coingecko.com",
+        "https://api.dexscreener.com",
+        "https://quote-api.jup.ag",
+        "https://lite.rpc.solana.com",
+        "https://serpapi.com",
+        "https://api.elevenlabs.io",
+        "https://api.acedata.cloud",
+        "https://pollinations.ai",
+        "https://image.pollinations.ai",
+        "https://api.minimax.chat",
+        "https://api.together.xyz",
+        "https://api.openweathermap.org",
+        "https://newsapi.org",
+        // Firebase auth
+        "https://www.googleapis.com",
+        "https://securetoken.googleapis.com",
+        "https://identitytoolkit.googleapis.com",
+        "https://shaddai999.firebaseapp.com",
+        // SHADDAI Clipper engine (local only — backend/clipper-engine, no hosted deploy)
+        ...(_IS_PROD ? [] : ["http://localhost:8787", "http://127.0.0.1:8787"]),
+        // Fontshare CSS
+        "https://api.fontshare.com"
+      ],
+      imgSrc: ["'self'", "data:", "blob:", "https:", ...(_IS_PROD ? [] : ["http:"])],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
+      styleSrcElem: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
+      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
+      frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
+        "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
+        ...(_IS_PROD ? [] : ["http://localhost:8787"])],
+      mediaSrc: ["'self'", "blob:", "data:"],
+      workerSrc: ["'self'", "blob:"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'", "https://checkout.stripe.com"],
+      frameAncestors: ["'self'"],
+      ...(_IS_PROD ? { upgradeInsecureRequests: [] } : {})
+    }
+  },
+  crossOriginEmbedderPolicy: false
+}));
 
 // Serve MiroFish React app
 app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), {
@@ -558,19 +656,24 @@ app.get('/api/clipper/status', async (req, res) => {
   try {
     const up = await fetch(`${CLIPPER_ORIGIN}/clipper/health`, { signal: AbortSignal.timeout(6000) });
     const body = up.ok ? await up.json() : null;
-    res.json({ ok: up.ok, status: up.ok ? 'online' : 'offline', service: 'shaddai-clipper', engine: body, upstream: CLIPPER_ORIGIN });
+    res.json({ ok: up.ok, status: up.ok ? 'online' : 'offline', service: 'shaddai-clipper', engine: body });
   } catch (e) {
-    res.json({ ok: false, status: 'offline', error: e.message, upstream: CLIPPER_ORIGIN });
+    res.json({ ok: false, status: 'offline' });
   }
 });
-app.use('/api/clipper', async (req, res) => {
+// SECURITY (sweep M11): signed-in users only, rate limited; only safe headers are forwarded (no cookies /
+// Authorization to the engine) plus the shared engine token; the path cannot climb out of /clipper.
+app.use('/api/clipper', require('./auth-guard').softAuth, require('./auth-guard').requireRealUser,
+  require('./auth-guard').rateLimit({ windowMs: 60000, max: 40 }), async (req, res) => {
+  if (/(^|\/)\.\.(\/|$)|%2e%2e|\\/i.test(req.url)) return res.status(400).json({ ok: false, error: 'bad path' });
   const target = `${CLIPPER_ORIGIN}/clipper${req.url}`;
   const ctype = String(req.headers['content-type'] || '');
   const isMultipart = ctype.includes('multipart/form-data');
   try {
-    const headers = { ...req.headers, host: new URL(CLIPPER_ORIGIN).host };
-    delete headers['content-length'];
-    delete headers['content-type'];
+    const headers = { host: new URL(CLIPPER_ORIGIN).host };
+    for (const h of ['accept', 'range', 'accept-language']) if (req.headers[h]) headers[h] = req.headers[h];
+    if (process.env.CLIPPER_TOKEN) headers['x-clipper-token'] = process.env.CLIPPER_TOKEN;
+    headers['x-shaddai-user'] = String(req.userId || '');
     let body;
     if (isMultipart) {
       headers['content-type'] = ctype;
@@ -592,7 +695,7 @@ app.use('/api/clipper', async (req, res) => {
     else if (buf.length) res.setHeader('Content-Type', 'application/json');
     res.send(buf);
   } catch (e) {
-    res.status(502).json({ ok: false, error: 'clipper engine unreachable', detail: e.message });
+    res.status(502).json({ ok: false, error: 'clipper engine unreachable' });
   }
 });
 
@@ -621,92 +724,19 @@ app.use((req, res, next) => {
   next();
 });
 
-// Security — restrict CORS to localhost origins only (prevents malicious pages from calling our file APIs)
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: [
-        "'self'", "'unsafe-inline'",
-        "'wasm-unsafe-eval'",   // WASM only (NOT js eval) — Meshopt/Draco decoders the 3D world's GLB models need WebAssembly.instantiate()
-        "https://cdnjs.cloudflare.com",
-        "https://unpkg.com",
-        "https://s3.tradingview.com",
-        "https://s.tradingview.com",
-        "https://www.gstatic.com",   // Firebase SDK
-        "https://apis.google.com"    // Google / Firebase auth
-      ],
-      // The dashboard UI is built on inline event handlers (onclick=, onchange=, …).
-      // Helmet's default is scriptSrcAttr:'none', which SILENTLY BLOCKS all of them —
-      // making buttons/chat/SEND appear "dead". Explicitly allow inline handlers so the
-      // existing UI actually works. (Consistent with scriptSrc 'unsafe-inline' above.)
-      scriptSrcAttr: ["'unsafe-inline'"],
-      connectSrc: [
-        "'self'", "wss:", "blob:", "data:",   // blob:/data: → GLTFLoader fetch()es embedded GLB textures via blob URLs
-
-        "https://*.googleapis.com", "https://*.firebaseapp.com",
-        "http://localhost:3000", "ws://localhost:3000",
-        "http://localhost:8000", "http://localhost:8001", "http://localhost:8002",
-        "http://localhost:8003", "http://localhost:8004", "http://localhost:8005",
-        "http://localhost:8008", "http://localhost:8010",
-        "http://localhost:11434",
-        "https://api.github.com",
-        "https://api.anthropic.com",
-        "https://openrouter.ai",
-        "https://api.openai.com",
-        "https://generativelanguage.googleapis.com",
-        "https://api.telegram.org",
-        "https://mainnet.helius-rpc.com",
-        "https://api.coinlore.net",
-        "https://api.coingecko.com",
-        "https://api.dexscreener.com",
-        "https://quote-api.jup.ag",
-        "https://lite.rpc.solana.com",
-        "https://serpapi.com",
-        "https://api.elevenlabs.io",
-        "https://api.acedata.cloud",
-        "https://pollinations.ai",
-        "https://image.pollinations.ai",
-        "https://api.minimax.chat",
-        "https://api.together.xyz",
-        "https://api.openweathermap.org",
-        "https://newsapi.org",
-        // Firebase auth
-        "https://www.googleapis.com",
-        "https://securetoken.googleapis.com",
-        "https://identitytoolkit.googleapis.com",
-        "https://shaddai999.firebaseapp.com",
-        // SHADDAI Clipper engine (local only — backend/clipper-engine, no hosted deploy)
-        "http://localhost:8787", "http://127.0.0.1:8787",
-        // Fontshare CSS
-        "https://api.fontshare.com"
-      ],
-      imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
-      styleSrcElem: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://api.fontshare.com"],
-      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
-      frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
-        "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
-        "http://localhost:8787"],
-      mediaSrc: ["'self'", "blob:", "data:"],
-      workerSrc: ["'self'", "blob:"],
-      objectSrc: ["'none'"]
-    }
-  },
-  crossOriginEmbedderPolicy: false
-}));
 app.use(cors({
   origin: (origin, cb) => {
     // Allow: no origin (same-origin, curl), file:// (string 'null'), localhost/127.0.0.1,
     // this app's OWN deployed origin (*.onrender.com — the dashboard is served same-origin),
     // and any extra origins listed in ALLOWED_ORIGINS (comma-separated).
+    // SECURITY (sweep M6): no more *.onrender.com wildcard (any Render app) and,
+    // in production, no 'null' / file:// / localhost origins.
     const extra = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    if (!origin
-        || origin === 'null'
-        || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-        || origin.startsWith('file://')
-        || /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin)
-        || extra.includes(origin)) {
+    if (process.env.RENDER_EXTERNAL_URL) { try { extra.push(new URL(process.env.RENDER_EXTERNAL_URL).origin); } catch (_) {} }
+    const devOrigin = process.env.NODE_ENV !== 'production' && (origin === 'null'
+        || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin || '')
+        || String(origin || '').startsWith('file://'));
+    if (!origin || devOrigin || extra.includes(origin)) {
       cb(null, true);
     } else {
       // Deny WITHOUT throwing — throwing here escalates to a 500 that breaks EVERY request.
@@ -855,17 +885,20 @@ app.get('/api/city/plots', (req, res) => {
   }));
   res.json({ plots });
 });
-app.post('/api/city/signal-drop', async (req, res) => {
+// SECURITY (sweep C8): identity from the verified session only, idempotency
+// key from the client (so a retry can't double-charge and a replay can't be
+// looped with a time-based key), and a real error when the spend fails.
+app.post('/api/city/signal-drop', require('./auth-guard').softAuth, require('./auth-guard').requireUser, express.json({ limit: '2kb' }), async (req, res) => {
+  const userId = req.userId;
+  const idem = String(req.get('idempotency-key') || (req.body && req.body.idempotencyKey) || '');
+  if (!/^[A-Za-z0-9_\-:.]{8,100}$/.test(idem)) return res.status(400).json({ ok: false, error: 'Idempotency-Key header (8-100 chars) required' });
   try {
-    const userId = req.headers['x-user-id'] || (req.body && req.body.userId);
-    if (!userId) return res.status(400).json({ error: 'userId required' });
-    const { getInstance } = require('./economy-service');
-    const econ = getInstance();
-    const key = 'signal-drop-' + userId + '-' + Date.now();
-    await econ.spend(userId, 50, 'Signal rescue taxi fee', key);
-    res.json({ ok: true, deducted: 50 });
+    const econ = require('./economy-service').getDefault();
+    const r = await econ.spend(userId, 50, 'Signal rescue taxi fee', 'signal-drop:' + userId + ':' + idem);
+    res.json({ ok: true, deducted: 50, replayed: !!r.replayed });
   } catch (err) {
-    res.json({ ok: true, note: 'client-side only', reason: err.message });
+    const insufficient = err && err.name === 'InsufficientFundsError';
+    res.status(insufficient ? 402 : 400).json({ ok: false, error: insufficient ? 'not enough Sparks' : 'could not complete the drop' });
   }
 });
 // ===== END CITY ROUTES =====
@@ -1981,16 +2014,24 @@ app.post('/api/billing/webhook/paybox', express.json({ limit: '64kb' }), async (
     const sig = req.headers['x-paybox-signature'] || '';
     const secret = process.env.PAYBOX_WEBHOOK_SECRET || process.env.PAYBOX_SECRET || '';
     if (!secret) { res.status(503).json({ ok: false, error: 'paybox webhook not configured' }); return; }
-    const crypto = require('crypto');
-    const expect = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('hex');
-    const ok = sig && crypto.timingSafeEqual(Buffer.from(expect), Buffer.from(String(sig)));
-    if (!ok) { res.status(401).json({ ok: false, error: 'bad signature' }); return; }
+    // HMAC over the exact bytes received (re-serialised JSON can differ); optional x-paybox-timestamp window.
+    const v = require('./lib/security/webhook-hmac').verifyWebhookHmac({ raw: req.rawBody || Buffer.from(JSON.stringify(req.body || {})), signature: sig, secret, timestamp: req.headers['x-paybox-timestamp'] });
+    if (!v.ok) { res.status(401).json({ ok: false, error: v.reason === 'stale' ? 'stale webhook' : 'bad signature' }); return; }
     const body = req.body || {};
     if (body.status === 'completed') {
       try {
         const payboxRoutes = require('./paybox-routes');
         // Reuse the same confirmation logic against the orders store.
         const orderId = body.order_id || body.orderId || body.reference;
+        // Amount check: if the event carries an amount, it must cover the order before Sparks are granted.
+        const paid = Number(body.amount_usd != null ? body.amount_usd : body.amount);
+        const ord = orderId && (payboxRoutes.findOrder ? payboxRoutes.findOrder(orderId) : null);
+        const owed = ord ? Number(ord.usdc != null ? ord.usdc : (ord.amountUsdc != null ? ord.amountUsdc : ord.sparks)) : NaN;
+        if (ord && Number.isFinite(paid) && Number.isFinite(owed) && paid + 1e-9 < owed) {
+          console.warn('[paybox webhook] underpaid order', orderId, paid, '<', owed);
+          res.json({ ok: true, reconciled: false, reason: 'amount below order' });
+          return;
+        }
         if (orderId) {
           const result = await (payboxRoutes.confirmOrder ? payboxRoutes.confirmOrder(orderId) : null);
           res.json({ ok: true, reconciled: orderId, result: result || 'ok' });
@@ -2193,6 +2234,15 @@ app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
 app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
+app.use('/api/credits', require('./routes/credits-routes')());   // paid Sparks (integer micro-Sparks) for model usage — separate from the in-game economy
+// Paid-ledger housekeeping: one-time legacy-credit migration + expiring stale holds.
+setTimeout(() => {
+  try {
+    const L = require('./lib/credits/credit-ledger').getDefault();
+    L.migrateAllLegacy().then((n) => { if (n) console.log('[credits] migrated', n, 'legacy LLM-credit balance(s) to micro-Sparks'); }).catch((e) => console.error('[credits] legacy migration failed:', e && e.message));
+    setInterval(() => { L.expireStale().catch(() => {}); }, 60 * 1000).unref();
+  } catch (e) { console.error('[credits] ledger housekeeping unavailable:', e && e.message); }
+}, 5000).unref();
 app.use('/api/economy', softAuth, require('./economy-routes')());     // Sparks ledger (append-only, idempotent; Postgres or atomic dev store) — economy-routes exports a factory; must be CALLED; softAuth sets req.userId so resolveUserId() stops trusting caller-supplied body/query userId once authenticated
 // /sparks is the SAME ledger (economy-service) behind the MMO routes' API shape, so the game client reads the same balance as the dashboard header and City panel. NOT a mount of server/sparksRoutes.js — that file is the standalone MMO server's route, pinned by server/tests/* to characters.json + sparksCore; mounting it here would create a second live balance store. See backend/sparks-adapter-routes.js.
 try { app.use('/sparks', require('./sparks-adapter-routes')()); console.log('[prod] sparks adapter mounted (/sparks -> economy-service)'); }
@@ -3091,9 +3141,10 @@ try {
 
 // /api/billing/tiers is handled by api-proxy-routes.js (has full tier definitions)
 
-app.post('/api/billing/subscribe', async (req, res) => {
+app.post('/api/billing/subscribe', require('./auth-guard').softAuth, require('./auth-guard').requireRealUser, async (req, res) => {
   try {
-    const { userId, tier } = req.body;
+    const userId = req.userId; // never from the body (purchase attribution spoofing)
+    const { tier } = req.body || {};
     const subscription = await billingService.createSubscription(userId, tier);
     logger.info('BILLING', `Subscription created for ${userId}`, { tier });
     res.json(subscription);
@@ -3107,7 +3158,7 @@ app.post('/api/billing/subscribe', async (req, res) => {
 // DATABASE MANAGEMENT
 // ============================================
 
-app.post('/api/database/cleanup', async (req, res) => {
+app.post('/api/database/cleanup', require('./auth-guard').requireAdminUser, async (req, res) => {
   try {
     const ageThresholdDays = req.body.ageThresholdDays || 90;
     const result = await database.cleanupOldData(ageThresholdDays);
@@ -3119,12 +3170,12 @@ app.post('/api/database/cleanup', async (req, res) => {
   }
 });
 
-app.get('/api/database/size', (req, res) => {
+app.get('/api/database/size', require('./auth-guard').requireAdminUser, (req, res) => {
   const size = database.getDatabaseSize();
   res.json(size);
 });
 
-app.post('/api/database/export', async (req, res) => {
+app.post('/api/database/export', require('./auth-guard').requireAdminUser, async (req, res) => {
   try {
     const format = req.body.format || 'json';
     const result = await database.exportData();

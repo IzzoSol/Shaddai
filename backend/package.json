@@ -15,8 +15,8 @@
     "test:unit": "jest --testPathPattern=tests/unit",
     "test:integration": "jest --testPathPattern=tests/integration",
     "test:load": "artillery quick --count 100 --num 1000 http://localhost:3000/api/health",
-    "security": "npm audit --audit-level=high || true",
-    "lint": "eslint .",
+    "security": "npm audit --omit=dev --audit-level=high",
+    "lint": "eslint lib/security lib/credits lib/db lib/ssrf-guard.js lib/sandbox.js lib/terminal-bridge.js lib/economy-sqlite-store.js routes/credits-routes.js routes/gridiron-routes.js keys-routes.js sparks-adapter-routes.js auth-guard.js paybox-guard.js paybox-routes.js wallet-routes.js lib/x402-v2.js lib/paybox-settle.js routes/agent-policy.js capture-routes.js tests/security",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.js\"",
     "db:migrate": "node migration/migrate.js",
@@ -25,7 +25,8 @@
     "logs": "pm2 logs shaddai-api",
     "monitor": "pm2 monit",
     "health": "curl http://localhost:3000/api/health | jq .",
-    "status": "curl http://localhost:3000/api/status | jq ."
+    "status": "curl http://localhost:3000/api/status | jq .",
+    "lint:all": "eslint ."
   },
   "keywords": [
     "SHADDAI",
@@ -44,10 +45,10 @@
     "@metaplex-foundation/umi-bundle-defaults": "^1.5.1",
     "@solana/pay": "^1.0.26",
     "@solana/web3.js": "^1.98.4",
-    "@x402/core": "^2.25.0",
-    "@x402/express": "^2.25.0",
-    "@x402/fetch": "^2.25.0",
-    "@x402/svm": "^2.25.0",
+    "@x402/core": "^2.33.0",
+    "@x402/express": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/svm": "^2.33.0",
     "axios": "^1.5.0",
     "bcryptjs": "^2.4.3",
     "body-parser": "^1.20.2",
@@ -66,9 +67,10 @@
     "pdf-parse": "^2.4.5",
     "pg": "^8.11.2",
     "redis": "^4.6.10",
-    "sharp": "^0.33.5",
-    "uuid": "^9.0.0",
-    "ws": "^8.13.0"
+    "sharp": "^0.35.6",
+    "uuid": "^11.1.1",
+    "ws": "^8.23.0",
+    "@solana/kit": "^8.6.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.20",
@@ -83,13 +85,12 @@
   },
   "optionalDependencies": {
     "@sentry/node": "^7.72.0",
-    "elasticsearch": "^18.2.0",
-    "newrelic": "^11.0.0",
+    "newrelic": "^14.14.0",
     "pino": "^8.16.2",
     "winston": "^3.11.0"
   },
   "engines": {
-    "node": ">=18.0.0",
+    "node": ">=24",
     "npm": ">=8.0.0"
   },
   "repository": {
@@ -99,5 +100,11 @@
   "bugs": {
     "url": "https://github.com/yourrepo/shaddai-backend/issues"
   },
-  "homepage": "https://github.com/yourrepo/shaddai-backend#readme"
+  "homepage": "https://github.com/yourrepo/shaddai-backend#readme",
+  "overrides": {
+    "ws": "$ws",
+    "@solana/kit": "^8.6.0",
+    "uuid": "^11.1.1",
+    "jayson": "^5.1.0"
+  }
 }

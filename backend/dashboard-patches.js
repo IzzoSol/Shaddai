@@ -90,7 +90,8 @@ router.post('/city/boost', softAuth, express.json(), (req, res) => {
     // SECURITY: identity comes from the verified session (req.userId, set by
     // softAuth), never a raw x-user-id header or body field — either was
     // spoofable and let anyone record a boost as any other user.
-    const uid = req.userId ? String(req.userId) : (req.get('x-user-id') || (req.body && req.body.uid) || 'guest');
+    if (!req.userId) return res.status(401).json({ ok: false, error: 'authentication required' });
+    const uid = String(req.userId);
     const amount = Math.max(0, Number((req.body && req.body.amount) || 0));
     const boosts = readJSON(BOOST_FILE, {});
     boosts[uid] = { amount, at: Date.now(), count: (boosts[uid] ? boosts[uid].count : 0) + 1 };

@@ -17,10 +17,9 @@ services:
     healthCheckPath: /api/model/health
     autoDeploy: true
 
-# FORCE REDEPLOY MARKER: 2026-09-19 19:22:00
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "24"         # Node 20 is end-of-life; 24 is the active LTS
       - key: NODE_OPTIONS
         value: "--max-old-space-size=384"   # free tier = 512MB RSS; cap heap so GC runs before Render OOM-kills
       - key: GROQ_API_KEY
@@ -29,12 +28,31 @@ services:
         sync: false        # optional extra fallback (free models) — openrouter.ai/keys (ROTATED 2026-06-03)
       - key: NODE_ENV
         value: production
-      # ── Security (optional now; the app boots dev-permissive without them) ──
-      # Flip REQUIRE_AUTH to "true" + set the two below to enforce real auth.
+      # ── Security (REQUIRED) ── the server REFUSES TO BOOT in production
+      # unless the five secrets below are set (backend/lib/security/boot-check.js).
+      # Generate each with:  openssl rand -base64 48
       - key: REQUIRE_AUTH
-        value: "false"      # set "true" to enforce Firebase/admin auth on protected routes
+        value: "true"       # anonymous writes get 401; guests use /api/auth/guest JWTs
+      - key: SHADDAI_ADMIN_ID
+        sync: false         # secret — your numeric Telegram user id (terminal/admin gate)
       - key: ADMIN_TOKEN
-        sync: false         # secret — gates admin ops + /execute-code (send as x-shaddai-admin)
+        sync: false         # secret — >= 32 chars; admin ops (header x-shaddai-admin)
+      - key: JWT_SECRET
+        sync: false         # secret — >= 32 chars; signs session/guest JWTs
+      - key: KEY_STORE_SECRET
+        sync: false         # secret — >= 32 chars; derives the AES-256-GCM envelope KEK
+      - key: ARENA_SECRET
+        sync: false         # secret — >= 32 chars; replaces the committed arena-secret.txt (rotate!)
+      - key: DATA_ENCRYPTION_KEYS
+        sync: false         # optional — "kid:base64(32 bytes)[,kid2:...]" for KEK rotation (overrides KEY_STORE_SECRET)
+      - key: DATABASE_URL
+        sync: false         # recommended — Postgres for durable ledgers (free Neon/Supabase tier); Render free disk is ephemeral
+      - key: ADMIN_EMAILS
+        sync: false         # comma-separated admin emails (Firebase-verified)
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false         # secret — required for the Stripe webhook to grant credits
+      - key: ALLOWED_ORIGINS
+        sync: false         # optional — extra trusted browser origins (comma-separated)
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false         # secret — Firebase service-account JSON; enables ID-token verify
       # ── Optional creation/commerce keys (leave unset for free tiers) ──

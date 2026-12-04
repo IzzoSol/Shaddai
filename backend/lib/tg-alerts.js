@@ -73,7 +73,7 @@ async function _renderPrice(params) {
 
 async function _renderMovers() {
   try {
-    const news = require('./telegram-news');
+    const news = require('../telegram-news');
     return await news.topMoversLeaderboard();
   } catch (e) { return null; }
 }
@@ -93,7 +93,7 @@ async function _renderFearGreed() {
 
 async function _renderNews() {
   try {
-    const news = require('./telegram-news');
+    const news = require('../telegram-news');
     const feeds = (process.env.TG_NEWS_RSS || 'https://cointelegraph.com/rss,https://www.coindesk.com/arc/outboundfeeds/rss/,https://decrypt.co/feed').split(',').map(s => s.trim()).filter(Boolean);
     const items = [];
     for (const feed of feeds) {

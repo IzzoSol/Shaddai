@@ -29,7 +29,11 @@ const bs58lib = require('bs58');
 const bs58decode = bs58lib.decode || (bs58lib.default && bs58lib.default.decode);
 
 // Whether an invalid/missing signature is a hard 401 (default) or a logged soft-pass.
-const SIG_REQUIRED = String(process.env.WALLET_SIG_REQUIRED ?? 'true').toLowerCase() !== 'false';
+// The soft-pass valve is ignored in production: a wallet session always needs a real signature there.
+const SIG_REQUIRED = process.env.NODE_ENV === 'production' || String(process.env.WALLET_SIG_REQUIRED ?? 'true').toLowerCase() !== 'false';
+const MAX_NONCES = 10000;
+let _rl = (req, res, next) => next();
+try { _rl = require('./auth-guard').rateLimit({ windowMs: 60000, max: 30 }); } catch (_) {}
 
 // In-memory nonce store: nonce → expiry (ms). Pruned lazily on issue. 5-minute TTL.
 // One-time use: consumed on successful (or attempted) session exchange.
@@ -45,8 +49,9 @@ function buildSiwsMessage(nonce) {
 
 // GET /api/wallet/nonce — random hex challenge, stashed for 5 minutes. Also returns
 // the exact message the wallet should sign, so clients don't have to hard-code format.
-router.get('/api/wallet/nonce', (req, res) => {
+router.get('/api/wallet/nonce', _rl, (req, res) => {
   pruneNonces();
+  if (nonces.size >= MAX_NONCES) return res.status(503).json({ error: 'busy, try again shortly' });
   const nonce = crypto.randomBytes(16).toString('hex');
   nonces.set(nonce, Date.now() + NONCE_TTL);
   res.json({ nonce, message: buildSiwsMessage(nonce) });
@@ -70,6 +75,8 @@ function verifyWalletSignature({ wallet_address, message, signature }) {
 
   // Burn it now — one attempt per nonce, so a captured signature can't be replayed.
   nonces.delete(matchedNonce);
+  // The signed text must be exactly the challenge we issued (no extra lines smuggled in).
+  if (message !== buildSiwsMessage(matchedNonce)) return { ok: false, reason: 'message does not match the issued challenge' };
 
   // 2) Decode the pubkey and signature.
   let pubkey, sigBytes;
@@ -88,19 +95,19 @@ function verifyWalletSignature({ wallet_address, message, signature }) {
   const msgBytes = new TextEncoder().encode(message);
   let valid = false;
   try { valid = ed25519.verify(Uint8Array.from(sigBytes), msgBytes, Uint8Array.from(pubkey)); }
-  catch (e) { return { ok: false, reason: 'verify threw: ' + e.message }; }
+  catch (_) { return { ok: false, reason: 'signature could not be verified' }; }
   return valid ? { ok: true } : { ok: false, reason: 'signature does not match wallet_address' };
 }
 
 // POST /api/wallet/session — exchange a SIGNED nonce message for a JWT session.
 //   Body: { wallet_address, message, signature }.
 //   Legacy field `signed_nonce` is still accepted as `signature` for back-compat.
-router.post('/api/wallet/session', json, (req, res) => {
+router.post('/api/wallet/session', _rl, json, (req, res) => {
   const body = req.body || {};
   const wallet_address = body.wallet_address;
   const message = body.message;
   const signature = body.signature || body.signed_nonce; // back-compat alias
-  if (!wallet_address) return res.status(400).json({ error: 'wallet_address required' });
+  if (!wallet_address || typeof wallet_address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet_address)) return res.status(400).json({ error: 'a valid Solana wallet_address is required' });
 
   const result = verifyWalletSignature({ wallet_address, message, signature });
   if (!result.ok) {
@@ -137,11 +144,17 @@ router.get('/api/wallet/me', verifyWalletSession, (req, res) => {
 router.post('/api/wallet/debit', verifyWalletSession, json, async (req, res) => {
   const { chain = 'offchain', amount, reason, payee } = req.body || {};
   const user = req.wallet;
+  // Validate before anything is settled. base/solana are simulated (no RPC, no funds move) and say so.
+  if (!['offchain', 'base', 'solana'].includes(String(chain))) return res.status(400).json({ ok: false, error: 'chain must be offchain, base or solana' });
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0 || amt > 1e6) return res.status(400).json({ ok: false, error: 'amount must be a positive number' });
+  if (payee != null && !/^[A-Za-z0-9_.:-]{1,64}$/.test(String(payee))) return res.status(400).json({ ok: false, error: 'invalid payee' });
   try {
-    const receipt = await debit({ chain, user, amount, reason, payee });
-    res.json({ ok: true, receipt });
+    const receipt = await debit({ chain, user, amount: amt, reason: String(reason || '').slice(0, 120), payee });
+    res.json({ ok: true, simulated: chain !== 'offchain', receipt });
   } catch (e) {
-    res.status(e.status || 400).json({ ok: false, error: e.message, data: e.data });
+    const st = e.status || 400;
+    res.status(st).json({ ok: false, error: st >= 500 ? 'settlement failed' : e.message });
   }
 });
 

@@ -96,7 +96,8 @@ function decrypt(password, record) {
   const ciphertext = Buffer.from(record.ciphertext, 'base64');
   const key = deriveKey(password, salt);
 
-  const decipher = crypto.createDecipheriv(ALGO, key, iv);
+  if (authTag.length !== 16) throw new Error('bad auth tag');
+  const decipher = crypto.createDecipheriv(ALGO, key, iv, { authTagLength: 16 });
   decipher.setAuthTag(authTag);
   const plaintext = Buffer.concat([
     decipher.update(ciphertext),
@@ -277,6 +278,9 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
   if (!baseUrl) throw new Error('baseUrl required');
   const svcList = Array.isArray(services) ? services : [];
   if (!svcList.length) throw new Error('at least one service required');
+  if (svcList.length > 50) throw new Error('too many services (max 50)');
+  // SECURITY (sweep H6): the base URL must be a PUBLIC http(s) host (DNS-checked).
+  await require('./ssrf-guard').assertPublicUrl(baseUrl);
 
   // Scan base + every endpoint (PIKADON).
   const issues = [];
@@ -291,7 +295,17 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
     if (!r.ok) issues.push({ service: s.id || s.name || target, issues: r.issues });
   }
 
-  const id = 'api_' + user.replace(/[^a-zA-Z0-9_]/g, '_') + '_' + crypto.randomBytes(3).toString('hex');
+  // SECURITY (sweep H6): issues used to be RECORDED and the bundle saved anyway.
+  if (issues.length) {
+    const e = new Error('URL scan failed — fix these before saving: ' + JSON.stringify(issues.slice(0, 5)).slice(0, 500));
+    e.status = 400; throw e;
+  }
+  for (const sv of svcList) {
+    const u = String(sv.url || '');
+    if (/^https?:/i.test(u)) await require('./ssrf-guard').assertPublicUrl(u.replace(/\{\w+\}/g, 'x'));
+  }
+
+  const id = 'api_' + user.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 40) + '_' + crypto.randomBytes(6).toString('hex');
   const clean = svcList.map(s => ({
     id: String(s.id || '').trim() || ('svc' + Math.random().toString(36).slice(2, 6)),
     name: String(s.name || '').trim() || s.id,
@@ -317,7 +331,11 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
     id, user, name, baseUrl,
     authHeader: authHeader || 'Authorization',
     services: clean,
-    secrets: (password && Object.keys(secrets).length) ? encrypt(password, JSON.stringify(secrets)) : (Object.keys(secrets).length ? secrets : {}),
+    // SECURITY (sweep H6): never plaintext. With a password → password-derived
+    // key; without → server envelope encryption bound to this bundle id.
+    secrets: !Object.keys(secrets).length ? {}
+      : (password ? encrypt(password, JSON.stringify(secrets))
+        : { __env: require('./security/crypto').envelopeEncrypt(JSON.stringify(secrets), 'vault-custom:' + id) }),
     scan: { ok: issues.length === 0, issues: issues.slice(0, 20), checkedAt: new Date().toISOString(), reachable: null },
     createdAt: new Date().toISOString(),
   };
@@ -330,7 +348,7 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
 function listCustom(user) {
   const out = [];
   for (const [id, a] of Object.entries(custom())) {
-    if (user && a.user !== user) continue;
+    if (!user || a.user !== user) continue; // strict owner match (empty user listed EVERY bundle)
     out.push({
       id, name: a.name, baseUrl: a.baseUrl,
       services: (a.services || []).map(s => ({ id: s.id, name: s.name, method: s.method, description: s.description })),
@@ -343,11 +361,12 @@ function listCustom(user) {
 }
 
 function removeCustom(user, id) {
-  const c = custom();
+  const store = loadStore();
+  const c = store[CUSTOM_NS] || {};
   const a = c[id];
-  if (!a || (user && a.user !== user)) return { ok: true, removed: false };
+  if (!a || !user || a.user !== user) return { ok: true, removed: false };
   delete c[id];
-  saveStore(loadStore());
+  saveStore(store);
   return { ok: true, removed: true };
 }
 
@@ -355,11 +374,14 @@ function removeCustom(user, id) {
 function customSecrets(id, password) {
   const a = custom()[id];
   if (!a || !a.secrets) return {};
+  if (a.secrets.__env) {
+    try { return JSON.parse(require('./security/crypto').envelopeDecrypt(a.secrets.__env, 'vault-custom:' + id)); } catch (_) { return {}; }
+  }
   if (a.secrets.__enc || (a.secrets.ciphertext && a.secrets.salt)) {
     if (!password) return {};
     try { return JSON.parse(decrypt(password, a.secrets)); } catch (_) { return {}; }
   }
-  return a.secrets; // plaintext dev mode
+  return a.secrets; // legacy plaintext record (re-save to encrypt)
 }
 
 function customToolName(id, svcId) {
@@ -388,8 +410,12 @@ async function executeCustomService(api, svc, args, secrets) {
   const base = String(api.baseUrl || '');
   const tpl = String(svc.url || '');
   let url = (tpl.startsWith('http') ? tpl : base.replace(/\/+$/, '') + '/' + String(tpl).replace(/^\/+/, ''));
-  const bind = v => (typeof v === 'string' ? v.replace(/\{(\w+)\}/g, (_, k) => (args[k] == null ? '' : String(args[k]))) : v);
+  // SECURITY (sweep H6): template values are URL-ENCODED path segments, so an
+  // LLM-supplied arg can't rewrite the host or path (e.g. "@evil/" or "../").
+  const used = new Set();
+  const bind = v => (typeof v === 'string' ? v.replace(/\{(\w+)\}/g, (_, k) => { used.add(k); return args[k] == null ? '' : encodeURIComponent(String(args[k])); }) : v);
   url = bind(url);
+  args = Object.fromEntries(Object.entries(args).filter(([k]) => !used.has(k)));
 
   const method = (svc.method || 'GET').toUpperCase();
   const headers = Object.assign({}, api.headers || {});
@@ -404,14 +430,18 @@ async function executeCustomService(api, svc, args, secrets) {
   }
   if (Object.keys(query).length) url += (url.includes('?') ? '&' : '?') + new URLSearchParams(query).toString();
 
-  const resp = await fetch(url, {
+  // SECURITY (sweep H6): DNS-pinned public-only fetch, NO redirects (a redirect
+  // would carry the user's auth header to another host), size + time caps.
+  const resp = await require('./ssrf-guard').safeFetch(url, {
     method,
     headers,
-    body: (method === 'GET' || method === 'HEAD') ? undefined : JSON.stringify(body),
-    redirect: 'follow',
-    signal: AbortSignal.timeout(Number(svc.timeoutMs || 15000)),
+    data: (method === 'GET' || method === 'HEAD') ? undefined : JSON.stringify(body),
+    maxRedirects: 0,
+    responseType: 'text',
+    maxBytes: 2 * 1024 * 1024,
+    timeoutMs: Math.min(Number(svc.timeoutMs || 15000), 30000),
   });
-  const text = await resp.text();
+  const text = typeof resp.data === 'string' ? resp.data : String(resp.data || '');
   let parsed = text; try { parsed = JSON.parse(text); } catch (_) {}
   return JSON.stringify({ status: resp.status, data: parsed }).slice(0, 3000);
 }
@@ -479,12 +509,19 @@ function buildRouter() {
   /* auth-guard.softAuth verifies a bearer token and sets req.userId. Loaded
      defensively — if it is unavailable every caller is 'local', which is safe
      for a single-user local install and still never trusts the request body. */
-  let softAuth = (req, _res, next) => { req.userId = req.userId || 'local'; next(); };
+  let softAuth = (req, _res, next) => { req.userId = req.userId || null; next(); };
   try { softAuth = require('../auth-guard').softAuth || softAuth; } catch (_e) {}
 
   const router = express.Router();
   router.use(express.json());
   router.use(softAuth);
+  // SECURITY (sweep C5): the vault is per-user. No shared anonymous namespace —
+  // every route except the public catalog needs a verified identity.
+  router.use((req, res, next) => {
+    if (req.method === 'GET' && req.path === '/catalog') return next();
+    if (!req.userId || !req.isAuthenticated) return res.status(401).json({ ok: false, error: 'sign in to use the vault' });
+    next();
+  });
 
   /* ── WHO THE CALLER IS ───────────────────────────────────────────────────
      Every route below takes the vault owner from the VERIFIED SESSION, never
@@ -499,7 +536,7 @@ function buildRouter() {
 
      Asking people to hand us their ElevenLabs and OpenAI keys is only
      defensible if this file is boring and correct. */
-  const owner = (req) => String((req && req.userId) || 'local');
+  const owner = (req) => String(req.userId);
 
   /* ── BRUTE-FORCE BRAKE ───────────────────────────────────────────────────
      The vault password is the ONLY thing standing between a stolen session and
@@ -539,26 +576,23 @@ function buildRouter() {
   });
 
   // POST /key {password, provider, key} — store a key for the caller
-  router.post('/key', (req, res) => {
+  router.post('/key', async (req, res) => {
     const { password, provider, key } = req.body || {};
     if (!password || !provider || !key) {
       return res.status(400).json({ ok: false, error: 'password, provider, key required' });
     }
     try {
       setKey(owner(req), password, provider, key);
-      // PIKADON (A4): a stored vault key is dead weight unless it reaches the
-      // running process. Mirror /api/keys — resolve the catalog envVar and push
-      // the key into process.env so real integrations (news, Grok, HF, markets)
-      // light up. The value is never logged; only the var name is touched.
-      try {
-        const row = (catalog() || []).find(c => c.provider === provider);
-        if (row && row.envVar && key) {
-          process.env[row.envVar] = key;
-          if (typeof logAuditEvent === 'function') {
-            logAuditEvent('VAULT_KEY_LINKED', { provider, envVar: row.envVar, owner: owner(req) });
-          }
-        }
-      } catch (e2) { /* never fail a save over env wiring */ }
+      // SECURITY (sweep C5): the key is NO LONGER pushed into process.env —
+      // that made one user's key the global key for everybody (and let anyone
+      // plant a key to intercept all traffic). A server-side copy is kept
+      // per-user, envelope-encrypted (lib/security/user-key-store.js), so this
+      // user's own requests can use it without re-entering the password.
+      const row = (catalog() || []).find(c => c.provider === provider);
+      if (row && row.envVar && key) {
+        try { await require('./security/user-key-store').getDefault().set(owner(req), row.envVar, key); }
+        catch (e2) { console.warn('[vault] per-user key copy not stored:', e2 && e2.code ? e2.code : 'error'); }
+      }
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ ok: false, error: e.message });
@@ -619,9 +653,9 @@ function buildRouter() {
   // ── CUSTOM API BUNDLES ────────────────────────────────────────────
   // POST /custom { user,password?,name,baseUrl,customApiKey?,authHeader?,services:[...] }
   router.post('/custom', async (req, res) => {
-    const { user, password, name, baseUrl, customApiKey, authHeader, services } = req.body || {};
+    const { password, name, baseUrl, customApiKey, authHeader, services } = req.body || {};
     try {
-      const out = await registerCustom({ user, password, name, baseUrl, customApiKey, authHeader, services });
+      const out = await registerCustom({ user: owner(req), password, name, baseUrl, customApiKey, authHeader, services });
       res.json(out);
     } catch (e) {
       res.status(400).json({ ok: false, error: (e && e.message) || String(e) });
@@ -630,22 +664,26 @@ function buildRouter() {
 
   // GET /custom?user= → list bundles (names only, no secrets)
   router.get('/custom', (req, res) => {
-    const user = req.query.user;
-    res.json({ ok: true, bundles: listCustom(user) });
+    res.json({ ok: true, bundles: listCustom(owner(req)) });
   });
 
-  // GET /custom/tools?user=&password= → OpenAI-style tool schemas for forwarding to agents
+  // POST /custom/tools {password?} → OpenAI-style tool schemas for the CALLER's
+  // bundles. (Was GET with ?user=&password= — any user's bundles, and the
+  // password ended up in URLs and access logs.)
+  router.post('/custom/tools', (req, res) => {
+    const password = req.body && req.body.password;
+    res.json({ ok: true, tools: customToolsFor(owner(req), password) });
+  });
   router.get('/custom/tools', (req, res) => {
-    const user = req.query.user; const password = req.query.password;
-    res.json({ ok: true, tools: customToolsFor(user, password) });
+    if (req.query.password) return res.status(400).json({ ok: false, error: 'send the password in a POST body, never in the URL' });
+    res.json({ ok: true, tools: customToolsFor(owner(req)) });
   });
 
   // DELETE /custom?id=&user= → remove a bundle
   router.delete('/custom', (req, res) => {
     const id = (req.body && req.body.id) || req.query.id;
-    const user = (req.body && req.body.user) || req.query.user;
     if (!id) return res.status(400).json({ ok: false, error: 'id required' });
-    res.json(removeCustom(user, id));
+    res.json(removeCustom(owner(req), id));
   });
 
   return router;

@@ -79,22 +79,12 @@ function visitorId(req) {
   );
 }
 
-// A value only counts as a real key if it actually LOOKS like one. Bare presence
-// (e.g. `x-byok: 1`) used to bypass every cap for free — that's the drain hole.
-function _looksLikeRealKey(v) {
-  if (typeof v !== 'string') return false;
-  const k = v.trim().replace(/^Bearer\s+/i, '');
-  return k.length >= 20 && /^(gsk_|sk-|sk_|or-v1-|hf_|xai-|AIza|glhf_|key-|r8_)/i.test(k);
-}
-
-// True when the caller is on their OWN key → skip shared-pool limits.
-// SECURITY: requires either a server-set req.byok (a route already used the user's
-// real key) OR a header whose VALUE looks like a genuine key. We no longer trust
-// the global BYOK store here — one user saving a key must not disable caps for all.
+// SECURITY: BYOK is decided by the SERVER only (req.byok, set after
+// lib/security/byok.js verified the caller's key AND the route actually sends
+// that key upstream). A header that merely LOOKS like a key used to skip the
+// free-pool cap while the route still spent the platform's key.
 function hasBYOK(req) {
-  if (req && req.byok === true) return true;
-  const h = (req && req.headers) || {};
-  return _looksLikeRealKey(h['x-api-key']) || _looksLikeRealKey(h['x-byok']);
+  return !!(req && req.byok === true);
 }
 
 // Check + consume one unit. Returns { ok, reason, remaining, limit, scope }.

@@ -6,11 +6,18 @@
 //   - debit({chain,...})         → routes to the chosen chain handler
 //   - createSession(wallet)      → signed HS256 JWT (1h) wallet session
 //   - verifySession(token)       → decoded payload or null
-const jwt = require('jsonwebtoken');
 let _fetch = global.fetch;
 try { if (typeof _fetch !== 'function') _fetch = require('node-fetch'); } catch (e) {}
 
-const SECRET = process.env.X402_SECRET || 'shaddai-dev-secret';
+// SECURITY: wallet sessions were signed with a public fallback ('shaddai-dev-secret'), so anyone could forge one
+// in production. Now: X402_SECRET, else a key derived from JWT_SECRET (separate label, so tokens can't be swapped),
+// else (dev/tests only) a random per-process key. Production with neither refuses to issue or accept sessions.
+function _sessionKey() {
+  if (process.env.X402_SECRET) return process.env.X402_SECRET;
+  if (process.env.JWT_SECRET) return require('crypto').createHmac('sha384', process.env.JWT_SECRET).update('shaddai/x402-wallet-session/v1').digest('hex');
+  if (process.env.NODE_ENV === 'production') return null;
+  return (_sessionKey._dev = _sessionKey._dev || require('crypto').randomBytes(32).toString('hex'));
+}
 const BASE = process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + (process.env.PORT || 8099));
 
 // resolvePayTo — map a sellerId to its payout target. For now the off-chain ledger
@@ -61,13 +68,17 @@ function debit({ chain = 'offchain', ...opts } = {}) {
 
 // createSession — issue a signed HS256 JWT wallet session (1h). Returns token bundle.
 function createSession(wallet_address) {
-  const session_token = jwt.sign({ wallet: wallet_address }, SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+  const key = _sessionKey();
+  if (!key) { const e = new Error('wallet sessions are not configured (set X402_SECRET or JWT_SECRET)'); e.status = 503; throw e; }
+  const session_token = require('./security/tokens').sign({ wallet: wallet_address, typ: 'wallet' }, key, { expiresIn: '1h' });
   return { session_token, expires_in: 3600, wallet_address };
 }
 
 // verifySession — verify+decode a wallet session token. Returns payload or null.
 function verifySession(token) {
-  try { return jwt.verify(token, SECRET); } catch (e) { return null; }
+  const key = _sessionKey();
+  if (!key) return null;
+  try { const p = require('./security/tokens').verify(token, key); return p && p.typ === 'wallet' ? p : null; } catch (e) { return null; }
 }
 
 module.exports = { resolvePayTo, CHAIN_HANDLERS, debit, createSession, verifySession, BASE };

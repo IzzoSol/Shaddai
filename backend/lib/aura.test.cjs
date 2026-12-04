@@ -198,17 +198,25 @@ console.log('\n=== CACHE: FETCH & QUERY ===');
   // Clear any leftover state from compute auto-caching by using a unique non-compute prompt
   const testPrompt = 'The capital of Shaddai is the Nexus Hub';
   const testAnswer = 'Nexus Hub';
-  recordAnswer(testPrompt, testAnswer);
+  // Answers are owner-scoped (Dec 2026): record + read as the same user.
+  const OWN = { scope: 'u:test-owner|ORACLE' };
+  recordAnswer(testPrompt, testAnswer, OWN);
 
-  const r1 = route(testPrompt);
+  const r1 = route(testPrompt, OWN);
   check('FETCH: exact hit', r1.hit && r1.method, 'fetch');
   check('FETCH: correct answer', r1.answer, testAnswer);
 
   // Slight variation — should match via QUERY (cosine similarity)
   const similar = 'The capital of Shaddai is the Nexus Hub.';
-  const r2 = route(similar);
+  const r2 = route(similar, OWN);
   check('QUERY: similar prompt hits', r2.hit, true);
   check('QUERY: returns same answer', r2.answer, testAnswer);
+
+  // SECURITY: another user (or an anonymous caller) never sees it, exact or fuzzy.
+  check('ISOLATION: other user, exact', route(testPrompt, { scope: 'u:someone-else|ORACLE' }).hit, false);
+  check('ISOLATION: other user, fuzzy', route(similar, { scope: 'u:someone-else|ORACLE' }).hit, false);
+  check('ISOLATION: anonymous', route(testPrompt).hit, false);
+  check('ISOLATION: unscoped LLM answers are not stored', recordAnswer('a private question nobody else asked', 'secret'), false);
 }
 
 // ============================================================

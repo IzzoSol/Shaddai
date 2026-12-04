@@ -341,10 +341,7 @@ function resolveUserId(req) {
   return (
     (req.userId) ||
     (req.user && (req.user.uid || req.user.id)) ||
-    req.get('x-user-id') ||
-    (req.query && req.query.userId) ||
-    (req.body && req.body.userId) ||
-    ''
+    '' // SECURITY: never header/query/body — those are client-controlled
   );
 }
 

@@ -21,11 +21,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.PAYBOX_DATA_DIR || path.join(__dirname, '..', 'data'); // override for tests
 const LEDGER = path.join(DATA_DIR, 'x402-ledger.json');
 const RECEIPTS = path.join(DATA_DIR, 'paybox-receipts.json');
 const ESCROW = path.join(DATA_DIR, 'x402-escrow.json');
-const START_CREDITS = 100;   // matches x402-routes.js — every new user starts with demo credits
+// Demo credits for new ids: 100 in dev/tests, 0 in production unless X402_DEMO_CREDITS is set (no free money from nothing).
+const START_CREDITS = Math.max(0, Math.floor(Number(process.env.X402_DEMO_CREDITS ?? (process.env.NODE_ENV === 'production' ? 0 : 100)) || 0));   // matches x402-routes.js — every new user starts with demo credits
 const FEE_RATE = 0.05;       // 5% marketplace fee
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -66,7 +67,13 @@ class PayboxSettleError extends Error {
 
 /* ---------------- settle: idempotent buy (debit buyer, credit seller, receipt) ---------------- */
 async function settle({ user, itemId, sellerAgent, amountCredits, reason, input, meta }) {
-  const buyer = String(user || 'guest');
+  const buyer = String(user || '');
+  // SECURITY (sweep C9): paid items need a real, verified account — never a
+  // shared 'guest' bucket or a cheap-to-mint guest identity.
+  const { isRealUserId } = require('./security/config');
+  if (!isRealUserId(buyer) || buyer.indexOf('guest:') === 0) {
+    throw new PayboxSettleError('AUTH_REQUIRED', 401, 'sign in with an account to buy this');
+  }
   const seller = String(sellerAgent || 'SHADDAI').toUpperCase();
   const amt = Number(amountCredits);
   if (!itemId) throw new PayboxSettleError('ITEM_REQUIRED', 400, 'itemId is required');

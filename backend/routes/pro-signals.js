@@ -250,7 +250,7 @@ function filterDead(calls) {
 // GET /api/pro-signals/feed â€” filtered signals
 router.get('/feed', (req, res) => {
   try {
-    const userId = req.headers['x-user-id'] || 'guest';
+    const userId = req.userId || 'guest'; // verified identity only (global identityContext)
     const { strictness, riskFilter, showQuickXs } = req.query;
 
     // Load user prefs or use query params
@@ -313,7 +313,8 @@ router.get('/feed', (req, res) => {
 // POST /api/pro-signals/prefs â€” save user preferences
 router.post('/prefs', (req, res) => {
   try {
-    const userId = req.headers['x-user-id'] || 'guest';
+    if (!req.userId) return res.status(401).json({ ok: false, error: 'authentication required' });
+    const userId = req.userId;
     const { strictness, riskFilter, showQuickXs } = req.body;
 
     const prefs = { strictness, riskFilter, showQuickXs };

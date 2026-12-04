@@ -9,6 +9,16 @@ const router = express.Router();
 const json = express.json();
 let guard = null; try { guard = require('./paybox-guard'); } catch (e) { console.warn('[paybox-routes] paybox-guard unavailable:', e.message); }
 const pikadon = require('./pikadon-middleware');
+const { settle } = require('./lib/paybox-settle');
+// SECURITY: every money/admin route is fail-closed. If auth-guard can't load, admin and user routes refuse.
+const _deny = (req, res) => res.status(503).json({ ok: false, error: 'auth unavailable' });
+let _ag = null; try { _ag = require('./auth-guard'); } catch (_) {}
+const softAuth = (_ag && _ag.softAuth) || _deny;
+const requireRealUser = (_ag && _ag.requireRealUser) || _deny;
+const limit = (max) => (_ag && _ag.rateLimit) ? _ag.rateLimit({ windowMs: 60000, max }) : _deny;
+const SOL_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
+const validAddress = (a) => SOL_ADDR.test(a) || EVM_ADDR.test(a);
+const AGENT_RE = /^[A-Z][A-Z0-9_]{1,23}$/;
 
 const WALLETS_PATH = path.join(__dirname, 'data', 'paybox-wallets.json');
 
@@ -38,6 +48,7 @@ async function tipLink(agent, amountRaw) {
   if (!guard) return { status: 501, body: { ok: false, error: 'Paybox guard unavailable' } };
   const cfg = guard.getConfig();
   const credentialId = cfg.tip_credentials && cfg.tip_credentials[agent];
+  if (!AGENT_RE.test(agent)) return { status: 400, body: { ok: false, error: 'unknown agent' } };
   if (!credentialId) return { status: 404, body: { ok: false, error: `No tip wallet configured for "${agent}"` } };
 
   const amount = amountRaw !== undefined && amountRaw !== null && amountRaw !== '' ? Number(amountRaw) : undefined;
@@ -46,8 +57,10 @@ async function tipLink(agent, amountRaw) {
   }
 
   const r = await guard.payboxRead('get_buy_link', { credential_id: credentialId, amount_usd: amount }, agent);
-  if (!r.ok) return { status: 502, body: { ok: false, error: r.output } };
-  return { status: 200, body: { ok: true, agent, checkout_url: r.output && r.output.url, checkoutUrl: r.output && r.output.url, raw: r.output } };
+  if (!r.ok) { console.warn('[paybox] get_buy_link failed:', typeof r.output === 'string' ? r.output.slice(0, 200) : r.output); return { status: 502, body: { ok: false, error: 'Checkout link unavailable right now' } }; }
+  const url = r.output && r.output.url;
+  if (!url || !/^https:\/\//.test(String(url))) return { status: 502, body: { ok: false, error: 'Checkout link unavailable right now' } };
+  return { status: 200, body: { ok: true, agent, checkout_url: url, checkoutUrl: url } };
 }
 
 // GET /api/paybox/tip-link?agent=ZEROX&amount_usd=5
@@ -61,7 +74,7 @@ async function tipLink(agent, amountRaw) {
 // evm-default wallet — update it once ZEROX's own dedicated wallets ("Xerox Fomo
 // Robinhood"/"Xerox Fomo Solana") are granted + their fresh signing key is pasted back
 // into Paybox (owner action, pending as of 2026-08-29).
-router.get('/tip-link', json, async (req, res) => {
+router.get('/tip-link', limit(20), async (req, res) => {
   const { status, body } = await tipLink(String(req.query.agent || 'ZEROX').toUpperCase(), req.query.amount_usd);
   res.status(status).json(body);
 });
@@ -71,7 +84,7 @@ router.get('/tip-link', json, async (req, res) => {
 // or { ok: true } to just say thanks. Same tipLink() logic as GET /tip-line above, just
 // the contract the live button already ships against — keep both in sync, don't diverge.
 // PIKADON pre-trade review: reject FAIL, offer override WARN, allow PASS.
-router.post('/tip', json, async (req, res) => {
+router.post('/tip', limit(20), json, async (req, res) => {
   const b = req.body || {};
   // PIKADON review
   const [pikadonStatus, pikadonReasons] = pikadon.review(b);
@@ -93,7 +106,7 @@ router.post('/tip', json, async (req, res) => {
 // every paybox-method service order gets recorded pending; an admin checks
 // the real balance (get_portfolio) and confirms, which credits Sparks and
 // unblocks re-ordering with method:"sparks". Manual review, not a guess.
-const ORDERS_PATH = path.join(__dirname, 'data', 'paybox-orders.json');
+const ORDERS_PATH = path.join(process.env.PAYBOX_DATA_DIR || path.join(__dirname, 'data'), 'paybox-orders.json');
 function readOrders() { try { return JSON.parse(fs.readFileSync(ORDERS_PATH, 'utf8')); } catch { return []; } }
 function writeOrders(list) { fs.mkdirSync(path.dirname(ORDERS_PATH), { recursive: true }); fs.writeFileSync(ORDERS_PATH, JSON.stringify(list, null, 2)); }
 function recordOrder(entry) {
@@ -104,8 +117,7 @@ function recordOrder(entry) {
   return order;
 }
 
-let requireAdmin = (req, res, next) => next();
-try { requireAdmin = require('./auth-guard').requireAdmin || requireAdmin; } catch (_) {}
+const requireAdmin = (_ag && _ag.requireAdmin) || _deny; // fail closed (was: allow-all fallback)
 
 // GET /api/paybox/orders?status=pending — admin: what's waiting on confirmation
 router.get('/orders', requireAdmin, (req, res) => {
@@ -125,7 +137,7 @@ router.post('/confirm-order', requireAdmin, json, async (req, res) => {
     return res.json({ ok: true, order });
   } catch (err) {
     const status = (err && (err.code === 'NOT_FOUND' ? 404 : err.code === 'DONE' ? 400 : 500)) || 500;
-    return res.status(status).json({ ok: false, error: (err && err.message) || 'confirm failed' });
+    return res.status(status).json({ ok: false, error: status === 500 ? 'confirm failed' : ((err && err.message) || 'confirm failed') });
   }
 });
 // Shared idempotent confirmation (also used by the REAL Paybox webhook in
@@ -165,14 +177,15 @@ async function confirmOrder(orderId) {
 }
 
 // GET /api/paybox/credit/balance?address= — how many Ask-ZEROX credits a wallet holds.
-router.get('/credit/balance', json, (req, res) => {
+router.get('/credit/balance', limit(60), (req, res) => {
   try {
     const addr = String(req.query.address || '').trim();
-    if (!addr) return res.status(400).json({ ok: false, error: 'address required' });
+    if (!validAddress(addr)) return res.status(400).json({ ok: false, error: 'a valid Solana or EVM address is required' });
     const c = require('./lib/zerox-credits');
     return res.json({ ok: true, address: addr, balance: c.balance(addr), unit: 'ask-credit', spend: '1 credit per question' });
   } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message });
+    console.warn('[paybox] credit balance failed:', err.message);
+    return res.status(500).json({ ok: false, error: 'balance unavailable' });
   }
 });
 // POST /api/paybox/credit/topup { address, usdc, ref } — admin-verified claim:
@@ -180,8 +193,8 @@ router.get('/credit/balance', json, (req, res) => {
 // /confirm-order — human-verified, not guessed), grants proportional credits.
 router.post('/credit/topup', requireAdmin, json, async (req, res) => {
   const { address, usdc, ref } = req.body || {};
-  if (!address) return res.status(400).json({ ok: false, error: 'address required' });
-  if (!(Number(usdc) > 0)) return res.status(400).json({ ok: false, error: 'usdc amount required' });
+  if (!validAddress(String(address || ''))) return res.status(400).json({ ok: false, error: 'a valid Solana or EVM address is required' });
+  if (!(Number(usdc) > 0 && Number(usdc) <= 10000)) return res.status(400).json({ ok: false, error: 'usdc amount required (0-10000)' });
   if (!ref) return res.status(400).json({ ok: false, error: 'ref required (idempotency key)' });
   try {
     const c = require('./lib/zerox-credits');
@@ -196,33 +209,59 @@ router.post('/credit/topup', requireAdmin, json, async (req, res) => {
 // settles a tip from a user into an agent's paybox ledger (5% fee, non-custodial).
 // after debiting buyer, credits the agent's paybox balance under the same ledger.
 // PIKADON pre-trade review: lightweight check on required fields.
-router.post('/agent-tip', json, async (req, res) => {
-  const { buyerUserId, agentCodename, amountCredits } = req.body || {};
-  // Basic PIKADON review: verify required fields exist and amount is positive
-  const reviewReasons = [];
-  if (!buyerUserId) reviewReasons.push('missing buyerUserId');
-  if (!agentCodename) reviewReasons.push('missing agentCodename');
-  if (isNaN(amountCredits) || amountCredits <= 0) reviewReasons.push('invalid amountCredits');
-  if (reviewReasons.length === 0) {
-    // proceed to settle
-  } else {
-    return res.status(400).json({ ok: false, error: 'PIKADON review FAIL', reasons: reviewReasons });
-  }
-  if (!buyerUserId || !agentCodename || isNaN(amountCredits) || amountCredits <= 0) {
-    return res.status(400).json({ ok: false, error: 'buyerUserId, agentCodename, amountCredits required' });
-  }
+// SECURITY: the buyer is the signed-in user (never the body), amounts are whole credits 1..1000,
+// and each tip needs an Idempotency-Key so a double-click or retry can't charge twice.
+router.post('/agent-tip', softAuth, requireRealUser, limit(20), json, async (req, res) => {
+  const b = req.body || {};
+  const buyer = String(req.userId || '');
+  const agent = String(b.agentCodename || '').toUpperCase();
+  const amount = Number(b.amountCredits);
+  const idem = String(req.headers['idempotency-key'] || b.idempotencyKey || '').trim();
+  const reasons = [];
+  if (!buyer) reasons.push('sign in first');
+  if (b.buyerUserId && String(b.buyerUserId) !== buyer) reasons.push('buyerUserId does not match your session');
+  if (!AGENT_RE.test(agent)) reasons.push('invalid agentCodename');
+  if (!Number.isInteger(amount) || amount < 1 || amount > 1000) reasons.push('amountCredits must be a whole number from 1 to 1000');
+  if (!/^[A-Za-z0-9_.:-]{8,80}$/.test(idem)) reasons.push('Idempotency-Key header required (8-80 chars)');
+  if (reasons.length) return res.status(400).json({ ok: false, error: 'PIKADON review FAIL', reasons });
   try {
     const result = await settle({
-      user: String(buyerUserId),
-      itemId: `agent:${String(agentCodename)}`,
-      sellerAgent: String(agentCodename).toUpperCase(),
-      amountCredits: Number(amountCredits),
+      user: buyer,
+      itemId: `agent:${agent}:tip:${idem}`,   // one receipt per tip intent
+      sellerAgent: agent,
+      amountCredits: amount,
       reason: 'agent-tip',
     });
     return res.json({ ok: true, ...result });
   } catch (err) {
-    return res.status(err.status || 500).json({ ok: false, error: err.code || err.message || 'agent-tip failed' });
+    const status = err.status || 500;
+    if (status >= 500) console.error('[paybox] agent-tip failed:', err && err.message);
+    return res.status(status).json({ ok: false, error: status >= 500 ? 'agent-tip failed' : (err.code || err.message) });
   }
+});
+
+// GET /api/paybox/status — what mode the PayBox rail is in, for the UI (no secrets).
+router.get('/status', (req, res) => {
+  if (!guard) return res.json({ ok: true, mode: 'off', reason: 'guard unavailable' });
+  const c = guard.getConfig();
+  res.json({ ok: true, mode: guard.mode(), per_call_cap_usd: c.per_call_cap_usd, daily_budget_usd: c.daily_budget_usd,
+    approval_threshold_usd: c.approval_threshold_usd, spent_today_usd: guard.spentToday() });
+});
+
+// Admin approval queue for gated PayBox calls (server-side; agents can never approve themselves).
+router.get('/approvals', requireAdmin, (req, res) => {
+  if (!guard) return _deny(req, res);
+  const list = guard.getPending().filter(p => !req.query.status || p.status === req.query.status).slice(-200);
+  res.json({ ok: true, approvals: list });
+});
+router.post('/approvals/:id', requireAdmin, json, (req, res) => {
+  if (!guard) return _deny(req, res);
+  const decision = String((req.body && req.body.decision) || '');
+  if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'decision must be approved or rejected' });
+  const p = guard.getPending().find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ ok: false, error: 'approval not found' });
+  if (p.status !== 'pending') return res.status(409).json({ ok: false, error: `already ${p.status}` });
+  res.json({ ok: true, approval: guard.setPendingStatus(p.id, decision) });
 });
 
 // GET /api/paybox/agent-wallets — each agent's PAYBOX balance (read-only; Solana and Hyperliquid report coming_soon)
@@ -231,3 +270,4 @@ try { router.use('/agent-wallets', require('./lib/paybox-agent-wallets')()); } c
 module.exports = router;
 module.exports.recordOrder = recordOrder;
 module.exports.confirmOrder = confirmOrder;
+module.exports.findOrder = (id) => readOrders().find(o => o.id === id) || null;

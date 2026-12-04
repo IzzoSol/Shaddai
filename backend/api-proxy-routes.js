@@ -7,10 +7,10 @@
 const express = require('express');
 const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
-const { softAuth, requireAdmin, requireAdminUser } = require('./auth-guard');
+const { softAuth, requireAdmin, requireAdminUser, requireRealUser, rateLimit: _routeRateLimit } = require('./auth-guard');
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
-router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner((req.userId && req.userId !== 'local') ? req.userId : (req.headers['x-user-id'] || '')); } catch (_) {} next(); });
+router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner(req.userId || ''); } catch (_) {} next(); });
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -30,46 +30,49 @@ const HELIUS_KEY = process.env.HELIUS_API_KEY || '';
 const DEFAULT_OLLAMA_MODEL = process.env.DEFAULT_OLLAMA_MODEL || 'llama3.2:1b';
 const OLLAMA_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes — LLM generation can be slow
 
-// ── CREDIT ENFORCEMENT (ZEROX+NEXUS) ─────────────────────────────────────────
-// Hard-charges a user's credit balance for an EXPENSIVE action BEFORE it runs.
-// Previously these handlers ran the costly op for free (metering was cosmetic).
+// ── CREDIT ENFORCEMENT ─────────────────────────────────────────────────────────
+// Hard-charges the caller's LLM Credits for an EXPENSIVE action BEFORE it runs.
 //
-//   returns true  → request was BLOCKED. A 402 has ALREADY been sent; the caller
-//                   MUST `return` immediately and NOT run the expensive op.
-//   returns false → proceed (charged OK, BYOK-free, or metering unavailable).
+//   returns true  → request was BLOCKED. A response has ALREADY been sent; the
+//                   caller MUST `return` immediately and NOT run the expensive op.
+//   returns false → proceed (charged OK, or a verified BYOK key will be used).
 //
-// Non-breaking by design: if credit-meter/costs are missing or throw, we degrade
-// to allow (never crash a handler on a billing hiccup). BYOK requests are free —
-// detected the same way demo-limit does, plus an explicit body.apiKey (the BYOK
-// path several media handlers already accept).
-const _demoLimit = require('./demo-limit');
-function _isByok(req) {
-  try {
-    if (_demoLimit.hasBYOK(req)) return true;
-  } catch (_) {}
-  const b = req && req.body;
-  return !!(b && typeof b.apiKey === 'string' && b.apiKey.trim().length >= 8);
-}
-async function enforceCredits(req, res, actionId) {
+// FAILS CLOSED: a billing/storage error refuses the action (503) instead of
+// letting it run for free. BYOK is only honoured when the route opts in with
+// { allowByok: true } — meaning the handler sends body.apiKey upstream and
+// never falls back to a platform key when it is present — AND the key is a
+// real, provider-verified key (lib/security/byok.js). A bogus key is metered.
+const _byok = require('./lib/security/byok');
+async function enforceCredits(req, res, actionId, opts = {}) {
+  let byok = false;
+  if (opts.allowByok && req && req.body && typeof req.body.apiKey === 'string' && req.body.apiKey.trim()) {
+    try { byok = !!(await _byok.resolveByok({ body: { apiKey: req.body.apiKey } })); } catch (_) { byok = false; }
+    if (byok) req.byok = true;
+  }
+  const userId = req && req.userId;
+  if (!userId) {
+    res.status(401).json({ ok: false, error: 'Sign in to use this feature', needsAuth: true, action: actionId });
+    return true;
+  }
   try {
     const meter = require('./credit-meter');
-    if (!meter || typeof meter.debitForAction !== 'function') return false; // degrade → allow
-    const byok = _isByok(req);
-    const userId = (req && req.userId)
-      || (req && req.user && (req.user.id || req.user.userId))
-      || 'anon';
-    const r = await meter.debitForAction(userId, actionId, { byok });
+    const idem = String((req.headers && req.headers['idempotency-key']) || '').slice(0, 100) || undefined;
+    const r = await meter.debitForAction(userId, actionId, { byok, idempotencyKey: idem });
     if (r && r.blocked) {
-      res.status(402).json({
-        error: 'Out of credits — top up or add your own API key',
-        needsCredits: true,
+      res.status(r.reason === 'auth_required' ? 401 : 402).json({
+        error: r.reason === 'auth_required' ? 'Sign in to use this feature' : 'Out of credits — top up or add your own API key',
+        needsCredits: r.reason !== 'auth_required',
         action: actionId,
         needed: r.needed,
         remaining: r.remaining
       });
-      return true; // blocked — caller must stop
+      return true;
     }
-  } catch (_) { /* metering unavailable — never block the handler on a billing error */ }
+  } catch (e) {
+    console.error('[credits] metering unavailable — refusing action', actionId, e && e.message);
+    res.status(503).json({ ok: false, error: 'Billing is temporarily unavailable — try again shortly.', action: actionId });
+    return true;
+  }
   return false;
 }
 
@@ -1691,11 +1694,14 @@ router.get('/elevenlabs/voices', async (req, res) => {
 router.post('/elevenlabs/tts', async (req, res) => {
   const key = process.env.ELEVENLABS_API_KEY || '';
   const { text, voice_id = 'pNInz6obpgDQGcFmaJgB' } = req.body;
+  // SECURITY (sweep M9): voice_id is interpolated into the upstream path.
+  if (!/^[A-Za-z0-9]{10,40}$/.test(String(voice_id))) return res.status(400).json({ error: 'invalid voice_id' });
+  if (typeof text !== 'string' || !text.trim() || text.length > 5000) return res.status(400).json({ error: 'text (1-5000 chars) required' });
   if (!key) return res.status(400).json({ error: 'No ElevenLabs API key' });
   if (await enforceCredits(req, res, 'voice_tts')) return; // charge before synthesizing
   try {
     const r = await axios.post(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voice_id}`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice_id)}`,
       { text, model_id: 'eleven_monolingual_v1' },
       { headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, responseType: 'arraybuffer', timeout: 30000 }
     );
@@ -1803,7 +1809,7 @@ router.broadcastEvent = broadcastEvent;
 router.get('/events/recent', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || 50, 200);
   // System events (no owner) are shared; any owner-tagged event is caller-only.
-  const uid = String(req.headers['x-user-id'] || '').trim();
+  const uid = String(req.userId || '');
   const evs = _eventHistory.filter(e => !e || !e.owner || e.owner === uid);
   res.json({ events: evs.slice(-limit), total: evs.length });
 });
@@ -2025,7 +2031,7 @@ router.post('/image/generate', require('./demo-limit').middleware, async (req, r
   const isFreeEngine = !isFalEngine && (typeof model === 'string') &&
     (model === 'flux' || /huggingface|together|flux-free|schnell/i.test(model));
   const imageActionId = isFalEngine ? 'image_generate_fal' : (isFreeEngine ? 'image_generate_free' : 'image_generate');
-  if (await enforceCredits(req, res, imageActionId)) return; // charge before generating
+  if (await enforceCredits(req, res, imageActionId, { allowByok: true })) return; // charge before generating
 
   // Opt-in premium path: NanoBanana / AceDataCloud (requires a key). Only used
   // when the caller explicitly asks for a nano-banana model AND a key is available.
@@ -2168,13 +2174,28 @@ router.post('/image/generate', require('./demo-limit').middleware, async (req, r
 // ─────────────────────────────────────────────────────────────
 router.get('/proxy-image', async (req, res) => {
   try {
-    const { url } = req.query;
-    if (!url) return res.status(400).json({ error: 'url required' });
-    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
-    const ct = r.headers['content-type'] || 'image/jpeg';
+    // SECURITY (sweep C6): this was a full-read SSRF + open proxy + XSS vector
+    // (any URL, redirects followed, upstream Content-Type passed through). Now:
+    // public hosts only (DNS-pinned), every redirect hop re-checked, raster
+    // images only, nosniff + a locked-down CSP on the response.
+    const url = String((req.query && req.query.url) || '');
+    if (!url || url.length > 2048) return res.status(400).json({ error: 'url required' });
+    const { safeFetch } = require('./lib/ssrf-guard');
+    let r;
+    try {
+      r = await safeFetch(url, { maxBytes: 8 * 1024 * 1024, timeoutMs: 10000, allowContentTypes: [/^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)$/] });
+    } catch (e) {
+      return res.status(400).json({ error: 'image could not be fetched' });
+    }
+    if (r.status !== 200) return res.status(502).json({ error: 'upstream returned ' + r.status });
+    const ct = String(r.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     res.set('Content-Type', ct);
-    res.send(r.data);
-  } catch (e) { fail(res, 500, 'internal_error', e.message); }
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.set('Content-Disposition', 'inline; filename="image"');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(Buffer.from(r.data));
+  } catch (e) { fail(res, 500, 'internal_error', 'image proxy error'); }
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -2183,7 +2204,7 @@ router.get('/proxy-image', async (req, res) => {
 router.get('/wallet/earnings', async (req, res) => {
   const { address } = req.query;
   // SECURITY: only the caller's own completed jobs (was totalling everyone's earnings).
-  const uid = String(req.headers['x-user-id'] || '').trim() || String(address || '').trim();
+  const uid = String(req.userId || ''); // verified identity only (?address= let anyone read anyone's earnings)
   const completed = _jobs.filter(j => j.status === 'completed' && uid && (j.owner === uid || j.awardedTo === uid || j.postedBy === uid || j.address === uid));
   const totalBudget = completed.reduce((s, j) => s + (parseFloat(j.budget) || 0), 0);
   const history = completed.slice(-20).reverse().map(j => ({
@@ -2725,10 +2746,13 @@ router.post('/scrape', async (req, res) => {
     return res.status(400).json({ error: 'Only http/https URLs allowed' });
   }
 
-  // SSRF protection — block private IPs
+  // SSRF protection — regex blocklist kept as a fast first pass; the real
+  // guard is safeFetch below (DNS-resolved + pinned, every redirect re-checked).
   if (_isPrivateUrl(url)) {
     return res.status(403).json({ error: 'Private/local URLs are not allowed' });
   }
+  try { await require('./lib/ssrf-guard').assertPublicUrl(url); }
+  catch (_) { return res.status(403).json({ error: 'Private/local URLs are not allowed' }); }
 
   // Rate limit — max 20 scrapes/min per IP
   const ip = req.ip || req.connection?.remoteAddress || 'unknown';
@@ -2744,16 +2768,17 @@ router.post('/scrape', async (req, res) => {
   }
 
   try {
-    const response = await axios.get(url, {
-      timeout: 12000,
-      maxContentLength: 2 * 1024 * 1024, // 2MB max page size
+    const response = await require('./lib/ssrf-guard').safeFetch(url, {
+      timeoutMs: 12000,
+      maxBytes: 2 * 1024 * 1024, // 2MB max page size
+      responseType: 'text',
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; SHADDAI-Research/1.0)',
         'Accept': 'text/html,application/xhtml+xml,*/*',
         'Accept-Language': 'en-US,en;q=0.9'
-      },
-      validateStatus: s => s < 400
+      }
     });
+    if (response.status >= 400) throw new Error('upstream returned ' + response.status);
 
     const html = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
     const title = _extractTitle(html);
@@ -4768,7 +4793,7 @@ router.post('/llm/chat', async (req, res) => {
 
   // AURA token-saver: answer free from cache/compute before spending an LLM call.
   try {
-    const a = require('./lib/aura').route(message);
+    const a = require('./lib/aura').route(message, { scope: (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId + '|chat' : null });
     if (a && a.hit) {
       return res.json({ response: a.answer, provider: 'aura-' + a.method, model: 'cache', latencyMs: 0, savedTokensEst: a.savedTokensEst, fallbackUsed: false });
     }
@@ -4866,7 +4891,7 @@ router.post('/llm/chat', async (req, res) => {
       }
     }
 
-    try { if (result && result.response) require('./lib/aura').recordAnswer(message, result.response); } catch (_) {}
+    try { if (result && result.response && req.userId && req.isAuthenticated && !req.isGuest) require('./lib/aura').recordAnswer(message, result.response, { scope: 'u:' + req.userId + '|chat' }); } catch (_) {}
     res.json({ ...result, fallbackUsed: result.fallbackUsed || false });
   } catch (e) {
     const msg = String(e.message || e);
@@ -5112,7 +5137,7 @@ async function pollTask(taskId, apiKey, maxWait = 120000) {
 router.post('/image/generate-premium', async (req, res) => {
   const { prompt, model = 'nano-banana-2', aspect_ratio = '1:1', resolution = '1K', callback_url, apiKey } = req.body;
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
-  if (await enforceCredits(req, res, 'image_generate')) return; // charge before generating
+  if (await enforceCredits(req, res, 'image_generate', { allowByok: true })) return; // charge before generating
   try {
     const body = { action: 'generate', prompt, model, aspect_ratio, resolution };
     if (callback_url) body.callback_url = callback_url;
@@ -5445,7 +5470,7 @@ router.post('/agent/:name/task', async (req, res) => {
     id: `task_${Date.now()}`,
     // SECURITY: stamp the owner so reads can be scoped per-user. Verified uid when
     // authenticated, else the caller's stable client id. Never global.
-    owner: (req.userId && req.userId !== 'local') ? req.userId : (String(req.headers['x-user-id'] || (req.body && req.body.owner) || '').trim() || 'anon'),
+    owner: req.userId || 'anon',
     agent: agentKey.toUpperCase(),
     task: task.slice(0, 300),
     response: response.slice(0, 8000),
@@ -5470,9 +5495,8 @@ router.get('/tasks/receipts', (req, res) => {
   const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
   const limit = parseInt(req.query.limit) || 50;
   const agent = req.query.agent?.toLowerCase();
-  const owner = (req.userId && req.userId !== 'local') ? req.userId
-    : (String(req.headers['x-user-id'] || req.query.owner || '').trim() || 'anon');
-  let mine = receipts.filter(r => r.owner && r.owner === owner);
+  const owner = req.userId || '';
+  let mine = owner ? receipts.filter(r => r.owner && r.owner === owner) : [];
   if (agent) mine = mine.filter(r => r.agent?.toLowerCase() === agent);
   res.json({ receipts: mine.slice(0, limit), total: mine.length, count: mine.length });
 });
@@ -5500,7 +5524,7 @@ router.post('/tasks/create', async (req, res) => {
       task.status = 'done'; task.result = resp.data?.response || ''; task.completed = new Date().toISOString();
       // Save to receipts
       const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
-      receipts.unshift({ task_id, owner: (req.userId && req.userId !== 'local') ? req.userId : (String(req.headers['x-user-id'] || (req.body && req.body.owner) || '').trim() || 'anon'), agent, task: prompt.slice(0,100), result: task.result.slice(0,500), timestamp: task.completed, model: resp.data?.model });
+      receipts.unshift({ task_id, owner: req.userId || 'anon', agent, task: prompt.slice(0,100), result: task.result.slice(0,500), timestamp: task.completed, model: resp.data?.model });
       saveJSON(path.join(DATA_DIR, 'task_receipts.json'), receipts.slice(0,500));
     } catch(e) {
       task.status = 'failed'; task.error = e.message; task.completed = new Date().toISOString();
@@ -6216,7 +6240,6 @@ function _jobOwner(req) {
   return String(
     (req && req.userId)
     || (req && req.user && (req.user.id || req.user.userId))
-    || (req && req.headers && req.headers['x-user-id'])
     || ''
   ).trim();
 }
@@ -6327,7 +6350,7 @@ router.post('/webhook/trigger', async (req, res) => {
 
 // GET /api/webhook/log — recent webhook events
 router.get('/webhook/log', (req, res) => {
-  const uid = String(req.headers['x-user-id'] || '').trim();
+  const uid = String(req.userId || '');
   const mine = uid ? _webhookLog.filter(w => w && (w.owner === uid || w.userId === uid)) : [];
   res.json({ log: mine.slice(0, 50), count: mine.length });
 });
@@ -6719,7 +6742,7 @@ router.post('/agent-wallet/:agent/approve/:txId', (req, res) => {
 // ── GENERIC SECURE PROXY — for custom API registry test/call ──────────────
 // Proxies any HTTPS request through the server (bypasses browser CORS).
 // Same SSRF + header stripping protection as agent-pay.
-router.post('/proxy', async (req, res) => {
+router.post('/proxy', requireRealUser, _routeRateLimit({ windowMs: 60000, max: 30 }), async (req, res) => {   // signed-in only: never an open proxy
   const { url, method = 'GET', headers: reqHeaders = {}, body: reqBody = null } = req.body;
   if (!url) return res.status(400).json({ error: 'url required' });
   let parsed;
@@ -6735,18 +6758,14 @@ router.post('/proxy', async (req, res) => {
     if (!_BLOCKED_HEADERS.has(k.toLowerCase())) safeHdrs[k] = v;
   }
   try {
-    const r = await axios({
-      method: method.toUpperCase(),
-      url,
-      headers: safeHdrs,
-      data: reqBody,
-      timeout: 15000,
-      maxRedirects: 3,
-      validateStatus: () => true
+    // Every hop re-validated and the dialled IP checked at connect time (lib/ssrf-guard).
+    const r = await require('./lib/ssrf-guard').safeFetch(url, {
+      method: String(method).toUpperCase(), headers: safeHdrs, data: reqBody,
+      timeoutMs: 15000, maxRedirects: 3, maxBytes: 2 * 1024 * 1024, responseType: 'text',
     });
     const content = typeof r.data === 'string' ? r.data.slice(0, 50000) : JSON.stringify(r.data).slice(0, 50000);
     res.json({ status: r.status, content, headers: r.headers });
-  } catch(e) { res.status(502).json({ error: e.message, content: '' }); }
+  } catch(e) { res.status(/blocked|private/i.test(String(e && e.message)) ? 403 : 502).json({ error: /blocked|private/i.test(String(e && e.message)) ? 'Target address is not allowed' : 'Upstream request failed', content: '' }); }
 });
 
 // ── AGENT PAY-FOR-API (pay.sh equivalent · HTTP 402-style micropayments) ──
@@ -6755,7 +6774,7 @@ router.post('/proxy', async (req, res) => {
 // Reserved headers that must not be forwarded from caller to external APIs
 const _BLOCKED_HEADERS = new Set(['host','authorization','cookie','set-cookie','x-forwarded-for','x-real-ip','x-api-key','proxy-authorization','connection','transfer-encoding']);
 
-router.post('/agent-pay/api', async (req, res) => {
+router.post('/agent-pay/api', requireRealUser, _routeRateLimit({ windowMs: 60000, max: 30 }), async (req, res) => {
   const { agent = 'SHADDAI', api_url, api_method = 'GET', api_body = null, api_headers = {}, price_sol = 0.001, label = 'API access' } = req.body;
   if (!api_url) return res.status(400).json({ error: 'api_url required' });
   // Validate URL (only HTTPS public APIs allowed)
@@ -6800,15 +6819,12 @@ router.post('/agent-pay/api', async (req, res) => {
   let apiResponse = null;
   let apiError = null;
   try {
-    const r = await axios({
-      method: api_method.toUpperCase(),
-      url: api_url,
-      data: api_body,
-      headers: safeHeaders,
-      timeout: 15000,
-      maxRedirects: 3
+    const r = await require('./lib/ssrf-guard').safeFetch(api_url, {
+      method: String(api_method).toUpperCase(), data: api_body, headers: safeHeaders,
+      timeoutMs: 15000, maxRedirects: 3, maxBytes: 2 * 1024 * 1024, responseType: 'text',
     });
-    apiResponse = { status: r.status, data: r.data };
+    let data = r.data; try { data = JSON.parse(r.data); } catch (_) { /* text */ }
+    apiResponse = { status: r.status, data };
   } catch(e) {
     apiError = e.message;
   }
@@ -7102,7 +7118,7 @@ router.get('/social/status', (req, res) => {
 // One endpoint the whole UI uses for chat. It never exposes which engine runs —
 // Ollama first (free/local), cloud fallback only if configured. Returns uniform
 // { ok, content, provider, model, tokens, costUSD } so the UI is engine-agnostic.
-router.post('/model/chat', require('./demo-limit').middleware, async (req, res) => {
+router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter({ route: 'model_chat' }), async (req, res) => {
   try {
     const { messages, message, system, agent } = req.body || {};
     let msgs = Array.isArray(messages) ? messages.slice() : [];
@@ -7129,10 +7145,12 @@ router.post('/model/chat', require('./demo-limit').middleware, async (req, res) 
           const content = typeof skillResult?.result === 'string'
             ? skillResult.result
             : JSON.stringify(skillResult?.result ?? skillResult, null, 2);
+          res.locals.llmUsage = { provider: 'skill-runner', model: skillId, inputTokens: 0, outputTokens: 0 };
           return res.json({ ok: true, content, provider: 'skill-runner', model: skillId,
             tools_used: skillResult?.tools_used || [], skill: skillId,
             tokens: { input: 0, output: 0, total: 0 }, costUSD: 0 });
         } catch (skillErr) {
+          res.locals.llmUsage = { provider: 'skill-runner', model: skillId, inputTokens: 0, outputTokens: 0 };
           return res.json({ ok: true, provider: 'skill-runner', model: skillId, skill: skillId,
             content: `Skill "${skillId}" could not run: ${skillErr.message}`,
             tokens: { input: 0, output: 0, total: 0 }, costUSD: 0 });
@@ -7143,12 +7161,17 @@ router.post('/model/chat', require('./demo-limit').middleware, async (req, res) 
     // ── AURA free-path: token-saver. If the exact/fuzzy cache or safe local compute can
     //    answer this prompt, return it for $0 / 0 tokens instead of calling the LLM. ──
     let auraPrompt = '';
+    // Per-USER cache scope (+ agent + system prompt): one person's answers are never served to another.
+    const auraScope = (req.userId && req.isAuthenticated && !req.isGuest)
+      ? 'u:' + req.userId + '|' + String(agent || 'SHADDAI') + '|' + require('crypto').createHash('sha256').update(String(system || '')).digest('hex').slice(0, 12)
+      : null;
     try {
       const lastUser = [...msgs].reverse().find(m => m && m.role === 'user');
       auraPrompt = (lastUser && typeof lastUser.content === 'string') ? lastUser.content : '';
       if (auraPrompt) {
-        const hit = require('./lib/aura').route(auraPrompt, { scope: agent || '' });
+        const hit = require('./lib/aura').route(auraPrompt, { scope: auraScope });
         if (hit && hit.hit && hit.answer) {
+          res.locals.llmUsage = { provider: 'aura-cache', model: 'aura', inputTokens: 0, outputTokens: 0 };   // cache hit: no model cost
           return res.json({ ok: true, content: hit.answer, provider: 'aura-cache',
             model: hit.method || 'aura', tokens: { input: 0, output: 0, total: 0 },
             costUSD: 0, cached: true, tokensSaved: hit.savedTokensEst || 0, similarity: hit.similarity });
@@ -7156,9 +7179,11 @@ router.post('/model/chat', require('./demo-limit').middleware, async (req, res) 
       }
     } catch (_) { /* AURA optional — fall through to the LLM */ }
 
-    const r = await agentEngine.modelChat(msgs, agent || 'SHADDAI');
-    // Record the real answer so future identical/similar prompts are free.
-    try { if (auraPrompt && r && r.content) require('./lib/aura').recordAnswer(auraPrompt, r.content, { scope: agent || '' }); } catch (_) {}
+    const r = await agentEngine.modelChat(msgs, agent || 'SHADDAI', { auraScope });
+    // Record the real answer (for THIS user only) so their repeat prompts are free.
+    try { if (auraScope && auraPrompt && r && r.content) require('./lib/aura').recordAnswer(auraPrompt, r.content, { scope: auraScope }); } catch (_) {}
+    // The meter settles on REAL token usage × margin (lib/credits/pricing.js).
+    res.locals.llmUsage = { provider: r.provider, model: r.model, inputTokens: Number(r.inputTokens) || 0, outputTokens: Number(r.outputTokens) || 0 };
     res.json({
       ok: true,
       content: r.content,
@@ -7202,19 +7227,19 @@ router.post('/pay/config', requireAdmin, (req, res) => {
   catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
 });
 // GET /api/pay/ledger — spend history + today's total
-router.get('/pay/ledger', (req, res) => {
+router.get('/pay/ledger', requireAdmin, (req, res) => {
   try {
     const g = require('./pay-guard');
     res.json({ ok: true, spentToday: g.spentToday(), ledger: g.getLedger() });
   } catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
 });
 // GET /api/pay/pending — calls awaiting human approval
-router.get('/pay/pending', (req, res) => {
+router.get('/pay/pending', requireAdmin, (req, res) => {
   try { res.json({ ok: true, pending: require('./pay-guard').getPending().filter(p => p.status === 'pending') }); }
   catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
 });
 // POST /api/pay/approve { id, decision } — approve/deny a pending payment
-router.post('/pay/approve', (req, res) => {
+router.post('/pay/approve', requireAdmin, (req, res) => {
   try {
     const { id, decision } = req.body || {};
     if (!id) return res.status(400).json({ ok: false, error: 'id required' });
@@ -7225,14 +7250,18 @@ router.post('/pay/approve', (req, res) => {
 });
 
 // ─── MCP (Model Context Protocol) routes ────────────────────────────────────
+// SECURITY (found 2026-12 hardening pass): these were UNAUTHENTICATED — anyone
+// could POST /api/mcp/servers/add {transport:'stdio', command:'sh', args:[...]}
+// then /api/mcp/connect to spawn an arbitrary process (RCE), or approve queued
+// payments via /api/pay/approve. All MCP admin + pay-guard routes are admin-only.
 // GET /api/mcp/servers — list configured MCP servers + connection status
-router.get('/mcp/servers', (req, res) => {
+router.get('/mcp/servers', requireAdmin, (req, res) => {
   try { res.json({ ok: true, servers: require('./mcp-client').listServers() }); }
   catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
 });
 
 // POST /api/mcp/connect { serverId } — connect to a server, import its tools
-router.post('/mcp/connect', async (req, res) => {
+router.post('/mcp/connect', requireAdmin, async (req, res) => {
   try {
     const { serverId } = req.body || {};
     if (!serverId) return res.status(400).json({ ok: false, error: 'serverId required' });
@@ -7242,7 +7271,7 @@ router.post('/mcp/connect', async (req, res) => {
 });
 
 // POST /api/mcp/disconnect { serverId }
-router.post('/mcp/disconnect', (req, res) => {
+router.post('/mcp/disconnect', requireAdmin, (req, res) => {
   try {
     const { serverId } = req.body || {};
     const ok = require('./mcp-client').disconnect(serverId);
@@ -7251,13 +7280,13 @@ router.post('/mcp/disconnect', (req, res) => {
 });
 
 // GET /api/mcp/tools?server= — list tools from connected MCP server(s)
-router.get('/mcp/tools', (req, res) => {
+router.get('/mcp/tools', requireAdmin, (req, res) => {
   try { res.json({ ok: true, tools: require('./mcp-client').listTools(req.query.server) }); }
   catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
 });
 
 // POST /api/mcp/call { tool, args } — call an MCP tool directly (tool = mcp__server__name)
-router.post('/mcp/call', async (req, res) => {
+router.post('/mcp/call', requireAdmin, async (req, res) => {
   try {
     const { tool, args } = req.body || {};
     if (!tool) return res.status(400).json({ ok: false, error: 'tool required (mcp__server__name)' });
@@ -7267,7 +7296,7 @@ router.post('/mcp/call', async (req, res) => {
 });
 
 // POST /api/mcp/servers/add { id, transport, command?, args?, url?, headers?, description }
-router.post('/mcp/servers/add', (req, res) => {
+router.post('/mcp/servers/add', requireAdmin, (req, res) => {
   try {
     const mcp = require('./mcp-client');
     const def = req.body || {};
@@ -7334,7 +7363,7 @@ router.get('/agent/inbox', (req, res) => {
     // SECURITY: the inbox is per-user. Only return the caller's own entries — never the
     // whole shared file (that leaked every user's agent outputs). Owner-less legacy
     // entries are withheld. TODO: tag save_to_inbox writes with the run's userId.
-    const uid = String(req.headers['x-user-id'] || '').trim();
+    const uid = String(req.userId || '');
     const inbox = uid ? all.filter(it => it && it.owner === uid) : [];
     res.json({ inbox, total: inbox.length });
   } catch(e) { res.json({ inbox: [], error: e.message }); }
@@ -7458,9 +7487,28 @@ router.get('/skills/find', (req, res) => {
 // settle payment first — the buyer is debited and the selling agent's paybox is
 // credited. Free skills bypass this (unchanged). Internal workflow callers are
 // unaffected because only this public HTTP endpoint settles.
+// SECURITY (sweep C2/C9): a verified identity is required; the buyer is ALWAYS
+// that identity (a `user` in the body is ignored — it let anyone charge a victim
+// and reuse the victim's receipts); recipes that execute code are refused unless
+// code execution is explicitly enabled AND the caller is an admin.
+const CODE_TOOLS = new Set(['run_js', 'run_python', 'execute_code', 'run_code', 'shell', 'exec']);
+function _recipeRunsCode(skill) {
+  try { return !!(skill && Array.isArray(skill.steps) && skill.steps.some((st) => st && CODE_TOOLS.has(String(st.tool)))); } catch (_) { return true; }
+}
 router.post('/skills/run', async (req, res) => {
-  const { skillId, input = {}, agent, sync, user } = req.body;
-  if (!skillId) return res.status(400).json({ error: 'skillId required' });
+  const { skillId, input = {}, agent, sync } = req.body || {};
+  if (!skillId || typeof skillId !== 'string' || skillId.length > 200) return res.status(400).json({ error: 'skillId required' });
+  if (!req.userId) return res.status(401).json({ error: 'authentication required' });
+  const user = req.userId;
+  try {
+    const idx0 = agentEngine.skillIndex;
+    const recipe0 = idx0 && typeof idx0.getRecipe === 'function' ? idx0.getRecipe(skillId) : null;
+    if (CODE_TOOLS.has(skillId) || _recipeRunsCode(recipe0)) {
+      const { codeExecutionEnabled } = require('./lib/sandbox');
+      const isAdmin = await require('./auth-guard').isAdminUser(req);
+      if (!codeExecutionEnabled() || !isAdmin) return res.status(403).json({ error: 'code-executing skills are disabled' });
+    }
+  } catch (_) { return res.status(403).json({ error: 'skill not allowed' }); }
 
   // Entitlement gate: charged before any work runs, so unpaid skills never execute.
   try {
@@ -7477,7 +7525,7 @@ router.post('/skills/run', async (req, res) => {
     const rate = settle.resolveSkill(skill || { id: skillId, agent, name: skillId });
     if (rate) {
       const s = await settle.settle({
-        user: user || 'guest',
+        user,
         itemId: skillId,
         sellerAgent: rate.sellerAgent,
         amountCredits: rate.priceCredits,
@@ -7801,7 +7849,7 @@ router.get('/pay/status/:reference', async (req, res) => {
 
 // GET /api/pay/list — list the CALLER'S recent payments (scoped, not global)
 router.get('/pay/list', (req, res) => {
-  const uid = String(req.headers['x-user-id'] || '').trim();
+  const uid = String(req.userId || '');
   const mine = uid ? _payments.filter(p => p && (p.owner === uid || p.userId === uid || p.from === uid)) : [];
   res.json({ payments: mine.slice(0, 50), count: mine.length });
 });
@@ -8300,8 +8348,7 @@ router.post('/byok/set', (req, res) => {
     const { provider, key } = req.body || {};
     let tier = 'free';
     try {
-      const devFallback = process.env.NODE_ENV === 'production' ? '' : (req.headers['x-user-id'] || req.query.userId || '');
-      const uid = String(req.userId || devFallback || '').replace(/[^a-zA-Z0-9_@.-]/g, '');
+      const uid = String(req.userId || '').replace(/[^a-zA-Z0-9_@.-]/g, '');
       // FIX: customers.json lives in backend/data/, not backend/. The old path
       // (__dirname/customers.json) never existed, so every user silently fell back
       // to the 'free' tier and Pro users could not save paid-provider keys.
@@ -8376,8 +8423,8 @@ router.post('/collectibles/mint', async (req, res) => {
     if (!name || !rarity) return res.status(400).json({ ok: false, error: 'name, rarity required' });
     // SECURITY: identity from the authenticated session, never a client-supplied
     // field — otherwise anyone could mint a collectible attributed to any name.
-    const owner = (req.userId && req.userId !== 'local') ? req.userId
-      : (String(req.headers['x-user-id'] || (req.body && req.body.owner) || '').trim() || 'anon');
+    if (!req.userId) return fail(res, 401, 'auth_required', 'Sign in to mint', { ok: false });
+    const owner = req.userId;
     const tool = agentEngine.TOOLS.mint_collectible;
     if (!tool) return fail(res, 500, 'internal_error', 'mint_collectible tool not available', { ok: false });
     const result = await tool.execute({ name, rarity, owner });
@@ -8433,8 +8480,8 @@ router.post('/collectibles/trade', async (req, res) => {
     }
     // SECURITY: identity from the authenticated session, never a client-supplied
     // field — otherwise anyone could transfer a listed collectible to any name for free.
-    const buyer = (req.userId && req.userId !== 'local') ? req.userId
-      : (String(req.headers['x-user-id'] || (req.body && req.body.buyer) || '').trim() || 'anon');
+    if (!req.userId) return fail(res, 401, 'auth_required', 'Sign in to trade', { ok: false });
+    const buyer = req.userId;
     const agentEngine = require('./agent-engine');
     const tool = agentEngine.TOOLS && agentEngine.TOOLS.execute_trade;
     if (!tool) return fail(res, 500, 'internal_error', 'execute_trade tool not loaded', { ok: false });

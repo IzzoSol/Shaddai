@@ -90,10 +90,10 @@ function isProUser(userId) {
   } catch (_) { return false; }
 }
 function checkFreeQuota(req, res) {
-  const isProd = process.env.NODE_ENV === 'production';
-  const uid = (isProd ? '' : (req.headers['x-user-id'] || '')) ||
-    (req.headers['x-telegram-user-id'] || '') ||
-    (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || 'anon';
+  // SECURITY: a raw bearer string / client header is NOT an identity (it let
+  // anyone claim a Pro user's quota by sending their id). Verified uid only,
+  // else the caller's IP buckets the anonymous free quota.
+  const uid = req.userId || req._verifiedUid || ('ip:' + (req.ip || 'unknown'));
   if (isProUser(uid)) return true;
   // Telegram referral bonus: each successful invite adds bonus daily free asks.
   // Optional dependency — a broken store degrades to the base quota, never breaks asks.

@@ -6,6 +6,8 @@
 
 const http = require('http');
 const { spawn } = require('child_process');
+// Shared secret between the main app and the engine (sweep M11). Random per boot unless the operator sets one.
+if (!process.env.CLIPPER_TOKEN) process.env.CLIPPER_TOKEN = require('crypto').randomBytes(24).toString('hex');
 const path = require('path');
 
 const PORT = Number(process.env.CLIPPER_PORT) || 8787;

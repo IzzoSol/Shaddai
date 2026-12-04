@@ -285,9 +285,8 @@ const verifyToken = async (token) => {
       throw new Error('Token is required');
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET, {
-      algorithms: ['HS256'] // Restrict algorithm (audit #7)
-    });
+    // Pinned algorithm list (audit #7) lives in lib/security/tokens.
+    const decoded = require('./lib/security/tokens').verify(token, JWT_SECRET);
     return decoded;
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
@@ -628,7 +627,7 @@ const updateUserTier = async (userId, newTier) => {
  * @returns {string} JWT token
  */
 const generateAccessToken = (uid, email, tier) => {
-  return jwt.sign(
+  return require('./lib/security/tokens').sign(
     {
       uid,
       email,
@@ -676,7 +675,7 @@ const generateRefreshToken = (uid) => {
  */
 const issueGuestToken = () => {
   const uid = `guest:${uuidv4()}`;
-  const token = jwt.sign({ uid, type: 'guest' }, JWT_SECRET, { expiresIn: '30d' });
+  const token = require('./lib/security/tokens').sign({ uid, type: 'guest' }, JWT_SECRET, { expiresIn: '30d' });
   return { token, uid, expiresIn: '30d' };
 };
 

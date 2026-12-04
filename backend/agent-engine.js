@@ -3080,7 +3080,11 @@ function trimMessages(msgs, maxChars = 8000) {
 // ── BASE TOOLS: every agent (council AND forged) always gets these — research, compute,
 //    memory, skill search, and full skill execution. run_skill bridges all 3,437 skills, so a
 //    forged agent is genuinely useful out of the box and gains its domain via run_skill.
-const BASE_TOOLS = ['search_web','run_js','save_memory','search_skills','read_obsidian_skill','run_skill'];
+// SECURITY (sweep C2/M15): run_js is NOT a base tool. Agents read untrusted web
+// content (search_web/fetch_url) and must not be able to chain it into code
+// execution. run_js stays registered but lib/sandbox.js refuses unless
+// CODE_EXECUTION_ENABLED=true (isolated-vm only).
+const BASE_TOOLS = ['search_web','save_memory','search_skills','read_obsidian_skill','run_skill'];
 
 async function callLLM(messages, agentName, options = {}) {
   const agent = resolveAgent(agentName) || AGENTS.SHADDAI;
@@ -3461,7 +3465,20 @@ Use tools for real data, then give a concise final answer.` };
 // TOOL EXECUTOR — extract and run [TOOL:name:{params}]
 // ═══════════════════════════════════════════════════════════════════
 
+// SECURITY (sweep M15): indirect prompt injection. Once a task has read outside content (web pages, search
+// results, MCP tools), text the model writes afterwards may be attacker-steered, so side-effect tools
+// (files, money, posting, delegation, code) are refused for the rest of that task. AGENT_TAINT_GUARD=0 disables.
+const _UNTRUSTED_TOOL = /^(fetch_url|search_web|web_search|web_scrape|scrape_url|read_url|browse_url|wikipedia_search|read_rss|news_search|youtube_transcript|mcp__)/;
+const _SENSITIVE_TOOLS = new Set(['write_file', 'delete_file', 'run_js', 'run_python', 'execute_trade', 'pay_api_call', 'paybox_pay',
+  'post_discord', 'send_telegram', 'post_webhook', 'create_github_issue', 'install_skill_pack', 'create_skill_pack',
+  'delegate_to_agent', 'mint_collectible', 'list_collectible', 'complete_job', 'bid_on_job', 'save_memory',
+  'remember_fact', 'save_to_inbox', 'set_agent_room_state', 'save_room_layout']);
+const _taintedTasks = new Map();   // taskId -> first-taint time
+function _taintGuardOn() { return process.env.AGENT_TAINT_GUARD !== '0'; }
+function _markTainted(taskId) { if (!taskId) return; _taintedTasks.set(taskId, Date.now()); if (_taintedTasks.size > 5000) { const cut = Date.now() - 3600e3; for (const [k, t] of _taintedTasks) if (t < cut) _taintedTasks.delete(k); } }
+
 async function extractAndRunTools(text, agentName, taskId = null, allowed = null) {
+  let _taintedLocal = !!(taskId && _taintedTasks.has(taskId));
   // Match [TOOL:name:{...}] — allow MCP-prefixed names (mcp__server__tool), digits, hyphens.
   // The `TOOL:` prefix is optional: smaller local models (phi4-mini) sometimes emit [name:{...}]
   // directly, which we still want to execute as a tool call.
@@ -3476,6 +3493,11 @@ async function extractAndRunTools(text, agentName, taskId = null, allowed = null
     }
     const tool = resolveTool(toolName);
     if (!tool) { results.push({ tool: toolName, result: `Unknown tool: ${toolName}.` }); continue; }
+    if (_taintGuardOn() && _taintedLocal && _SENSITIVE_TOOLS.has(toolName)) {
+      results.push({ tool: toolName, result: `[blocked] ${toolName} is not allowed after reading outside content in this task. Ask the user to run it directly.` });
+      continue;
+    }
+    if (_UNTRUSTED_TOOL.test(toolName)) { _taintedLocal = true; _markTainted(taskId); }
     const agentDef = AGENTS[agentName];
     const isMcp = toolName.startsWith('mcp__');  // MCP tools are available to all agents
     // Allow-list: an explicit custom loadout (forged agents) takes precedence over the built-in agent's list.
@@ -3993,7 +4015,7 @@ async function modelChat(messages, agentName = 'SHADDAI', options = {}) {
   if (lastUser) {
     try {
       const aura = require('./lib/aura');
-      const r = aura.route(lastUser, { scope: agentName });
+      const r = aura.route(lastUser, { scope: options.auraScope || null });
       if (r && r.hit) {
         return {
           content: r.answer,
@@ -4022,7 +4044,7 @@ async function modelChat(messages, agentName = 'SHADDAI', options = {}) {
   const recorded = stats.totalCalls > before;
   // Cache the answer for future identical/similar questions
   try {
-    require('./lib/aura').recordAnswer(lastUser, content, { scope: agentName });
+    if (options.auraScope) require('./lib/aura').recordAnswer(lastUser, content, { scope: options.auraScope });
   } catch (_) {}
   return {
     content,
@@ -4072,4 +4094,4 @@ try {
   console.log(`[tool-cache] wrapped ${wrapped} tools with TTL result cache`);
 } catch (e) { console.warn('[tool-cache] not loaded:', e.message); }
 
-module.exports = { TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey };
+module.exports = { _taint: { isSensitive: (n) => _SENSITIVE_TOOLS.has(n), isUntrusted: (n) => _UNTRUSTED_TOOL.test(n) }, TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey };

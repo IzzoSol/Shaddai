@@ -66,8 +66,10 @@ function decryptField(value) {
   try { env = JSON.parse(value); } catch (e) { return value; }
   if (!env || env.v !== 1 || !env.iv || !env.ct || !env.tag) return value;
   try {
-    const decipher = crypto.createDecipheriv(ALGO, KEY, Buffer.from(env.iv, 'hex'));
-    decipher.setAuthTag(Buffer.from(env.tag, 'hex'));
+    const tag = Buffer.from(env.tag, 'hex');
+    if (tag.length !== 16) throw new Error('bad auth tag length');
+    const decipher = crypto.createDecipheriv(ALGO, KEY, Buffer.from(env.iv, 'hex'), { authTagLength: 16 });
+    decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(Buffer.from(env.ct, 'hex')), decipher.final()]).toString('utf8');
   } catch (e) {
     console.warn('[at-rest] failed to decrypt field (key changed?): ' + e.message);

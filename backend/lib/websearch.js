@@ -60,9 +60,11 @@ async function _httpText(url, headers) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
   try {
-    const res = await fetch(url, { redirect: 'follow', signal: ac.signal, headers: { 'user-agent': 'ShaddaiResearch/1.0', accept: 'text/html,application/xhtml+xml,application/xml,*/*', 'accept-language': 'en', ...(headers || {}) } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.text();
+    // Fixed search endpoints only, but still: manual, re-validated redirects + connect-time IP check.
+    const r = await require('./ssrf-guard').safeFetch(url, { timeoutMs: FETCH_TIMEOUT, maxRedirects: 3, maxBytes: 3 * 1024 * 1024, responseType: 'text',
+      headers: { 'user-agent': 'ShaddaiResearch/1.0', accept: 'text/html,application/xhtml+xml,application/xml,*/*', 'accept-language': 'en', ...(headers || {}) } });
+    if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+    return String(r.data);
   } finally { clearTimeout(t); }
 }
 
