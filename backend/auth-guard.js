@@ -81,7 +81,9 @@ function _getAdminAuth() {
 
 function rateLimit({ windowMs = 60000, max = 60 } = {}) {
   return (req, res, next) => {
-    const ip = (req.headers['x-forwarded-for'] || req.ip || req.connection?.remoteAddress || 'local').toString().replace(/:/g, '_');
+    // req.ip honours Express's `trust proxy` setting; the raw X-Forwarded-For
+    // header is client-controlled and let anyone dodge the limit by rotating it.
+    const ip = String(req.ip || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown').replace(/:/g, '_');
     const now = Date.now();
     const cutoff = now - windowMs;
     let times = _hits.get(ip);
@@ -142,35 +144,115 @@ async function _identityFromBearer(bearer) {
   return '';
 }
 
+// ── Public allowlist ────────────────────────────────────────────────────────
+// Paths that carry their OWN authentication (signed webhooks, API-key / x402
+// gated public API) or must work before a session exists (login, guest token,
+// health checks). Extend with PUBLIC_API_PATHS (comma-separated regexes).
+const PUBLIC_PATHS = [
+  /^\/api\/auth(\/|$)/,
+  /^\/api\/health(\/|$)/,
+  /^\/api\/model\/health$/,
+  /^\/api\/[a-z0-9-]+\/webhook(\/|$)/,
+  /^\/api\/billing\/webhook\//,
+  /^\/api\/v1(\/|$)/,
+  /^\/api\/x402(\/|$)/,
+];
+function _extraPublic() {
+  return String(process.env.PUBLIC_API_PATHS || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((src) => { try { return new RegExp(src); } catch (_) { return null; } }).filter(Boolean);
+}
+function isPublicPath(req) {
+  const p = String((req && (req.originalUrl || req.url)) || '').split('?')[0];
+  return PUBLIC_PATHS.concat(_extraPublic()).some((re) => re.test(p));
+}
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * softAuth — identify the caller from a VERIFIED credential only.
+ *
+ *   - Bearer = Firebase ID token or our own signed JWT (login or guest).
+ *   - x-user-id is honoured OFF-PROD ONLY (local tooling); never in prod.
+ *   - DEV_USER_ID names a local developer identity off-prod.
+ *   - There is NO shared anonymous owner any more: an unidentified caller gets
+ *     req.userId = null and owns nothing (the old shared 'local' owner let
+ *     every anonymous visitor read and write the same data).
+ *
+ * When auth is required (always in production unless explicitly opted out —
+ * see lib/security/config.js), a request without a verified identity is
+ * refused with 401 unless it is a read-only request (GET/HEAD/OPTIONS) or a
+ * public path. AUTH_STRICT_READS=true refuses anonymous reads as well.
+ */
 async function softAuth(req, res, next) {
+  const sec = require('./lib/security/config');
+  let uid = '';
   try {
-    // never trust x-user-id in production (spoofable); non-prod only
-    const isProd = process.env.NODE_ENV === 'production';
-    const headerUid = isProd ? '' : String(req.headers['x-user-id'] || '').trim();
-
-    const authHeader = req.headers.authorization || '';
-    const bearer = /^Bearer\s+/i.test(authHeader)
-      ? authHeader.replace(/^Bearer\s+/i, '').trim()
-      : '';
-
-    const uid = headerUid || await _identityFromBearer(bearer);
-
-    req.userId = uid || 'local';
-    req.isAuthenticated = !!uid;
-
-    if (process.env.REQUIRE_AUTH === 'true' && !uid) {
-      return res.status(401).json({ ok: false, error: 'authentication required' });
-    }
-    next();
+    const headerUid = sec.isProd() ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+    const authHeader = (req.headers && req.headers.authorization) || '';
+    const bearer = /^Bearer\s+/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+    const verified = req._verifiedUid !== undefined ? req._verifiedUid : await _identityFromBearer(bearer);
+    req._verifiedUid = verified;
+    uid = verified || (sec.isRealUserId(headerUid) ? headerUid : '') || sec.devUserId() || '';
   } catch (e) {
-    // auth must never 500 the request; fail closed to anonymous
-    req.userId = 'local';
-    req.isAuthenticated = false;
-    if (process.env.REQUIRE_AUTH === 'true') {
+    uid = ''; // auth must never 500 the request; fail closed to anonymous
+  }
+  req.userId = uid || null;
+  req.isAuthenticated = !!uid;
+  req.isGuest = !!uid && uid.indexOf('guest:') === 0;
+  if (!uid && sec.authRequired() && !isPublicPath(req)) {
+    const method = String(req.method || '').toUpperCase();
+    const strictReads = process.env.AUTH_STRICT_READS === 'true';
+    // The master admin token is its own credential (admin routes check it again).
+    const adminTok = process.env.ADMIN_TOKEN;
+    const isAdminTok = !!adminTok && timingSafeTokenMatch(String(req.headers['x-shaddai-admin'] || ''), adminTok);
+    if (!isAdminTok && (strictReads || !SAFE_METHODS.has(method))) {
       return res.status(401).json({ ok: false, error: 'authentication required' });
     }
-    next();
   }
+  return next();
+}
+
+/**
+ * identityContext — GLOBAL, non-blocking. Mount once, early, before every
+ * router. Verifies the bearer once per request and, in production, REWRITES
+ * the client-controlled identity headers (x-user-id, x-user-email,
+ * x-telegram-user-id): they are deleted and x-user-id is replaced with the
+ * verified uid. Any legacy code that still reads req.headers['x-user-id'] then
+ * sees only a verified identity (or nothing) — defence in depth for the
+ * header-trusted reads the 2026-12 sweep found.
+ */
+async function identityContext(req, res, next) {
+  const sec = require('./lib/security/config');
+  let verified = '';
+  try {
+    const authHeader = (req.headers && req.headers.authorization) || '';
+    const bearer = /^Bearer\s+/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+    verified = await _identityFromBearer(bearer);
+  } catch (_) { verified = ''; }
+  req._verifiedUid = verified;
+  if (sec.isProd()) {
+    delete req.headers['x-user-id'];
+    delete req.headers['x-user-email'];
+    delete req.headers['x-telegram-user-id'];
+    if (verified) req.headers['x-user-id'] = verified;
+  }
+  if (verified && !req.userId) {
+    req.userId = verified;
+    req.isAuthenticated = true;
+    req.isGuest = verified.indexOf('guest:') === 0;
+  }
+  next();
+}
+
+/** requireUser — hard gate for routes that act on behalf of a real identity. */
+function requireUser(req, res, next) {
+  if (req.userId && req.isAuthenticated) return next();
+  return res.status(401).json({ ok: false, error: 'authentication required' });
+}
+
+/** requireRealUser — like requireUser but refuses guest identities (money/credits). */
+function requireRealUser(req, res, next) {
+  if (req.userId && req.isAuthenticated && String(req.userId).indexOf('guest:') !== 0) return next();
+  return res.status(401).json({ ok: false, error: 'sign in with an account to do this', needsAccount: true });
 }
 
 /**
@@ -191,7 +273,7 @@ async function softAuth(req, res, next) {
  * The last two rows ensure: if Firebase creds are NOT set locally nothing breaks.
  */
 async function verifyFirebaseToken(req, res, next) {
-  const requireAuth = process.env.REQUIRE_AUTH === 'true';
+  const requireAuth = require('./lib/security/config').authRequired();
   const authHeader  = req.headers.authorization || '';
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
 
@@ -222,8 +304,10 @@ async function verifyFirebaseToken(req, res, next) {
 
   // Dev fallback: honour the x-user-id header so existing local tooling keeps
   // working. SECURITY: never trust this spoofable header in production.
-  const fallbackUid = process.env.NODE_ENV === 'production' ? '' : (req.headers['x-user-id'] || '');
-  req.userId = fallbackUid || 'local';
+  const sec = require('./lib/security/config');
+  const fallbackUid = sec.isProd() ? '' : String(req.headers['x-user-id'] || '').trim();
+  req.userId = (sec.isRealUserId(fallbackUid) ? fallbackUid : '') || sec.devUserId() || null;
+  req.isAuthenticated = !!req.userId;
   next();
 }
 
@@ -239,7 +323,7 @@ function requireAdmin(req, res, next) {
     }
     return next(); // dev convenience
   }
-  if ((req.headers['x-shaddai-admin'] || '') === tok) return next();
+  if (timingSafeTokenMatch(String(req.headers['x-shaddai-admin'] || ''), tok)) return next();
   return res.status(403).json({ ok: false, error: 'admin token required for this operation' });
 }
 
@@ -266,7 +350,7 @@ async function requireAdminUser(req, res, next) {
     return next(); // dev convenience
   }
   // master token path
-  if (tok && (req.headers['x-shaddai-admin'] || '') === tok) return next();
+  if (tok && timingSafeTokenMatch(String(req.headers['x-shaddai-admin'] || ''), tok)) return next();
   // verified-email path — verify the Bearer token now (independent of route order)
   if (emails.length) {
     const firebaseAuth = _getAdminAuth();
@@ -293,7 +377,7 @@ async function requireAdminUser(req, res, next) {
 async function isAdminUser(req) {
   const emails = adminEmails();
   const tok = process.env.ADMIN_TOKEN;
-  if (tok && (req.headers['x-shaddai-admin'] || '') === tok) return true;
+  if (tok && timingSafeTokenMatch(String(req.headers['x-shaddai-admin'] || ''), tok)) return true;
   if (!emails.length) return false;
   const firebaseAuth = _getAdminAuth();
   const authHeader = req.headers.authorization || '';
@@ -308,4 +392,4 @@ async function isAdminUser(req) {
   return false;
 }
 
-module.exports = { rateLimit, softAuth, verifyFirebaseToken, requireAdmin, requireAdminUser, isAdminUser, adminEmails, timingSafeTokenMatch };
+module.exports = { rateLimit, softAuth, identityContext, requireUser, requireRealUser, isPublicPath, verifyFirebaseToken, requireAdmin, requireAdminUser, isAdminUser, adminEmails, timingSafeTokenMatch };
