@@ -1311,25 +1311,10 @@ const BASE = CLOUD;   // live data ALWAYS via Render cloud — no localhost
 const MIRO = 'http://localhost:5001';
 
 /* AUTH */
-const PRO_PIN='4444';
-function ok(){
-  return sessionStorage.getItem('shd_prosig')==='1';
-}
-function unlock(){
-  const inp=document.getElementById('gatePin');
-  const p=(inp.value||'').trim();
-  if(p===PRO_PIN){
-    sessionStorage.setItem('shd_prosig','1');
-    try{sessionStorage.setItem('mf_auth','1');}catch(e){}
-    document.getElementById('gateErr').textContent='';
-    go();
-  }else{
-    const g=document.getElementById('gate');
-    g.classList.remove('gate-shake'); void g.offsetWidth; g.classList.add('gate-shake');
-    document.getElementById('gateErr').textContent='ACCESS DENIED — TRY 4444';
-    inp.value=''; inp.focus();
-  }
-}
+// The PIN is checked by the server (backend/lib/security/page-gate.js): when PAGE_GATE_PIN is set,
+// this page is only served after unlocking, so reaching this script means access was granted.
+function ok(){ return true; }
+function unlock(){ go(); }
 function go(){
   document.getElementById('gate').style.display='none';
   document.getElementById('topbar').style.display='flex';
@@ -3303,7 +3288,7 @@ function randScenario(){
   if(n) n.value=scen[Math.floor(Math.random()*scen.length)];
 }
 
-/* GATE — require the 4444 PIN every fresh tab/session (no persistent auto-login) */
+/* GATE — enforced server-side; open the app straight away */
 if(ok()) go();
 else{ const gi=document.getElementById('gatePin'); if(gi) setTimeout(function(){gi.focus();},300); }
 

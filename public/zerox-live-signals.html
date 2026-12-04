@@ -117,15 +117,8 @@ body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradie
 </div>
 
 <script>
-// PIN check
-if (!localStorage.getItem('zerox_live')) {
-  const pin = prompt('ZEROX Live Signals — Enter PIN:');
-  if (pin === '4444') {
-    localStorage.setItem('zerox_live', 'true');
-  } else {
-    document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#030201;color:#ff6b35;font-family:Syncopate">❌ ACCESS DENIED</div>';
-  }
-}
+// Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
+// page is only served after unlocking, so no PIN lives in the browser.
 
 // Mock live signals (in production would fetch from /api/pro-signals/feed)
 const MOCK_SIGNALS = [

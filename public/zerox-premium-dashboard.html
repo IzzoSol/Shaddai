@@ -234,15 +234,8 @@ body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradie
 <script src="/zerox-assets.js"></script>
 <script src="/zerox-wallet-analyzer.js"></script>
 <script>
-// PIN check
-if (!localStorage.getItem('zerox_premium')) {
-  const pin = prompt('ZEROX Premium Access — Enter PIN:');
-  if (pin === '4444') {
-    localStorage.setItem('zerox_premium', 'true');
-  } else {
-    document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#030201;color:#ff6b35;font-size:18px;font-family:Syncopate">❌ ACCESS DENIED</div>';
-  }
-}
+// Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
+// page is only served after unlocking, so no PIN lives in the browser.
 
 // TRADING STRATEGIES (from premium.js)
 const TRADING_STRATEGIES = {

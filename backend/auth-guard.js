@@ -13,7 +13,6 @@
 // Flip REQUIRE_AUTH=true + set FIREBASE_SERVICE_ACCOUNT + ADMIN_TOKEN for production.
 // ============================================================================
 const crypto = require('crypto');
-const _hits = new Map(); // ip -> [epoch-ms timestamps] (sliding window)
 
 // Constant-time token compare — avoids leaking how many leading characters of
 // a secret matched via response-time side channel. Added during the Hall
@@ -79,27 +78,36 @@ function _getAdminAuth() {
   }
 }
 
-function rateLimit({ windowMs = 60000, max = 60 } = {}) {
+// Every rateLimit() call gets its OWN bucket map, so a 5/min login limit and a 20/min tip
+// limit no longer share one per-IP counter (previously one route could exhaust another's quota).
+function rateLimit({ windowMs = 60000, max = 60, maxKeys = 5000 } = {}) {
+  const hits = new Map(); // ip -> [epoch-ms timestamps] (sliding window), private to this limiter
   return (req, res, next) => {
     // req.ip honours Express's `trust proxy` setting; the raw X-Forwarded-For
     // header is client-controlled and let anyone dodge the limit by rotating it.
     const ip = String(req.ip || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown').replace(/:/g, '_');
     const now = Date.now();
     const cutoff = now - windowMs;
-    let times = _hits.get(ip);
-    if (!times) { times = []; _hits.set(ip, times); }
+    let times = hits.get(ip);
+    if (!times) {
+      // Opportunistic cleanup to bound memory growth.
+      if (hits.size >= maxKeys) {
+        for (const [k, arr] of hits) {
+          while (arr.length && arr[0] <= cutoff) arr.shift();
+          if (arr.length === 0) hits.delete(k);
+        }
+        if (hits.size >= maxKeys) hits.delete(hits.keys().next().value);   // still full: evict the oldest key
+      }
+      times = []; hits.set(ip, times);
+    }
     // Trim old hits outside the sliding window.
     while (times.length && times[0] <= cutoff) times.shift();
     // Check BEFORE recording so a concurrent burst can't push past the cap.
-    if (times.length >= max) return res.status(429).json({ ok: false, error: 'rate limit exceeded — slow down' });
-    times.push(now);
-    // Opportunistic cleanup to bound memory growth.
-    if (_hits.size > 2000) {
-      for (const [k, arr] of _hits) {
-        while (arr.length && arr[0] <= cutoff) arr.shift();
-        if (arr.length === 0) _hits.delete(k);
-      }
+    if (times.length >= max) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((times[0] + windowMs - now) / 1000))));
+      return res.status(429).json({ ok: false, error: 'rate limit exceeded — slow down' });
     }
+    times.push(now);
     next();
   };
 }
@@ -156,6 +164,7 @@ const PUBLIC_PATHS = [
   /^\/api\/billing\/webhook\//,
   /^\/api\/v1(\/|$)/,
   /^\/api\/x402(\/|$)/,
+  /^\/api\/page-gate\/(unlock|lock)$/,   // anonymous by design: the PIN is the credential (rate limited)
 ];
 function _extraPublic() {
   return String(process.env.PUBLIC_API_PATHS || '').split(',').map((s) => s.trim()).filter(Boolean)

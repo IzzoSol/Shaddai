@@ -16,6 +16,7 @@
     "uptime": "node scripts/uptimerobot-monitor.js",
     "test:server": "node --test \"server/tests/*.test.js\"",
     "test:backend": "npm --prefix backend run gate",
+    "setup:engines": "npm --prefix backend/clipper-engine ci --omit=dev && pnpm -C backend/media-engine install --frozen-lockfile --filter ./api...",
     "lint": "npm --prefix backend run lint"
   },
   "keywords": [

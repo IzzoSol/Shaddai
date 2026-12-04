@@ -205,7 +205,7 @@ h2{font-family:'Oxanium',sans-serif;font-size:clamp(22px,4vw,36px);font-weight:8
 .fn{font-size:11px;color:var(--dim);margin-top:8px;font-style:italic}
 footer{text-align:center;padding:48px 24px;border-top:1px solid var(--border);font-family:'Space Mono',monospace;font-size:10px;color:var(--dim);letter-spacing:.12em}
 
-/* ── GATE (PIN 4444) ─────────────────────────────── */
+/* ── GATE (server-checked PIN) ─────────────────────────────── */
 #gate{
   position:fixed;inset:0;z-index:9999;
   background:radial-gradient(ellipse 80% 60% at 50% 40%,rgba(0,255,156,.06) 0%,var(--bg) 70%);
@@ -253,7 +253,7 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
 </head>
 <body class="gate-locked">
 
-<!-- GATE — PIN 4444 -->
+<!-- GATE — server-checked PIN -->
 <div id="gate">
   <div class="gate-hex">⬡</div>
   <div class="gate-logo">SHADDAI</div>
@@ -372,7 +372,7 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
   </div>
 </div>
 
-<!-- WHY SHADDAI — ungated (page-wide PIN 4444 gate protects this) -->
+<!-- WHY SHADDAI — ungated (page-wide server PIN gate protects this) -->
 <hr class="divider"><section id="why" style="position:relative">
   <div id="why-content">
   <div class="section-eyebrow">◭ SHADDAI — THE REAL ANSWER</div>
@@ -1135,32 +1135,15 @@ rescue(user);       <span class="c">// teleport home</span>
 </footer>
 
 <script>
-const PRO_PIN='4444';
-function unlock(){
-  const inp=document.getElementById('gatePin');
-  const p=(inp.value||'').trim();
-  if(p===PRO_PIN){
-    sessionStorage.setItem('shd_bp_unlocked','1');
-    document.getElementById('gateErr').textContent='';
-    go();
-  }else{
-    const g=document.getElementById('gate');
-    g.classList.remove('gate-shake'); void g.offsetWidth; g.classList.add('gate-shake');
-    document.getElementById('gateErr').textContent='ACCESS DENIED — TRY 4444';
-    inp.value=''; inp.focus();
-  }
-}
+// Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
+// page is only served after unlocking, so no PIN lives in the browser.
+function unlock(){ go(); }
 function go(){
   document.getElementById('gate').classList.add('hide');
   document.body.classList.remove('gate-locked');
   try{document.getElementById('gatePin').blur();}catch(e){}
 }
-// Persist unlock within session
-if(sessionStorage.getItem('shd_bp_unlocked')==='1'){
-  go();
-}else{
-  setTimeout(function(){var inp=document.getElementById('gatePin');if(inp)inp.focus();},60);
-}
+go();
 </script>
 </body>
 </html>

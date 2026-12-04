@@ -615,6 +615,8 @@ app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), 
   }
 }));
 
+// Server-side PIN gate (PAGE_GATE_PIN) for the ZEROX / Pro Signals / Brain pages and their data APIs. Off when unset.
+app.use(require('./lib/security/page-gate').middleware());
 app.use(express.static(path.join(__dirname, '../public'), {
   index: false,   // don't auto-serve index.html for '/' — the '/' route serves the landing (home.html); '/dashboard' serves the app
   setHeaders: (res, filePath) => {
@@ -1952,6 +1954,7 @@ console.log('[prod] SHADDAI clipper engine ensured (:8787 sidecar — FFmpeg cli
 app.use('/api/telegram', require('./telegram-routes'));   // dashboard control for the TG bot/signals
 app.use('/api/social', require('./routes/social-routes'));      // Social media posting (Telegram, Discord)
 app.use('/api/pro-signals', require('./routes/pro-signals')); // PRO signals dashboard — live feed, filtering, bid recommendations
+app.use('/api/page-gate', require('./lib/security/page-gate').router(express));   // status / unlock / lock (PIN checked here, never in the browser)
 app.use('/api/signal-engine', require('./routes/signal-engine-v2')); // ZEROX Signal Engine v2 — meta-based calling, real-time evaluation
 app.use('/api/signal-analysis', require('./routes/signal-analysis')); // Signal history analysis — winners, patterns, recommendations
 app.use('/api/signal-levels', require('./routes/signal-levels')); // Entry/Exit/SL calculator — real-time levels from DexScreener

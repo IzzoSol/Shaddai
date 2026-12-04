@@ -6,7 +6,7 @@
  *   WorldOperatives.defaultCode()   -> the first operative you own (a base, for new players)
  *   WorldOperatives.glbFor(code)    -> model url (forge archetype walk GLB, or the council body)
  * Codes: forge archetypes are 'FORGE-<ID>' (e.g. FORGE-VANGUARD); council keep their codenames (SHADDAI, ZEROX, ...).
- * ?unlockall in the page URL owns everything (dev/testing). Prices are Sparks (closed-loop points, never cash). Persistence: localStorage 'shd_ops_v1'.
+ * Owner test access (everything owned) = server-confirmed gate cookie, or ?unlockall on localhost only. Prices are Sparks (closed-loop points, never cash). Persistence: localStorage 'shd_ops_v1'.
  */
 (function (root) {
   'use strict';
@@ -28,7 +28,7 @@
   function load() { try { var j = JSON.parse(root.localStorage.getItem(KEY) || 'null'); if (j && j.owned) return j; } catch (e) { } return { owned: {} }; }
   var S = load();
   function save() { try { root.localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
-  function all() { if (/[?&]unlockall\b/.test((root.location && root.location.search) || '')) return true; try { return root.localStorage && root.localStorage.getItem('shd_access') === '4444'; } catch (e) { return false; } }   // owner test access: ?unlockall or the 4444 access code (bottom-right key)
+  function all() { return root.__shdOwnerAccess === true; }   // owner test access: set by owner-access.js only after the server confirms the gate cookie (or ?unlockall on localhost)
   var ALL = [];
   BASES.forEach(function (b) { ALL.push({ code: 'FORGE-' + b.id.toUpperCase(), name: b.name, color: b.color, base: true, price: 0, portrait: '/assets/forge-models/' + b.id + '-portrait.png', glb: '/assets/forge-models/' + b.id + '-final.glb?v=4' }); });
   PREMIUM.forEach(function (p) { ALL.push({ code: p.code, name: p.code, color: p.color, base: false, price: p.price, portrait: '/assets/agents/' + p.code + (p.code === 'VILLAIN' ? '-action' : '-portrait') + '.png', glb: '/assets/agents/' + p.code + '.glb?v=15' }); });

@@ -395,25 +395,11 @@ body.minimized #sidebar,body.minimized #sim-form,body.minimized #btm-panel,body.
 <script>
 'use strict';
 
-/* ══ PASSWORD ══════════════════════════════════════════ */
-const PASS = '4444'; // 4-digit PIN
-function unlock(){
-  const v = document.getElementById('lk-pw').value.trim();
-  if(v === PASS){
-    document.getElementById('lock').classList.add('gone');
-    sessionStorage.setItem('mf_auth','1');
-    init();
-  } else {
-    const e = document.getElementById('lk-err');
-    e.textContent = 'WRONG PIN — TRY AGAIN';
-    document.getElementById('lk-pw').value = '';
-    setTimeout(()=>e.textContent='', 3000);
-  }
-}
-// skip lock only within this tab/session (fresh tabs must re-enter 4444)
-if(sessionStorage.getItem('mf_auth')==='1'){
-  document.getElementById('lock').classList.add('gone');
-}
+/* ══ ACCESS ═══════════════════════════════════════════ */
+// Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
+// page is only served after unlocking, so no PIN lives in the browser.
+function unlock(){ document.getElementById('lock').classList.add('gone'); init(); }
+document.getElementById('lock').classList.add('gone');
 
 /* ══ CONFIG ═════════════════════════════════════════════ */
 const CLOUD = 'https://shaddai-r383.onrender.com';
@@ -1041,7 +1027,7 @@ function init(){
   setInterval(fetchMkts,60000);
 }
 // If lock already cleared (already authed this tab/session), init now
-if(sessionStorage.getItem('mf_auth')==='1'){ init(); }
+init();
 document.addEventListener('fullscreenchange',()=>{document.getElementById('fs-btn').textContent=document.fullscreenElement?'⛶':'⛶';});
 </script>
 </body>

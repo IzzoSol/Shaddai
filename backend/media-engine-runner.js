@@ -7,6 +7,7 @@
 const http = require('http');
 const { spawn } = require('child_process');
 const path = require('path');
+const { missingDeps } = require('./lib/engine-preflight');
 
 const PORT = Number(process.env.MEDIA_ENGINE_PORT) || 9000;
 const HOST = '127.0.0.1';
@@ -28,7 +29,13 @@ function up(timeout) {
 }
 
 function start() {
-  child = spawn(ENGINE_NODE, ['src/engine'], { cwd: ENGINE_DIR, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // Loopback-only by default; the engine refuses to start without API_URL.
+  const env = Object.assign({}, process.env, {
+    API_URL: process.env.MEDIA_ENGINE_URL || ('http://' + HOST + ':' + PORT + '/'),
+    API_PORT: String(PORT),
+    API_LISTEN_ADDRESS: process.env.MEDIA_ENGINE_LISTEN || HOST,
+  });
+  child = spawn(ENGINE_NODE, ['src/engine'], { cwd: ENGINE_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const tag = '[media-engine]';
   child.stdout.on('data', (d) => process.stdout.write(tag + ' ' + d));
   child.stderr.on('data', (d) => process.stderr.write(tag + ' ' + d));
@@ -42,9 +49,15 @@ function start() {
 }
 
 async function ensure() {
+  if (process.env.MEDIA_ENGINE_DISABLED === '1') return false;
   if (await up()) {
     if (started) console.log('[media-engine] already reachable on ' + HOST + ':' + PORT);
     return true;
+  }
+  const missing = missingDeps(ENGINE_DIR, path.join(ENGINE_DIR, '..'));
+  if (missing.length) {
+    console.log('[media-engine] skipped: dependencies not installed (' + missing.slice(0, 4).join(', ') + (missing.length > 4 ? ', …' : '') + '). Run: npm run setup:engines   (or set MEDIA_ENGINE_DISABLED=1)');
+    return false;
   }
   start();
   for (let i = 0; i < 12; i++) {
