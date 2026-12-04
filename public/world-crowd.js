@@ -38,6 +38,15 @@
       if (o.waypoints) { try { o.waypoints().forEach(function (w) { add(w.x, w.z); }); } catch (e) { } }
       rect.length = 0; var fp = o.footprints ? o.footprints() : null; if (fp) Object.keys(fp).forEach(function (k) { var f = fp[k]; if (f.shape === 'box') rect.push({ x0: f.minX - 6, x1: f.maxX + 6, z0: f.minZ - 6, z1: f.maxZ + 6 }); else if (f.shape === 'circle') rect.push({ x0: f.cx - f.r - 6, x1: f.cx + f.r + 6, z0: f.cz - f.r - 6, z1: f.cz + f.r + 6 }); });
       wps = wps.filter(function (w) { return !blocked(w.x, w.z); });
+      // NAVMESH (world-nav.js, Recast/Detour): rebuild when the measured footprints change, so citizens walk AROUND buildings
+      var nav = root.WorldNav; var nrc = rect.length + ((root.WORLD_LAYOUT && root.WORLD_LAYOUT.realmColliders) ? root.WORLD_LAYOUT.realmColliders.length * 1000 : 0); if (nav && wps.length && nrc !== navRects) { navRects = nrc; var bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9; wps.forEach(function (w) { bx0 = Math.min(bx0, w.x); bx1 = Math.max(bx1, w.x); bz0 = Math.min(bz0, w.z); bz1 = Math.max(bz1, w.z); });
+        var nr = rect.slice(), RC = root.WORLD_LAYOUT && root.WORLD_LAYOUT.realmColliders; if (RC) RC.forEach(function (c) { if (c.r) nr.push({ x0: c.x - c.r - 2, x1: c.x + c.r + 2, z0: c.z - c.r - 2, z1: c.z + c.r + 2 }); else if (c.hx) { var ca = Math.abs(Math.cos(c.rot || 0)), sa = Math.abs(Math.sin(c.rot || 0)), ex = c.hx * ca + c.hz * sa + 2, ez = c.hx * sa + c.hz * ca + 2; nr.push({ x0: c.x - ex, x1: c.x + ex, z0: c.z - ez, z1: c.z + ez }); } });
+        nav.build({ minX: bx0 - 200, maxX: bx1 + 200, minZ: bz0 - 200, maxZ: bz1 + 200, rects: nr }); }
+    }
+    var navRects = -1;
+    function setTarget(p, t) {   // target + (async) navmesh route; until the route lands the citizen heads straight for it
+      p.tx = t.x; p.tz = t.z; p.path = null; p.pi = 0; var nav = root.WorldNav, ask = ++p.ask;
+      if (nav && nav.ready()) nav.route(p.x, p.z, t.x, t.z, function (path) { if (ask !== p.ask) return; if (path && path.length >= 4) { p.path = path; p.pi = 1; } else if (path && path.length === 0) { var t2 = pick(null); p.tx = t2.x; p.tz = t2.z; } });
     }
     function blocked(x, z) { for (var i = 0; i < rect.length; i++) { var r = rect[i]; if (x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true; } return false; }
     function pick(near) { // a waypoint (preferably near a point) with a little scatter
@@ -49,21 +58,23 @@
       hex.setHex(PALETTE[i % PALETTE.length]); parts.torso.setColorAt(i, hex); parts.armL.setColorAt(i, hex); parts.armR.setColorAt(i, hex);
       hex.setHex(pick(PANTS, 3)); parts.legL.setColorAt(i, hex); parts.legR.setColorAt(i, hex); hex.setHex(pick(SKIN, 7)); parts.head.setColorAt(i, hex); hex.setHex(pick(HAIR, 11)); parts.hair.setColorAt(i, hex);
     }
-    for (var i = 0; i < N; i++) { paint(i); people.push({ x: 0, z: 0, tx: 0, tz: 0, yaw: 0, sp: SPEED[0] + Math.random() * (SPEED[1] - SPEED[0]), pause: Math.random() * 3, talkCd: Math.random() * 10, ph: Math.random() * 6.28, h: 1.55 + Math.random() * 0.4, init: false }); }
+    for (var i = 0; i < N; i++) { paint(i); people.push({ x: 0, z: 0, tx: 0, tz: 0, yaw: 0, sp: SPEED[0] + Math.random() * (SPEED[1] - SPEED[0]), pause: Math.random() * 3, talkCd: Math.random() * 10, ph: Math.random() * 6.28, h: 1.55 + Math.random() * 0.4, init: false, path: null, pi: 0, ask: 0 }); }
     Object.keys(parts).forEach(function (k) { parts[k].instanceColor.needsUpdate = true; });
     var shown = 0;
-    function place(p, pl, far) { var t = pick(pl ? { x: pl.x, z: pl.z } : null), a = Math.random() * 6.28, r = 60 + Math.random() * 200 * U / 3; p.x = t.x; p.z = t.z; if (blocked(p.x, p.z)) { p.x += 40; } var t2 = pick(pl ? { x: pl.x, z: pl.z } : null); p.tx = t2.x; p.tz = t2.z; p.init = true; }
+    function place(p, pl, far) { var t = pick(pl ? { x: pl.x, z: pl.z } : null), a = Math.random() * 6.28, r = 60 + Math.random() * 200 * U / 3; p.x = t.x; p.z = t.z; if (blocked(p.x, p.z)) { p.x += 40; } var t2 = pick(pl ? { x: pl.x, z: pl.z } : null); setTarget(p, t2); p.init = true; }
     function update(dt) {
       var pl = o.getPlayer ? o.getPlayer() : null, P = pl && pl.pos; if (!P) return; tAcc += dt; if (!wps.length || tAcc > 20) { tAcc = 0; refreshWaypoints(); }
       shown = 0; var now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
       for (var i = 0; i < N; i++) { var p = people[i];
         if (!p.init) place(p, P);
-        var dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz), dp = Math.hypot(p.x - P.x, p.z - P.z) / U;
+        if (p.path && p.pi < p.path.length / 2 && Math.hypot(p.path[p.pi * 2] - p.x, p.path[p.pi * 2 + 1] - p.z) < 1.5 * U) p.pi++;
+        var onPath = p.path && p.pi < p.path.length / 2, gx = onPath ? p.path[p.pi * 2] : p.tx, gz = onPath ? p.path[p.pi * 2 + 1] : p.tz;
+        var dx = gx - p.x, dz = gz - p.z, d = onPath ? Math.max(Math.hypot(dx, dz), 2.01 * U) : Math.hypot(dx, dz), dp = Math.hypot(p.x - P.x, p.z - P.z) / U;
         if (dp > RESEED_M) { place(p, P); dp = 0; }
         p.talkCd -= dt; if (o.onTalk && dp < 4.5 && p.talkCd <= 0) { p.talkCd = 28 + Math.random() * 20; p.pause = 4; p.yaw = Math.atan2(P.x - p.x, P.z - p.z); o.onTalk({ x: p.x, z: p.z, i: i }); }
         if (p.pause > 0) { p.pause -= dt; }
-        else if (d < 2 * U) { p.pause = 2 + Math.random() * 6; var t = pick(null); p.tx = t.x; p.tz = t.z; if (Math.random() < 0.5) { var t3 = pick({ x: P.x, z: P.z }); p.tx = t3.x; p.tz = t3.z; } }
-        else if (dp < SHOW_M + 80) { var nx = p.x + dx / d * p.sp * U * dt, nz = p.z + dz / d * p.sp * U * dt; if (blocked(nx, nz)) { var t4 = pick(null); p.tx = t4.x; p.tz = t4.z; } else { p.x = nx; p.z = nz; } p.yaw += (Math.atan2(dx, dz) - p.yaw) * Math.min(1, dt * 6); }
+        else if (d < 2 * U) { p.pause = 2 + Math.random() * 6; var t = pick(null); if (Math.random() < 0.5) t = pick({ x: P.x, z: P.z }); setTarget(p, t); }
+        else if (dp < SHOW_M + 80) { var dd = Math.hypot(dx, dz) || 1, nx = p.x + dx / dd * p.sp * U * dt, nz = p.z + dz / dd * p.sp * U * dt; if (blocked(nx, nz) && !onPath) { setTarget(p, pick(null)); } else { p.x = nx; p.z = nz; } var dy = Math.atan2(dx, dz) - p.yaw; dy -= Math.round(dy / 6.283185) * 6.283185; p.yaw += dy * Math.min(1, dt * 6); }   // shortest turn (was spinning the long way across ±π)
         var vis = dp < SHOW_M, gy = vis ? hAt(p.x, p.z) : 0, moving = p.pause <= 0, sc = U * (p.h / 1.7), ph = now * 7 * p.sp + p.ph;
         if (!vis) { dummy.position.set(p.x, -9999, p.z); dummy.scale.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); for (var kk in parts) parts[kk].setMatrixAt(i, dummy.matrix); }
         else {

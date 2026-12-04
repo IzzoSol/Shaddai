@@ -1,0 +1,210 @@
+{
+ "version": 1,
+ "files": {
+  "/assets/agents/PIKADON.glb": {
+   "opt": "/assets/_opt/agents/PIKADON.glb",
+   "bytes": 708308,
+   "optBytes": 264472
+  },
+  "/assets/agents/SHADDAI.glb": {
+   "opt": "/assets/_opt/agents/SHADDAI.glb",
+   "bytes": 4068084,
+   "optBytes": 2214664
+  },
+  "/assets/agents/TURTLE.glb": {
+   "opt": "/assets/_opt/agents/TURTLE.glb",
+   "bytes": 5050144,
+   "optBytes": 2547212
+  },
+  "/assets/agents/ZEROX.glb": {
+   "opt": "/assets/_opt/agents/ZEROX.glb",
+   "bytes": 12907068,
+   "optBytes": 3261892
+  },
+  "/assets/kits/shaddai_arctic_peaks_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_arctic_peaks_v01.glb",
+   "bytes": 672320,
+   "optBytes": 333516
+  },
+  "/assets/kits/shaddai_bazaar_city_v02.glb": {
+   "opt": "/assets/_opt/kits/shaddai_bazaar_city_v02.glb",
+   "bytes": 4908196,
+   "optBytes": 1484868
+  },
+  "/assets/kits/shaddai_colosseum_lobby_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_colosseum_lobby_v01.glb",
+   "bytes": 326324,
+   "optBytes": 130864
+  },
+  "/assets/kits/shaddai_edge_arch_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_arch_v01.glb",
+   "bytes": 1454548,
+   "optBytes": 795444
+  },
+  "/assets/kits/shaddai_edge_cloudsea_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_cloudsea_v01.glb",
+   "bytes": 763688,
+   "optBytes": 441288
+  },
+  "/assets/kits/shaddai_edge_harbor_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_harbor_v01.glb",
+   "bytes": 668516,
+   "optBytes": 385700
+  },
+  "/assets/kits/shaddai_edge_portal_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_portal_v01.glb",
+   "bytes": 165412,
+   "optBytes": 90980
+  },
+  "/assets/kits/shaddai_edge_rise_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_rise_v01.glb",
+   "bytes": 1245312,
+   "optBytes": 694004
+  },
+  "/assets/kits/shaddai_edge_skycity_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_skycity_v01.glb",
+   "bytes": 1186228,
+   "optBytes": 556556
+  },
+  "/assets/kits/shaddai_edge_veil_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_edge_veil_v01.glb",
+   "bytes": 484896,
+   "optBytes": 285456
+  },
+  "/assets/kits/shaddai_forest_homes_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_forest_homes_v01.glb",
+   "bytes": 342204,
+   "optBytes": 188176
+  },
+  "/assets/kits/shaddai_furniture_kit_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_furniture_kit_v01.glb",
+   "bytes": 400508,
+   "optBytes": 142396
+  },
+  "/assets/kits/shaddai_hover_arena_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_hover_arena_v01.glb",
+   "bytes": 712936,
+   "optBytes": 388552
+  },
+  "/assets/kits/shaddai_hover_park_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_hover_park_v01.glb",
+   "bytes": 1333776,
+   "optBytes": 676716
+  },
+  "/assets/kits/shaddai_hoverboards_v02.glb": {
+   "opt": "/assets/_opt/kits/shaddai_hoverboards_v02.glb",
+   "bytes": 2185116,
+   "optBytes": 1221668
+  },
+  "/assets/kits/shaddai_maglev_kit_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_maglev_kit_v01.glb",
+   "bytes": 156192,
+   "optBytes": 49100
+  },
+  "/assets/kits/shaddai_naval_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_naval_v01.glb",
+   "bytes": 855864,
+   "optBytes": 611764
+  },
+  "/assets/kits/shaddai_ocean_platform_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ocean_platform_v01.glb",
+   "bytes": 310800,
+   "optBytes": 139408
+  },
+  "/assets/kits/shaddai_park_dress_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_park_dress_v01.glb",
+   "bytes": 880600,
+   "optBytes": 530880
+  },
+  "/assets/kits/shaddai_race_hq_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_race_hq_v01.glb",
+   "bytes": 354236,
+   "optBytes": 141408
+  },
+  "/assets/kits/shaddai_realm_buildings_darkforest_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_buildings_darkforest_v01.glb",
+   "bytes": 163916,
+   "optBytes": 43868
+  },
+  "/assets/kits/shaddai_realm_buildings_desert_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_buildings_desert_v01.glb",
+   "bytes": 154484,
+   "optBytes": 42376
+  },
+  "/assets/kits/shaddai_realm_buildings_ocean_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_buildings_ocean_v01.glb",
+   "bytes": 161548,
+   "optBytes": 44316
+  },
+  "/assets/kits/shaddai_realm_landmarks_volcano_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_landmarks_volcano_v01.glb",
+   "bytes": 167792,
+   "optBytes": 53156
+  },
+  "/assets/kits/shaddai_realm_props_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_props_v01.glb",
+   "bytes": 1046572,
+   "optBytes": 377648
+  },
+  "/assets/kits/shaddai_realm_town_darkforest_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_town_darkforest_v01.glb",
+   "bytes": 216180,
+   "optBytes": 57696
+  },
+  "/assets/kits/shaddai_realm_town_desert_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_town_desert_v01.glb",
+   "bytes": 203604,
+   "optBytes": 55724
+  },
+  "/assets/kits/shaddai_realm_town_ocean_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_realm_town_ocean_v01.glb",
+   "bytes": 213008,
+   "optBytes": 58192
+  },
+  "/assets/kits/shaddai_ship_arrow_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ship_arrow_v01.glb",
+   "bytes": 759640,
+   "optBytes": 414224
+  },
+  "/assets/kits/shaddai_ship_bruiser_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ship_bruiser_v01.glb",
+   "bytes": 763052,
+   "optBytes": 406592
+  },
+  "/assets/kits/shaddai_ship_lancer_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ship_lancer_v01.glb",
+   "bytes": 619480,
+   "optBytes": 339844
+  },
+  "/assets/kits/shaddai_ship_raptor_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ship_raptor_v01.glb",
+   "bytes": 479164,
+   "optBytes": 263716
+  },
+  "/assets/kits/shaddai_ship_viper_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_ship_viper_v01.glb",
+   "bytes": 488312,
+   "optBytes": 265872
+  },
+  "/assets/kits/shaddai_suburb_star_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_suburb_star_v01.glb",
+   "bytes": 3498096,
+   "optBytes": 1250296
+  },
+  "/assets/kits/shaddai_transit_kit_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_transit_kit_v01.glb",
+   "bytes": 158136,
+   "optBytes": 65812
+  },
+  "/assets/kits/shaddai_void_citadel_v01.glb": {
+   "opt": "/assets/_opt/kits/shaddai_void_citadel_v01.glb",
+   "bytes": 1527764,
+   "optBytes": 881396
+  },
+  "/assets/models/fixed/block-chain-tower.glb": {
+   "opt": "/assets/_opt/models/fixed/block-chain-tower.glb",
+   "bytes": 2575708,
+   "optBytes": 1954000
+  }
+ }
+}

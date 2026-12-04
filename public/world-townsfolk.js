@@ -16,6 +16,7 @@
  */
 (function (root) {
   'use strict';
+  var frameNo = 0;
   var PM = 7 / 1.8, LOAD_M = 420, SHOW_M = 300, ANIM_M = 140, FACE_M = 9, BASE = '/assets/npcs/', V = '?v=20261022a';
   // owner 2026-10-23: NPCs are BOTS (humanoid or wheeled, world-bot-bodies.js), never the council agents or lookalikes.
   // [bot kind, station realm, local x m, local z m, yaw deg (station-local, 180 = facing the station)]
@@ -89,11 +90,14 @@
       var dt = last ? Math.min(0.1, (t - last) / 1000) : 0; last = t;
       var pl = o.getPlayer && o.getPlayer(); if (!pl) return;
       for (var i = 0; i < posts.length; i++) { var q = posts[i]; if (!q.loading) { var dx = q.x - pl.x, dz = q.z - pl.z; if (dx * dx + dz * dz < LOAD_M * LOAD_M * PM * PM) spawn(q); } }
-      var anim = 0;
+      var anim = 0; frameNo++;
       for (var k = 0; k < npcs.length; k++) {
         var n = npcs[k], h = n.holder, ex = pl.x - h.position.x, ez = pl.z - h.position.z, d2 = ex * ex + ez * ez;
         h.visible = d2 < SHOW_M * SHOW_M * PM * PM; if (!h.visible) continue;
-        if (d2 < ANIM_M * ANIM_M * PM * PM) { n.mixer.update(dt); anim++; }
+        // ANIMATION LOD (ozz-animation's sampling-rate LOD idea): full rate inside 45 m, every 2nd frame to 90 m,
+        // every 4th frame to ANIM_M, with the skipped time accumulated so clips stay in sync.
+        if (d2 < ANIM_M * ANIM_M * PM * PM) { n.animAcc = (n.animAcc || 0) + dt; var step = d2 < 2025 * PM * PM ? 1 : d2 < 8100 * PM * PM ? 2 : 4;
+          if (((frameNo + k) % step) === 0) { n.mixer.update(n.animAcc); n.animAcc = 0; anim++; } }
         var near = d2 < FACE_M * FACE_M * PM * PM;
         if (near && !n.waved && n.wave) { n.waved = true; n.wave.reset().play(); if (n.idle) n.idle.crossFadeTo(n.wave, 0.2, false); setTimeout(function (q) { return function () { if (q.idle) { q.idle.reset().play(); q.wave.crossFadeTo(q.idle, 0.3, false); } }; }(n), 1600); }
         if (!near) n.waved = false;
