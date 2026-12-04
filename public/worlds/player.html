@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>World</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070d;overflow:hidden;font-family:system-ui,sans-serif;color:#e8eefc}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:fixed;left:12px;top:10px;right:12px;display:flex;justify-content:space-between;pointer-events:none;font-size:12px;text-shadow:0 1px 3px #000}
+  #hud b{font-size:14px}
+  #hud button{pointer-events:auto;background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:5px 10px;cursor:pointer}
+  #say{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:80%;background:rgba(5,8,16,.82);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:10px 14px;font-size:13px;display:none}
+  #say b{color:#e8c45c;display:block;font-size:11px;margin-bottom:3px}
+  #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:#9fb0d0}
+  #stick{position:fixed;left:18px;bottom:18px;width:96px;height:96px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);display:none;touch-action:none}
+  #stick i{position:absolute;left:34px;top:34px;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.35)}
+</style>
+</head>
+<body>
+<div id="msg">Loading world…</div>
+<div id="hud"><div><b id="ttl"></b><div id="tag"></div></div><div><button id="mus" type="button">♪ Music off</button></div></div>
+<div id="say"><b id="sayn"></b><span id="sayt"></span></div>
+<div id="stick"><i></i></div>
+<script src="/worlds/player.js" crossorigin="anonymous"></script>
+</body>
+</html>
