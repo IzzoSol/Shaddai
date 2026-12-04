@@ -592,6 +592,7 @@ app.use(helmet({
       fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
       frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
         "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
+        ...(process.env.WORLDS_PLAYER_ORIGIN ? [process.env.WORLDS_PLAYER_ORIGIN] : []),   // optional separate origin for the sandboxed world player
         ...(_IS_PROD ? [] : ["http://localhost:8787"])],
       mediaSrc: ["'self'", "blob:", "data:"],
       workerSrc: ["'self'", "blob:"],
@@ -604,6 +605,9 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false
 }));
+
+// User worlds: strict CSP on the sandboxed player page + CORS for the files it loads (opaque origin). Must run BEFORE express.static.
+app.use(require('./routes/worlds-routes').staticGuards());
 
 // Serve MiroFish React app
 app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), {
@@ -2237,6 +2241,7 @@ app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
 app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
+app.use('/api/worlds', (() => { const r = require('./routes/worlds-routes')(); require('./routes/worlds-routes').startHousekeeping(r); return r; })());   // user-made worlds: create, publish, feed, free/paid join (Spark ledger; payouts disabled)
 app.use('/api/credits', require('./routes/credits-routes')());   // paid Sparks (integer micro-Sparks) for model usage — separate from the in-game economy
 // Paid-ledger housekeeping: one-time legacy-credit migration + expiring stale holds.
 setTimeout(() => {

@@ -10,3 +10,5 @@
 Mario-Kart-style browser clones and Unity kart projects: see `docs/RACE-REFERENCES.md`.
 
 Tidewater's ocean/sky rendering is a custom WebGPU/WGSL engine for capable GPUs; it is not used (our target includes Intel HD 620 laptops). Revisit its water ideas (foam, depth tint, whale breach) as three.js shader work later.
+
+OhMyGame (WhiteTowerAI/ohmygame, Apache-2.0): its approach (describe a game, publish to a shareable link, community gallery, bring-your-own-key) informed the Worlds Create/Feed tabs. No source, art or names were copied; the Worlds code (`backend/lib/worlds/`, `backend/routes/worlds-routes.js`, `public/worlds/`) is our own and uses our template/ledger stack. Apache-2.0 requires a notice only for redistributed code, so none is carried.

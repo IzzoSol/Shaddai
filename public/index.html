@@ -4472,7 +4472,8 @@ html[data-theme-skin] body{ transition:background .4s ease, color .4s ease; }
   <!-- ECONOMY -->
   <div style="border-top:1px solid rgba(255,255,255,0.06);margin:6px 0"></div>
   <div style="font-size:8px;letter-spacing:1.5px;color:#3a4a5a;text-transform:uppercase;padding:4px 12px 2px">Economy</div>
-  <button class="worlds-item" onclick="showView('worlds');switchWorldsTab('worlds');document.getElementById('worldsMenu').style.display='none'" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:none;border:none;color:inherit;font-family:inherit;font-size:12px;cursor:pointer;border-radius:8px;font-weight:600" onmouseover="this.style.background='rgba(168,85,247,0.1)'" onmouseout="this.style.background='none'"><span style="font-size:16px">🖼️</span><span style="flex:1;text-align:left">Gallery &amp; Showcase</span></button>
+  <button class="worlds-item" onclick="showView('worlds');switchWorldsTab('feed');document.getElementById('worldsMenu').style.display='none'" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:none;border:none;color:inherit;font-family:inherit;font-size:12px;cursor:pointer;border-radius:8px;font-weight:600" onmouseover="this.style.background='rgba(168,85,247,0.1)'" onmouseout="this.style.background='none'"><span style="font-size:16px">📡</span><span style="flex:1;text-align:left">World Feed <span style="color:#6a4aaa;font-weight:400;font-size:10px">· join worlds</span></span></button>
+  <button class="worlds-item" onclick="showView('worlds');switchWorldsTab('create');document.getElementById('worldsMenu').style.display='none'" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:none;border:none;color:inherit;font-family:inherit;font-size:12px;cursor:pointer;border-radius:8px;font-weight:600" onmouseover="this.style.background='rgba(168,85,247,0.1)'" onmouseout="this.style.background='none'"><span style="font-size:16px">✨</span><span style="flex:1;text-align:left">Create a World <span style="color:#6a4aaa;font-weight:400;font-size:10px">· prompt to world</span></span></button>
   <button class="worlds-item" onclick="showView('worlds');switchWorldsTab('economy');document.getElementById('worldsMenu').style.display='none'" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:none;border:none;color:#00e5a0;font-family:inherit;font-size:12px;cursor:pointer;border-radius:8px;font-weight:600" onmouseover="this.style.background='rgba(0,229,160,0.08)'" onmouseout="this.style.background='none'"><span style="font-size:16px">◆</span><span style="flex:1;text-align:left">Economy <span style="color:#2a6a5a;font-weight:400;font-size:10px">· Treasury · Bazaar · Referrals</span></span></button>
 </div>
 <script>
@@ -10051,6 +10052,8 @@ window.enter3DWorld=function(){
       <button class="wh-tb" data-wbtn="rooms" onclick="switchWorldsTab('rooms')">🚪 Rooms</button>
       <button class="wh-tb" data-wbtn="economy" onclick="switchWorldsTab('economy')">◆ Economy</button>
       <button class="wh-tb" data-wbtn="forge" onclick="switchWorldsTab('forge')">⬡ Forge</button>
+      <button class="wh-tb" data-wbtn="create" onclick="switchWorldsTab('create')">✨ Create</button>
+      <button class="wh-tb" data-wbtn="feed" onclick="switchWorldsTab('feed')">📡 Feed</button>
     </div>
     <div class="wh-panels">
 
@@ -10191,6 +10194,10 @@ window.enter3DWorld=function(){
       </div>
 
       <!-- FORGE -->
+      <!-- CREATE + FEED: user-made worlds (backend/routes/worlds-routes.js; UI in /worlds/hub.js, rendered with textContent only) -->
+      <div class="wh-panel" data-wtab="create"><div id="whCreateRoot" class="sw"></div></div>
+      <div class="wh-panel" data-wtab="feed"><div id="whFeedRoot" class="sw"></div></div>
+
       <div class="wh-panel" data-wtab="forge">
         <div class="wh-card-hd" style="margin-bottom:14px">
           <div>
@@ -31354,6 +31361,15 @@ function switchWorldsTab(tab) {
   if (tab === 'rooms')   _whLoadRooms();
   if (tab === 'economy') _whLoadEconomy();
   if (tab === 'forge')   { _whLoadForge(); _whLoadModelMarket(); }
+  if (tab === 'create' || tab === 'feed') _whLoadWorldsHub(tab);
+}
+/* Create + Feed tabs: lazy-load the worlds hub script/style once, then mount into the panel. */
+function _whLoadWorldsHub(tab) {
+  function mount() { var w = window.ShaddaiWorlds; if (!w) return; if (tab === 'create') w.mountCreate(document.getElementById('whCreateRoot')); else w.mountFeed(document.getElementById('whFeedRoot')); }
+  if (window.ShaddaiWorlds) return mount();
+  if (!document.getElementById('swHubCss')) { var l = document.createElement('link'); l.id = 'swHubCss'; l.rel = 'stylesheet'; l.href = '/worlds/hub.css'; document.head.appendChild(l); }
+  var s = document.createElement('script'); s.src = '/worlds/hub.js'; s.onload = mount; s.onerror = function () { notify('Could not load the worlds hub'); };
+  document.head.appendChild(s);
 }
 /* ── World Forge panel (Forge view → World Forge tab) ─────────────────────
    Talks to /api/worldgen (backend/worldgen-routes.js). Honesty rules: the
