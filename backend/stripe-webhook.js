@@ -105,6 +105,18 @@ module.exports = async function stripeWebhook(req, res) {
         // Capture the Stripe customer id so later subscription/invoice events resolve to this uid.
         if (s.customer) { mapCustomer(s.customer, uid); linkBillingRecord(uid, s.customer); }
         const g = GRANTS[item];
+        // LLM CREDITS (durable ledger): credit packs land in the append-only,
+        // idempotent credit ledger (1 credit = $0.001; legacy pack credits are
+        // $0.01 → ×10). ensureAccount runs FIRST so the one-time legacy
+        // migration snapshot can never also count this purchase. If the ledger
+        // write fails we return 500 WITHOUT marking the session processed, so
+        // Stripe retries; the idempotency key makes the retry safe.
+        if (g && g.credits) {
+          const cm = require('./credit-meter');
+          try { await cm.ensureAccount(uid); } catch (_) { /* migration is best-effort */ }
+          await require('./lib/credits/credit-ledger').getDefault()
+            .grant(uid, Math.round(g.credits * cm.LEGACY_CREDIT_SCALE), 'stripe_purchase', 'stripe:' + s.id + ':credits', { ref: item });
+        }
         if (g) {
           if (g.tier)    { try { await billing.updateSubscription(uid, g.tier); } catch (e) { console.warn('[stripe-webhook] tier grant failed:', e.message); } }
           if (g.credits) { try { billing.credit(uid, g.credits, 'stripe:' + item); } catch (e) { console.warn('[stripe-webhook] credit grant failed:', e.message); } }

@@ -134,7 +134,7 @@ function route(agent, taskTier = 'standard', user = {}, strength = null) {
 // --- agentLLM: the one call agent code should use ----------------------------
 let _kb = null; try { _kb = require('./knowledge'); } catch (e) { /* KBs optional */ }
 
-async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard', user = {}, strength = null, byok = null, options = {} }) {
+async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard', user = {}, strength = null, byok = null, options = {}, _metered = false }) {
   const r = route(agent, taskTier, user, strength);
   let sys = r.persona;
   // GROUND the answer with the agent's local knowledge base (free, evergreen domain facts) so it gives
@@ -165,7 +165,7 @@ async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard
   });
   // Per-action credit charge (outcome/hybrid model). Best-effort: awaited so we
   // debit exactly once, but wrapped so it never throws/blocks the response.
-  await meterAction(meterUserId, actionForBrain(r.brainId, result.provider), usedByok);
+  if (!_metered) await meterAction(meterUserId, actionForBrain(r.brainId, result.provider), usedByok);
   return { ...result, brainId: r.brainId, agent };
 }
 
