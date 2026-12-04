@@ -3465,7 +3465,20 @@ Use tools for real data, then give a concise final answer.` };
 // TOOL EXECUTOR — extract and run [TOOL:name:{params}]
 // ═══════════════════════════════════════════════════════════════════
 
+// SECURITY (sweep M15): indirect prompt injection. Once a task has read outside content (web pages, search
+// results, MCP tools), text the model writes afterwards may be attacker-steered, so side-effect tools
+// (files, money, posting, delegation, code) are refused for the rest of that task. AGENT_TAINT_GUARD=0 disables.
+const _UNTRUSTED_TOOL = /^(fetch_url|search_web|web_search|web_scrape|scrape_url|read_url|browse_url|wikipedia_search|read_rss|news_search|youtube_transcript|mcp__)/;
+const _SENSITIVE_TOOLS = new Set(['write_file', 'delete_file', 'run_js', 'run_python', 'execute_trade', 'pay_api_call',
+  'post_discord', 'send_telegram', 'post_webhook', 'create_github_issue', 'install_skill_pack', 'create_skill_pack',
+  'delegate_to_agent', 'mint_collectible', 'list_collectible', 'complete_job', 'bid_on_job', 'save_memory',
+  'remember_fact', 'save_to_inbox', 'set_agent_room_state', 'save_room_layout']);
+const _taintedTasks = new Map();   // taskId -> first-taint time
+function _taintGuardOn() { return process.env.AGENT_TAINT_GUARD !== '0'; }
+function _markTainted(taskId) { if (!taskId) return; _taintedTasks.set(taskId, Date.now()); if (_taintedTasks.size > 5000) { const cut = Date.now() - 3600e3; for (const [k, t] of _taintedTasks) if (t < cut) _taintedTasks.delete(k); } }
+
 async function extractAndRunTools(text, agentName, taskId = null, allowed = null) {
+  let _taintedLocal = !!(taskId && _taintedTasks.has(taskId));
   // Match [TOOL:name:{...}] — allow MCP-prefixed names (mcp__server__tool), digits, hyphens.
   // The `TOOL:` prefix is optional: smaller local models (phi4-mini) sometimes emit [name:{...}]
   // directly, which we still want to execute as a tool call.
@@ -3480,6 +3493,11 @@ async function extractAndRunTools(text, agentName, taskId = null, allowed = null
     }
     const tool = resolveTool(toolName);
     if (!tool) { results.push({ tool: toolName, result: `Unknown tool: ${toolName}.` }); continue; }
+    if (_taintGuardOn() && _taintedLocal && _SENSITIVE_TOOLS.has(toolName)) {
+      results.push({ tool: toolName, result: `[blocked] ${toolName} is not allowed after reading outside content in this task. Ask the user to run it directly.` });
+      continue;
+    }
+    if (_UNTRUSTED_TOOL.test(toolName)) { _taintedLocal = true; _markTainted(taskId); }
     const agentDef = AGENTS[agentName];
     const isMcp = toolName.startsWith('mcp__');  // MCP tools are available to all agents
     // Allow-list: an explicit custom loadout (forged agents) takes precedence over the built-in agent's list.
@@ -4076,4 +4094,4 @@ try {
   console.log(`[tool-cache] wrapped ${wrapped} tools with TTL result cache`);
 } catch (e) { console.warn('[tool-cache] not loaded:', e.message); }
 
-module.exports = { TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey };
+module.exports = { _taint: { isSensitive: (n) => _SENSITIVE_TOOLS.has(n), isUntrusted: (n) => _UNTRUSTED_TOOL.test(n) }, TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey };

@@ -481,6 +481,7 @@ app.use(express.json({ limit: '2mb' }));
 // verified uid only, so legacy handlers that still read the header can no
 // longer be pointed at someone else's account.
 app.use(require('./auth-guard').identityContext);
+app.use(require('./lib/security/safe-errors').safeErrors());   // sweep M8: no exception text in 5xx bodies in production
 // CSRF: cookie-carrying unsafe requests must come from our own origin.
 app.use('/api', require('./lib/security/origin-guard').originGuard);
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
@@ -655,19 +656,24 @@ app.get('/api/clipper/status', async (req, res) => {
   try {
     const up = await fetch(`${CLIPPER_ORIGIN}/clipper/health`, { signal: AbortSignal.timeout(6000) });
     const body = up.ok ? await up.json() : null;
-    res.json({ ok: up.ok, status: up.ok ? 'online' : 'offline', service: 'shaddai-clipper', engine: body, upstream: CLIPPER_ORIGIN });
+    res.json({ ok: up.ok, status: up.ok ? 'online' : 'offline', service: 'shaddai-clipper', engine: body });
   } catch (e) {
-    res.json({ ok: false, status: 'offline', error: e.message, upstream: CLIPPER_ORIGIN });
+    res.json({ ok: false, status: 'offline' });
   }
 });
-app.use('/api/clipper', async (req, res) => {
+// SECURITY (sweep M11): signed-in users only, rate limited; only safe headers are forwarded (no cookies /
+// Authorization to the engine) plus the shared engine token; the path cannot climb out of /clipper.
+app.use('/api/clipper', require('./auth-guard').softAuth, require('./auth-guard').requireRealUser,
+  require('./auth-guard').rateLimit({ windowMs: 60000, max: 40 }), async (req, res) => {
+  if (/(^|\/)\.\.(\/|$)|%2e%2e|\\/i.test(req.url)) return res.status(400).json({ ok: false, error: 'bad path' });
   const target = `${CLIPPER_ORIGIN}/clipper${req.url}`;
   const ctype = String(req.headers['content-type'] || '');
   const isMultipart = ctype.includes('multipart/form-data');
   try {
-    const headers = { ...req.headers, host: new URL(CLIPPER_ORIGIN).host };
-    delete headers['content-length'];
-    delete headers['content-type'];
+    const headers = { host: new URL(CLIPPER_ORIGIN).host };
+    for (const h of ['accept', 'range', 'accept-language']) if (req.headers[h]) headers[h] = req.headers[h];
+    if (process.env.CLIPPER_TOKEN) headers['x-clipper-token'] = process.env.CLIPPER_TOKEN;
+    headers['x-shaddai-user'] = String(req.userId || '');
     let body;
     if (isMultipart) {
       headers['content-type'] = ctype;
@@ -689,7 +695,7 @@ app.use('/api/clipper', async (req, res) => {
     else if (buf.length) res.setHeader('Content-Type', 'application/json');
     res.send(buf);
   } catch (e) {
-    res.status(502).json({ ok: false, error: 'clipper engine unreachable', detail: e.message });
+    res.status(502).json({ ok: false, error: 'clipper engine unreachable' });
   }
 });
 

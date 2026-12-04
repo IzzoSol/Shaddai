@@ -29,7 +29,7 @@ secret, but it must be restricted:
 1. Google Cloud Console → APIs & Services → Credentials → the browser key →
    **Application restrictions: HTTP referrers** = your production origin(s) only.
 2. **API restrictions**: only Identity Toolkit / Firebase Auth (and Firestore/Storage if used).
-3. Enable **Firebase App Check**, and deploy deny-by-default `firestore.rules` / `storage.rules`.
+3. Enable **Firebase App Check**, and deploy the deny-all rules in this repo: `firebase deploy --only firestore:rules,storage,database` (Firebase is used for sign-in only).
 4. Rotate the key if it was ever unrestricted.
 
 ## Operator checklist (production)
