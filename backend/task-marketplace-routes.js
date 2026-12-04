@@ -101,7 +101,8 @@ async function checkTierPermission(userId, taskCost) {
 router.post('/tasks', async (req, res) => {
   try {
     const { title, description, tools, cost, currency, deadline, provider } = req.body;
-    const userId = req.user?.id || req.headers['x-user-id'] || 'anon';
+    const userId = req.userId || null;
+    if (!userId) return res.status(401).json({ ok: false, error: 'authentication required' });
 
     if (!title || cost === undefined) {
       return res.status(400).json({ ok: false, error: 'title and cost required' });
@@ -238,7 +239,7 @@ router.post('/tasks/:id/bid', async (req, res) => {
 router.post('/tasks/:id/accept', async (req, res) => {
   try {
     const { bidId } = req.body;
-    const userId = req.user?.id || req.headers['x-user-id'];
+    const userId = req.userId || null;
     const task = _getTask(req.params.id);
 
     if (!task) return res.status(404).json({ ok: false, error: 'Task not found' });
@@ -337,7 +338,7 @@ router.post('/tasks/:id/execute', async (req, res) => {
 router.post('/tasks/:id/complete', async (req, res) => {
   try {
     const { provider } = req.body;
-    const userId = req.user?.id || req.headers['x-user-id'];
+    const userId = req.userId || null;
     const task = _getTask(req.params.id);
 
     if (!task) return res.status(404).json({ ok: false, error: 'Task not found' });
@@ -449,7 +450,7 @@ router.get('/tasks/agent/:agentId', (req, res) => {
  */
 router.delete('/tasks/:id', async (req, res) => {
   try {
-    const userId = req.user?.id || req.headers['x-user-id'];
+    const userId = req.userId || null;
     const task = _getTask(req.params.id);
 
     if (!task) return res.status(404).json({ ok: false, error: 'Task not found' });

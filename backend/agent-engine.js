@@ -3080,7 +3080,11 @@ function trimMessages(msgs, maxChars = 8000) {
 // ── BASE TOOLS: every agent (council AND forged) always gets these — research, compute,
 //    memory, skill search, and full skill execution. run_skill bridges all 3,437 skills, so a
 //    forged agent is genuinely useful out of the box and gains its domain via run_skill.
-const BASE_TOOLS = ['search_web','run_js','save_memory','search_skills','read_obsidian_skill','run_skill'];
+// SECURITY (sweep C2/M15): run_js is NOT a base tool. Agents read untrusted web
+// content (search_web/fetch_url) and must not be able to chain it into code
+// execution. run_js stays registered but lib/sandbox.js refuses unless
+// CODE_EXECUTION_ENABLED=true (isolated-vm only).
+const BASE_TOOLS = ['search_web','save_memory','search_skills','read_obsidian_skill','run_skill'];
 
 async function callLLM(messages, agentName, options = {}) {
   const agent = resolveAgent(agentName) || AGENTS.SHADDAI;

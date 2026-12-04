@@ -211,3 +211,13 @@ fal-assets/production/models/*-obj/
 # Outside-bot bridge store: token hashes, runs, private owner<->bot chat. Never commit.
 backend/data/bridge.json
 backend/data/bridge.json.tmp-*
+
+# ── Security hardening (2026-12) — secrets & durable state, never commit ──
+backend/data/arena-secret.txt
+backend/data/.dev-encryption-key
+backend/data/user-keys.json
+backend/data/shaddai.db
+backend/data/shaddai.db-*
+backend/data/gridiron-saves/
+*.db-wal
+*.db-shm

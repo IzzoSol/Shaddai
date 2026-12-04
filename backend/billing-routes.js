@@ -88,10 +88,8 @@ const logger = winston.createLogger({
 async function authenticateUser(req, res, next) {
   // Promote body/query userId to x-user-id header so the fallback path inside
   // verifyFirebaseToken can still pick it up when Firebase is not configured.
-  if (!req.headers['x-user-id']) {
-    const fallback = (req.body && req.body.userId) || req.query.userId;
-    if (fallback) req.headers['x-user-id'] = fallback;
-  }
+  // SECURITY: body/query userId is NEVER promoted to an identity any more
+  // (that let anyone act as any user). Identity = verified token only.
 
   // Delegate to the real token-verifying middleware.
   await verifyFirebaseToken(req, res, (err) => {
@@ -561,7 +559,7 @@ router.post('/admin/set-tier', requireAdmin, validateFields(['targetUserId', 'ti
  */
 async function enforceSubscriptionTier(req, res, next) {
   try {
-    const userId = req.headers['x-user-id'] || req.body && req.body.userId || req.query.userId;
+    const userId = req.userId || null;
     if (!userId) return next(); // anonymous — let downstream decide
 
     // Ensure record exists

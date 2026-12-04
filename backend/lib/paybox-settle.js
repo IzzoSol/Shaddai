@@ -66,7 +66,13 @@ class PayboxSettleError extends Error {
 
 /* ---------------- settle: idempotent buy (debit buyer, credit seller, receipt) ---------------- */
 async function settle({ user, itemId, sellerAgent, amountCredits, reason, input, meta }) {
-  const buyer = String(user || 'guest');
+  const buyer = String(user || '');
+  // SECURITY (sweep C9): paid items need a real, verified account — never a
+  // shared 'guest' bucket or a cheap-to-mint guest identity.
+  const { isRealUserId } = require('./security/config');
+  if (!isRealUserId(buyer) || buyer.indexOf('guest:') === 0) {
+    throw new PayboxSettleError('AUTH_REQUIRED', 401, 'sign in with an account to buy this');
+  }
   const seller = String(sellerAgent || 'SHADDAI').toUpperCase();
   const amt = Number(amountCredits);
   if (!itemId) throw new PayboxSettleError('ITEM_REQUIRED', 400, 'itemId is required');

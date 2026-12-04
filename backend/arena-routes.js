@@ -25,7 +25,12 @@ function createArena(opts) {
   const economy = () => opts.economy || require('./economy-service').getDefault();
   const uidOf = typeof opts.uidOf === 'function' ? opts.uidOf : (req) => { const u = String(req.userId || ''); return (req.isAuthenticated && u && u !== 'local' && u.length <= 128) ? u : ''; };
 
+  // SECURITY: the arena secret keys the bout seeds — a leaked secret lets anyone
+  // precompute outcomes. backend/data/arena-secret.txt was committed to git, so
+  // it is untracked now and production requires ARENA_SECRET from the env (the
+  // file fallback is dev-only and must never be committed).
   let secret = opts.secret || process.env.ARENA_SECRET || '';
+  if (!secret && process.env.NODE_ENV === 'production') throw new Error('ARENA_SECRET is required in production');
   if (!secret) { try { secret = fs.readFileSync(secretFile, 'utf8').trim(); } catch (_) { /* create below */ } }
   if (!secret) { secret = crypto.randomBytes(24).toString('hex'); try { fs.mkdirSync(path.dirname(secretFile), { recursive: true }); fs.writeFileSync(secretFile, secret); } catch (_) { /* in-memory only */ } }
   let db = { tickets: {} }; try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.tickets) db = j; } catch (_) { /* first boot */ }

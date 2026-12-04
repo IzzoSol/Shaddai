@@ -56,7 +56,7 @@ const { createArcadeArt } = require('./arcade-art');
 // softAuth with the repo's standard dev fallback (see realms-routes.js): a
 // real session → verified req.userId; off-production, the x-user-id header
 // (or 'local' when absent) so the whole arcade works on localhost.
-let softAuthMiddleware = (req, _res, next) => { req.userId = req.headers['x-user-id'] || 'local'; next(); };
+let softAuthMiddleware = (req, _res, next) => { req.userId = req.userId || null; next(); };
 try { const ag = require('../auth-guard'); if (ag.softAuth) softAuthMiddleware = ag.softAuth; } catch (_) {}
 
 // Shaddai-Arcade issue #10: pack registry, no longer hardcoded to blackjack.

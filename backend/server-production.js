@@ -7,6 +7,8 @@
 // Load env from backend/.env (next to this file) regardless of where node is launched.
 // On Render, env vars come from the dashboard and are already in process.env.
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+require('./lib/security/boot-check').enforce();
+try { require('./lib/security/config').bootWarnings(); } catch (_) {}
 
 const express = require('express');
 const http = require('http');
@@ -473,6 +475,14 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), requi
 // Sparks/subscription paywall webhook — also raw body, also BEFORE express.json().
 app.post('/api/sub-billing/webhook', express.raw({ type: 'application/json' }), require('./sub-billing-webhook'));
 app.use(express.json({ limit: '2mb' }));
+// SECURITY (sweep H4): resolve identity ONCE from the verified bearer (Firebase
+// ID token / session JWT). In production the raw x-user-id / x-user-email /
+// x-telegram-user-id headers are stripped and x-user-id is re-set to the
+// verified uid only, so legacy handlers that still read the header can no
+// longer be pointed at someone else's account.
+app.use(require('./auth-guard').identityContext);
+// CSRF: cookie-carrying unsafe requests must come from our own origin.
+app.use('/api', require('./lib/security/origin-guard').originGuard);
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 // Phase 0 · DID identity — attach req.did/req.didDocument when a did:key is presented
 // (X-DID header / Authorization: DID <did> / ?did= / body.did). Never blocks a request.
@@ -700,13 +710,14 @@ app.use(cors({
     // Allow: no origin (same-origin, curl), file:// (string 'null'), localhost/127.0.0.1,
     // this app's OWN deployed origin (*.onrender.com — the dashboard is served same-origin),
     // and any extra origins listed in ALLOWED_ORIGINS (comma-separated).
+    // SECURITY (sweep M6): no more *.onrender.com wildcard (any Render app) and,
+    // in production, no 'null' / file:// / localhost origins.
     const extra = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    if (!origin
-        || origin === 'null'
-        || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-        || origin.startsWith('file://')
-        || /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin)
-        || extra.includes(origin)) {
+    if (process.env.RENDER_EXTERNAL_URL) { try { extra.push(new URL(process.env.RENDER_EXTERNAL_URL).origin); } catch (_) {} }
+    const devOrigin = process.env.NODE_ENV !== 'production' && (origin === 'null'
+        || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin || '')
+        || String(origin || '').startsWith('file://'));
+    if (!origin || devOrigin || extra.includes(origin)) {
       cb(null, true);
     } else {
       // Deny WITHOUT throwing — throwing here escalates to a 500 that breaks EVERY request.
@@ -855,17 +866,20 @@ app.get('/api/city/plots', (req, res) => {
   }));
   res.json({ plots });
 });
-app.post('/api/city/signal-drop', async (req, res) => {
+// SECURITY (sweep C8): identity from the verified session only, idempotency
+// key from the client (so a retry can't double-charge and a replay can't be
+// looped with a time-based key), and a real error when the spend fails.
+app.post('/api/city/signal-drop', require('./auth-guard').softAuth, require('./auth-guard').requireUser, express.json({ limit: '2kb' }), async (req, res) => {
+  const userId = req.userId;
+  const idem = String(req.get('idempotency-key') || (req.body && req.body.idempotencyKey) || '');
+  if (!/^[A-Za-z0-9_\-:.]{8,100}$/.test(idem)) return res.status(400).json({ ok: false, error: 'Idempotency-Key header (8-100 chars) required' });
   try {
-    const userId = req.headers['x-user-id'] || (req.body && req.body.userId);
-    if (!userId) return res.status(400).json({ error: 'userId required' });
-    const { getInstance } = require('./economy-service');
-    const econ = getInstance();
-    const key = 'signal-drop-' + userId + '-' + Date.now();
-    await econ.spend(userId, 50, 'Signal rescue taxi fee', key);
-    res.json({ ok: true, deducted: 50 });
+    const econ = require('./economy-service').getDefault();
+    const r = await econ.spend(userId, 50, 'Signal rescue taxi fee', 'signal-drop:' + userId + ':' + idem);
+    res.json({ ok: true, deducted: 50, replayed: !!r.replayed });
   } catch (err) {
-    res.json({ ok: true, note: 'client-side only', reason: err.message });
+    const insufficient = err && err.name === 'InsufficientFundsError';
+    res.status(insufficient ? 402 : 400).json({ ok: false, error: insufficient ? 'not enough Sparks' : 'could not complete the drop' });
   }
 });
 // ===== END CITY ROUTES =====
@@ -2193,6 +2207,7 @@ app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
 app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
+app.use('/api/credits', require('./routes/credits-routes')());   // LLM Credits (USD-backed) — separate from game Sparks; opt-in credits→Sparks bridge only
 app.use('/api/economy', softAuth, require('./economy-routes')());     // Sparks ledger (append-only, idempotent; Postgres or atomic dev store) — economy-routes exports a factory; must be CALLED; softAuth sets req.userId so resolveUserId() stops trusting caller-supplied body/query userId once authenticated
 // /sparks is the SAME ledger (economy-service) behind the MMO routes' API shape, so the game client reads the same balance as the dashboard header and City panel. NOT a mount of server/sparksRoutes.js — that file is the standalone MMO server's route, pinned by server/tests/* to characters.json + sparksCore; mounting it here would create a second live balance store. See backend/sparks-adapter-routes.js.
 try { app.use('/sparks', require('./sparks-adapter-routes')()); console.log('[prod] sparks adapter mounted (/sparks -> economy-service)'); }
@@ -3091,9 +3106,10 @@ try {
 
 // /api/billing/tiers is handled by api-proxy-routes.js (has full tier definitions)
 
-app.post('/api/billing/subscribe', async (req, res) => {
+app.post('/api/billing/subscribe', require('./auth-guard').softAuth, require('./auth-guard').requireRealUser, async (req, res) => {
   try {
-    const { userId, tier } = req.body;
+    const userId = req.userId; // never from the body (purchase attribution spoofing)
+    const { tier } = req.body || {};
     const subscription = await billingService.createSubscription(userId, tier);
     logger.info('BILLING', `Subscription created for ${userId}`, { tier });
     res.json(subscription);
@@ -3107,7 +3123,7 @@ app.post('/api/billing/subscribe', async (req, res) => {
 // DATABASE MANAGEMENT
 // ============================================
 
-app.post('/api/database/cleanup', async (req, res) => {
+app.post('/api/database/cleanup', require('./auth-guard').requireAdminUser, async (req, res) => {
   try {
     const ageThresholdDays = req.body.ageThresholdDays || 90;
     const result = await database.cleanupOldData(ageThresholdDays);
@@ -3119,12 +3135,12 @@ app.post('/api/database/cleanup', async (req, res) => {
   }
 });
 
-app.get('/api/database/size', (req, res) => {
+app.get('/api/database/size', require('./auth-guard').requireAdminUser, (req, res) => {
   const size = database.getDatabaseSize();
   res.json(size);
 });
 
-app.post('/api/database/export', async (req, res) => {
+app.post('/api/database/export', require('./auth-guard').requireAdminUser, async (req, res) => {
   try {
     const format = req.body.format || 'json';
     const result = await database.exportData();

@@ -23,25 +23,34 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// At-rest encryption for the key store. Uses KEY_STORE_SECRET (or JWT_SECRET) → AES-256-GCM.
-// If no secret is set (local dev), falls back to plaintext so nothing breaks.
-function _secret() { return process.env.KEY_STORE_SECRET || process.env.JWT_SECRET || ''; }
+// At-rest encryption: envelope encryption from lib/security/crypto
+// (AES-256-GCM DEK per write, KEK from DATA_ENCRYPTION_KEYS, rotation-ready).
+// There is NO plaintext fallback any more. The legacy format (AES-GCM keyed by
+// sha256(KEY_STORE_SECRET|JWT_SECRET)) is still READ once so existing stores
+// migrate on the next write.
+const sc = require('./lib/security/crypto');
+const STORE_CONTEXT = 'server-provider-keys';
 function _encrypt(plain) {
-  const s = _secret(); if (!s) return null;
-  const key = crypto.createHash('sha256').update(s).digest();
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const enc = Buffer.concat([c.update(JSON.stringify(plain), 'utf8'), c.final()]);
-  return { __enc: 'aes-256-gcm', iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: enc.toString('base64') };
+  return { __enc: 'shd.env1', data: sc.envelopeEncrypt(JSON.stringify(plain), STORE_CONTEXT) };
 }
-function _decrypt(obj) {
-  const s = _secret(); if (!s) return {};
+function _decryptLegacy(obj) {
+  const secret = process.env.KEY_STORE_SECRET || process.env.JWT_SECRET || '';
+  if (!secret) return {};
   try {
-    const key = crypto.createHash('sha256').update(s).digest();
-    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(obj.iv, 'base64'));
-    d.setAuthTag(Buffer.from(obj.tag, 'base64'));
+    const key = crypto.createHash('sha256').update(secret).digest();
+    const tag = Buffer.from(obj.tag, 'base64');
+    if (tag.length !== 16) return {};
+    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(obj.iv, 'base64'), { authTagLength: 16 });
+    d.setAuthTag(tag);
     return JSON.parse(Buffer.concat([d.update(Buffer.from(obj.data, 'base64')), d.final()]).toString('utf8'));
   } catch (e) { return {}; }
+}
+function _decrypt(obj) {
+  try {
+    if (obj.__enc === 'shd.env1') return JSON.parse(sc.envelopeDecrypt(obj.data, STORE_CONTEXT));
+    if (obj.__enc === 'aes-256-gcm') return _decryptLegacy(obj);
+  } catch (e) { console.error('[keys-routes] key store could not be decrypted (wrong DATA_ENCRYPTION_KEYS?)'); }
+  return {};
 }
 
 const DATA_DIR = path.join(__dirname, 'data');
@@ -55,18 +64,17 @@ function readStore() {
   try {
     const raw = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
     if (raw && raw.__enc) return _decrypt(raw) || {};   // encrypted → decrypt
-    return raw || {};                                    // legacy plaintext
+    return raw || {};                                    // legacy plaintext (re-encrypted on next write)
   } catch (_e) { return {}; }
 }
 function writeStore(obj) {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    const enc = _encrypt(obj);            // encrypt if a secret is configured
-    const out = enc ? enc : obj;          // else plaintext (dev only)
+    const out = _encrypt(obj);            // always encrypted (throws in prod without a KEK)
     const tmp = STORE_PATH + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });  // owner-only perms
     fs.renameSync(tmp, STORE_PATH);
-  } catch (e) { /* best-effort */ }
+  } catch (e) { console.error('[keys-routes] key store not written:', e && e.code ? e.code : 'error'); throw e; }
 }
 
 // Apply any persisted keys to process.env on boot so tools see them.
@@ -103,7 +111,15 @@ function buildRouter() {
   let express;
   try { express = require('express'); } catch (_e) { return null; }
   const router = express.Router();
-  router.use(express.json());
+  router.use(express.json({ limit: '8kb' }));
+  // SECURITY (sweep C4): these are the SERVER's provider keys (Stripe, LLMs,
+  // Telegram, base URLs). Reading the catalog or changing a key is admin-only,
+  // with a CSRF/origin check for cookie-carrying requests and a tight limit.
+  const { requireAdminUser, rateLimit } = require('./auth-guard');
+  const { originGuard } = require('./lib/security/origin-guard');
+  router.use(rateLimit({ windowMs: 60000, max: 20 }));
+  router.use(originGuard);
+  router.use(requireAdminUser);
 
   router.get('/catalog', (req, res) => {
     res.json({ ok: true, providers: catalogForPanel() });
@@ -114,11 +130,17 @@ function buildRouter() {
     if (!env) return res.status(400).json({ ok: false, error: 'env required' });
     const known = vaultCatalog.some((p) => p.envVar === env);
     if (!known) return res.status(400).json({ ok: false, error: 'unknown provider env' });
-    const store = readStore();
     const val = String(value == null ? '' : value).trim();
-    if (!val) { delete store[env]; delete process.env[env]; }
-    else { store[env] = val; process.env[env] = val; }
-    writeStore(store);
+    if (val.length > 4096 || /[\r\n\0]/.test(val)) return res.status(400).json({ ok: false, error: 'invalid value' });
+    if (/_BASE_URL$/.test(env) && val) {
+      try { const u = new URL(val); if (!/^https?:$/.test(u.protocol)) throw new Error('scheme'); }
+      catch (_) { return res.status(400).json({ ok: false, error: 'base URL must be http(s)' }); }
+    }
+    const store = readStore();
+    if (!val) delete store[env]; else store[env] = val;
+    try { writeStore(store); } catch (e) { return res.status(503).json({ ok: false, error: 'key store unavailable (set DATA_ENCRYPTION_KEYS)' }); }
+    if (!val) delete process.env[env]; else process.env[env] = val;
+    console.log('[keys-routes] admin ' + (val ? 'set' : 'cleared') + ' ' + env); // name only, never the value
     res.json({ ok: true, env, connected: !!val });
   });
 
