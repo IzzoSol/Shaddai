@@ -2207,7 +2207,15 @@ app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
 app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
-app.use('/api/credits', require('./routes/credits-routes')());   // LLM Credits (USD-backed) — separate from game Sparks; opt-in credits→Sparks bridge only
+app.use('/api/credits', require('./routes/credits-routes')());   // paid Sparks (integer micro-Sparks) for model usage — separate from the in-game economy
+// Paid-ledger housekeeping: one-time legacy-credit migration + expiring stale holds.
+setTimeout(() => {
+  try {
+    const L = require('./lib/credits/credit-ledger').getDefault();
+    L.migrateAllLegacy().then((n) => { if (n) console.log('[credits] migrated', n, 'legacy LLM-credit balance(s) to micro-Sparks'); }).catch((e) => console.error('[credits] legacy migration failed:', e && e.message));
+    setInterval(() => { L.expireStale().catch(() => {}); }, 60 * 1000).unref();
+  } catch (e) { console.error('[credits] ledger housekeeping unavailable:', e && e.message); }
+}, 5000).unref();
 app.use('/api/economy', softAuth, require('./economy-routes')());     // Sparks ledger (append-only, idempotent; Postgres or atomic dev store) — economy-routes exports a factory; must be CALLED; softAuth sets req.userId so resolveUserId() stops trusting caller-supplied body/query userId once authenticated
 // /sparks is the SAME ledger (economy-service) behind the MMO routes' API shape, so the game client reads the same balance as the dashboard header and City panel. NOT a mount of server/sparksRoutes.js — that file is the standalone MMO server's route, pinned by server/tests/* to characters.json + sparksCore; mounting it here would create a second live balance store. See backend/sparks-adapter-routes.js.
 try { app.use('/sparks', require('./sparks-adapter-routes')()); console.log('[prod] sparks adapter mounted (/sparks -> economy-service)'); }

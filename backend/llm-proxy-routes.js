@@ -106,8 +106,14 @@ router.post('/chat', json, softAuth, llmMeter, async (req, res) => {
     }
 
     // Feed the real cost to the meter (settled on response finish).
-    if (result && typeof result.costUSD === 'number') res.locals.llmCostUsd = result.costUSD;
-    else if (result && result.usage && Number(result.usage.total_tokens) > 0) res.locals.llmTokens = Number(result.usage.total_tokens);
+    if (result) {
+      const u = result.usage || {};
+      const inT = Number(result.inputTokens != null ? result.inputTokens : u.prompt_tokens) || 0;
+      const outT = Number(result.outputTokens != null ? result.outputTokens : u.completion_tokens) || 0;
+      if (inT + outT > 0) res.locals.llmUsage = { provider: result.provider, model: result.model, inputTokens: inT, outputTokens: outT };
+      else if (typeof result.costUSD === 'number') { res.locals.llmCostUsd = result.costUSD; res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
+      else if (Number(u.total_tokens) > 0) { res.locals.llmTokens = Number(u.total_tokens); res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
+    }
     // Return only safe fields — never echo keys or internal state
     return res.json({
       ok:       true,

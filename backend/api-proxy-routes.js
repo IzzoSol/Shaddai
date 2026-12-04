@@ -7125,7 +7125,7 @@ router.get('/social/status', (req, res) => {
 // One endpoint the whole UI uses for chat. It never exposes which engine runs —
 // Ollama first (free/local), cloud fallback only if configured. Returns uniform
 // { ok, content, provider, model, tokens, costUSD } so the UI is engine-agnostic.
-router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter(), async (req, res) => {
+router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter({ route: 'model_chat' }), async (req, res) => {
   try {
     const { messages, message, system, agent } = req.body || {};
     let msgs = Array.isArray(messages) ? messages.slice() : [];
@@ -7152,10 +7152,12 @@ router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter(), 
           const content = typeof skillResult?.result === 'string'
             ? skillResult.result
             : JSON.stringify(skillResult?.result ?? skillResult, null, 2);
+          res.locals.llmUsage = { provider: 'skill-runner', model: skillId, inputTokens: 0, outputTokens: 0 };
           return res.json({ ok: true, content, provider: 'skill-runner', model: skillId,
             tools_used: skillResult?.tools_used || [], skill: skillId,
             tokens: { input: 0, output: 0, total: 0 }, costUSD: 0 });
         } catch (skillErr) {
+          res.locals.llmUsage = { provider: 'skill-runner', model: skillId, inputTokens: 0, outputTokens: 0 };
           return res.json({ ok: true, provider: 'skill-runner', model: skillId, skill: skillId,
             content: `Skill "${skillId}" could not run: ${skillErr.message}`,
             tokens: { input: 0, output: 0, total: 0 }, costUSD: 0 });
@@ -7172,6 +7174,7 @@ router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter(), 
       if (auraPrompt) {
         const hit = require('./lib/aura').route(auraPrompt, { scope: agent || '' });
         if (hit && hit.hit && hit.answer) {
+          res.locals.llmUsage = { provider: 'aura-cache', model: 'aura', inputTokens: 0, outputTokens: 0 };   // cache hit: no model cost
           return res.json({ ok: true, content: hit.answer, provider: 'aura-cache',
             model: hit.method || 'aura', tokens: { input: 0, output: 0, total: 0 },
             costUSD: 0, cached: true, tokensSaved: hit.savedTokensEst || 0, similarity: hit.similarity });
@@ -7182,8 +7185,8 @@ router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter(), 
     const r = await agentEngine.modelChat(msgs, agent || 'SHADDAI');
     // Record the real answer so future identical/similar prompts are free.
     try { if (auraPrompt && r && r.content) require('./lib/aura').recordAnswer(auraPrompt, r.content, { scope: agent || '' }); } catch (_) {}
-    if (typeof r.costUSD === 'number') res.locals.llmCostUsd = r.costUSD;   // LLM credits meter settles on the real cost
-    else if (Number(r.inputTokens) + Number(r.outputTokens) > 0) res.locals.llmTokens = Number(r.inputTokens) + Number(r.outputTokens);
+    // The meter settles on REAL token usage × margin (lib/credits/pricing.js).
+    res.locals.llmUsage = { provider: r.provider, model: r.model, inputTokens: Number(r.inputTokens) || 0, outputTokens: Number(r.outputTokens) || 0 };
     res.json({
       ok: true,
       content: r.content,

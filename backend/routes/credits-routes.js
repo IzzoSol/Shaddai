@@ -1,6 +1,7 @@
 'use strict';
 /**
- * /api/credits — LLM Credits (USD-backed, 1 credit = $0.001).
+ * /api/credits — paid Sparks balance for model usage (integer micro-Sparks;
+ * 1 Spark = USD_PER_SPARK, default $1; see lib/credits/config.js).
  *
  * Two currencies, kept apart on purpose:
  *   - Sparks       — in-game soft currency (economy-service). Earned by playing.
@@ -31,7 +32,36 @@ function createCreditsRouter(opts = {}) {
 
   router.get('/config', (req, res) => {
     const c = bridge().config();
-    res.json({ ok: true, currency: 'LLM_CREDITS', usdPerCredit: 0.001, bridge: c, tokenTopups: require('../lib/credits/token-topup').isEnabled() });
+    const cc = require('../lib/credits/config');
+    const g = cc.guards();
+    res.json({ ok: true, unit: 'Spark', usdPerSpark: cc.USD_PER_SPARK, microsPerSpark: cc.MICROS_PER_SPARK, bridge: c,
+      tokenTopups: require('../lib/credits/token-topup').isEnabled(),
+      limits: { maxSparksPerRun: cc.formatSparks(cc.microsForUsd(g.maxUsdPerRun)), userDailySparks: cc.formatSparks(cc.microsForUsd(g.userDailyUsd)), agentDailySparks: cc.formatSparks(cc.microsForUsd(g.agentDailyUsd)) } });
+  });
+
+  // Price a run BEFORE sending it (same math the meter uses). No charge.
+  router.post('/quote', express.json({ limit: '64kb' }), (req, res) => {
+    const cc = require('../lib/credits/config');
+    const q = require('../lib/credits/llm-meter').quote(req);
+    res.json({ ok: true, estimateSparks: cc.formatSparks(q.estimateMicros), maxChargeSparks: cc.formatSparks(q.holdMicros), estimateMicros: q.estimateMicros, maxChargeMicros: q.holdMicros, note: 'Upper bound. You are charged real token usage, never more than maxChargeSparks, and nothing if the run fails.' });
+  });
+
+  // Every model run leaves a receipt (demo, BYOK, paid, failed).
+  router.get('/receipts', requireUser, async (req, res) => {
+    try { res.json({ ok: true, receipts: await getLedger().runs(req.userId, req.query.limit) }); } catch (e) { send(res, e); }
+  });
+
+  // Admin kill switch for platform-paid model usage (BYOK keeps working).
+  router.get('/admin/kill-switch', requireAdminUser, async (req, res) => {
+    try { res.json({ ok: true, on: await getLedger().killSwitchOn(), spentTodayUsd: await getLedger().globalSpentToday() }); } catch (e) { send(res, e); }
+  });
+  router.post('/admin/kill-switch', requireAdminUser, async (req, res) => {
+    try {
+      const on = !!(req.body && req.body.on === true);
+      await getLedger().setFlag('llm_kill_switch', on ? 'on' : 'off');
+      console.warn('[credits] kill switch set to', on ? 'ON' : 'off', 'by an admin');
+      res.json({ ok: true, on: await getLedger().killSwitchOn() });
+    } catch (e) { send(res, e); }
   });
 
   router.get('/balance', requireUser, async (req, res) => {
@@ -55,18 +85,21 @@ function createCreditsRouter(opts = {}) {
   router.post('/bridge/convert', requireRealUser, async (req, res) => {
     try {
       const key = String(req.headers['idempotency-key'] || (req.body && req.body.idempotencyKey) || '');
-      res.json(await bridge().convertCreditsToSparks(req.userId, Number(req.body && req.body.credits), key));
+      // body.sparks = whole in-game Sparks wanted; paid micro-Sparks are debited at the bridge rate.
+      const want = Number(req.body && req.body.sparks);
+      if (!Number.isSafeInteger(want) || want <= 0 || want > 1000) return res.status(400).json({ ok: false, error: 'sparks must be a whole number from 1 to 1000' });
+      res.json(await bridge().convertCreditsToSparks(req.userId, want * bridge().config().creditsPerSpark, key));
     } catch (e) { send(res, e); }
   });
 
   // Admin: manual grant (support/refunds). Idempotency key required.
   router.post('/admin/grant', requireAdminUser, async (req, res) => {
     try {
-      const { userId, credits, reason } = req.body || {};
+      const { userId, sparks, reason } = req.body || {};
       const key = String(req.headers['idempotency-key'] || '');
       if (!/^[A-Za-z0-9_\-:.]{8,100}$/.test(key)) return res.status(400).json({ ok: false, error: 'Idempotency-Key header required' });
-      const n = Number(credits);
-      if (!Number.isSafeInteger(n) || n <= 0 || n > 10_000_000) return res.status(400).json({ ok: false, error: 'credits must be a positive integer' });
+      const n = require('../lib/credits/config').sparksToMicros(sparks);
+      if (!Number.isSafeInteger(n) || n <= 0 || n > 10_000 * 1e6) return res.status(400).json({ ok: false, error: 'sparks must be a positive amount up to 10,000' });
       const r = await getLedger().grant(String(userId || ''), n, 'admin_grant', 'admin:' + key, { meta: { reason: String(reason || '').slice(0, 200) } });
       res.json({ ok: true, ...r });
     } catch (e) { send(res, e); }

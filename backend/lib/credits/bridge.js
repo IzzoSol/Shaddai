@@ -17,8 +17,8 @@
  * Config (env):
  *   SPARKS_DAILY_FREE_PLAY=0              Sparks granted once per UTC day (0 = off)
  *   CREDITS_TO_SPARKS_ENABLED=false       allow a small one-way conversion
- *   CREDITS_PER_SPARK=10                  10 credits ($0.01) buys 1 Spark
- *   CREDITS_TO_SPARKS_DAILY_MAX=1000      max credits converted per user per day ($1)
+ *   MICROS_PER_GAME_SPARK=1000000         paid micro-Sparks per in-game Spark (default 1:1 value)
+ *   CREDITS_TO_SPARKS_DAILY_MAX_SPARKS=1  max paid Sparks converted per user per day
  */
 const { InsufficientCreditsError } = require('./credit-ledger');
 
@@ -29,8 +29,8 @@ function config(env = process.env) {
   return {
     dailyFreePlaySparks: int(env.SPARKS_DAILY_FREE_PLAY, 0),
     conversionEnabled: String(env.CREDITS_TO_SPARKS_ENABLED || '').toLowerCase() === 'true',
-    creditsPerSpark: Math.max(1, int(env.CREDITS_PER_SPARK, 10)),
-    dailyMaxCredits: int(env.CREDITS_TO_SPARKS_DAILY_MAX, 1000),
+    creditsPerSpark: Math.max(1, int(env.MICROS_PER_GAME_SPARK, require('./config').MICROS_PER_SPARK)),
+    dailyMaxCredits: require('./config').sparksToMicros(env.CREDITS_TO_SPARKS_DAILY_MAX_SPARKS != null ? env.CREDITS_TO_SPARKS_DAILY_MAX_SPARKS : 1),
   };
 }
 
@@ -61,12 +61,12 @@ function createBridge({ ledger, economy, clock = () => Date.now(), env } = {}) {
   async function convertCreditsToSparks(uid, credits, idempotencyKey) {
     const cfg = config(env);
     if (!cfg.conversionEnabled) throw new BridgeError('credits-to-Sparks conversion is not enabled', 'BRIDGE_DISABLED', 403);
-    if (!Number.isSafeInteger(credits) || credits <= 0) throw new BridgeError('credits must be a positive integer', 'BAD_AMOUNT');
-    if (credits % cfg.creditsPerSpark !== 0) throw new BridgeError(`credits must be a multiple of ${cfg.creditsPerSpark}`, 'BAD_AMOUNT');
+    if (!Number.isSafeInteger(credits) || credits <= 0) throw new BridgeError('amount must be a positive integer number of micro-Sparks', 'BAD_AMOUNT');
+    if (credits % cfg.creditsPerSpark !== 0) throw new BridgeError('convert whole in-game Sparks only', 'BAD_AMOUNT');
     if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_\-:.]{8,100}$/.test(idempotencyKey)) throw new BridgeError('idempotencyKey (8-100 chars) required', 'BAD_KEY');
     const used = await convertedToday(uid);
     if (used + credits > cfg.dailyMaxCredits) {
-      throw new BridgeError(`daily conversion cap reached (${used}/${cfg.dailyMaxCredits} credits today)`, 'BRIDGE_CAP', 429);
+      throw new BridgeError('daily conversion cap reached', 'BRIDGE_CAP', 429);
     }
     const sparks = credits / cfg.creditsPerSpark;
     const { UNITS_PER_SPARK } = require('../../economy-service');
@@ -74,7 +74,7 @@ function createBridge({ ledger, economy, clock = () => Date.now(), env } = {}) {
     try {
       await ledger.debit(uid, credits, 'bridge_to_sparks', key, { meta: { sparks } });
     } catch (e) {
-      if (e instanceof InsufficientCreditsError) throw new BridgeError('not enough credits', 'INSUFFICIENT_CREDITS', 402);
+      if (e instanceof InsufficientCreditsError) throw new BridgeError('not enough paid Sparks', 'INSUFFICIENT_CREDITS', 402);
       throw e;
     }
     try {
