@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SHADDAI · Color Themes</title>
+  <link rel="stylesheet" href="../sh-ui.css">
+  <link rel="stylesheet" href="/css/sh-ui.css">
+  <link rel="stylesheet" href="./color-themes.css">
+  <style>
+    :root{
+      --accent:#00e5a0; --bg-deep:#04120c; --bg-card:#0a0e13; --border:rgba(120,150,140,.22);
+      --text-primary:#e9efe9; --text-muted:#8a99a6;
+    }
+    html,body{margin:0;background:#06080b;color:#e9efe9;font:15px/1.45 Rajdhani,Inter,system-ui,sans-serif}
+    body{padding:24px;max-width:1100px;margin:0 auto}
+  </style>
+</head>
+<body>
+  <div class="color-themes-host" id="colorThemesHost"></div>
+  <script src="./color-themes-panel.js"></script>
+  <script>
+    ColorThemes.src = './color-themes.json';
+    ColorThemes.open(document.getElementById('colorThemesHost'));
+  </script>
+</body>
+</html>
