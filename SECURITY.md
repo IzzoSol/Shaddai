@@ -36,3 +36,16 @@ secret, but it must be restricted:
 - Set every `sync: false` secret declared in `render.yaml` (generate with `openssl rand -base64 48`).
 - Use Postgres (`DATABASE_URL`) or a persistent disk (`SHADDAI_DB_PATH`) — Render free disk is ephemeral.
 - Never commit anything under `backend/data/` that holds secrets (see `.gitignore`).
+
+## Post-quantum posture (honest status, Dec 2026)
+
+| Layer | Today | Quantum outlook |
+|---|---|---|
+| Data at rest | AES-256-GCM, 96-bit IV, 128-bit tag pinned on decrypt; envelope encryption with **key IDs** (`DATA_ENCRYPTION_KEYS="kid:key,..."`, `DATA_ENCRYPTION_ACTIVE_KEY_ID`), so ciphers/keys can rotate without a flag day. | 256-bit symmetric keys keep ~128-bit strength against Grover. Considered safe. |
+| Key derivation | HKDF-SHA-384 for KEKs; scrypt for the password vault; argon2id for Arcade passwords. | Safe (symmetric/memory-hard). |
+| Session tokens | HMAC JWT through one abstraction (`backend/lib/security/tokens.js`, `JWT_ALG` = HS256/HS384/HS512, pinned verify list). Asymmetric ES384/EdDSA, and ML-DSA once a maintained free Node library exists, plug in there. | HMAC with a >=256-bit secret is not broken by known quantum attacks. |
+| Hashing | SHA-256/384 for security uses. SHA-1/MD5 remain only where an outside protocol requires them (HIBP k-anonymity range API, Gravatar URLs) or as non-security cache/file IDs. | n/a |
+| Transport (TLS) | Terminated by Render / Cloudflare. Modern Chrome/Firefox/Safari already negotiate hybrid **X25519MLKEM768** with Cloudflare edges. To get it end-to-end, put the site behind Cloudflare (free plan) and keep TLS 1.3 on; Render's own edge support depends on Render. | Hybrid PQ key exchange protects against "harvest now, decrypt later" where the edge supports it. |
+| Solana wallet signing | **Ed25519 — not post-quantum.** This is fixed by the Solana protocol; we do not change it. Keep wallet keys out of the server and keep balances in hot wallets small. | Vulnerable to a future large quantum computer, like every Solana wallet. |
+
+No ML-KEM/ML-DSA code ships yet: we will not add home-made or unmaintained PQ crypto.

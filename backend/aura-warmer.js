@@ -55,7 +55,7 @@ async function warmOne(prompt) {
     if (!engine || typeof engine.modelChat !== 'function') return 'no-engine';
     const r = await engine.modelChat([{ role: 'user', content: prompt }], 'ORACLE', { maxTokens: 380 });
     const ans = r && (r.content || r.answer);
-    if (ans && ans.trim().length > 20) { try { aura.recordAnswer(prompt, ans, { shared: true }); } catch (_) {}   // curated warm-up prompts, not user data return 'cached'; }
+    if (ans && ans.trim().length > 20) { try { aura.recordAnswer(prompt, ans, { shared: true }); } catch (_) {} return 'cached'; } // curated warm-up prompts, not user data
     return 'no-answer';
   } catch (_) { return 'error'; }
 }

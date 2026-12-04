@@ -61,13 +61,13 @@ function debit({ chain = 'offchain', ...opts } = {}) {
 
 // createSession — issue a signed HS256 JWT wallet session (1h). Returns token bundle.
 function createSession(wallet_address) {
-  const session_token = jwt.sign({ wallet: wallet_address }, SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+  const session_token = require('./security/tokens').sign({ wallet: wallet_address }, SECRET, { expiresIn: '1h' });
   return { session_token, expires_in: 3600, wallet_address };
 }
 
 // verifySession — verify+decode a wallet session token. Returns payload or null.
 function verifySession(token) {
-  try { return jwt.verify(token, SECRET); } catch (e) { return null; }
+  try { return require('./security/tokens').verify(token, SECRET); } catch (e) { return null; }
 }
 
 module.exports = { resolvePayTo, CHAIN_HANDLERS, debit, createSession, verifySession, BASE };

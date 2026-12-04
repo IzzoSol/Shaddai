@@ -71,7 +71,8 @@ function aeadEncrypt(key, plaintext, aad) {
 }
 
 function aeadDecrypt(key, { iv, ct, tag }, aad) {
-  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  if (!Buffer.isBuffer(tag) || tag.length !== 16) throw new Error('aeadDecrypt: 16-byte tag required');
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   if (aad) d.setAAD(Buffer.from(aad));
   d.setAuthTag(tag);
   return Buffer.concat([d.update(ct), d.final()]);

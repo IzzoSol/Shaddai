@@ -369,7 +369,7 @@ const verifyJWT = (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = require('./lib/security/tokens').verify(token, JWT_SECRET);
     req.userId = decoded.uid;
     req.userEmail = decoded.email;
     req.userTier = decoded.tier;
