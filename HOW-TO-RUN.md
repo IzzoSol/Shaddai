@@ -7,15 +7,15 @@ To shut down: **double-click `STOP-SHADDAI.bat`**.
 > Prereqs for full power: install **Ollama** (https://ollama.com) then run `ollama pull llama3.2:1b` once. Node.js must be installed. Python is optional (only for AURA).
 
 ## Quickest look (no setup)
-Just **double-click `FINAL-SHADDAI-V80.html`** to open the dashboard in your browser.
-It works standalone — but the agents/tools need the backend running to do real work.
+Start the backend (step 3 below) and open **http://localhost:3000** — the dashboard
+(`public/index.html`) is served by the backend on the same origin.
 
 ---
 
 ## Full setup (agents + tools live)
 
 ### 1. Prerequisites
-- **Node.js** (v18+; built/tested on v25)
+- **Node.js 24+** (the active LTS; `engines` requires it — built-in SQLite and Argon2id are used)
 - **Ollama** (free local LLM) — https://ollama.com — then: `ollama pull llama3.2:1b`
 - **Python 3** (only if you want the AURA token-saver)
 
@@ -27,9 +27,9 @@ Leave it running. (Agents use it as the primary LLM — no API costs.)
 
 ### 3. Start the backend
 ```
-cd backend
-npm install        # first time only
-node server-production.js
+npm install                     # repo root, first time only
+cp .env.example backend/.env    # then fill in the values (dev can leave most blank)
+npm start                       # = node backend/server-production.js
 ```
 Backend runs on **http://localhost:3000**.
 
@@ -42,7 +42,7 @@ python aura_server.py             # or run START_AURA.bat
 AURA runs on **http://localhost:8010** — caches answers so you spend far fewer tokens.
 
 ### 5. Open the dashboard
-Open `FINAL-SHADDAI-V80.html` in your browser. It connects to the backend automatically.
+Open **http://localhost:3000** in your browser (served from `public/index.html`).
 
 ---
 
