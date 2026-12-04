@@ -20,19 +20,21 @@ function makeApp(userId) {
 }
 
 describe('GET /api/cosmetics/catalog', () => {
-  test('serves an empty accessory catalog (accessories removed)', async () => {
+  test('serves the accessory catalog from public/assets/accessories/catalog.json', async () => {
     const res = await request(makeApp('u1')).get('/api/cosmetics/catalog');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(Array.isArray(res.body.accessories)).toBe(true);
-    expect(res.body.accessories.length).toBe(0);
+    let expected = 0;
+    try { const j = require('../../public/assets/accessories/catalog.json'); expected = (Array.isArray(j) ? j : (j.accessories || [])).length; } catch (_) {}
+    expect(res.body.accessories.length).toBe(expected);
   });
 });
 
 describe('POST /api/cosmetics/purchase', () => {
-  test('rejects any accessory purchase when the catalog is empty', async () => {
+  test('rejects an accessory that is not in the catalog', async () => {
     const res = await request(makeApp('u1')).post('/api/cosmetics/purchase')
-      .send({ operativeId: 'any', accessoryId: 'hat_crown' });
+      .send({ operativeId: 'any', accessoryId: 'definitely_not_an_item_zz' });
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('unknown accessory');
   });

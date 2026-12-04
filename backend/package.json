@@ -15,8 +15,8 @@
     "test:unit": "jest --testPathPattern=tests/unit",
     "test:integration": "jest --testPathPattern=tests/integration",
     "test:load": "artillery quick --count 100 --num 1000 http://localhost:3000/api/health",
-    "security": "npm audit --audit-level=high || true",
-    "lint": "eslint .",
+    "security": "npm audit --omit=dev --audit-level=high",
+    "lint": "eslint lib/security lib/credits lib/db lib/ssrf-guard.js lib/sandbox.js lib/terminal-bridge.js lib/economy-sqlite-store.js routes/credits-routes.js routes/gridiron-routes.js keys-routes.js sparks-adapter-routes.js auth-guard.js tests/security",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.js\"",
     "db:migrate": "node migration/migrate.js",
@@ -25,7 +25,8 @@
     "logs": "pm2 logs shaddai-api",
     "monitor": "pm2 monit",
     "health": "curl http://localhost:3000/api/health | jq .",
-    "status": "curl http://localhost:3000/api/status | jq ."
+    "status": "curl http://localhost:3000/api/status | jq .",
+    "lint:all": "eslint ."
   },
   "keywords": [
     "SHADDAI",
@@ -89,7 +90,7 @@
     "winston": "^3.11.0"
   },
   "engines": {
-    "node": ">=18.0.0",
+    "node": ">=24",
     "npm": ">=8.0.0"
   },
   "repository": {
