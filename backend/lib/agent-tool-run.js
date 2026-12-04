@@ -138,7 +138,7 @@ async function runAgentWithTools(agentName, task, opts = {}) {
   // directly on every request, completely bypassing the token-saver every
   // other agent-chat path already goes through.
   try {
-    const hit = aura().route(String(task), { scope: A });
+    const hit = aura().route(String(task), { scope: opts.auraScope || null });   // per-user scope only
     if (hit && hit.hit && hit.answer) {
       tally(null, 'aura-cache');
       return { response: hit.answer, toolsUsed: [], steps: 0, model: 'aura-cache', cached: true, tokensSaved: hit.savedTokensEst || 0 };
@@ -203,7 +203,7 @@ async function runAgentWithTools(agentName, task, opts = {}) {
     const calls = msg.tool_calls || [];
     if (!calls.length) {
       try { kb().learn(A, task, msg.content || ''); } catch (_) {}
-      try { if (msg.content) aura().recordAnswer(String(task), msg.content, { scope: A }); } catch (_) {}
+      try { if (msg.content && opts.auraScope) aura().recordAnswer(String(task), msg.content, { scope: opts.auraScope }); } catch (_) {}
       tally(true, toolsUsed.join(','));
       return { response: msg.content || '', toolsUsed, steps: step + 1, model: lastModel, provider: lastProvider };
     }
@@ -231,7 +231,7 @@ async function runAgentWithTools(agentName, task, opts = {}) {
       null, keys);
     const finalMsg = fRes.message;
     lastModel = fRes.model; lastProvider = fRes.provider;
-    try { if (finalMsg && finalMsg.content) aura().recordAnswer(String(task), finalMsg.content, { scope: A }); } catch (_) {}
+    try { if (finalMsg && finalMsg.content && opts.auraScope) aura().recordAnswer(String(task), finalMsg.content, { scope: opts.auraScope }); } catch (_) {}
     tally(!!(finalMsg && finalMsg.content), toolsUsed.join(','));
     return { response: (finalMsg && finalMsg.content) || '', toolsUsed, steps: MAX_STEPS, model: lastModel, provider: lastProvider, capped: true };
   } catch (_) {
@@ -280,6 +280,7 @@ async function handler(req, res) {
 
     const t0 = Date.now();
     const out = await runAgentWithTools(b.agent, task, {
+      auraScope: (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId + '|' + String(b.agent || agentUp || '') : null,
       apiKey: b.apiKey,
       tools: toolOverride || undefined,
       persona: personaOverride || undefined,

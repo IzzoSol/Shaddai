@@ -3997,7 +3997,7 @@ async function modelChat(messages, agentName = 'SHADDAI', options = {}) {
   if (lastUser) {
     try {
       const aura = require('./lib/aura');
-      const r = aura.route(lastUser, { scope: agentName });
+      const r = aura.route(lastUser, { scope: options.auraScope || null });
       if (r && r.hit) {
         return {
           content: r.answer,
@@ -4026,7 +4026,7 @@ async function modelChat(messages, agentName = 'SHADDAI', options = {}) {
   const recorded = stats.totalCalls > before;
   // Cache the answer for future identical/similar questions
   try {
-    require('./lib/aura').recordAnswer(lastUser, content, { scope: agentName });
+    if (options.auraScope) require('./lib/aura').recordAnswer(lastUser, content, { scope: options.auraScope });
   } catch (_) {}
   return {
     content,

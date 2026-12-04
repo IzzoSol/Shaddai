@@ -7,7 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
-const { softAuth, requireAdmin, requireAdminUser } = require('./auth-guard');
+const { softAuth, requireAdmin, requireAdminUser, requireRealUser, rateLimit: _routeRateLimit } = require('./auth-guard');
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
 router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner(req.userId || ''); } catch (_) {} next(); });
@@ -4793,7 +4793,7 @@ router.post('/llm/chat', async (req, res) => {
 
   // AURA token-saver: answer free from cache/compute before spending an LLM call.
   try {
-    const a = require('./lib/aura').route(message);
+    const a = require('./lib/aura').route(message, { scope: (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId + '|chat' : null });
     if (a && a.hit) {
       return res.json({ response: a.answer, provider: 'aura-' + a.method, model: 'cache', latencyMs: 0, savedTokensEst: a.savedTokensEst, fallbackUsed: false });
     }
@@ -4891,7 +4891,7 @@ router.post('/llm/chat', async (req, res) => {
       }
     }
 
-    try { if (result && result.response) require('./lib/aura').recordAnswer(message, result.response); } catch (_) {}
+    try { if (result && result.response && req.userId && req.isAuthenticated && !req.isGuest) require('./lib/aura').recordAnswer(message, result.response, { scope: 'u:' + req.userId + '|chat' }); } catch (_) {}
     res.json({ ...result, fallbackUsed: result.fallbackUsed || false });
   } catch (e) {
     const msg = String(e.message || e);
@@ -6742,7 +6742,7 @@ router.post('/agent-wallet/:agent/approve/:txId', (req, res) => {
 // ── GENERIC SECURE PROXY — for custom API registry test/call ──────────────
 // Proxies any HTTPS request through the server (bypasses browser CORS).
 // Same SSRF + header stripping protection as agent-pay.
-router.post('/proxy', async (req, res) => {
+router.post('/proxy', requireRealUser, _routeRateLimit({ windowMs: 60000, max: 30 }), async (req, res) => {   // signed-in only: never an open proxy
   const { url, method = 'GET', headers: reqHeaders = {}, body: reqBody = null } = req.body;
   if (!url) return res.status(400).json({ error: 'url required' });
   let parsed;
@@ -6758,18 +6758,14 @@ router.post('/proxy', async (req, res) => {
     if (!_BLOCKED_HEADERS.has(k.toLowerCase())) safeHdrs[k] = v;
   }
   try {
-    const r = await axios({
-      method: method.toUpperCase(),
-      url,
-      headers: safeHdrs,
-      data: reqBody,
-      timeout: 15000,
-      maxRedirects: 3,
-      validateStatus: () => true
+    // Every hop re-validated and the dialled IP checked at connect time (lib/ssrf-guard).
+    const r = await require('./lib/ssrf-guard').safeFetch(url, {
+      method: String(method).toUpperCase(), headers: safeHdrs, data: reqBody,
+      timeoutMs: 15000, maxRedirects: 3, maxBytes: 2 * 1024 * 1024, responseType: 'text',
     });
     const content = typeof r.data === 'string' ? r.data.slice(0, 50000) : JSON.stringify(r.data).slice(0, 50000);
     res.json({ status: r.status, content, headers: r.headers });
-  } catch(e) { res.status(502).json({ error: e.message, content: '' }); }
+  } catch(e) { res.status(/blocked|private/i.test(String(e && e.message)) ? 403 : 502).json({ error: /blocked|private/i.test(String(e && e.message)) ? 'Target address is not allowed' : 'Upstream request failed', content: '' }); }
 });
 
 // ── AGENT PAY-FOR-API (pay.sh equivalent · HTTP 402-style micropayments) ──
@@ -6778,7 +6774,7 @@ router.post('/proxy', async (req, res) => {
 // Reserved headers that must not be forwarded from caller to external APIs
 const _BLOCKED_HEADERS = new Set(['host','authorization','cookie','set-cookie','x-forwarded-for','x-real-ip','x-api-key','proxy-authorization','connection','transfer-encoding']);
 
-router.post('/agent-pay/api', async (req, res) => {
+router.post('/agent-pay/api', requireRealUser, _routeRateLimit({ windowMs: 60000, max: 30 }), async (req, res) => {
   const { agent = 'SHADDAI', api_url, api_method = 'GET', api_body = null, api_headers = {}, price_sol = 0.001, label = 'API access' } = req.body;
   if (!api_url) return res.status(400).json({ error: 'api_url required' });
   // Validate URL (only HTTPS public APIs allowed)
@@ -6823,15 +6819,12 @@ router.post('/agent-pay/api', async (req, res) => {
   let apiResponse = null;
   let apiError = null;
   try {
-    const r = await axios({
-      method: api_method.toUpperCase(),
-      url: api_url,
-      data: api_body,
-      headers: safeHeaders,
-      timeout: 15000,
-      maxRedirects: 3
+    const r = await require('./lib/ssrf-guard').safeFetch(api_url, {
+      method: String(api_method).toUpperCase(), data: api_body, headers: safeHeaders,
+      timeoutMs: 15000, maxRedirects: 3, maxBytes: 2 * 1024 * 1024, responseType: 'text',
     });
-    apiResponse = { status: r.status, data: r.data };
+    let data = r.data; try { data = JSON.parse(r.data); } catch (_) { /* text */ }
+    apiResponse = { status: r.status, data };
   } catch(e) {
     apiError = e.message;
   }
@@ -7168,11 +7161,15 @@ router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter({ r
     // ── AURA free-path: token-saver. If the exact/fuzzy cache or safe local compute can
     //    answer this prompt, return it for $0 / 0 tokens instead of calling the LLM. ──
     let auraPrompt = '';
+    // Per-USER cache scope (+ agent + system prompt): one person's answers are never served to another.
+    const auraScope = (req.userId && req.isAuthenticated && !req.isGuest)
+      ? 'u:' + req.userId + '|' + String(agent || 'SHADDAI') + '|' + require('crypto').createHash('sha256').update(String(system || '')).digest('hex').slice(0, 12)
+      : null;
     try {
       const lastUser = [...msgs].reverse().find(m => m && m.role === 'user');
       auraPrompt = (lastUser && typeof lastUser.content === 'string') ? lastUser.content : '';
       if (auraPrompt) {
-        const hit = require('./lib/aura').route(auraPrompt, { scope: agent || '' });
+        const hit = require('./lib/aura').route(auraPrompt, { scope: auraScope });
         if (hit && hit.hit && hit.answer) {
           res.locals.llmUsage = { provider: 'aura-cache', model: 'aura', inputTokens: 0, outputTokens: 0 };   // cache hit: no model cost
           return res.json({ ok: true, content: hit.answer, provider: 'aura-cache',
@@ -7182,9 +7179,9 @@ router.post('/model/chat', require('./lib/credits/llm-meter').createLlmMeter({ r
       }
     } catch (_) { /* AURA optional — fall through to the LLM */ }
 
-    const r = await agentEngine.modelChat(msgs, agent || 'SHADDAI');
-    // Record the real answer so future identical/similar prompts are free.
-    try { if (auraPrompt && r && r.content) require('./lib/aura').recordAnswer(auraPrompt, r.content, { scope: agent || '' }); } catch (_) {}
+    const r = await agentEngine.modelChat(msgs, agent || 'SHADDAI', { auraScope });
+    // Record the real answer (for THIS user only) so their repeat prompts are free.
+    try { if (auraScope && auraPrompt && r && r.content) require('./lib/aura').recordAnswer(auraPrompt, r.content, { scope: auraScope }); } catch (_) {}
     // The meter settles on REAL token usage × margin (lib/credits/pricing.js).
     res.locals.llmUsage = { provider: r.provider, model: r.model, inputTokens: Number(r.inputTokens) || 0, outputTokens: Number(r.outputTokens) || 0 };
     res.json({

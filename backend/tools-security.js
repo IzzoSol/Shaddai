@@ -102,9 +102,9 @@ const TOOLS_SECURITY = {
     async execute({ url }) {
       if (!url) return err('url required');
       try {
-        const u = await assertPublicUrl(url);   // SSRF guard
-        const r = await fetch(u, { method: 'GET', redirect: 'follow' });
-        const h = {}; r.headers.forEach((v, k) => { h[k.toLowerCase()] = v; });
+        // SSRF guard on every hop + the dialled IP (lib/ssrf-guard.safeFetch).
+        const r = await require('./lib/ssrf-guard').safeFetch(url, { method: 'GET', maxRedirects: 3, maxBytes: 512 * 1024, timeoutMs: 10000 });
+        const h = {}; for (const [k, v] of Object.entries(r.headers || {})) h[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
         const checks = {
           'strict-transport-security': !!h['strict-transport-security'],
           'content-security-policy': !!h['content-security-policy'],
