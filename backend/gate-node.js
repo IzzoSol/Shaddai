@@ -73,6 +73,8 @@ const SCRIPTS = [
   'tests/free-stack.test.js',
   'tests/pricing-consistency.test.js',
   // security hardening + credits (node:test)
+  'tests/security/page-gate.test.js',
+  'tests/security/engine-preflight.test.js',
   'tests/security/crypto.test.js',
   'tests/security/credits.test.js',
   'tests/security/hardening.test.js',
@@ -80,8 +82,6 @@ const SCRIPTS = [
   'tests/security/csp-nonce.test.js',
   'tests/security/safe-errors.test.js',
   'tests/security/money-paths.test.js',
-  'tests/security/page-gate.test.js',
-  'tests/security/engine-preflight.test.js',
   'sparks-adapter.test.js'
 ];
 
