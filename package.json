@@ -63,5 +63,8 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "overrides": {
+    "jayson": "^5.1.0"
   }
 }

@@ -83,13 +83,13 @@ module.exports = async function stripeWebhook(req, res) {
   if (!secret || !Stripe) {
     return res.status(503).json({ ok: false, error: 'webhook not configured — set STRIPE_WEBHOOK_SECRET' });
   }
-  const stripe = Stripe(process.env.STRIPE_SECRET_KEY || 'sk_live_placeholder');
+  const stripe = Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_signature_check_only'); // constructEvent needs no real key
 
   let event;
   try {
     event = stripe.webhooks.constructEvent(req.body, sig, secret);   // req.body MUST be the raw Buffer
   } catch (e) {
-    return res.status(400).json({ ok: false, error: 'bad signature: ' + e.message });
+    return res.status(400).json({ ok: false, error: 'bad signature' });
   }
 
   try {
