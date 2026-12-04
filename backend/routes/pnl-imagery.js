@@ -147,10 +147,11 @@ router.post('/generate', rateLimit({ windowMs: 60000, max: 10 }), async (req, re
  */
 router.get('/image/:filename', (req, res) => {
   try {
-    const filepath = path.join(CACHE_DIR, req.params.filename);
+    const name = path.basename(String(req.params.filename || ''));
+    const filepath = path.join(CACHE_DIR, name);
 
-    // Security: prevent directory traversal
-    if (!filepath.startsWith(CACHE_DIR)) {
+    // Security: prevent directory traversal (basename + containment with a separator)
+    if (!/^[\w.-]{1,128}$/.test(name) || !filepath.startsWith(path.resolve(CACHE_DIR) + path.sep)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
@@ -160,7 +161,7 @@ router.get('/image/:filename', (req, res) => {
 
     res.sendFile(filepath);
   } catch (e) {
-    res.json({ error: e.message });
+    res.status(500).json({ error: 'image unavailable' });
   }
 });
 

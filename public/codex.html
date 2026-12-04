@@ -672,28 +672,10 @@
 
   loadLedger(); setInterval(loadLedger, 4000);
 
-  /* ── ACCESS GATE — require the 4444 PIN every fresh tab/session ── */
-  const CODEX_PIN='4444';
-  function ok(){
-    try{ return sessionStorage.getItem('shd_codex')==='1'; }catch(e){ return false; }
-  }
-  function unlock(){
-    const inp=document.getElementById('gatePin');
-    const p=(inp?inp.value||'':'').trim();
-    const err=document.getElementById('gateErr');
-    if(p===CODEX_PIN){
-      try{ sessionStorage.setItem('shd_codex','1'); }catch(e){}
-      try{ sessionStorage.setItem('mf_auth','1'); }catch(e){}
-      if(err) err.textContent='';
-      const g=document.getElementById('gate');
-      if(g) g.style.display='none';
-    }else{
-      const g=document.getElementById('gate');
-      if(g){ g.classList.remove('gate-shake'); void g.offsetWidth; g.classList.add('gate-shake'); }
-      if(err) err.textContent='ACCESS DENIED — TRY 4444';
-      if(inp){ inp.value=''; inp.focus(); }
-    }
-  }
+    // Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
+  // page is only served after unlocking, so no PIN lives in the browser.
+  function ok(){ return true; }
+  function unlock(){ const g=document.getElementById('gate'); if(g) g.style.display='none'; }
   if(!ok()){
     const gi=document.getElementById('gatePin');
     if(gi) setTimeout(function(){ gi.focus(); },300);

@@ -77,15 +77,7 @@ body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradie
 </div>
 
 <script>
-// PIN check
-if (!localStorage.getItem('zerox_meta')) {
-  const pin = prompt('ZEROX Meta Signals — Enter PIN:');
-  if (pin === '4444') {
-    localStorage.setItem('zerox_meta', 'true');
-  } else {
-    document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#030201;color:#ff6b35;font-family:Syncopate">❌ ACCESS DENIED</div>';
-  }
-}
+// Access is enforced server-side (PAGE_GATE_PIN, backend/lib/security/page-gate.js).
 
 let currentCategory = 'all';
 

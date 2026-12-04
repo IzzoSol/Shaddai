@@ -274,16 +274,7 @@ body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradie
 </div>
 
 <script>
-// PIN check (4444 required)
-if (!localStorage.getItem('zerox_access') || localStorage.getItem('zerox_pin') !== '4444') {
-  const pin = prompt('Enter PIN to access ZEROX:');
-  if (pin === '4444') {
-    localStorage.setItem('zerox_access', 'true');
-    localStorage.setItem('zerox_pin', pin);
-  } else {
-    document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;color:#ff6b35;font-size:18px;">❌ ACCESS DENIED</div>';
-  }
-}
+// Access is enforced server-side (PAGE_GATE_PIN, backend/lib/security/page-gate.js).
 
 let currentView = 'signals';
 let currentRiskFilter = 'all';

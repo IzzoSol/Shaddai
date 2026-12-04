@@ -443,6 +443,7 @@ router.get('/digests', (req, res) => {
   const agent = String(req.query.agent || 'SHADDAI').trim().toUpperCase();
   const ns = knowledge.nsFor(agent);
   try {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(agent)) return res.status(400).json({ error: 'bad agent' });
     const file = path.join(RAG_KB_DIR, 'kb_' + agent.toLowerCase(), 'digests.json');
     if (!fs.existsSync(file)) return res.json({ agent, digests: [] });
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')).digests || [];
@@ -471,6 +472,7 @@ router.get('/digest', (req, res) => {
   const name = String(req.query.name || '').trim();
   if (!agent || !name) return res.status(400).json({ error: 'agent and name required' });
   try {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(agent)) return res.status(400).json({ error: 'bad agent' });
     const file = path.join(RAG_KB_DIR, 'kb_' + agent.toLowerCase(), 'digests.json');
     const d = (JSON.parse(fs.readFileSync(file, 'utf8')).digests || [])
       .find(x => x.name === name || x.source === name ||
