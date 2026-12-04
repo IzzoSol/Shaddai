@@ -47652,7 +47652,9 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
         <button class="card" style="padding:18px;text-align:left;cursor:pointer" onclick="showView('workflow')"><div style="font-size:15px;font-weight:800">Workflow prompts</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Pro agent chains and step instructions.</div></button>
         <button class="card" style="padding:18px;text-align:left;cursor:pointer" onclick="showView('skills')"><div style="font-size:15px;font-weight:800">Skill prompts</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Skills attached to agents and workflows.</div></button>
         <button class="card" style="padding:18px;text-align:left;cursor:pointer" onclick="showView('library-notes')"><div style="font-size:15px;font-weight:800">House library</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Library, notes and saved reference material.</div></button>
+        <button type="button" class="card" style="padding:18px;text-align:left;cursor:pointer" onclick="ColorThemes.open(this)"><div style="font-size:15px;font-weight:800">Color Themes</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Copy-paste palettes, tokens and agent prompts.</div></button>
       </div>
+      <div class="color-themes-host"></div>
     </div>
   </div>
 
@@ -47664,7 +47666,9 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
         <a class="card" style="padding:18px;display:block;color:inherit;text-decoration:none" href="/sh-ui/backgrounds/demo.html"><div style="font-size:15px;font-weight:800">sh-ui demo</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Live background/component demo.</div></a>
         <a class="card" style="padding:18px;display:block;color:inherit;text-decoration:none" href="/sh-ui/sections/manifest.json"><div style="font-size:15px;font-weight:800">Sections manifest</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Section catalogue data.</div></a>
         <a class="card" style="padding:18px;display:block;color:inherit;text-decoration:none" href="/sh-ui/templates/manifest.json"><div style="font-size:15px;font-weight:800">Templates manifest</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Template catalogue data.</div></a>
+        <button type="button" class="card" style="padding:18px;text-align:left;cursor:pointer" onclick="ColorThemes.open(this)"><div style="font-size:15px;font-weight:800">Color Themes</div><div style="font-size:11px;color:var(--text-muted);margin-top:6px">Copy-paste palettes, tokens and agent prompts. Same library as Prompt Library.</div></button>
       </div>
+      <div class="color-themes-host"></div>
     </div>
   </div>
 
@@ -61367,6 +61371,8 @@ body.in-world #mainNav, body.in-world #sbNav { display:none !important; }
 <script defer src="/shd-tidy.js?v=119"></script>
 <link rel="stylesheet" href="/shd-worlds.css?v=119">
 <link rel="stylesheet" href="/sh-ui.css?v=2">
+<link rel="stylesheet" href="/sh-ui/themes/color-themes.css?v=1">
+<script defer src="/sh-ui/themes/color-themes-panel.js?v=1"></script>
 <script defer src="/shd-bridge.js?v=119"></script>
 <script defer src="/shd-worlds.js?v=119"></script>
 <script defer src="/shd-city.js?v=119"></script>
