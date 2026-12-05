@@ -325,7 +325,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -365,7 +365,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -405,7 +405,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -438,7 +438,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -478,7 +478,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -518,7 +518,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -551,7 +551,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -584,7 +584,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -624,7 +624,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -657,7 +657,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -690,7 +690,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0
@@ -723,7 +723,7 @@
      }
     ],
     "price_rule": "seller",
-    "price_key": "bazaar.item",
+    "price_key": "marketplace.item",
     "legacy": {
      "endpoint": "bazaar-routes",
      "sparks_price": 0

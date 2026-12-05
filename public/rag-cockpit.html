@@ -346,6 +346,7 @@ input[type=range]::-moz-range-thumb{
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as I from './js/rag-cockpit.js';
 import * as D from './js/cockpit-data.js';
@@ -443,7 +444,7 @@ function buildConstellation(topics, colorHex){
 }
 
 const slot = new THREE.Group(); scene.add(slot);
-const loader = new GLTFLoader();
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
 let parts = [];            // compartment shells
 let explodeT = 0;
 
@@ -486,7 +487,7 @@ function loadMask(agentId){
     cmpLayer.innerHTML = '';          // an orb has no compartments to label
     return;
   }
-  const tryFiles = [`assets/council/${agentId}-head.glb`, `assets/council/SKULL-head.glb`];
+  const tryFiles = [`assets/council/${agentId}-head.glb?v=20261128a`, `assets/council/SKULL-head.glb?v=20261128a`];
   (function next(i){
     if(i>=tryFiles.length) return;
     loader.load(tryFiles[i], (g)=>{

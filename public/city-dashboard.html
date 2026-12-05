@@ -195,7 +195,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
     [/tuition|academy|class/, 'Class finished', 'Tuition'],
     [/install|forge|seat|skill/, 'Skill seated', 'Forge install'],
     [/repair/, 'Repair', 'Repair'],
-    [/stall|bazaar|gallery/, 'Stall sale', 'Stall purchase'],
+    [/stall|marketplace|gallery/, 'Stall sale', 'Stall purchase'],
     [/work/, 'Work session', 'Work session'],
     [/hire/, 'Hired', 'Hired an agent'],
     [/boost/, 'Boost lock returned', 'Boost lock'],
@@ -234,6 +234,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
   // ---------- plots: the lights ARE the ledger (DOC_PLOTS.md) ----------
   var PLOT_LIGHT = {
     empty: { cls: 'dim', text: 'Dark' },
+    open: { cls: 'dim', text: 'Open' },
     claimed: { cls: 'beacon', text: 'Beacon' },
     built: { cls: 'windows', text: 'Windows on' },
     listed: { cls: 'cyan', text: 'Cyan edge' },
@@ -255,7 +256,8 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
       { key: 'active', path: '/api/work/active', user: true }] },
     { id: 'home', title: 'Home & plot', place: 'home.a', sources: [
       { key: 'status', path: '/api/home/status', isNew: true, user: true },
-      { key: 'plots', path: '/api/plots/mine', isNew: true, user: true }] },
+      { key: 'plots', path: '/api/city-deeds/mine', user: true },
+      { key: 'catalog', path: '/api/city-deeds/catalog' }] },
     { id: 'training', title: 'Training queue', place: 'academy.board', sources: [
       { key: 'queue', path: '/api/academy/queue', isNew: true, user: true }] },
     { id: 'race', title: 'Race invites', place: 'race.gate', sources: [
@@ -380,8 +382,12 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
             checked_in_today: false, checkin_reward: 3, balance: 0,
             last_pings: [{ type: 'rent', amount: -5, home_id: 'home.c', at: iso(3600000 * 5) }] };
         }
-        case '/api/plots/mine': return { ok: true, plots: [
-          { plot_id: 'PLOT-SW-00' + intIn(r, 10, 99), mode: 'shop', state: pick(r, ['claimed', 'built', 'listed']), pending_sparks: intIn(r, 0, 30), boost_lock: pick(r, [0, 100]) }] };
+        case '/api/city-deeds/mine': return { ok: true, plots: [
+          { plotId: 'PLOT-R1-00' + intIn(r, 10, 99), source: 'city-ring', zone: 'ring', state: 'claimed', claimable: false,
+            w_m: 70, d_m: 70, area_m2: 4900, owner_ref: 'owner:demo', deed_kind: 'deed', record_ref: 'rec:demo', price_sparks: null }] };
+        case '/api/city-deeds/catalog': return { ok: true, pricing: { set: false }, counts: { total: 3, open: 2, claimed: 1, built: 0, other: 0 }, plots: [
+          { plotId: 'PLOT-R1-002', source: 'city-ring', zone: 'ring', state: 'open', claimable: true, w_m: 70, d_m: 70, area_m2: 4900, price_sparks: null },
+          { plotId: 'PLOT-R2-004', source: 'city-ring', zone: 'ring', state: 'open', claimable: true, w_m: 70, d_m: 70, area_m2: 4900, price_sparks: null }] };
         case '/api/academy/queue': return { ok: true, queue: [
           { class_id: 'academy.class.01', title: 'Street driving', skill: 'drive.street', tier: 1, progress: 1, state: 'done' },
           { class_id: 'academy.music', title: 'Composition I', skill: 'music.compose', tier: 1, progress: Math.round(r() * 80 + 10) / 100, state: 'in_progress' }] };
@@ -474,19 +480,33 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
       soonCard: !card
     };
   }
+  function plotRow(pl) {
+    var L = PLOT_LIGHT[pl.state] || PLOT_LIGHT.empty;
+    return {
+      id: pl.plotId || pl.plot_id, state: pl.state, mode: pl.mode, light: L,
+      zone: pl.zone || null, source: pl.source || null,
+      size: pl.w_m && pl.d_m ? (pl.w_m === pl.d_m ? pl.w_m + ' m' : pl.w_m + '×' + pl.d_m + ' m') : null,
+      area: pl.area_m2 != null ? num(pl.area_m2) : null,
+      ownerRef: pl.owner_ref || null, recordRef: pl.record_ref || null, deedKind: pl.deed_kind || null,
+      price: pl.price_sparks != null ? num(pl.price_sparks) : null,
+      pending: num(pl.pending_sparks), boost: num(pl.boost_lock)
+    };
+  }
   function homeModel(p) {
     var s = p.status, plots = (p.plots && p.plots.plots) || [];
+    var cat = (p.catalog && p.catalog.plots) || [];
+    var open = cat.filter(function (pl) { return pl.claimable; });
     var home = s ? {
       housed: !!s.housed, state: s.state || 'empty', homeId: s.home_id || null,
       rentDue: num(s.rent_due), rentPerDay: num(s.rent_sparks_per_day), lapsesAfter: s.lapses_after || null,
       stallSold: num(s.stall_sold), checkedIn: !!s.checked_in_today, checkinReward: num(s.checkin_reward)
     } : null;
     return {
-      home: home, soonHome: !s, soonPlots: !p.plots,
-      plots: plots.map(function (pl) {
-        var L = PLOT_LIGHT[pl.state] || PLOT_LIGHT.empty;
-        return { id: pl.plot_id, state: pl.state, mode: pl.mode, light: L, pending: num(pl.pending_sparks), boost: num(pl.boost_lock) };
-      })
+      home: home, soonHome: !s, soonPlots: !p.plots && !p.catalog,
+      plots: plots.map(plotRow),
+      openCount: open.length,
+      openPlots: open.slice(0, 3).map(plotRow),
+      pricingSet: !!(p.catalog && p.catalog.pricing && p.catalog.pricing.set)
     };
   }
   function trainingModel(p) {
@@ -570,12 +590,29 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
           (m.home.checkedIn ? 'Done today' : 'Waiting <span class="mint tx">' + fmtSigned(m.home.checkinReward) + '</span>') + '</span></div>';
       }
       if (m.soonPlots) h += soonLine('Plot deeds: coming soon.');
-      else if (!m.plots.length) h += '<p class="note">No plot yet. The Deed Office is in the south-west.</p>';
-      else h += '<ul class="list">' + m.plots.map(function (p) {
-        return '<li><div class="row"><span class="tx">' + esc(p.id) + '</span>' + light(p.light.cls, p.light.text) + '</div>' +
-          '<div class="row"><span class="sub">' + esc(p.mode ? title(p.mode) : 'Unbuilt') + '</span><span class="sub">pending <span class="gold">' + fmtNum(p.pending) + '</span>' +
-          (p.boost ? ' · boost lock ' + fmtNum(p.boost) : '') + '</span></div></li>';
-      }).join('') + '</ul>';
+      else {
+        if (!m.plots.length) h += '<p class="note">No plot yet. Open plots sit behind the city buildings.</p>';
+        else h += '<ul class="list">' + m.plots.map(function (p) {
+          var meta = [p.zone ? title(p.zone) : null, p.size, p.area ? fmtNum(p.area) + ' m²' : null].filter(Boolean).join(' · ');
+          return '<li><div class="row"><span class="tx">' + esc(p.id) + '</span>' + light(p.light.cls, p.light.text) + '</div>' +
+            (meta ? '<div class="row"><span class="sub">' + esc(meta) + '</span></div>' : '') +
+            (p.recordRef ? '<div class="row"><span class="sub">Deed ' + esc(p.recordRef) + '</span></div>' : '') +
+            (p.pending || p.boost ? '<div class="row"><span class="sub">' + esc(p.mode ? title(p.mode) : 'Unbuilt') + '</span><span class="sub">pending <span class="gold">' + fmtNum(p.pending) + '</span>' +
+              (p.boost ? ' · boost lock ' + fmtNum(p.boost) : '') + '</span></div>' : '') + '</li>';
+        }).join('') + '</ul>';
+        if (m.openCount) {
+          h += '<div class="row"><span class="sub">Open plots</span><span>' + fmtNum(m.openCount) + '</span></div>';
+          if (m.pricingSet) {
+            h += '<ul class="list">' + m.openPlots.map(function (p) {
+              return '<li><div class="row"><span class="tx">' + esc(p.id) + '</span>' +
+                '<button class="cta" data-claim="' + esc(p.id) + '">Claim' + (p.price != null ? ' · ' + fmtSparks(p.price) : '') + '</button></div>' +
+                '<div class="row"><span class="sub">' + esc([p.zone ? title(p.zone) : null, p.size].filter(Boolean).join(' · ')) + '</span></div></li>';
+            }).join('') + '</ul>';
+          } else {
+            h += '<p class="note">Plot claiming is not open yet. Open plots will be claimable here.</p>';
+          }
+        }
+      }
       return h;
     },
     training: function (m) {
@@ -676,7 +713,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
       if (t.id !== 'home') return;
       var s = t.parts.status;
       if (s && (s.lit || s.state === 'lit' || s.state === 'rent_due')) lit = true;
-      ((t.parts.plots && t.parts.plots.plots) || []).forEach(function (p) { if (p.state === 'built' || p.state === 'listed') lit = true; });
+      ((t.parts.plots && t.parts.plots.plots) || []).forEach(function (p) { if (p.state === 'claimed' || p.state === 'built' || p.state === 'listed') lit = true; });
     });
     return { lit: lit, pinged: events.length > 0 };
   }
@@ -722,6 +759,26 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--emerald);outline-of
     el.innerHTML = '<header><h2>' + C.esc(def.title) + '</h2></header><div class="skeleton"></div>';
     grid.appendChild(el);
     byId[def.id] = el;
+  });
+
+  // Dashboard-first plot claim (2026-11-30): the claim happens here, never in 3D.
+  // POST /api/city-deeds/buy records the deed; the city reflects it on next load.
+  grid.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-claim]') : null;
+    if (!btn || btn.disabled) return;
+    var plotId = btn.getAttribute('data-claim');
+    btn.disabled = true; btn.textContent = 'Claiming…';
+    var tok = (auth && (auth.token || (auth.user && auth.user.token))) || (function () { try { return localStorage.getItem('shd_token'); } catch (err) { return null; } })();
+    var headers = { 'content-type': 'application/json' };
+    if (tok) headers.Authorization = 'Bearer ' + tok;
+    fetch(apiBase + '/api/city-deeds/buy', { method: 'POST', headers: headers, body: JSON.stringify({ plotId: plotId }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); })
+      .then(function (out) {
+        if (out.j && out.j.ok) { refresh(); return; }
+        btn.disabled = false;
+        btn.textContent = out.status === 503 ? 'Not open yet' : out.status === 402 ? 'Not enough SPARKS' : out.status === 409 ? 'Already claimed' : 'Claim';
+      })
+      .catch(function () { btn.disabled = false; btn.textContent = 'Claim'; });
   });
 
   var seen = {}, queue = [], showing = false, last = [];

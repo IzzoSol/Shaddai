@@ -9,8 +9,8 @@
  *   NODE_SKILL_INSTALL                        → skills   market + run = "the seat" (3 s)         (live, SHAD-Credits)
  *   HUB_HOME_*                                → home     status / inhabit / rent / check-in      (status:'new')
  *   GATE_START, PIT_*                         → race     track + open heats + enter              (status:'new')
- *   STALL_*, BLD_GALLERY_SHOP, SLOT_GALLERY_* → bazaar   listing view, read-only                 (live)
- *   DEED_OFFICE, BUILDER_YARD                 → plots    counts from plots-v4.json, claim live via /api/city-deeds
+ *   STALL_*, BLD_GALLERY_SHOP, SLOT_GALLERY_* → marketplace   listing view, read-only                 (live)
+ *   DEED_OFFICE, BUILDER_YARD                 → plots    catalog data (ring + SW), claim on dashboard
  *   everything else                           → copy prompt + "view on dashboard"
  *
  *   var actions = window.buildCityActions({ city?, hud?, copyUrl?, apiBase?, fetchImpl?, getUser?, hasSkill?,
@@ -713,84 +713,88 @@
       });
     };
 
+    // Plots (2026-11-30): real catalog data from /api/city-deeds/catalog — ring plots behind the
+    // district buildings plus the SW plots, kept distinct. Claiming is dashboard-first: this
+    // panel shows the data and sends the player to the dashboard; it never posts a buy.
     FAMILIES.plots = function (ctx) {
       clear(ctx.body);
       var m = ctx.marker;
-      // Off-switch: ?citydeeds=0 skips the deeds fetch/merge and renders the stub exactly as before.
-      var deedsOff = false;
-      try { deedsOff = /[?&]citydeeds=0/.test((win.location && win.location.search) || ''); } catch (e) { deedsOff = false; }
-      function show(counts, total, claimableId) {
+      var LABEL = { open: 'Open', claimed: 'Claimed', built: 'Built', listed: 'Listed', lapsed: 'Lapsed', empty: 'Open' };
+      function row(label, value) {
+        var r = add(ctx.body, el('div', 'ca-row'));
+        add(r, el('div', 'ca-grow', label));
+        add(r, el('div', null, String(value)));
+      }
+      function showCatalog(j) {
         if (!ctx.alive()) return;
         clear(ctx.body);
-        add(ctx.body, el('p', null, total + ' plots in the south-west district'));
-        ['empty', 'claimed', 'built', 'listed', 'lapsed'].forEach(function (k) {
-          var r = add(ctx.body, el('div', 'ca-row'));
-          add(r, el('div', 'ca-grow', { empty: 'Open', claimed: 'Claimed', built: 'Built', listed: 'Listed', lapsed: 'Lapsed' }[k]));
-          add(r, el('div', null, String(counts[k] || 0)));
-        });
+        var plots = (j && j.plots) || [];
+        var ring = plots.filter(function (p) { return p.source === 'city-ring'; });
+        var sw = plots.filter(function (p) { return p.source === 'city-sw'; });
+        function counts(list) {
+          var c = {};
+          list.forEach(function (p) { var s = p.state === 'empty' ? 'open' : p.state; c[s] = (c[s] || 0) + 1; });
+          return c;
+        }
+        var rc = counts(ring), sc = counts(sw);
+        add(ctx.body, el('p', null, ring.length + ' district plots behind the city buildings'));
+        ['open', 'claimed', 'built'].forEach(function (k) { row(LABEL[k], rc[k] || 0); });
+        add(ctx.body, el('p', null, sw.length + ' plots in the south-west district'));
+        ['open', 'claimed', 'built', 'listed', 'lapsed'].forEach(function (k) { row(LABEL[k], sc[k] || 0); });
+        // Nearest district plot data, from the live 3D records when present.
+        var near = null;
+        try {
+          var list = win.__cityPlots || [];
+          var pos = (opts.getPos && opts.getPos()) || null;
+          if (pos && list.length) {
+            var bd = Infinity;
+            list.forEach(function (p) { var d = Math.hypot(p.x - pos.x, p.z - pos.z); if (d < bd) { bd = d; near = p; } });
+          }
+        } catch (e) { near = null; }
+        if (near) {
+          add(ctx.body, el('div', 'ca-sub', 'Nearest plot: ' + near.id + ' · ' + (LABEL[near.state] || near.state) + ' · ' + near.size + ' m'));
+          if (near.occupant) add(ctx.body, el('div', 'ca-sub', 'Parcel holds: ' + prettyId(near.occupant)));
+          if (near.owner_ref) add(ctx.body, el('div', 'ca-sub', 'Owner: ' + near.owner_ref + (near.record_ref ? ' · ' + near.record_ref : '')));
+        }
         if (m.name === 'BUILDER_YARD' && Array.isArray(m.props.catalogue)) {
           add(ctx.body, el('div', 'ca-sub', 'Building kits: ' + m.props.catalogue.map(prettyId).join(', ')));
         }
-        var b;
-        if (m.name === 'BUILDER_YARD') {
-          b = add(ctx.body, btn('Build · coming soon', 'ghost', function () {}, 'claim'));
+        var pricingSet = !!(j && j.pricing && j.pricing.set);
+        var b = add(ctx.body, btn('Claim on the dashboard', 'ghost', function () {
+          try { if (win.location) win.location.href = dashboardHref('home'); } catch (e) {}
+        }, 'claim'));
+        if (!pricingSet) {
           b.disabled = true;
-        } else if (claimableId) {
-          b = add(ctx.body, btn('Claim ' + claimableId, '', function () {
-            api('POST', '/api/city-deeds/buy', { plotId: claimableId }).then(function (res) {
-              if (!ctx.alive()) return;
-              var o = outcome(res, false);
-              if (o.kind === 'ok') { say('Plot claimed: ' + claimableId, 'ok'); FAMILIES.plots(ctx); }
-              else ctx.handle(res, false);
-            });
-          }, 'claim'));
+          add(ctx.body, el('p', 'ca-sub', 'Plot claiming opens when pricing is set. Your claim will be recorded on the dashboard and shown here in the city.'));
         } else {
-          b = add(ctx.body, btn('Claim · coming soon', 'ghost', function () {}, 'claim'));
-          b.disabled = true;
+          add(ctx.body, el('p', 'ca-sub', 'Claim on the dashboard — your plot lights up here in the city.'));
         }
-        add(ctx.body, el('p', 'ca-sub', 'Claiming a plot in the city opens soon. The fee is set by plot size.'));
       }
-      // Server deeds (null = fetch failed/off → proceed exactly as today, stub only).
-      function loadDeeds() {
-        if (deedsOff) return Promise.resolve(null);
-        return api('GET', '/api/city-deeds').then(function (res) {
-          if (res && res.ok && res.json && res.json.ok && res.json.deeds) return res.json.deeds;
-          return null;
-        });
-      }
-      function firstClaimable(rows, deeds) {
-        for (var i = 0; i < rows.length; i++) {
-          var p = rows[i] || {};
-          if (p.plot_id && (!deeds || !deeds[p.plot_id]) && (p.state || 'empty') === 'empty') return p.plot_id;
+      function showLegacy(counts, total) {
+        if (!ctx.alive()) return;
+        clear(ctx.body);
+        add(ctx.body, el('p', null, total + ' plots in the south-west district'));
+        ['empty', 'claimed', 'built', 'listed', 'lapsed'].forEach(function (k) { row(LABEL[k], counts[k] || 0); });
+        if (m.name === 'BUILDER_YARD' && Array.isArray(m.props.catalogue)) {
+          add(ctx.body, el('div', 'ca-sub', 'Building kits: ' + m.props.catalogue.map(prettyId).join(', ')));
         }
-        return null;
+        var b = add(ctx.body, btn('Claim on the dashboard', 'ghost', function () {
+          try { if (win.location) win.location.href = dashboardHref('home'); } catch (e) {}
+        }, 'claim'));
+        b.disabled = true;
+        add(ctx.body, el('p', 'ca-sub', 'Plot records are loading. Claiming happens on the dashboard.'));
       }
-      var st = null;
-      try { st = opts.city && opts.city.stats ? opts.city.stats() : null; } catch (e) { st = null; }
-      if (st && st.loaded && st.plotsByState) {
-        return loadDeeds().then(function (deeds) {
-          var counts = {};
-          ['empty', 'claimed', 'built', 'listed', 'lapsed'].forEach(function (k) { counts[k] = st.plotsByState[k] || 0; });
-          if (!deeds) { show(counts, st.plots, null); return; }
-          // Deeds only ever move a plot empty → claimed; built/listed/lapsed stay as the static file says.
-          var n = Object.keys(deeds).length;
-          counts.claimed += n;
-          counts.empty = Math.max(0, counts.empty - n);
-          return (fetchImpl ? rawGet(plotsUrl) : Promise.resolve(null)).then(function (j) {
-            var rows = (j && (Array.isArray(j) ? j : j.plots)) || [];
-            show(counts, st.plots, firstClaimable(rows, deeds));
-          });
-        });
-      }
-      return (fetchImpl ? rawGet(plotsUrl) : Promise.resolve(null)).then(function (j) {
-        var rows = (j && (Array.isArray(j) ? j : j.plots)) || [], c = {};
-        if (!rows.length) return ctx.soon('Plot records are loading. Try again in a moment.');
-        return loadDeeds().then(function (deeds) {
-          rows.forEach(function (p) {
-            var s = (deeds && p.plot_id && deeds[p.plot_id]) ? 'claimed' : (p && p.state || 'empty');
-            c[s] = (c[s] || 0) + 1;
-          });
-          show(c, rows.length, deeds ? firstClaimable(rows, deeds) : null);
+      var deedsUrl = opts.deedsUrl || (apiBase + '/api/city-deeds/catalog');
+      return (fetchImpl ? rawGet(deedsUrl) : Promise.resolve(null)).then(function (j) {
+        if (j && Array.isArray(j.plots) && j.plots.length) { showCatalog(j); return; }
+        var st = null;
+        try { st = opts.city && opts.city.stats ? opts.city.stats() : null; } catch (e) { st = null; }
+        if (st && st.loaded && st.plotsByState) { showLegacy(st.plotsByState, st.plots); return; }
+        return (fetchImpl ? rawGet(plotsUrl) : Promise.resolve(null)).then(function (j2) {
+          var rows = (j2 && (Array.isArray(j2) ? j2 : j2.plots)) || [], c = {};
+          rows.forEach(function (p) { var s = p && p.state || 'empty'; c[s] = (c[s] || 0) + 1; });
+          if (!rows.length) return ctx.soon('Plot records are loading. Try again in a moment.');
+          showLegacy(c, rows.length);
         });
       });
     };

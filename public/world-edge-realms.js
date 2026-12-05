@@ -15,7 +15,7 @@
  */
 (function (root) {
   'use strict';
-  var U = 7 / 1.8, BASE = '/assets/kits/', V = '?v=20261024d', GATE_M = 60;
+  var U = 7 / 1.8, BASE = '/assets/kits/', V = '?v=20261128a', GATE_M = 60;
   // compass degrees (clockwise from north = -z) — each sits beyond the realm whose palette it echoes
   var REALMS = [
     // 2026-10-23 owner layout: the SKY CLUSTER off the east rim over the Suburb city - Sky City hangs off the edge above it, the single
@@ -30,6 +30,26 @@
     { id: 'rise', deg: 108.02, r: 6520, y: 100, yaw: 97, label: 'Ringworld Rise' },
     { id: 'arch', deg: 335.6, r: 4040, y: 756, yaw: 330, label: 'Ascension Arch' }   // owner placed it in Blender 2026-10-23: floating over the north-west mountains
   ];
+  // Centre-readable cloud crest plan (2026-11-30): 72 overlapping accent clusters around the full
+  // horizon. The east sky-cluster sector stays lower and farther back so the ring reads behind the
+  // harbor/city instead of leaving a gap; all other sectors crest higher over the rim sightline.
+  function cloudPuffPlan() {
+    var seed = 20261130; function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+    var out = [];
+    for (var p = 0; p < 72; p++) {
+      var deg = p / 72 * 360 + rnd() * 3, east = deg > 80 && deg < 115;
+      var lobes = [], n = 3 + (rnd() * 2 | 0);
+      for (var l = 0; l < n; l++) lobes.push({
+        sxM: east ? 260 + rnd() * 180 : 230 + rnd() * 190,
+        syM: east ? 38 + rnd() * 24 : 58 + rnd() * 48,
+        szM: east ? 190 + rnd() * 120 : 170 + rnd() * 130,
+        oxM: (rnd() - 0.5) * 220, oyM: (rnd() - 0.5) * 24, ozM: (rnd() - 0.5) * 170,
+        yaw: rnd() * Math.PI * 2, shade: 0.9 + rnd() * 0.22
+      });
+      out.push({ deg: deg, eastShelf: east, rM: east ? 5800 + rnd() * 600 : 5100 + rnd() * 900, cyM: east ? 55 + rnd() * 20 : 105 + rnd() * 45, lobes: lobes });
+    }
+    return out;
+  }
   function glyphTexture(THREE) {   // light-script for the Scripture Veil ribbons (procedural strokes; no font, no file)
     var c = document.createElement('canvas'); c.width = 256; c.height = 512; var g = c.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, 256, 512); g.strokeStyle = '#ffd9a0'; g.lineCap = 'round';
@@ -44,7 +64,10 @@
     if (typeof location !== 'undefined' && /[?&]edgerealms=0/.test(location.search || '')) return Promise.resolve(null);
     var THREE = o.THREE, meta = o.meta || {}, rim = (+meta.rim_m || 4800) * U, seaY = (meta.cloud_sea_m != null ? +meta.cloud_sea_m : -160) * U;
     var loader = new o.GLTFLoader(), group = new THREE.Group(); group.name = 'edge-realms'; o.scene.add(group);
-    var heads = [], anim = [], lastMsg = 0, stats = { loaded: 0, failed: 0 }, anchors = {};
+    // 2026-11-28 compression lane: kits are meshopt-compressed; decode via o.meshopt or a self-loaded decoder.
+    if (o.meshopt) loader.setMeshoptDecoder(o.meshopt);
+    else { var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && loader.setMeshoptDecoder) loader.setMeshoptDecoder(d); }); var _ol = loader.load.bind(loader); loader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); }; }
+    var heads = [], anim = [], distanceMats = [], detailMat = null, puffMat = null, bridgeLampMat = null, lastMsg = 0, stats = { loaded: 0, failed: 0 }, anchors = {};
     // SKY BRIDGES: arched glowing decks between realm anchor points (Blender-local metres of each GLB -> world). One mesh per material.
     function wp(id, bx, by, bz) { var A2 = anchors[id]; if (!A2) return null; var v = new THREE.Vector3(bx, bz, -by); A2.s.localToWorld(v); return v; }
     function bridges() {
@@ -61,41 +84,214 @@
           deck.push(l0, r0, r1, l0, r1, l1, l0, r1, r0, l0, l1, r1);
           if (i % 5 === 0) { blamps.push(l0.clone(), r0.clone()); }
           var u0 = a0.clone().setY(a0.y - 1.2 * U), u1 = a1.clone().setY(a1.y - 1.2 * U), uw = W * 0.35; under.push(u0.clone().addScaledVector(side, -uw), u1.clone().addScaledVector(side, -uw), u1.clone().addScaledVector(side, uw), u0.clone().addScaledVector(side, -uw), u1.clone().addScaledVector(side, uw), u0.clone().addScaledVector(side, uw));
-          [[l0, l1], [r0, r1]].forEach(function (e) { var u0 = e[0].clone(), u1 = e[1].clone(), h = 1.1 * U; rail.push(u0, u1, u1.clone().setY(u1.y + h), u0, u1.clone().setY(u1.y + h), u0.clone().setY(u0.y + h)); rail.push(u0, u1.clone().setY(u1.y + h), u1, u0, u0.clone().setY(u0.y + h), u1.clone().setY(u1.y + h)); });
+          [[l0, l1], [r0, r1]].forEach(function (e) { var u0 = e[0].clone(), u1 = e[1].clone(), h = 2.4 * U; rail.push(u0, u1, u1.clone().setY(u1.y + h), u0, u1.clone().setY(u1.y + h), u0.clone().setY(u0.y + h)); rail.push(u0, u1.clone().setY(u1.y + h), u1, u0, u0.clone().setY(u0.y + h), u1.clone().setY(u1.y + h)); });
         }
       });
       function mesh(pts, mat) { var g = new THREE.BufferGeometry().setFromPoints(pts); g.computeVertexNormals(); var m2 = new THREE.Mesh(g, mat); m2.name = 'sky-bridges'; group.add(m2); return m2; }
-      if (deck.length) mesh(deck, new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide }));
+      if (deck.length) mesh(deck, new THREE.MeshStandardMaterial({ color: 0xece6d8, emissive: 0x2a3440, emissiveIntensity: 0.35, roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide }));
       if (rail.length) {   // TURTLE: edge light shifts from soft amber low to cool teal at altitude
-        var rm = mesh(rail, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false })), pa = rm.geometry.attributes.position, ca = new Float32Array(pa.count * 3);
+        var rm = mesh(rail, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false })), pa = rm.geometry.attributes.position, ca = new Float32Array(pa.count * 3);
         var lo = new THREE.Color(0xffb347), hi = new THREE.Color(0x5fffe0), cc = new THREE.Color(), y0 = -40 * U, y1 = 120 * U;
         for (var i = 0; i < pa.count; i++) { cc.copy(lo).lerp(hi, Math.max(0, Math.min(1, (pa.getY(i) - y0) / (y1 - y0)))); ca[i * 3] = cc.r; ca[i * 3 + 1] = cc.g; ca[i * 3 + 2] = cc.b; }
         rm.geometry.setAttribute('color', new THREE.BufferAttribute(ca, 3));
       }
-      if (under.length) mesh(under, new THREE.MeshBasicMaterial({ color: 0x5fffe0, transparent: true, opacity: 0.5, side: THREE.DoubleSide, toneMapped: false }));   /* underside glow strip */
+      if (under.length) mesh(under, new THREE.MeshBasicMaterial({ color: 0x5fffe0, transparent: true, opacity: 0.7, side: THREE.DoubleSide, toneMapped: false }));   /* underside glow strip */
       if (blamps.length) {   // bridge light posts (both rails): white post + warm cap
-        var pg = new THREE.CylinderGeometry(0.12 * U, 0.18 * U, 5 * U, 6); pg.translate(0, 2.5 * U, 0); var cg = new THREE.SphereGeometry(0.5 * U, 10, 8); cg.translate(0, 5.2 * U, 0);
-        var pm = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.4, metalness: 0.3 }), blamps.length), cm = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }), blamps.length), bm4 = new THREE.Matrix4();
+        var pg = new THREE.CylinderGeometry(0.16 * U, 0.24 * U, 7 * U, 6); pg.translate(0, 3.5 * U, 0); var cg = new THREE.SphereGeometry(1.3 * U, 10, 8); cg.translate(0, 7.2 * U, 0);
+        bridgeLampMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });   // finish loop 2: caps ride the lamp curve in tick() (dim by day, full at dusk/night)
+        var pm = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.4, metalness: 0.3 }), blamps.length), cm = new THREE.InstancedMesh(cg, bridgeLampMat, blamps.length), bm4 = new THREE.Matrix4();
         blamps.forEach(function (v, k) { bm4.makeTranslation(v.x, v.y, v.z); pm.setMatrixAt(k, bm4); cm.setMatrixAt(k, bm4); });
         [pm, cm].forEach(function (m) { m.name = 'sky-bridge-lamps'; m.computeBoundingSphere(); group.add(m); });
       }
       stats.bridges = L.length;
     }
     function load(file) { return new Promise(function (res) { loader.load(BASE + file + V, function (g) { stats.loaded++; res(g.scene); }, null, function (e) { stats.failed++; console.warn('[edge-realms]', file, e && e.message); res(null); }); }); }
-    function dress(obj) {
+    // OUTER-VISIBILITY LIFT (2026-11-30, owner: "you never added the clouds outside the realm and those cities"):
+    // the edge kits render, but under the default Tron rig their bodies read near-black from inside the realm
+    // (measured albedo medians: Rise 0.046, Sky City 0.307, Harbor 0.461, cloudsea 0.505) and the cloud-sea band
+    // sits below the rim-crest sightline from ground level. Accent-only fix: lift the shipped vertex colours /
+    // material response in place (no geometry moved, no placement changed) and add a faceted cloud-puff accent
+    // ring just beyond the rim (cloudPuffs below) so the outer clouds read over the crest.
+    function liftVertexColors(geo, exponent, gain) {
+      if (!geo || geo.userData.__outerLift) return; geo.userData.__outerLift = true;
+      var ca = geo.attributes && geo.attributes.color; if (!ca) return;
+      exponent = exponent || 0.5; gain = gain || 1.08;
+      for (var i = 0; i < ca.count; i++) {
+        ca.setXYZ(i, Math.min(1, Math.pow(ca.getX(i), exponent) * gain), Math.min(1, Math.pow(ca.getY(i), exponent) * gain), Math.min(1, Math.pow(ca.getZ(i), exponent) * gain));
+      }
+      ca.needsUpdate = true;
+    }
+    function liftMaterial(mat, profile) {
+      if (!mat || !mat.isMeshStandardMaterial) return mat;
+      var n = mat.name || '', c = mat.clone();
+      if (profile === 'sky') {
+        if (n === 'shaddai_body') { c.metalness = 0.08; c.envMapIntensity = 1.9; c.emissive.setHex(0x24405f); c.emissiveIntensity = 0.75; }
+        else if (n.indexOf('em_') === 0) { c.emissiveIntensity = (c.emissiveIntensity || 1) * 1.8; c.envMapIntensity = 1.45; }
+      } else if (profile === 'cloudsea') {
+        if (n === 'shaddai_body') { c.metalness = 0.02; c.envMapIntensity = 2.0; c.emissive.setHex(0x2a4566); c.emissiveIntensity = 0.85; }
+      } else if (profile === 'arctic') {
+        c.color.setRGB(Math.min(1, Math.pow(c.color.r, 0.62) * 1.08), Math.min(1, Math.pow(c.color.g, 0.62) * 1.08), Math.min(1, Math.pow(c.color.b, 0.62) * 1.08));
+        c.envMapIntensity = 1.65;
+        if (n === 'ar_edge') c.emissiveIntensity = 5.0;
+        else if (n === 'ar_ice') c.emissiveIntensity = (c.emissiveIntensity || 1) * 2.0;
+        else if (n === 'ar_gold') c.emissiveIntensity = (c.emissiveIntensity || 1) * 1.35;
+      }
+      return c;
+    }
+    function dress(obj, profile) {
       obj.traverse(function (m) {
         if (!m.isMesh || !m.material) return; var n = m.material.name || '';
         m.matrixAutoUpdate = false; m.updateMatrix();
+        m.userData.noCull = true;   // landmarks: PerfGuard speck-cull must never layer-hide an edge mesh
         if (n === 'edge_veil') { m.material = new THREE.MeshBasicMaterial({ color: m.material.emissive || 0x9fe4ff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }); anim.push({ kind: 'veil', mat: m.material }); }
         else if (n === 'edge_water') { m.material = new THREE.MeshStandardMaterial({ color: 0x0aa585, emissive: 0x0a5a4a, emissiveIntensity: 0.6, metalness: 0.35, roughness: 0.08, transparent: true, opacity: 0.86, side: THREE.DoubleSide }); anim.push({ kind: 'water', mat: m.material }); }   // emerald, glinting (owner water ref)
         else if (n === 'edge_script') { var t = glyphTexture(THREE); t.repeat.set(1, 1); m.material = new THREE.MeshBasicMaterial({ map: t, color: 0xffb347, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }); anim.push({ kind: 'script', tex: t }); }
+        else if (profile) {
+          if (n === 'shaddai_body' && profile === 'sky') liftVertexColors(m.geometry, 0.5, 1.08);
+          else if (n === 'shaddai_body' && profile === 'cloudsea') liftVertexColors(m.geometry, 0.42, 1.1);
+          m.material = Array.isArray(m.material) ? m.material.map(function (mm) { return liftMaterial(mm, profile); }) : liftMaterial(m.material, profile);
+        }
       });
+    }
+    // CLOUD-PUFF ACCENT RING (2026-11-30, centre-readable pass): 72 overlapping faceted clusters in
+    // the cloudsea's own style. Non-east sectors crest at roughly 163-256 m; the east sector is a
+    // lower, farther shelf (roughly 93-137 m) so the ring reads behind the harbor/sky-city cluster.
+    // The shipped cloud sea itself stays at cloud_sea_m; no existing geometry or placement changes.
+    function cloudPuffs() {
+      var base = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
+      var bp = base.attributes.position, bn = base.attributes.normal;
+      var pos = [], nor = [], col = [];
+      var cTop = new THREE.Color(0xf4f8ff), cMid = new THREE.Color(0xc7d6e6), cBot = new THREE.Color(0x8296ad), cc = new THREE.Color();
+      var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), nv = new THREE.Vector3();
+      var plan = cloudPuffPlan();
+      plan.forEach(function (P) {
+        var a = P.deg * Math.PI / 180, r = P.rM * U;
+        var cx = Math.sin(a) * r, cz = -Math.cos(a) * r, cy = P.cyM * U;
+        P.lobes.forEach(function (L) {
+          e.set(0, L.yaw, 0); q.setFromEuler(e);
+          m4.compose(new THREE.Vector3(cx + L.oxM * U, cy + L.oyM * U, cz + L.ozM * U), q, new THREE.Vector3(L.sxM * U, L.syM * U, L.szM * U));
+          for (var i = 0; i < bp.count; i++) {
+            v.fromBufferAttribute(bp, i); var ly = v.y;
+            v.applyMatrix4(m4); pos.push(v.x, v.y, v.z);
+            nv.fromBufferAttribute(bn, i).transformDirection(m4); nor.push(nv.x, nv.y, nv.z);
+            cc.copy(ly > 0.25 ? cTop : (ly > -0.3 ? cMid : cBot)).multiplyScalar(L.shade);
+            col.push(cc.r, cc.g, cc.b);
+          }
+        });
+      });
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      var mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0, envMapIntensity: 1.35, emissive: 0x1b2c44, emissiveIntensity: 0.6 }));
+      mesh.name = 'cloud-puff-accents'; mesh.userData.noCull = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; puffMat = mesh.material;
+      group.add(mesh); stats.cloudPuffs = plan.length;
+    }
+    // DISTANCE BEACONS (2026-11-30): accent lights seated on the shipped emissive skyline geometry
+    // and on the existing harbor/sky-city bridge endpoints. They make the real silhouettes legible
+    // at 5-6.5 km without moving, scaling, or rebuilding any landmark.
+    function materialPoints(id, matName, maxPoints, minSepM, lowFrac, highFrac) {
+      var A = anchors[id]; if (!A || !A.s) return [];
+      var pts = [], v = new THREE.Vector3();
+      A.s.updateMatrixWorld(true);
+      A.s.traverse(function (m) {
+        if (!m.isMesh || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
+        var mats = Array.isArray(m.material) ? m.material : [m.material], hit = false;
+        mats.forEach(function (mm) { if (mm && mm.name === matName) hit = true; });
+        if (!hit) return;
+        var pa = m.geometry.attributes.position, step = Math.max(1, Math.floor(pa.count / 2500));
+        for (var i = 0; i < pa.count; i += step) { v.fromBufferAttribute(pa, i); m.localToWorld(v); pts.push(v.clone()); }
+      });
+      if (!pts.length) return [];
+      pts.sort(function (a, b) { return b.y - a.y; });
+      var minY = pts[pts.length - 1].y, spanY = pts[0].y - minY;
+      var low = minY + spanY * (lowFrac == null ? 0 : lowFrac), high = minY + spanY * (highFrac == null ? 1 : highFrac), out = [];
+      for (var i = 0; i < pts.length && out.length < maxPoints; i++) {
+        if (pts[i].y < low || pts[i].y > high) continue;
+        var clear = true;
+        for (var j = 0; j < out.length; j++) if (out[j].distanceTo(pts[i]) < minSepM * U) { clear = false; break; }
+        if (clear) out.push(pts[i]);
+      }
+      return out;
+    }
+    function skylinePoints(id, matName, maxPoints, minSepM, floorFrac) {
+      return materialPoints(id, matName, maxPoints, minSepM, floorFrac == null ? 0.45 : floorFrac, 1);
+    }
+    // CLOUD-CITY CLOSE DETAILS (2026-11-30 finalization): the shipped edge GLBs are merged exterior
+    // kits with no separate enterable-interior nodes. Their emissive geometry carries the window /
+    // interior-light read, so seat small warm/teal glow points on that real geometry through the
+    // lower and middle bands as well as the skyline. This finishes the close view without inventing
+    // rooms or moving/rebuilding any landmark geometry.
+    function cloudCityDetails() {
+      var pts = [];
+      function addBand(id, matName, maxPoints, minSepM, lowFrac, highFrac, warmEvery) {
+        materialPoints(id, matName, maxPoints, minSepM, lowFrac, highFrac).forEach(function (p, i) {
+          pts.push({ p: p, color: warmEvery && i % warmEvery === 0 ? 0xffd9a0 : (id === 'harbor' ? 0x9fe4ff : 0x5fffd0) });
+        });
+      }
+      addBand('skycity', 'em_edge_skycity', 90, 18, 0.08, 0.78, 3);
+      addBand('harbor', 'em_edge_harbor', 55, 16, 0.05, 0.72, 4);
+      addBand('rise', 'em_edge_rise', 40, 20, 0.08, 0.75, 3);
+      // 2026-11-30 snow-stairs lane: window bands on veil/arch so the floating cities
+      // read lit from the snow mountains and summit platforms, not only from centre.
+      addBand('veil', 'em_edge_veil', 26, 22, 0.06, 0.7, 4);
+      addBand('arch', 'em_edge_arch', 22, 24, 0.06, 0.7, 4);
+      if (!pts.length) { stats.cloudCityDetails = 0; return; }
+      var glow = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), pts.length);
+      glow.name = 'cloud-city-interior-glow'; glow.userData.noCull = true; glow.frustumCulled = false; detailMat = glow.material;
+      var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+      pts.forEach(function (b, i) {
+        m4.compose(b.p, q, new THREE.Vector3(2.2 * U, 2.2 * U, 2.2 * U)); glow.setMatrixAt(i, m4);
+        c.setHex(b.color); glow.setColorAt(i, c);
+      });
+      if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
+      glow.instanceMatrix.needsUpdate = true; group.add(glow); stats.cloudCityDetails = pts.length;
+    }
+    function distanceAccents() {
+      var pts = [], traces = [];
+      function add(p, rM, beamM, color) { if (p) pts.push({ p: p.clone(), rM: rM, beamM: beamM || 0, color: color }); }
+      function trace(id, matName, color) { skylinePoints(id, matName, 36, 45, 0.3).forEach(function (p) { traces.push({ p: p.clone(), color: color }); }); }
+      skylinePoints('skycity', 'em_edge_skycity', 8, 90).forEach(function (p) { add(p, 20, 0, 0x5fffd0); });
+      skylinePoints('harbor', 'em_edge_harbor', 6, 80).forEach(function (p) { add(p, 18, 0, 0x9fe4ff); });
+      skylinePoints('rise', 'em_edge_rise', 8, 100).forEach(function (p) { add(p, 19, 0, 0xff7a5c); });
+      skylinePoints('veil', 'em_edge_veil', 4, 80).forEach(function (p) { add(p, 17, 0, 0xffb347); });
+      skylinePoints('arch', 'em_edge_arch', 4, 100).forEach(function (p) { add(p, 18, 0, 0xbfeaff); });
+      trace('skycity', 'em_edge_skycity', 0x5fffd0); trace('harbor', 'em_edge_harbor', 0x9fe4ff);
+      trace('rise', 'em_edge_rise', 0xff7a5c); trace('veil', 'em_edge_veil', 0xffb347); trace('arch', 'em_edge_arch', 0xbfeaff);
+      [['harbor', 0, 8, 24], ['harbor', -80, 8, 24], ['harbor', 80, 8, 24], ['harbor', 0, 1110, 24],
+       ['skycity', 0, 8, 30], ['skycity', -322, 480, 30], ['skycity', 322, 480, 30]].forEach(function (b) {
+        add(wp(b[0], b[1], b[2], b[3]), 16, 110, 0xffd9a0);
+      });
+      if (!pts.length && !traces.length) { stats.distanceBeacons = 0; return; }
+      var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+      if (traces.length) {
+        var glow = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), traces.length);
+        glow.name = 'landmark-skyline-glow'; glow.userData.noCull = true; glow.frustumCulled = false; distanceMats.push({ mat: glow.material, base: 0.3 });
+        traces.forEach(function (b, i) { m4.compose(b.p, q, new THREE.Vector3(38 * U, 38 * U, 38 * U)); glow.setMatrixAt(i, m4); c.setHex(b.color); glow.setColorAt(i, c); });
+        if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
+        glow.instanceMatrix.needsUpdate = true; group.add(glow);
+      }
+      if (!pts.length) { stats.distanceBeacons = traces.length; return; }
+      var sphere = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }), pts.length);
+      sphere.name = 'landmark-beacons'; sphere.userData.noCull = true; sphere.frustumCulled = false; distanceMats.push({ mat: sphere.material, base: 0.95 });
+      var beamGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0);
+      var beams = new THREE.InstancedMesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), pts.length);
+      beams.name = 'landmark-beacon-beams'; beams.userData.noCull = true; beams.frustumCulled = false; distanceMats.push({ mat: beams.material, base: 0.42 });
+      pts.forEach(function (b, i) {
+        m4.compose(b.p, q, new THREE.Vector3(b.rM * U, b.rM * U, b.rM * U)); sphere.setMatrixAt(i, m4);
+        c.setHex(b.color); sphere.setColorAt(i, c); beams.setColorAt(i, c);
+        m4.compose(b.p, q, new THREE.Vector3(10 * U, Math.max(0.001, b.beamM * U), 10 * U)); beams.setMatrixAt(i, m4);
+      });
+      if (sphere.instanceColor) sphere.instanceColor.needsUpdate = true;
+      if (beams.instanceColor) beams.instanceColor.needsUpdate = true;
+      sphere.instanceMatrix.needsUpdate = true; beams.instanceMatrix.needsUpdate = true;
+      group.add(sphere); group.add(beams); stats.distanceBeacons = pts.length + traces.length;
     }
     var jobs = REALMS.map(function (R) {
       return load('shaddai_edge_' + R.id + '_v01.glb').then(function (s) {
         if (!s) return; var a = R.deg * Math.PI / 180, dx = Math.sin(a), dz = -Math.cos(a), r0 = R.r ? R.r * U : rim - 3 * U;
         var hx = dx * r0, hz = dz * r0, hy = R.y != null ? R.y * U : Math.max(0, o.heightAt ? o.heightAt(dx * (rim - 15 * U), dz * (rim - 15 * U)) : 0) + (R.z || 0) * U;   // y = absolute metres (owner-placed)
-        s.scale.setScalar(U); s.position.set(hx, hy, hz); s.rotation.y = -(R.yaw != null ? R.yaw * Math.PI / 180 : a); dress(s); group.add(s); s.updateMatrixWorld(true);
+        s.scale.setScalar(U); s.position.set(hx, hy, hz); s.rotation.y = -(R.yaw != null ? R.yaw * Math.PI / 180 : a); dress(s, 'sky'); group.add(s); s.updateMatrixWorld(true);
         heads.push({ id: R.id, label: R.label, x: hx, z: hz, y: hy, cosmetic: (s.children[0] && s.children[0].userData && s.children[0].userData.cosmetic) || 'skyward-pilgrim-veil' });
         if (R.id === 'rise') ringCars(s, hx, hz);
         anchors[R.id] = { s: s };
@@ -110,30 +306,79 @@
       if (!s) return; var a = 97 * Math.PI / 180, cx = Math.sin(a) * 4330 * U, cz = -Math.cos(a) * 4330 * U, g = -Infinity;
       for (var rr = 0; rr <= 480; rr += 160) for (var k = 0; k < 12; k++) { var t = k * Math.PI / 6; if (o.heightAt) g = Math.max(g, o.heightAt(cx + Math.cos(t) * rr * U, cz + Math.sin(t) * rr * U)); }
       if (!isFinite(g)) g = 0;
-      s.scale.setScalar(U * 1.25); s.position.set(cx, g - 20 * U, cz); s.rotation.y = -a; dress(s); group.add(s); s.updateMatrixWorld(true); stats.starCity = true; anchors.star = { s: s };
+      s.scale.setScalar(U * 1.25); s.position.set(cx, g - 20 * U, cz); s.rotation.y = -a; dress(s, 'sky'); group.add(s); s.updateMatrixWorld(true); stats.starCity = true; anchors.star = { s: s };
     }));
     // ARCTIC PEAK CITY (K36, owner 2026-10-23): ice towers on four arctic summits joined by glass ice-bridges in a loop, a skyway from the summit
     // tower to the Ascension Arch and a walkway down to an ice dock on the arctic river. The GLB is in WORLD metres (placed at the origin).
     // Boats from the dock need thermal gear (same sealed-gate check as the sky realms; the real ownership check must move server-side).
     jobs.push(load('shaddai_arctic_peaks_v01.glb').then(function (s) {
-      if (!s) return; s.scale.setScalar(U); dress(s); group.add(s); s.updateMatrixWorld(true); stats.arcticPeaks = true;
+      if (!s) return; s.scale.setScalar(U); dress(s, 'arctic'); group.add(s); s.updateMatrixWorld(true); stats.arcticPeaks = true;
       var DK = [-1572.2, 2912.3, 4.5]; heads.push({ id: 'icedock', label: 'Ice Dock - boats need thermal gear', x: DK[0] * U, z: -DK[1] * U, y: DK[2] * U, cosmetic: 'arctic-thermal-suit' });
       // WALKABLE (owner 2026-10-23: "make sure it's accessible"): bridge decks (with their sag), tower landing decks and the skyway balcony are ride
       // surfaces; E at a glass lift (tower base) rides up to its deck and back. Geometry from the kit's sidecar JSON.
       return fetch(BASE + 'shaddai_arctic_peaks_v01.json' + V).then(function (r) { return r.json(); }).then(function (J) {
         var T4 = root.__w3dDebug && root.__w3dDebug.terrainV4; if (!T4 || !T4.addRideExtra) return;
+        // 2026-11-29 lane-13R2 fix: the dock walkway (span 5) profile runs under a terrain ridge (mesh up to
+        // 92.9 m above the profile), so heightAt followed the ridge and the controller hit >0.45 m steps
+        // (1.02 m per 0.25 m substep) and a blocked crest. Grade any span whose terrain rises above its
+        // profile: sampled base = max(profile, mesh across the span width), then the slope-limited majorant
+        // (S=1.7 => <=0.425 m per 0.25 m substep) keeps the ride surface on top with no step defects.
+        var GRADE = [];
+        if (T4.meshHeightAt) for (var gi = 0; gi < J.spans.length; gi++) { var GS = J.spans[gi], ga = GS[0], gb = GS[1], gdx = gb[0] - ga[0], gdy = gb[1] - ga[1], glen = Math.hypot(gdx, gdy), gux = gdx / glen, guy = gdy / glen, gpx = -guy, gpy = gux, gn = Math.max(2, Math.round(glen)), gh = [], gneed = false, gs, gl2;
+          for (gs = 0; gs <= gn; gs++) { var gsm = gs / gn * glen, gu = glen > 44 ? Math.max(0, Math.min(1, (gsm - 22) / (glen - 44))) : gs / gn, gp = ga[2] + (gb[2] - ga[2]) * gu - Math.sin(Math.PI * gu) * GS[3], gm = -1e9;
+            for (gl2 = -GS[2] / 2; gl2 <= GS[2] / 2; gl2 += 1) gm = Math.max(gm, T4.meshHeightAt((ga[0] + gux * gsm + gpx * gl2) * U, -(ga[1] + guy * gsm + gpy * gl2) * U) / U);
+            if (gm > gp) gneed = true; gh.push(Math.max(gp, gm)); }
+          if (!gneed) { GRADE.push(null); continue; }
+          var gds = glen / gn, gS = 1.7;
+          for (gs = 1; gs <= gn; gs++) gh[gs] = Math.max(gh[gs], gh[gs - 1] - gS * gds);
+          for (gs = gn - 1; gs >= 0; gs--) gh[gs] = Math.max(gh[gs], gh[gs + 1] - gS * gds);
+          // a mesh bump can leave a local rise against the net descent that blocks the slide down;
+          // flatten those with a suffix/prefix max (keeps slope <= gS and stays above the base)
+          var gdir = gb[2] >= ga[2] ? 1 : -1, gbump = 0;
+          for (gs = 0; gs < gn; gs++) gbump = Math.max(gbump, (gdir < 0 ? gh[gs + 1] - gh[gs] : gh[gs] - gh[gs + 1]) / gds);
+          if (gbump > 0.85) { if (gdir < 0) { for (gs = gn - 1; gs >= 0; gs--) gh[gs] = Math.max(gh[gs], gh[gs + 1]); } else { for (gs = 1; gs <= gn; gs++) gh[gs] = Math.max(gh[gs], gh[gs - 1]); } }
+          GRADE.push({ h: gh, n: gn, len: glen }); }
+        // GRADED WALKWAY RIBBON (2026-11-30): where the ride surface had to be graded over a terrain ridge
+        // (dock walkway, span 5), the GLB deck still follows the buried profile, so the walkway vanished
+        // into the ridge. Draw an ice ribbon on the graded ride height so the visible walkway matches the
+        // walkable one. Accent only; spans without a grade keep their GLB decks untouched.
+        for (var wi = 0; wi < J.spans.length; wi++) { var GR2 = GRADE[wi]; if (!GR2) continue; var WS = J.spans[wi], wa = WS[0], wb = WS[1], wdx = wb[0] - wa[0], wdy = wb[1] - wa[1], wl = Math.hypot(wdx, wdy) || 1, wpx = -wdy / wl * WS[2] / 2, wpy = wdx / wl * WS[2] / 2, wpos = [], widx = [];
+          for (var ws2 = 0; ws2 <= GR2.n; ws2++) { var wt = ws2 / GR2.n, wcx = wa[0] + wdx * wt, wcy = wa[1] + wdy * wt, wy = (GR2.h[ws2] + 0.4) * U;
+            wpos.push((wcx - wpx) * U, wy, -(wcy - wpy) * U, (wcx + wpx) * U, wy, -(wcy + wpy) * U);
+            if (ws2 < GR2.n) { var wk = ws2 * 2; widx.push(wk, wk + 1, wk + 2, wk + 1, wk + 3, wk + 2); } }
+          var wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3)); wg.setIndex(widx); wg.computeVertexNormals();
+          var wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0xbfe3ff, emissive: 0x2a6a9a, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide, envMapIntensity: 1.4 }));
+          wm.name = 'arctic-graded-walkway'; wm.userData.noCull = true; wm.matrixAutoUpdate = false; group.add(wm); }
         T4.addRideExtra(function (x, z) { var bx = x / U, by = -z / U, best = null, i, q;
           for (i = 0; i < J.tops.length; i++) { q = J.tops[i]; if (Math.hypot(bx - q[0], by - q[1]) < 22) best = Math.max(best == null ? -1e9 : best, q[2]); }
-          q = J.balcony; if (Math.hypot(bx - q[0], by - q[1]) < 20) best = Math.max(best == null ? -1e9 : best, q[2]);
+          // 2026-11-29 lane-13 fix: balcony pad is r6 at the skyway root only — the old r20 disc buried the summit
+          // deck (549.8 m) under a 40 m cliff ring and walled off spans 0/3. Span heights now start at the deck
+          // edge (u remapped past the r22 discs) instead of the tower centre, removing 2-24 m steps at disc edges.
+          q = J.balcony; if (Math.hypot(bx - q[0], by - q[1]) < 6) best = Math.max(best == null ? -1e9 : best, q[2]);
           for (i = 0; i < J.spans.length; i++) { var S = J.spans[i], a = S[0], b = S[1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = ((bx - a[0]) * dx + (by - a[1]) * dy) / l2;
             if (t < 0 || t > 1) continue; if (Math.hypot(bx - a[0] - dx * t, by - a[1] - dy * t) > S[2] / 2) continue;
-            var zz = a[2] + (b[2] - a[2]) * t - Math.sin(Math.PI * t) * S[3]; best = Math.max(best == null ? -1e9 : best, zz); }
+            var len = Math.sqrt(l2), u = len > 44 ? Math.max(0, Math.min(1, (t * len - 22) / (len - 44))) : t;
+            var zz = a[2] + (b[2] - a[2]) * u - Math.sin(Math.PI * u) * S[3], GR = GRADE[i];
+            if (GR) { var gf = t * GR.n, gi2 = Math.min(GR.n - 1, Math.floor(gf)); zz = GR.h[gi2] + (GR.h[gi2 + 1] - GR.h[gi2]) * (gf - gi2); }
+            best = Math.max(best == null ? -1e9 : best, zz); }
           return best == null ? null : best * U; });
         addEventListener('keydown', function (e) {
           if (e.code !== 'KeyE' || e.repeat) return; var P = root.__w3dDebug && root.__w3dDebug.playerPos; if (!P) return;
-          for (var i = 0; i < J.lifts.length; i++) { var L = J.lifts[i], d = Math.hypot(P.x / U - L[0], -P.z / U - L[1]); if (d > 6) continue;
-            var up = P.y / U < L[3] - 5; e.stopImmediatePropagation(); e.preventDefault(); P.y = (up ? L[3] + 0.5 : L[2] + 0.5) * U; if (up) { P.x = (L[0] - 12) * U; }
-            if (root.__toast) root.__toast(up ? 'Ice lift ▲ tower deck' : 'Ice lift ▼ ground'); return; }
+          for (var i = 0; i < J.lifts.length; i++) { var L = J.lifts[i], px = P.x / U, pz = -P.z / U, d = Math.hypot(px - L[0], pz - L[1]), py = P.y / U, summit = J.balcony && Math.abs(L[0] - 20 - J.balcony[0]) < 1 && Math.abs(L[1] - J.balcony[1]) < 1, ty, msg;
+            // 2026-11-29 lane-13 fix: the skyway balcony sits 40 m above the summit deck, and the player controller's
+            // 0.45 m step-up blocks walking up that step — the balcony + skyway span were unreachable. The summit lift
+            // now runs a second stage: ground -> deck -> balcony pad (E at the pad rides back down to the deck).
+            if (summit && py >= J.balcony[2] - 5 && Math.hypot(px - J.balcony[0], pz - J.balcony[1]) <= 6) { ty = L[3] + 0.5; P.x = (L[0] - 12) * U; msg = 'Ice lift ▼ tower deck'; }
+            else if (d > 6) continue;
+            else if (summit && py >= L[3] - 5 && py < J.balcony[2] - 5) { ty = J.balcony[2] + 0.5; P.x = J.balcony[0] * U; P.z = -J.balcony[1] * U; msg = 'Ice lift ▲ skyway balcony'; }
+            else if (summit && py >= J.balcony[2] - 5) { ty = L[3] + 0.5; msg = 'Ice lift ▼ tower deck'; }
+            else if (py < L[3] - 5) { ty = L[3] + 0.5; P.x = (L[0] - 12) * U; msg = 'Ice lift ▲ tower deck'; }
+            // 2026-11-29 lane-13R2 fix: the down ride changed only P.y — the host resyncs the controller only
+            // when x/z move, and the deck ride disc makes the ground at the lift xz the deck itself, so the
+            // down ride was a no-op. Land just outside the r22 disc on the real terrain instead.
+            else { P.x = (L[0] + 3) * U; ty = (T4.meshHeightAt ? T4.meshHeightAt(P.x, P.z) / U : L[2]) + 0.5; msg = 'Ice lift ▼ ground'; }
+            e.stopImmediatePropagation(); e.preventDefault(); P.y = ty * U;
+            if (root.__toast) root.__toast(msg); return; }
         }, true);
       }).catch(function (e) { console.warn('[edge-realms] arctic json', e && e.message); });
     }));
@@ -148,8 +393,8 @@
         (J.fort_gates || []).forEach(function (fg, k) { I.push({ id: 'citadel-fort-' + k, recipe: 'castle-hall', x: fg[0] * U, z: -fg[1] * U, yaw: Math.PI, w: 18, d: 14, h: 6 }); });
         if (root.WorldRealmInteriors) try { root.WorldRealmInteriors.sync(); } catch (e) { }
         root.__citadel = J;
-        // SECRET LINE (owner 2026-10-24: "an empty dungeon underneath that has a secret train to the bazaar"): an underground stop under the dungeon.
-        // It appears on the ring-train menu (and so on the Bazaar line) only once you have found the dungeon stair (kept per browser).
+        // SECRET LINE (owner 2026-10-24: "an empty dungeon underneath that has a secret train to the marketplace"): an underground stop under the dungeon.
+        // It appears on the ring-train menu (and so on the Marketplace line) only once you have found the dungeon stair (kept per browser).
         if (J.secret_stop) {
           var SS = J.secret_stop, found = false; try { found = localStorage.getItem('w3d_citadel_secret') === '1'; } catch (e) { }
           var addStop = function () { var Tr = root.__worldTransitApi; if (Tr && Tr.addStation) Tr.addStation({ id: 'citadel-secret', name: 'Citadel Dungeon (secret line)', x: SS[0] * U, z: -SS[1] * U, y: SS[2] * U, underground: true }); };
@@ -172,7 +417,7 @@
       s.scale.setScalar(U); s.position.set(A.x, A.y, A.z); s.rotation.y = A.yaw; dress(s); group.add(s); s.updateMatrixWorld(true);
       heads.push({ id: 'portal', label: 'The Skyward Portal', x: A.x, z: A.z, y: A.y, cosmetic: 'skyward-pilgrim-veil', minY: A.y - 20 });
     }));
-    jobs.push(load('shaddai_edge_cloudsea_v01.glb').then(function (s) { if (!s) return; s.scale.setScalar(U); s.position.set(0, seaY, 0); dress(s); group.add(s); s.updateMatrixWorld(true); }));
+    jobs.push(load('shaddai_edge_cloudsea_v01.glb').then(function (s) { if (!s) return; s.scale.setScalar(U); s.position.set(0, seaY, 0); dress(s, 'cloudsea'); group.add(s); s.updateMatrixWorld(true); }));
     // RING CARS (owner: "a road in the middle of the ring arch buildings that you can [ride] via ring car"): pods on the crest road of
     // the Ringworld Rise arch, two lanes in opposite directions. The road + arc come from K31 extras (ring_r/cy/cz/th, Blender metres);
     // Blender (x,y,z) -> glTF local (x, z, -y). Ambient for now — boarding opens with the sky-realm release (same gate as the rim).
@@ -213,15 +458,61 @@
     var lastT = 0;
     function tick(t) {
       var dt = lastT ? Math.min(0.1, t - lastT) : 0; lastT = t; tickCars(dt);
+      // Distance accents are sized for a 5-6.5 km read. Fade them out as the player approaches so
+      // the close cloud-city view shows the shipped buildings and small interior-glow details,
+      // not 20-38 m beacon spheres.
+      // Night-aware accents (2026-11-30 finish loop): beacons/traces and the cloud-city window
+      // glow read strongest at night and sit quieter by day. FINISH LOOP 2: lamp-like accents
+      // (window glow, beacons, bridge caps) ride the shared lampFactor curve so they warm
+      // through dusk with the city lamps and interiors; the aurora crest tint below stays on
+      // the night factor (it tracks the aurora, not the lamps). No clock keeps the prior look.
+      var nf = 0.74, lf = null;
+      try { if (root.WorldDayClock && root.WorldDayClock.night) nf = Math.max(0, Math.min(1, root.WorldDayClock.night())); } catch (e) {}
+      try { if (root.WorldDayClock && root.WorldDayClock.lamp) lf = Math.max(0, Math.min(1, root.WorldDayClock.lamp())); } catch (e) {}
+      if (lf == null) lf = nf;
+      if (detailMat) detailMat.opacity = 0.35 + 0.5 * lf;
+      if (bridgeLampMat) bridgeLampMat.color.setHex(0xffd9a0).multiplyScalar(0.3 + 0.7 * lf);
+      // The cloud crest catches the realm's aurora glow at night (emissive tint only — the
+      // puffs' baked top/mid/bottom tones stay, no new light, no new draw call).
+      if (puffMat) {
+        var mid = null;
+        try { var ck = root.WorldDayClock && root.WorldDayClock.now && root.WorldDayClock.now(); if (ck && ck.auroraMid) mid = ck.auroraMid; } catch (e) {}
+        if (mid) { var pk = nf * 0.55; puffMat.emissive.setRGB(0.011 + (mid[0] - 0.011) * pk, 0.027 + (mid[1] - 0.027) * pk, 0.063 + (mid[2] - 0.063) * pk); puffMat.emissiveIntensity = 0.6 * (0.7 + 0.6 * nf); }
+      }
+      if (distanceMats.length) {
+        var p = o.getPlayer && o.getPlayer(), nearestM = Infinity;
+        if (p) for (var hi = 0; hi < heads.length; hi++) nearestM = Math.min(nearestM, Math.hypot(p.x - heads[hi].x, p.z - heads[hi].z) / U);
+        var fade = isFinite(nearestM) ? Math.max(0, Math.min(1, (nearestM - 700) / 1500)) : 1;
+        fade = fade * fade * (3 - 2 * fade);
+        for (var di = 0; di < distanceMats.length; di++) distanceMats[di].mat.opacity = distanceMats[di].base * fade * (0.7 + 0.3 * lf);
+      }
       for (var i = 0; i < anim.length; i++) { var A = anim[i]; if (A.kind === 'veil') A.mat.opacity = 0.26 + 0.12 * Math.sin(t * 1.7 + i); else if (A.kind === 'water') A.mat.emissiveIntensity = 0.5 + 0.25 * Math.sin(t * 3.1 + i); else A.tex.offset.y = -t * 0.035; }
       var c = check(), now = Date.now();
       if (c && now - lastMsg > 9000 && root.__toast) { root.__toast(c.msg); lastMsg = now; }
     }
+    // FAR EXEMPTION (2026-11-28, sweep lane C): the POTATO/LOW far cut (4/6 km) clipped the cloud ring + sky cluster from the centre.
+    // world-main asks each frame how far the camera must see for the edge landmarks actually in view: realm heads (+2 km realm-extent
+    // margin) and 12 sample points on the cloudsea outer band (8.6 km, +300 m margin). Returns units, capped at the full 48000u view.
+    function farRequired(pos, dir, cosThresh, baseFarU) {
+      var req = baseFarU;
+      function consider(x, y, z, marginU) {
+        var dx = x - pos.x, dy = y - pos.y, dz = z - pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz), need = d + marginU;
+        if (need <= req || d === 0) return;
+        if ((dx * dir.x + dy * dir.y + dz * dir.z) / d <= cosThresh) return;
+        req = need;
+      }
+      for (var i = 0; i < heads.length; i++) consider(heads[i].x, heads[i].y, heads[i].z, 2000 * U);
+      for (var k = 0; k < 12; k++) { var a = k * Math.PI / 6; consider(Math.sin(a) * 8600 * U, seaY, -Math.cos(a) * 8600 * U, 300 * U); }
+      return Math.min(req, 48000);
+    }
     return Promise.all(jobs).then(function () {
       try { bridges(); } catch (e) { console.warn('[edge-realms] bridges', e && e.message); }
-      var api = { group: group, heads: heads, cars: cars, check: check, tick: tick, owns: owns, stats: function () { return { realms: heads.length, loaded: stats.loaded, failed: stats.failed, bridges: stats.bridges || 0 }; } };
+      try { cloudPuffs(); } catch (e) { console.warn('[edge-realms] cloud puffs', e && e.message); }
+      try { distanceAccents(); } catch (e) { console.warn('[edge-realms] distance accents', e && e.message); }
+      try { cloudCityDetails(); } catch (e) { console.warn('[edge-realms] cloud city details', e && e.message); }
+      var api = { group: group, heads: heads, cars: cars, check: check, tick: tick, owns: owns, farRequired: farRequired, stats: function () { return { realms: heads.length, loaded: stats.loaded, failed: stats.failed, bridges: stats.bridges || 0, cloudPuffs: stats.cloudPuffs || 0, distanceBeacons: stats.distanceBeacons || 0, cloudCityDetails: stats.cloudCityDetails || 0 }; } };
       root.__edgeRealms = api; return api;
     });
   }
-  root.WorldEdgeRealms = { build: build, REALMS: REALMS };
+  root.WorldEdgeRealms = { build: build, REALMS: REALMS, cloudPuffPlan: cloudPuffPlan };
 })(typeof window !== 'undefined' ? window : this);
