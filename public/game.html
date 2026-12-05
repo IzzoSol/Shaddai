@@ -563,7 +563,7 @@ function addCivic(name,kind,wall,roof,accent){ const s=freeSpot(2,2); if(!s)retu
 function ensureCivic(rid){ if(rid==='suburb'||rid==='agentcity') return; const names=props.filter(p=>p.type==='building').map(p=>(p.name||'').toUpperCase()).join(' ');
   if(!/BANK|EXCHANGE|VAULT/.test(names)) addCivic('BANK','bank','#9a9a72','#4a4a34','#e8c45c');
   if(!/FORGE|SMELTER/.test(names)) addCivic('FORGE','forge','#4a3a34','#281f1c','#ff7a3c');
-  if(!/MARKET|BAZAAR|SWAP|TRADING/.test(names)) addCivic('SWAP MARKET','market','#6a5a8a','#3a2f52','#c9a6ff'); }
+  if(!/MARKET|MARKETPLACE|SWAP|TRADING/.test(names)) addCivic('SWAP MARKET','market','#6a5a8a','#3a2f52','#c9a6ff'); }
 function genWorld(rid){
   if(rid==='suburb' && region && region.id && region.id!=='suburb') window.SUBURB_FROM=region.id;  // theme suburb by where you arrived from
   region=REGIONS.find(r=>r.id===rid);
@@ -591,7 +591,7 @@ function genWorld(rid){
       props.push({type:'building',col,row,w:3,d:3,floors:5, wall:shade(a.accent,0.16),roof:shade(a.accent,-0.32),glass:shade(a.accent,-0.16),name:a.name,kind:'agent',accent:a.accent});
       const rig=JSON.parse(JSON.stringify(a.rig)); rig.__phase=i*0.7;
       npcs.push({rig,name:a.name,accent:a.accent,agent:true,col:col+1.5,row:row+3.5,tc:col+1.5,tr:row+3.5,pause:1e9,speed:0.6}); });
-    // TOWN SQUARE — the Grand Bazaar plaza + SHADDAI HQ (the Pro users' dashboard rooms) at the sacred center
+    // TOWN SQUARE — the Grand Marketplace plaza + SHADDAI HQ (the Pro users' dashboard rooms) at the sacred center
     for(let rr=25;rr<36;rr++)for(let cc=25;cc<36;cc++) if(tiles[rr]&&tiles[rr][cc]!==undefined) tiles[rr][cc]=(Math.hypot(cc-30.5,rr-30.5)<5.2?PATH:GRASS);
     props.push({type:'building',col:28,row:28,w:5,d:5,floors:8, wall:'#1b2440',roof:'#e8c45c',glass:'#c9a6ff',accent:'#e8c45c',name:'SHADDAI HQ',kind:'hub',landmark:'hq'});
     // COLISEUM — grand arena at the city's heart, correlates with 3D castle-siege
@@ -620,7 +620,7 @@ function genWorld(rid){
       // time, so every office in the world looked identical from the outside.
       // p.__theme carries the owner's room theme through to enterInterior() so
       // the INSIDE varies too, not just the exterior paint.
-      fetch('/api/city/offices').then(r=>r.json()).then(d=>{ const list=(d&&d.offices)||[]; list.forEach(o=>{
+      fetch('/api/city/offices',{headers:{Authorization:'Bearer '+(localStorage.getItem('shd_token')||'')}}).then(r=>r.json()).then(d=>{ const list=(d&&d.offices)||[]; list.forEach(o=>{
         const p=lots.find(x=>x.__lot===o.slot); if(!p) return;
         const pre=OFFICE_PRESETS.find(x=>x.id===o.preset)||OFFICE_PRESETS[0];
         p.__unclaimed=false; p.name=(o.name||'Office').toUpperCase().slice(0,18);
@@ -628,7 +628,7 @@ function genWorld(rid){
       }); }).catch(()=>{});
       // highlight + warp to MY office (emerald "Source"), when embedded with a uid
       if(window.OFFICE_EMBED && window.OFFICE_UID){
-        fetch('/api/office/'+encodeURIComponent(window.OFFICE_UID)).then(r=>r.json()).then(d=>{ const o=d&&d.office; if(!o) return;
+        fetch('/api/office/'+encodeURIComponent(window.OFFICE_UID),{headers:{Authorization:'Bearer '+(localStorage.getItem('shd_token')||'')}}).then(r=>r.json()).then(d=>{ const o=d&&d.office; if(!o) return;
           const p=lots.find(x=>x.__lot===o.slot); if(!p) return;
           p.__unclaimed=false; p.__source=true; p.name='★ '+((o.name||'My Office').toUpperCase().slice(0,16)); p.wall='#0e2a22'; p.roof='#00e5a0'; p.glass='#8affe0'; p.accent='#00e5a0'; p.floors=3;
           player.col=p.col+0.5; player.row=p.row+2.5; cam.col=player.col; cam.row=player.row;
@@ -1086,7 +1086,7 @@ let intView={ox:0,oy:0,S:1}, decorMode=false, decorPick=null, wardrobeOpen=false
 function fitem(col,row,w,d,h,color,type){ return {col,row,w,d,h,color,type:type||'box'}; }
 function interiorKindFor(b){ const n=(b.name||'').toUpperCase(), k=b.kind;
   if(k==='arcade') return 'arcade';
-  if(k==='hub'||/\bHQ\b|BAZAAR|TOWN SQUARE/.test(n)) return 'hub';
+  if(k==='hub'||/\bHQ\b|MARKETPLACE|TOWN SQUARE/.test(n)) return 'hub';
   if(k==='market') return 'market';
   if(k==='transit') return 'transit';
   if(/DINER|CAFE/.test(n)) return 'diner';
@@ -1277,7 +1277,7 @@ function refreshIntActions(){ const ia=document.getElementById('intActions'); if
   else if(interiorType==='bank') b='<button onclick="openBank()">🏦 Bank &amp; Coin Market</button>';
   else if(interiorType==='forge') b='<button onclick="openForge()">⚒️ Forge</button>';
   else if(interiorType==='market') b='<button onclick="openMarket()">🤝 Trade at the Swap Market</button>';
-  else if(interiorType==='hub') b='<button onclick="openMarket()">🤝 Grand Bazaar</button><button onclick="openHubRooms()">🏛️ Pro Rooms</button>';
+  else if(interiorType==='hub') b='<button onclick="openMarket()">🤝 Grand Marketplace</button><button onclick="openHubRooms()">🏛️ Pro Rooms</button>';
   else if(interiorType==='castle') b='<button onclick="restHere()">😴 Rest in the Keep</button><button onclick="castleThrone()">👑 Throne Bonus</button><button onclick="castleCellar()">🫙 Loot Cellar</button>';
   if(b){ ia.innerHTML=b; ia.classList.remove('hide'); } else ia.classList.add('hide'); }
 function enterInterior(b){ roomTheme=null; state='interior'; inInterior=b; interiorType=interiorKindFor(b);
@@ -1554,7 +1554,12 @@ function renderInterior(time){
   function ibox(ccol,crow,w,d,h,top){ const [sx,sy]=is(ccol,crow); const dx=(dc,dr)=>(dc-dr)*(TW/2)*S,dy=(dc,dr)=>(dc+dr)*(TH/2)*S,hw=w/2,hd=d/2;
     const bk=[sx+dx(-hw,-hd),sy+dy(-hw,-hd)],rt=[sx+dx(hw,-hd),sy+dy(hw,-hd)],fr=[sx+dx(hw,hd),sy+dy(hw,hd)],lf=[sx+dx(-hw,hd),sy+dy(-hw,hd)];
     const up=p=>[p[0],p[1]-h]; const P=a=>{ctx.beginPath();ctx.moveTo(a[0][0],a[0][1]);for(let i=1;i<a.length;i++)ctx.lineTo(a[i][0],a[i][1]);ctx.closePath();};
-    ctx.fillStyle=shade(top,-0.17);P([lf,fr,up(fr),up(lf)]);ctx.fill();ctx.fillStyle=shade(top,-0.33);P([fr,rt,up(rt),up(fr)]);ctx.fill();ctx.fillStyle=top;P([up(bk),up(rt),up(fr),up(lf)]);ctx.fill(); }
+    ctx.fillStyle=shade(top,-0.17);P([lf,fr,up(fr),up(lf)]);ctx.fill();ctx.fillStyle=shade(top,-0.33);P([fr,rt,up(rt),up(fr)]);ctx.fill();ctx.fillStyle=top;P([up(bk),up(rt),up(fr),up(lf)]);ctx.fill();
+    // stacked rim light (2026-11-22): bright key edge on the top diamond + a lit
+    // front lip, so code-drawn furniture reads as a shaded stacked solid.
+    ctx.strokeStyle=shade(top,0.42);ctx.lineWidth=1.2;P([up(bk),up(rt),up(fr),up(lf)]);ctx.stroke();
+    ctx.strokeStyle=shade(top,0.18);ctx.lineWidth=1;P([up(lf),up(fr)]);ctx.stroke();
+    ctx.strokeStyle='rgba(0,0,0,0.28)';ctx.lineWidth=1;P([lf,fr,up(fr),up(lf)]);ctx.stroke(); }
   function scr(cx,cy,w,h,hue){ ctx.fillStyle='#0a0e14';ctx.fillRect(cx-w/2,cy-h/2,w,h);
     ctx.save();ctx.beginPath();ctx.rect(cx-w/2+1,cy-h/2+1,w-2,h-2);ctx.clip(); ctx.fillStyle='#0d1a24';ctx.fillRect(cx-w/2+1,cy-h/2+1,w-2,h-2);
     for(let i=0;i<4;i++){ const yy=cy-h/2+((time/400+i*5)%h); ctx.fillStyle='hsla('+((hue||190)+i*25)+',85%,62%,0.75)';ctx.fillRect(cx-w/2+2,yy,w-4,2); }
@@ -1562,6 +1567,8 @@ function renderInterior(time){
   function drawFurn(it){ const cx=it.col+it.w/2, cy=it.row+it.d/2, t=it.type; const [sx,sy]=is(cx,cy);
     if(t==='rug'){ ctx.fillStyle=it.color;ctx.beginPath();ctx.moveTo(sx,sy-it.d*TH/2*S);ctx.lineTo(sx+it.w*TW/2*S,sy);ctx.lineTo(sx,sy+it.d*TH/2*S);ctx.lineTo(sx-it.w*TW/2*S,sy);ctx.closePath();ctx.fill();ctx.strokeStyle=shade(it.color,0.2);ctx.lineWidth=1;ctx.stroke(); return; }
     const fim=furnImg(t); if(fim){ drawFurnPic(it,fim,sx,sy); return; }
+    ctx.save(); ctx.globalAlpha=0.34; ctx.fillStyle='#000';   // contact shadow (stacked grounding)
+    ctx.beginPath(); ctx.ellipse(sx,sy+1.5*S,Math.max(10*S,it.w*TW*0.32*S),Math.max(4*S,it.w*TW*0.13*S),0,0,7); ctx.fill(); ctx.restore();
     ibox(cx,cy,it.w,it.d,it.h,it.color);
     if(t==='tv') scr(sx,sy-it.h-6,28,17,190);
     else if(t==='monitor') scr(sx,sy-it.h-4,14,10,150);
@@ -1642,7 +1649,7 @@ setTimeout(function boot(){ try{
       // the standalone game (home/dashboard pill, game topbtns, mp status, shop) so the
       // embedded office doesn't show duplicate Home/Dashboard buttons.
       var _s=document.createElement('style'); _s.textContent='body.office-embed #shd-home,body.office-embed #topbtns,body.office-embed #mpstatus,body.office-embed #shopBtn,body.office-embed #specHud{display:none!important}'; document.head.appendChild(_s);
-      // Office lives in SHADDAI City (the agents' city — HQ, bazaar, Founders' Row), NOT generic Downtown.
+      // Office lives in SHADDAI City (the agents' city — HQ, marketplace, Founders' Row), NOT generic Downtown.
       regionSel = REGIONS.some(x=>x.id==='agentcity') ? 'agentcity' : (REGIONS.some(x=>x.id==='city') ? 'city' : (REGIONS[0]&&REGIONS[0].id));
       document.getElementById('create').classList.add('hide');
       document.getElementById('region').classList.add('hide');
@@ -1778,7 +1785,7 @@ async function apiGet(path){ for(const base of API_BASES){ try{ const r=await fe
 async function apiPost(path,body){ for(const base of API_BASES){ try{ const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); if(r.ok) return await r.json(); }catch(e){} } return null; }
 // tradable goods (gathered/looted) — sold at the swap market; fish are tradable too (use their val)
 const GOODS=[ {id:'wood',name:'Wood',ico:'🪵',base:5},{id:'hide',name:'Animal Hide',ico:'🟫',base:9},{id:'water',name:'Fresh Water',ico:'💧',base:4},{id:'ore',name:'Raw Ore',ico:'🪨',base:8},{id:'trinket',name:'Trinket',ico:'💎',base:16} ];
-// per-region demand & premiums (multiplier on base; missing good = weak 0.55 price; ALL = big bazaar buys everything)
+// per-region demand & premiums (multiplier on base; missing good = weak 0.55 price; ALL = big marketplace buys everything)
 const MARKET_DEMAND={ meadow:{wood:1.0,hide:1.1,fish:0.9,trinket:1.1,water:0.7,ore:0.8}, beach:{fish:1.3,water:0.6,trinket:1.2,hide:0.9,wood:0.9}, forest:{wood:0.7,hide:0.8,fish:1.0,water:0.9,trinket:1.0,ore:0.9}, desert:{wood:1.6,water:1.9,hide:1.2,ore:1.1,trinket:1.1,fish:0.8}, city:{fish:1.1,trinket:1.4,ore:1.3,hide:1.1,wood:1.0,water:1.0}, volcano:{water:2.3,fish:1.3,hide:1.4,wood:1.5,ore:0.9}, agentcity:{ALL:1.5}, suburb:{ALL:1.0} };
 const FISH=[ {id:'minnow',name:'Minnow',ico:'🐟',val:6,w:5},{id:'bass',name:'Bass',ico:'🐟',val:12,w:4},{id:'salmon',name:'Salmon',ico:'🐠',val:22,w:2.5},{id:'tuna',name:'Big Tuna',ico:'🐡',val:48,w:1,big:true},{id:'levi',name:'Leviathan',ico:'🐋',val:130,w:0.3,big:true},{id:'pearl',name:'Void-Pearl',ico:'~',val:400,w:0.05,big:true} ];
 function levelFor(c){ return 1+Math.floor(Math.sqrt(c/45)); }
@@ -1830,8 +1837,11 @@ function signalDrop(){
   if(office){ rx=office.col+1; ry=office.row+2; }
   player.col=rx; player.row=ry; cam.col=rx; cam.row=ry;
   if(!walkable(player.col,player.row)){ const _spr=spawnSafe(Math.round(GW/2),Math.round(GH/2)); player.col=_spr.c; player.row=_spr.r; cam.col=player.col; cam.row=player.row; }
-  const uid=window.__shd_uid||localStorage.getItem('shd_signed_in');
-  if(uid) fetch('/api/city/signal-drop',{method:'POST',headers:{'Content-Type':'application/json','x-user-id':uid},body:'{}',keepalive:true}).catch(()=>{});
+  // 2026-11-24: identity is the Bearer session token (shd_token or stored
+  // guest token) — the server ignores x-user-id in production, and the
+  // signal-drop fee now really spends from the Sparks ledger.
+  const tok=(typeof cloudTokenSync==='function'?cloudTokenSync():'')||(function(){ try{ return String(localStorage.getItem('shd_guest_token')||'').trim(); }catch(e){ return ''; } })();
+  if(tok) fetch('/api/city/signal-drop',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:'{}',keepalive:true}).catch(()=>{});
   toast('📡 Signal lost — rescue taxi 💵'+fee+' · signal restored');
 }
 function respawnPlayer(){ playerHP=playerMaxHP; updateHP(); if(inv.potion){ } const _sp=spawnSafe(Math.round(GW/2),Math.round(GH/2)); player.col=_sp.c; player.row=_sp.r; cam.col=player.col; cam.row=player.row; hurtFlash=0; toast('💫 You were downed — respawned at the plaza'); }
@@ -2053,7 +2063,7 @@ function genOffers(rid){ const owned=tradableOwned(); if(!owned.length) return [
   return q; }
 function openMarket(){ if(marketOpen)return; if(state!=='world'&&state!=='interior'){ toast('Find a town square'); return; } marketPrevState=state; marketOpen=true; state='market'; const rid=region?region.id:'meadow'; marketQueue=genOffers(rid); marketIdx=0; marketCountered=false; renderMarket(); }
 function renderMarket(){ const el=document.getElementById('market'); if(!el)return; const rid=region?region.id:'meadow', d=MARKET_DEMAND[rid]||{}, big=d.ALL!==undefined;
-  let h='<h1>🤝 <b>'+(big?'SHADDAI Grand Bazaar':'Swap Market')+'</b></h1>';
+  let h='<h1>🤝 <b>'+(big?'SHADDAI Grand Marketplace':'Swap Market')+'</b></h1>';
   const wants=big?'everything, at a premium':Object.keys(d).filter(k=>k!=='ALL'&&d[k]>=1).map(k=>itemMeta(k).ico+' '+itemMeta(k).name).join(' · ');
   h+='<div class="sub" style="margin-bottom:12px">💵 '+money+' &nbsp;·&nbsp; Buyers here want: '+(wants||'not much')+'</div>';
   const o=marketQueue[marketIdx];
@@ -2236,7 +2246,7 @@ function setRoomTheme(themeId){ roomTheme=themeById(themeId);
     // confusing — PATCH /api/office always targets the caller's own record).
     const uid=localStorage.getItem('shd_userid')||'';
     const isMine=!inInterior||!inInterior.__owner||inInterior.__owner===uid;
-    if(isMine) fetch('/api/office',{method:'PATCH',headers:{'Content-Type':'application/json','x-user-id':uid},body:JSON.stringify({theme:themeId})}).catch(function(){});
+    if(isMine) fetch('/api/office',{method:'PATCH',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.getItem('shd_token')||'')},body:JSON.stringify({theme:themeId})}).catch(function(){});
     if(inInterior) inInterior.__theme=themeId;
   }
   try{toast('🖌️ '+roomTheme.name);}catch(_){} }
@@ -2393,7 +2403,7 @@ function doClaim(presetId){
   // auto-assigned the next sequential slot regardless of which lot you clicked,
   // while the client just marked whatever you clicked as claimed — so your office
   // could silently render on a different lot than the one you picked.
-  fetch('/api/office/claim',{method:'POST',headers:{'Content-Type':'application/json','x-user-id':uid},body:JSON.stringify({preset:presetId,name:name,slot:clickedLot&&clickedLot.__lot})})
+  fetch('/api/office/claim',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.getItem('shd_token')||'')},body:JSON.stringify({preset:presetId,name:name,slot:clickedLot&&clickedLot.__lot})})
     .then(function(r){return r.json();}).then(function(d){ closeRooms();
       if(d&&d.ok&&d.office){
         var gotSlot=d.office.slot;
@@ -2431,7 +2441,7 @@ function castFish(){
   if(fishingActive){ toast('Line already out - wait for the strike...'); return; }
   if(fishCooldown>0){ toast('Reel in first... ('+Math.ceil(fishCooldown)+'s)'); return; }
   if(!isNearWater()){ toast('Stand by the water to cast'); return; }
-  if(!(act==='rod'||inv.rod)){ toast('Equip a Fishing Rod (Store) to fish here'); return; }
+  if(!(hotbar[activeSlot]==='rod'||inv.rod)){ toast('Equip a Fishing Rod (Store) to fish here'); return; }
   fishingActive=true; toast('Cast! Watch for the strike -');
   const wait=3000+Math.random()*9000;                   // strike in 3-12s: snappy loop, skill matters
   fishTimer=setTimeout(()=>{
@@ -2604,7 +2614,7 @@ async function claimOfficeGame(){
   if(levelFor(credits)<OFFICE_REQ_LVL){ toast('Reach Level '+OFFICE_REQ_LVL+' first'); return; }
   if(money<OFFICE_COST){ toast('Need 💵'+OFFICE_COST+' Gold'); return; }
   try{
-    const r=await fetch('/api/office/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const r=await fetch('/api/office/claim',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.getItem('shd_token')||'')},body:'{}'});
     const d=await r.json();
     if(d&&(d.office||d.claimed)){ money-=OFFICE_COST; saveEcon(); toast('🏢 Office claimed on Founders\' Row! Customize it in the dashboard.'); openOffice(); }
     else if(d&&d.needSignIn){ toast('Enter a code or sign in first'); }
@@ -2833,4 +2843,5 @@ requestAnimationFrame(loop);
 </script>
 <script src="game-fun.js" defer onerror="this.remove()"></script>
 <script src="npc-dialog.js" defer onerror="this.remove()"></script>
+<script src="story-2d.js" defer onerror="this.remove()"></script>
 </body></html>
