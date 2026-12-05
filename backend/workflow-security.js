@@ -82,6 +82,9 @@ class RateLimiter {
   constructor() {
     this.limits = new Map();
     this.cleanupInterval = setInterval(() => this._cleanup(), CONFIG.RATE_LIMIT_CLEANUP_INTERVAL);
+    // Don't hold a test runner / short-lived process open: cleanup still runs
+    // whenever the process is alive for other work (2026-11-20, G1 gate).
+    if (typeof this.cleanupInterval.unref === 'function') this.cleanupInterval.unref();
   }
 
   /**
@@ -913,6 +916,10 @@ class ExecutionSecurityValidator {
         errorMessage: `Execution exceeded timeout of ${timeoutMs}ms`
       });
     }, timeoutMs);
+    // Don't hold a test runner / short-lived process open for the (default
+    // 120s) timeout: the server stays alive for other work in production
+    // (2026-11-20, G1 gate).
+    if (typeof timeout.unref === 'function') timeout.unref();
 
     this.executionCache.set(key, { timeout, startTime: Date.now() });
     return { registered: true, timeout };

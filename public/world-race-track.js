@@ -16,23 +16,35 @@
   // closed centripetal Catmull-Rom resample of [{x,z}] at ~step spacing → [{x,z}]
   function resample(pts, step) {
     var n = pts.length, dense = [], i, k;
-    function cr(p0, p1, p2, p3, t) {
-      var t2 = t * t, t3 = t2 * t;
-      return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+    // centripetal Catmull-Rom (Barry-Goldman): knot spacing follows chord lengths, so a short
+    // segment between long ones (join arcs vs owner lines) cannot overshoot into a kink — the old
+    // uniform form kinked 28 deg/sample where 55 m segments met 6 m arc segments (lane 14).
+    function cr(a, b, c, d, t) {   // t in [0,1] across b->c
+      var d01 = Math.pow(Math.hypot(b.x - a.x, b.z - a.z), 0.5) || 1e-6;
+      var d12 = Math.pow(Math.hypot(c.x - b.x, c.z - b.z), 0.5) || 1e-6;
+      var d23 = Math.pow(Math.hypot(d.x - c.x, d.z - c.z), 0.5) || 1e-6;
+      var t0 = 0, t1 = t0 + d01, t2 = t1 + d12, t3 = t2 + d23, tt = t1 + t * d12;
+      function mix(p, q, ta, tb) { var f = (tt - ta) / (tb - ta); return { x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f }; }
+      var a1 = mix(a, b, t0, t1), a2 = mix(b, c, t1, t2), a3 = mix(c, d, t2, t3);
+      var b1 = mix(a1, a2, t0, t2), b2 = mix(a2, a3, t1, t3);
+      return mix(b1, b2, t1, t2);
     }
     for (i = 0; i < n; i++) {
       var a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n], d = pts[(i + 2) % n];
       var seg = Math.hypot(c.x - b.x, c.z - b.z), sub = Math.max(2, Math.ceil(seg / step) * 2);
-      for (k = 0; k < sub; k++) { var t = k / sub; dense.push({ x: cr(a.x, b.x, c.x, d.x, t), z: cr(a.z, b.z, c.z, d.z, t) }); }
+      for (k = 0; k < sub; k++) dense.push(cr(a, b, c, d, k / sub));
     }
-    // even spacing along the dense polyline
-    var out = [dense[0]], acc = 0, L = 0;
-    for (i = 1; i <= dense.length; i++) {
-      var p = dense[i - 1], q = dense[i % dense.length], s = Math.hypot(q.x - p.x, q.z - p.z); L += s;
-      acc += s;
-      while (acc >= step) { acc -= step; var f = 1 - acc / s; out.push({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f }); }
+    // even spacing along the dense polyline, redistributed so the wrap segment (last -> first) is the
+    // same length as every other segment (lane 14: emitting every `step` from dense[0] left the whole
+    // remainder in the wrap gap — up to 5.36 m at a 4 m step, a spacing kink on the start line).
+    var cum = [0], L = 0;
+    for (i = 1; i <= dense.length; i++) { var p0 = dense[i - 1], q0 = dense[i % dense.length]; L += Math.hypot(q0.x - p0.x, q0.z - p0.z); cum.push(L); }
+    var cnt = Math.max(8, Math.round(L / step)), ds = L / cnt, out = [], j = 0;
+    for (var kk = 0; kk < cnt; kk++) {
+      var d = kk * ds; while (j < dense.length - 1 && cum[j + 1] < d) j++;
+      var pa = dense[j % dense.length], qa = dense[(j + 1) % dense.length], sg = cum[j + 1] - cum[j] || 1, f = (d - cum[j]) / sg;
+      out.push({ x: pa.x + (qa.x - pa.x) * f, z: pa.z + (qa.z - pa.z) * f });
     }
-    if (out.length > 2 && Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].z - out[0].z) < step * 0.5) out.pop();
     out.lengthU = L;
     return out;
   }
@@ -54,10 +66,14 @@
     var n = ground.length, a = new Array(n), b = new Array(n), i, k;
     for (i = 0; i < n; i++) { var m = -Infinity; for (k = -win; k <= win; k++) m = Math.max(m, ground[(i + k + n) % n]); a[i] = m + clear; }
     for (i = 0; i < n; i++) { var s = 0; for (k = -win; k <= win; k++) s += a[(i + k + n) % n]; b[i] = Math.max(s / (2 * win + 1), ground[i] + clear); }
-    for (var pass = 0; pass < 3; pass++) for (i = 0; i < 2 * n; i++) {   // grade limit, both directions, wrapping
-      var j = i % n, p = (j + n - 1) % n;
-      if (b[j] < b[p] - maxStep) b[j] = Math.max(b[j], b[p] - maxStep, ground[j] + clear);
-      if (b[p] < b[j] - maxStep) b[p] = Math.max(b[p], b[j] - maxStep, ground[p] + clear);
+    for (var pass = 0; pass < 400; pass++) {   // grade limit, both directions, wrapping — iterate to convergence (lane 14: 3 passes propagated a raise only ~6 samples, leaving 24% grade at the Skyline ring junction; a 52 m descent needs ~150 passes)
+      var changed = false;
+      for (i = 0; i < 2 * n; i++) {
+        var j = i % n, p = (j + n - 1) % n;
+        if (b[j] < b[p] - maxStep) { b[j] = Math.max(b[j], b[p] - maxStep, ground[j] + clear); changed = true; }
+        if (b[p] < b[j] - maxStep) { b[p] = Math.max(b[p], b[j] - maxStep, ground[p] + clear); changed = true; }
+      }
+      if (!changed) break;
     }
     return b;
   }
@@ -106,7 +122,10 @@
         var nm = names[k++ % names.length], col = t % 2 ? '#ff3fa4' : '#27e0ff';
         [[0.62, 0.8, -1], [0.02, 0.2, 1]].forEach(function (c) {   // inner face: left wall u 0.6..1, right wall u 0..0.4 (strip profiles run opposite ways)
           g.fillStyle = '#1a2130'; g.fillRect(w * c[0], y0 + 8, w * 0.36, h / 4 - 16);
-          g.save(); g.translate(w * c[1], y0 + h / 8); g.rotate(c[2] * Math.PI / 2); g.font = '900 30px Orbitron, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          // finish loop R2 2026-11-30: both inner faces present this texture mirrored to a viewer on the deck
+          // (profile u runs opposite ways on wL/wR and the canvas is flipY), so the glyphs are pre-mirrored
+          // here (scale(-1,1) in text space) and read correctly from the track on both walls.
+          g.save(); g.translate(w * c[1], y0 + h / 8); g.rotate(c[2] * Math.PI / 2); g.scale(-1, 1); g.font = '900 30px Orbitron, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
           g.fillStyle = col; g.fillText(nm, 0, 0); g.restore();
           g.fillStyle = 'rgba(232,196,92,0.8)'; g.fillRect(w * c[0], y0 + 6, w * 0.36, 2); }); }
     });
@@ -145,11 +164,30 @@
     }
     // FLYOVERS: where the circuit crosses itself (figure-8) the later strand climbs over the earlier one on a ramped bridge,
     // otherwise each strand's barriers would cut across the other road. Lift = clearance under the bridge + deck depth.
-    var lift = new Array(n).fill(0), LIFT = (o.flyoverM || 9.5) * U, RAMP = Math.round(150 * U / STEP), near2 = Math.pow(2.2 * (HW + KERB + 0.4 * U), 2), seen = {};
+    // Lane 14: (a) only true crossings lift — near-parallel strands (a connector merging into the ring) are one road, and
+    // lifting there stacked a false ramp on the climb (24% grade); (b) the ramp is a 240 m smoothstep, peak grade ~6%
+    // (the old 150 m cosine peaked at ~16% before stacking on the base profile).
+    var lift = new Array(n).fill(0), LIFT = (o.flyoverM || 9.5) * U, RAMP = Math.round(240 * U / STEP), near2 = Math.pow(2.2 * (HW + KERB + 0.4 * U), 2), seen = {};
+    // true crossing = the centrelines actually intersect in plan (window +-2 samples). A merge (connector
+    // joining the ring) converges without intersecting and must not lift; a heading test alone cannot
+    // tell them apart where the ring swings out to meet the connector (lane 14: 24% grade at the merge).
+    var segCross = function (a, b, c, d) {
+      var d1 = (c.x - a.x) * (b.z - a.z) - (c.z - a.z) * (b.x - a.x), d2 = (d.x - a.x) * (b.z - a.z) - (d.z - a.z) * (b.x - a.x);
+      var d3 = (a.x - c.x) * (d.z - c.z) - (a.z - c.z) * (d.x - c.x), d4 = (b.x - c.x) * (d.z - c.z) - (b.z - c.z) * (d.x - c.x);
+      return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+    };
+    var crosses = function (i2, k2) {
+      for (var a = -2; a < 2; a++) for (var b = -2; b < 2; b++)
+        if (segCross(s[(i2 + a + n) % n], s[(i2 + a + 1 + n) % n], s[(k2 + b + n) % n], s[(k2 + b + 1 + n) % n])) return true;
+      return false;
+    };
+    var flyTriggers = [];
     for (i = 0; i < n; i++) for (k = i + Math.round(60 * U / STEP); k < n; k++) {
       var di = Math.min(k - i, n - (k - i)); if (di < Math.round(60 * U / STEP)) continue;
       var ddx = s[i].x - s[k].x, ddz = s[i].z - s[k].z; if (ddx * ddx + ddz * ddz > near2 || seen[k]) continue;
-      for (var r2 = -RAMP; r2 <= RAMP; r2++) { var jj = (k + r2 + n) % n, w = 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, Math.abs(r2) / RAMP)); lift[jj] = Math.max(lift[jj], LIFT * Math.min(1, w * 1.6)); seen[jj] = true; }
+      if (!crosses(i, k)) continue;   // merge / near-parallel: no barrier crosses the other road
+      flyTriggers.push({ i: i, k: k });
+      for (var r2 = -RAMP; r2 <= RAMP; r2++) seen[(k + r2 + n) % n] = true;
     }
     // OBSTACLES (optional o.obstacleAt(x,z) -> top height or -Infinity, e.g. WorldCityHeights.build(..).topAt): the deck must clear
     // every footprint under its width (centre, edges, mid-lanes, and half a step either side along the track) by o.obstacleClearM.
@@ -179,12 +217,41 @@
     }
     var deck = deckProfile(deckBase, CLEAR, groundWin, grade * STEP);   // bridges dips up to ~80 m, max 6% grade (12% over obstacles)
     if (deckBase !== gr) { var DCAP = (o.maxDeckM || 250) * U; for (i = 0; i < n; i++) deck[i] = Math.max(gr[i] + CLEAR, Math.min(deck[i], gr[i] + DCAP)); }
+    // flyover lift (lane 14): separation is enforced against the other strand's FINAL deck (base +
+    // lifts from neighbouring crossings), as a required-height profile over the overlap window,
+    // grade-limited by raising. A scalar lift assumed flat strands: at the Skyline DG centre the
+    // X-crossing ramp tail raised the entry strand into the exit strand (0.06 m separation).
+    var RW = Math.round(600 * U / STEP), maxLiftStep = 0.06 * STEP;
+    for (var round = 0; round < 3; round++) {
+      var fin = deck.map(function (d, q) { return d + lift[q]; });
+      flyTriggers.forEach(function (tg) {
+        var tgt = new Array(2 * RW + 1), b2, a2, W2 = Math.round(28 * U / STEP);
+        for (b2 = -RW; b2 <= RW; b2++) {
+          var kb = (tg.k + b2 + n) % n, need = fin[kb];
+          for (a2 = -W2; a2 <= W2; a2++) {   // other strand only near the crossing: a wide window paired a strand with itself and ratcheted lifts upward round over round
+            var ia = (tg.i + a2 + n) % n;
+            var di = Math.abs(ia - kb); if (Math.min(di, n - di) < 15) continue;
+            var dx = s[ia].x - s[kb].x, dz = s[ia].z - s[kb].z;
+            if (dx * dx + dz * dz > near2) continue;
+            need = Math.max(need, fin[ia] + LIFT);
+          }
+          tgt[b2 + RW] = need;
+        }
+        for (var pass = 0; pass < 200; pass++) {   // grade-limit the target profile by raising (floor = target)
+          var changed = false;
+          for (b2 = 1; b2 < tgt.length; b2++) if (tgt[b2] < tgt[b2 - 1] - maxLiftStep) { tgt[b2] = tgt[b2 - 1] - maxLiftStep; changed = true; }
+          for (b2 = tgt.length - 2; b2 >= 0; b2--) if (tgt[b2] < tgt[b2 + 1] - maxLiftStep) { tgt[b2] = tgt[b2 + 1] - maxLiftStep; changed = true; }
+          if (!changed) break;
+        }
+        for (b2 = -RW; b2 <= RW; b2++) { var jj = (tg.k + b2 + n) % n; lift[jj] = Math.max(lift[jj], tgt[b2 + RW] - deck[jj]); }
+      });
+    }
     var BASE_LIFT = (o.baseLiftM || 0) * U;   // optional whole-circuit lift
     // OVERPASS (twin figure-8): o.overpassOf(x,z) -> another built deck's top or null. Wherever that deck is under ours, keep >= overpassGapM above it, ramped over ~150 m
     if (typeof o.overpassOf === 'function') {
-      var OVG = (o.overpassGapM || 16) * U, ORAMP = Math.round(150 * U / STEP), ol = new Array(n).fill(0);
+      var OVG = (o.overpassGapM || 16) * U, ORAMP = Math.round(400 * U / STEP), ol = new Array(n).fill(0);   // lane 14: 400 m smoothstep keeps a 16 m overpass climb near 6% peak grade
       for (i = 0; i < n; i++) { var oy = o.overpassOf(s[i].x, s[i].z); if (oy == null) continue; var need = oy + OVG - (deck[i] + lift[i]); if (need <= 0) continue;
-        for (var rr = -ORAMP; rr <= ORAMP; rr++) { var oj = (i + rr + n) % n, ow = 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, Math.abs(rr) / ORAMP)); ol[oj] = Math.max(ol[oj], need * Math.min(1, ow * 1.6)); } }
+        for (var rr = -ORAMP; rr <= ORAMP; rr++) { var oj = (i + rr + n) % n, ot = 1 - Math.min(1, Math.abs(rr) / ORAMP), ow = ot * ot * (3 - 2 * ot); ol[oj] = Math.max(ol[oj], need * ow); } }
       for (i = 0; i < n; i++) lift[i] += ol[i];
     }
     for (i = 0; i < n; i++) deck[i] += lift[i] + BASE_LIFT;
@@ -297,7 +364,7 @@
     var chev = [], lastC = -99;
     for (i = 0; i < n; i++) { if (Math.abs(F[i].bank) > 0.6 * (o.maxBankDeg || 14) * Math.PI / 180 && i - lastC > Math.round(30 * U / STEP)) { chev.push({ f: F[i], side: F[i].bank > 0 ? -1 : 1 }); lastC = i; } }
     var chevTex = chevronTex(THREE);
-    var chevMat = new THREE.MeshStandardMaterial({ map: chevTex, emissive: 0xffffff, emissiveMap: chevTex, emissiveIntensity: 0.6, roughness: 0.5, side: THREE.DoubleSide });
+    var chevMat = new THREE.MeshStandardMaterial({ map: chevTex, emissive: 0xffffff, emissiveMap: chevTex, emissiveIntensity: 0.8, roughness: 0.5, side: THREE.DoubleSide });   // lane15: corner chevrons are the at-speed safety read; 0.6 dimmed under ACES, 0.8 restores it (same material/draw, no lights added)
     inst(new THREE.PlaneGeometry(6 * U, 2.2 * U).translate(0, 2.0 * U, 0), chevMat, chev, 'track-chevrons', function (it, d) {
       frameTo(it.f, d, 0); d.position.addScaledVector(it.f.S, it.side * (GW + 0.4 * U));
       d.rotateY(Math.PI);                                   // face back down the track, toward the oncoming rider

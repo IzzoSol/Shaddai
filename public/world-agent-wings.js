@@ -1,0 +1,710 @@
+/* world-agent-wings.js — agent wings + civic court for the centre city (2026-11-30).
+ * Israel's direction: agent wings + TurtleTunez studio, with a civic court and gardens.
+ * Everything derives from WORLD_LAYOUT.sectors, so if the sacred radius R changes
+ * (260 today; 320–340 or two-ring still undecided) the wings, court ring and paths
+ * move with the buildings — no hard-coded centre positions.
+ * Ground dressing only: paths, plazas, garden beds, pond, yard props, studio shell.
+ * No interiors, no economy, no door wiring (the TurtleTunez doorway is a marked
+ * PROPOSAL plate; the Listening Room seam stays where it already lives).
+ */
+(function (root) {
+  'use strict';
+
+  // ── pure layout (testable without THREE) ──────────────────────────────────
+  function wingPlan(layout) {
+    var sectors = (layout && layout.sectors) || [];
+    var R = (layout && layout.sacred && layout.sacred.radius) || 260;
+    var ringR = R + 230;                         // civic court ring OUTSIDE the widest building extent (library portico reaches R+145; the old R*1.27 ring cut through the buildings)
+    var outR = Math.round(R * 2.5);              // outward spokes end (toward district roads)
+    var wings = [];
+    var kinds = {
+      NEXUS: 'nexus-yard', QUILL: 'quill-campus', ORACLE: 'oracle-garden',
+      TURTLE: 'turtletunez-studio', PIKADON: 'aegis-training', ZEROX: 'markets-edge',
+    };
+    sectors.forEach(function (s) {
+      if (s.code === 'SHADDAI') return;
+      var x = s.pos[0], z = s.pos[1], len = Math.hypot(x, z) || 1;
+      var ux = x / len, uz = z / len;
+      wings.push({
+        code: s.code, kind: kinds[s.code] || 'yard', color: s.color,
+        building: [x, z],
+        anchor: [Math.round(ux * ringR), Math.round(uz * ringR)],       // wing node on the court ring
+        spoke: [[Math.round(ux * 60), Math.round(uz * 60)], [Math.round(ux * outR), Math.round(uz * outR)]],
+      });
+    });
+    // pond: upper-left of centre (Blender reference), clear of every building + wing anchor
+    var pond = { x: -Math.round(R * 0.65), z: -Math.round(R * 0.58), r: Math.round(R * 0.21) };
+    // ── MID-BAND (2026-11-30, Israel: "the space between the city the inner and
+    // outer it's pretty big") — the 170–576 m band between the agent centre and
+    // the district rings was largely empty. Three inhabited rings bridge it so
+    // inner and outer city read as one continuous city (Blender density):
+    // garden terraces → pavilion commons → market gardens, tied to the court
+    // by the wing spokes and two extra ring paths. Radii derive from R.
+    var midBand = {
+      rings: [
+        { r: Math.round(R * 3.2), kind: 'lawn-band' },
+        { r: Math.round(R * 4.6), kind: 'terrace-band' },
+        { r: Math.round(R * 6.0), kind: 'lawn-band-outer' },
+      ],
+      // radial connectors: court ring → outer band edge, on the 6 wing bearings
+      // plus the 6 between-bearings, so no wedge of the band is left pathless.
+      connectors: 12,
+    };
+    // INNER-CITY ENTRANCE (2026-12-04, owner: there is no entrance to the
+    // inner city, and the inner/outer city gap must close): a south gateway
+    // on the 170 m core apron (170 m × 7/1.8 units-per-metre = 661u, the same
+    // apron world-city-layout draws) with a ceremonial boulevard running
+    // inward across the civic court ring, so the outer subdivision spokes,
+    // the apron, the court ring and the agent centre read as one city.
+    var entrance = {
+      x: 0, gatewayZ: Math.round(170 * 7 / 1.8),
+      boulevard: [[0, ringR - 40], [0, Math.round(170 * 7 / 1.8) + 40]],
+    };
+    // CITY LOOK (2026-12-04, owner reference; corrected same day after the
+    // frame was rejected): the water ring sits OUTSIDE every building
+    // footprint — the widest reach is the library portico at R+145, so the
+    // canal inner bank clears it and the court ring road runs outside the
+    // water, bridged where the spokes cross.
+    var canal = { rIn: R + 146, rOut: R + 190 };
+    return { R: R, ringR: ringR, outR: outR, wings: wings, pond: pond, midBand: midBand, entrance: entrance, canal: canal };
+  }
+
+  function clearanceOk(plan, layout) {
+    var sectors = (layout && layout.sectors) || [];
+    var minD = Infinity;
+    plan.wings.forEach(function (w) {
+      sectors.forEach(function (s) {
+        if (s.code === w.code) return;
+        minD = Math.min(minD, Math.hypot(w.anchor[0] - s.pos[0], w.anchor[1] - s.pos[1]));
+      });
+    });
+    var pondD = Infinity;
+    sectors.forEach(function (s) { pondD = Math.min(pondD, Math.hypot(plan.pond.x - s.pos[0], plan.pond.z - s.pos[1]) - plan.pond.r); });
+    return { wingClearance: Math.round(minD), pondClearance: Math.round(pondD) };
+  }
+
+  // ── scene build ───────────────────────────────────────────────────────────
+  function buildWorldAgentWings(opts) {
+    var THREE = opts.THREE, scene = opts.scene, layout = opts.layout;
+    var heightAt = opts.heightAt || function () { return 0; };
+    var plan = wingPlan(layout);
+    var group = new THREE.Group(); group.name = 'agent-wings-civic-court';
+    var stats = { wings: 0, paths: 0, beds: 0, plazas: 0, meshes: 0, canopies: 0 };
+    var colliders = [];
+    function mat(color, rough, emissive, ei) {
+      return new THREE.MeshStandardMaterial({ color: color, roughness: rough == null ? 0.85 : rough, metalness: 0.05, emissive: emissive || 0x000000, emissiveIntensity: ei || 0 });
+    }
+    var pathMat = mat(0x6f6250, 0.95), plazaMat = mat(0x77694f, 0.9), soilMat = mat(0x4a3826, 1), leafMat = mat(0x3f9e4d, 0.9);
+    function add(mesh) { group.add(mesh); stats.meshes++; return mesh; }
+    function groundY(x, z) { try { return heightAt(x, z) || 0; } catch (e) { return 0; } }
+    function pathStrip(a, b, w, m) {
+      var dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.35, len), m || pathMat);
+      mesh.position.set((a[0] + b[0]) / 2, groundY((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + 0.18, (a[1] + b[1]) / 2);
+      mesh.rotation.y = Math.atan2(dx, dz); mesh.receiveShadow = true; stats.paths++;
+      return add(mesh);
+    }
+    // Continuous band ground (2026-12-04, owner: the square pads that
+    // replaced the discs are rejected too — "I don't want them at all").
+    // Outside the centre there are NO pad/disc/dot nodes: the band between
+    // the spokes is continuous wedge ground following the road geometry,
+    // with hedge lines and lamps tied to the roads themselves.
+    var lawnMat = mat(0x2f7d3e, 0.95, 0x0a2e12, 0.3), lawnDarkMat = mat(0x256b34, 0.95, 0x08240e, 0.28), hedgeMat = mat(0x256b34, 0.95, 0x08240e, 0.25);
+    lawnMat.side = THREE.DoubleSide; lawnDarkMat.side = THREE.DoubleSide;
+    lawnMat.vertexColors = true; lawnDarkMat.vertexColors = true;   // round 5: wedgeGround tints multiply in
+    var terraceBandMat = mat(0x77694f, 0.9, 0x1a1408, 0.2); terraceBandMat.side = THREE.DoubleSide; terraceBandMat.vertexColors = true;
+    function wedgeGround(rIn, rOut, a0, a1, m, name) {
+      // Round 5: finer grid + per-vertex tint (mowing stripes across the
+      // wedge + radial tone drift) so the lawn base carries visible
+      // ground detail at the widest day zoom instead of flat green.
+      // Vertex colours multiply the material colour; geometry only.
+      var rSteps = 6, aSteps = 20, pos = [], col = [], idx = [];
+      for (var ri = 0; ri <= rSteps; ri++) {
+        var r = rIn + (rOut - rIn) * ri / rSteps;
+        for (var ai = 0; ai <= aSteps; ai++) {
+          var a = a0 + (a1 - a0) * ai / aSteps;
+          var x = Math.cos(a) * r, z = Math.sin(a) * r;
+          pos.push(x, groundY(x, z) + 0.28, z);
+          var stripe = (Math.floor(ai / 2) % 2 === 0) ? 1.0 : 0.82;
+          var tone = 0.9 + 0.1 * Math.sin(r * 0.011 + ai * 1.7);
+          var v = stripe * tone;
+          col.push(v, v, v);
+        }
+      }
+      for (var rj = 0; rj < rSteps; rj++) for (var aj = 0; aj < aSteps; aj++) {
+        var v0 = rj * (aSteps + 1) + aj, v1 = v0 + 1, v2 = v0 + aSteps + 1, v3 = v2 + 1;
+        idx.push(v0, v2, v1, v1, v2, v3);
+      }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      var mesh = new THREE.Mesh(geo, m || lawnMat);
+      mesh.receiveShadow = true; mesh.name = name || 'band-wedge-ground';
+      stats.wedges = (stats.wedges || 0) + 1;
+      return add(mesh);
+    }
+    function hedgeRun(a, b) {
+      var dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.2, len), hedgeMat);
+      mesh.position.set((a[0] + b[0]) / 2, groundY((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + 1.6, (a[1] + b[1]) / 2);
+      mesh.rotation.y = Math.atan2(dx, dz); mesh.name = 'band-hedge';
+      stats.hedges = (stats.hedges || 0) + 1;
+      return add(mesh);
+    }
+    // Hedge rings break at every road crossing (2026-12-04, owner circled
+    // the intersection pads: roads must cross cleanly with nothing sitting
+    // on them) — segments whose midpoint falls inside a connector or
+    // boulevard crossing are skipped.
+    function hedgeGap(a, r) {
+      var halfW = 11 / r;
+      for (var c = 0; c < 12; c++) {
+        var ca = c / 12 * Math.PI * 2 + 0.13;
+        var d = Math.abs(((a - ca) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+        if (d < halfW) return true;
+      }
+      var db = Math.abs(((a - Math.PI / 2) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+      return db < 14 / r;
+    }
+    function hedgeRing(r) {
+      var segs = 72, pts = [];
+      for (var i = 0; i < segs; i++) { var a = i / segs * Math.PI * 2; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      for (var j = 0; j < pts.length; j++) {
+        var segA0 = j / segs * Math.PI * 2, segA1 = (j + 1) / segs * Math.PI * 2;
+        // skip any segment whose span touches a crossing, not just its midpoint
+        if (hedgeGap(segA0, r) || hedgeGap((segA0 + segA1) / 2, r) || hedgeGap(segA1, r)) continue;
+        hedgeRun(pts[j], pts[(j + 1) % pts.length]);
+      }
+    }
+    // Hedge line along a radial road, split so it never crosses a ring road.
+    function hedgeRadial(a, r0, r1, off, cuts) {
+      var ux = Math.cos(a), uz = Math.sin(a), tx = -uz, tz = ux;
+      var edges = [r0].concat(cuts.filter(function (c) { return c > r0 && c < r1; }), [r1]);
+      for (var e = 0; e < edges.length - 1; e++) {
+        var s0 = edges[e] + (e === 0 ? 0 : 12), s1 = edges[e + 1] - (e === edges.length - 2 ? 0 : 12);
+        if (s1 - s0 < 8) continue;
+        hedgeRun([ux * s0 + tx * off, uz * s0 + tz * off], [ux * s1 + tx * off, uz * s1 + tz * off]);
+      }
+    }
+    function lampAt(x, z) {
+      var y = groundY(x, z);
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 4.2, 6), mat(0x39414f, 0.9));
+      post.position.set(x, y + 2.1, z); post.name = 'band-lamp-post'; add(post);
+      var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.8));
+      lamp.position.set(x, y + 4.4, z); lamp.name = 'band-lamp'; add(lamp);
+      stats.lamps = (stats.lamps || 0) + 1;
+    }
+    function gardenBed(x, z, w, d, rot) {
+      var bed = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, d), soilMat);
+      bed.position.set(x, groundY(x, z) + 0.55, z); bed.rotation.y = rot || 0; add(bed);
+      // slice-stacked planting: three shrinking green tiers read as layered foliage
+      for (var t = 0; t < 3; t++) {
+        var tier = new THREE.Mesh(new THREE.BoxGeometry(w * (0.92 - t * 0.16), 0.55, d * (0.88 - t * 0.15)), t === 2 ? mat(0x7fd069, 0.9) : leafMat);
+        tier.position.set(x, groundY(x, z) + 1.25 + t * 0.5, z); tier.rotation.y = (rot || 0) + t * 0.06; add(tier);
+      }
+      stats.beds++;
+    }
+    // SliceStack-style canopy: thin horizontal slices stacked with shrinking radius —
+    // layered foliage volume without a heavy mesh (original code, kit technique).
+    function sliceCanopy(x, z, s) {
+      var y0 = groundY(x, z);
+      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.7 * s, 1.0 * s, 7 * s, 8), mat(0x5a4230, 0.95));
+      trunk.position.set(x, y0 + 3.5 * s, z); add(trunk);
+      var tones = [0x2e7d3b, 0x3f9e4d, 0x55b45e, 0x7fd069];
+      for (var i = 0; i < 7; i++) {
+        var r = (7.5 - i * 0.85) * s;
+        var slice = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 0.9 * s, 14), mat(tones[Math.min(3, (i / 2) | 0)], 0.9));
+        slice.position.set(x + Math.sin(i * 1.7) * 0.5 * s, y0 + (7 + i * 1.05) * s, z + Math.cos(i * 2.3) * 0.5 * s);
+        slice.rotation.y = i * 0.35; add(slice);
+      }
+      stats.canopies++;
+    }
+    function box(x, y, z, w, h, d, m, rot) {
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z); if (rot) mesh.rotation.y = rot; mesh.castShadow = true; return add(mesh);
+    }
+    function ring(x, y, z, r, tube, m, flat) {
+      var mesh = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 10, 40), m);
+      mesh.position.set(x, y, z); if (flat) mesh.rotation.x = Math.PI / 2; return add(mesh);
+    }
+    function signPlate(x, y, z, color, rot) {
+      var plate = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 0.6), mat(0x1b1526, 0.7, color, 0.35));
+      plate.position.set(x, y, z); plate.rotation.y = rot || 0; return add(plate);
+    }
+
+    // ── GROUND POLISH (2026-11-30): plaza trim rings so the court ground
+    // reads finished, not bare (Blender reference standard). Ground discs
+    // removed 2026-12-04 (owner: weird circles outside the city).
+    function trimRing(r, color, tube) {
+      var m = new THREE.Mesh(new THREE.TorusGeometry(r, tube || 0.5, 8, 72), mat(0x222222, 0.55, color, 0.35));
+      m.rotation.x = Math.PI / 2; m.position.set(0, groundY(0, 0) + 0.45, 0); m.name = 'court-trim-ring'; return add(m);
+    }
+    trimRing(plan.ringR - 6, 0xffcf4a); trimRing(plan.ringR + 6, 0x1fd6c4);
+
+    // civic court ring path (segmented) + spokes centre→wing→district
+    var ringPts = [];
+    for (var i = 0; i < 36; i++) { var a = i / 36 * Math.PI * 2; ringPts.push([Math.cos(a) * plan.ringR, Math.sin(a) * plan.ringR]); }
+    for (var j = 0; j < ringPts.length; j++) pathStrip(ringPts[j], ringPts[(j + 1) % ringPts.length], 7);
+    // No court-heart disc: the marketplace floor (r=90) already covers the
+    // centre, and the duplicate disc under it read as a stray white centre.
+
+    // ── INNER-CITY ENTRANCE (2026-12-04): south boulevard + gateway ────────
+    // Boulevard from inside the civic ring out through the gateway on the
+    // core apron, twin pylons with gold caps, a beam + crest, threshold
+    // steps, lanterns and flanking gardens. Visual only; no colliders, the
+    // boulevard stays walkable end to end.
+    (function buildEntrance() {
+      // GRAND GATEWAY (2026-12-04 correction, owner: entrance must be grander,
+      // sleeker, more detailed): taller tapered pylons with light strips and
+      // finials, a double beam + arch crest, wing walls, banners mounted on
+      // the pylons (never over the boulevard), wider threshold steps.
+      var E = plan.entrance, gz = E.gatewayZ, gy = groundY(0, gz);
+      var stone = mat(0x39414f, 0.9), stoneLight = mat(0x8f8a80, 0.9), goldM = mat(0xe8c45c, 0.5, 0xe8c45c, 0.25);
+      var boulevard = pathStrip(E.boulevard[0], E.boulevard[1], 14, plazaMat);
+      boulevard.name = 'inner-city-boulevard';
+      [-1, 1].forEach(function (s) {
+        var edge = pathStrip([s * 7.6, E.boulevard[0][1]], [s * 7.6, E.boulevard[1][1]], 0.8, goldM);
+        edge.name = 'inner-city-boulevard-edge';
+      });
+      // No gateway apron pad (2026-12-04): the boulevard itself runs
+      // continuous through the gateway; market stalls line the boulevard
+      // (the only stalls in the band), hedges edge it end to end.
+      [-1, 1].forEach(function (s) {
+        // boulevard hedges break where ring roads cross the boulevard
+        [[540, 558], [582, 678]].forEach(function (seg) { hedgeRun([s * 10, seg[0]], [s * 10, seg[1]]); });
+        [592, 632].forEach(function (sz) {
+          var sx = s * 17, sy = groundY(sx, sz);
+          var stall = box(sx, sy + 2, sz, 9, 4, 6, mat(0x8a5a33, 0.9), s > 0 ? Math.PI / 2 : -Math.PI / 2);
+          stall.name = 'boulevard-market-stall';
+          var roof = box(sx, sy + 5.2, sz, 10.5, 0.6, 7.5, mat(0xff7a18, 0.8), s > 0 ? Math.PI / 2 : -Math.PI / 2);
+          roof.name = 'boulevard-market-stall-roof';
+          stats.stalls = (stats.stalls || 0) + 1;
+        });
+      });
+      [-1, 1].forEach(function (s) {
+        var px = s * 17;
+        var plinth = box(px, gy + 1.2, gz, 10, 2.4, 10, stoneLight); plinth.name = 'inner-city-gateway-plinth';
+        var pylon = box(px, gy + 24, gz, 6.4, 46, 6.4, stone); pylon.name = 'inner-city-gateway-pylon';
+        var inlay = box(px - s * 3.4, gy + 24, gz, 0.4, 38, 3, goldM); inlay.name = 'inner-city-gateway-inlay';
+        var strip = box(px, gy + 24, gz + 3.3, 0.5, 40, 0.3, mat(0xffe9a8, 0.4, 0xffe9a8, 0.7)); strip.name = 'inner-city-gateway-light-strip';
+        var cap = box(px, gy + 47.8, gz, 7.4, 1.6, 7.4, goldM); cap.name = 'inner-city-gateway-cap';
+        var finial = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 10), goldM);
+        finial.position.set(px, gy + 50, gz); finial.name = 'inner-city-gateway-finial'; add(finial);
+        var wing = box(px + s * 8, gy + 7, gz, 9, 14, 3.4, stone); wing.name = 'inner-city-gateway-wing';
+        var banner = box(px, gy + 33, gz + 3.4, 5.4, 12, 0.3, mat(0x0e5c3a, 0.85)); banner.name = 'inner-city-gateway-banner';
+        hedgeRun([s * 26, gz - 14], [s * 26, gz + 20]);
+      });
+      var beam = box(0, gy + 45, gz, 47, 3.6, 4, stone); beam.name = 'inner-city-gateway-beam';
+      var beam2 = box(0, gy + 40.5, gz, 40, 1.6, 3, goldM); beam2.name = 'inner-city-gateway-beam';
+      var arch = ring(0, gy + 45, gz, 7.5, 0.6, goldM, false); arch.name = 'inner-city-gateway-arch';
+      var crest = ring(0, gy + 45, gz, 4.2, 0.45, goldM, false); crest.name = 'inner-city-gateway-crest';
+      signPlate(0, gy + 36.5, gz + 2.6, 0xffcf4a, 0);
+      [[3, 0.18], [1, 0.36], [-1, 0.54]].forEach(function (st) {
+        var step = box(0, gy + st[1] / 2, gz + st[0] * 2, 36, st[1], 3.4, mat(0xa79b83, 0.9));
+        step.name = 'inner-city-gateway-step';
+      });
+      [-60, -40, -20, 20, 40, 60].forEach(function (dz) {
+        [-1, 1].forEach(function (s) {
+          var lx = s * 11, lz = gz + dz, ly = groundY(lx, lz);
+          var post = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 3.4, 6), stone);
+          post.position.set(lx, ly + 1.7, lz); post.name = 'inner-city-gateway-lantern-post'; add(post);
+          var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.8));
+          lamp.position.set(lx, ly + 3.6, lz); lamp.name = 'inner-city-gateway-lantern'; add(lamp);
+        });
+      });
+      stats.entrance = 1; stats.entranceGrand = 1;
+    })();
+
+    // pond (new piece, same material family as city fountain ponds) + rim + garden ring
+    var pondY = groundY(plan.pond.x, plan.pond.z);
+    var pondMesh = new THREE.Mesh(new THREE.CylinderGeometry(plan.pond.r, plan.pond.r, 0.5, 28),
+      new THREE.MeshStandardMaterial({ color: 0x1e7f8c, roughness: 0.15, metalness: 0, emissive: 0x0a3d46, emissiveIntensity: 0.6 }));
+    pondMesh.name = 'civic-court-pond'; pondMesh.position.set(plan.pond.x, pondY + 0.26, plan.pond.z); add(pondMesh);
+    ring(plan.pond.x, pondY + 0.5, plan.pond.z, plan.pond.r + 1.5, 0.8, mat(0xc9cfd6, 0.6), true);
+    colliders.push({ cx: plan.pond.x, cz: plan.pond.z, r: plan.pond.r + 2 });
+    for (var pb = 0; pb < 6; pb++) {
+      var pa = pb / 6 * Math.PI * 2 + 0.4;
+      gardenBed(plan.pond.x + Math.cos(pa) * (plan.pond.r + 12), plan.pond.z + Math.sin(pa) * (plan.pond.r + 12), 14, 6, -pa);
+      sliceCanopy(plan.pond.x + Math.cos(pa + 0.5) * (plan.pond.r + 26), plan.pond.z + Math.sin(pa + 0.5) * (plan.pond.r + 26), 1.15);
+    }
+    // court ring canopies removed 2026-12-04 (owner: green dot markers
+    // outside the centre read as clutter, not trees, at city zoom).
+
+    // ── CITY LOOK (2026-12-04, owner reference image): water ring/canal
+    // around the centre buildings, market stalls along the ring road,
+    // dense tree cover in the wedges, lit gateway arches at the spoke
+    // entrances, warm lamps. Everything stays off the road crossings:
+    // canal segments break at every spoke (bridged decks cross it),
+    // stalls and trees sit inside the wedges, arch pylons stand beside
+    // the roads with the beam over them.
+    (function buildCityLook() {
+      var canalMat = new THREE.MeshStandardMaterial({ color: 0x0f7f96, roughness: 0.12, metalness: 0, emissive: 0x0b5566, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+      var rimMat = mat(0xe8c45c, 0.5, 0xe8c45c, 0.3); rimMat.side = THREE.DoubleSide;
+      function canalSeg(rIn, rOut, a0, a1, m, name, yOff) {
+        var rSteps = 2, aSteps = 12, pos = [], idx = [];
+        for (var ri = 0; ri <= rSteps; ri++) {
+          var r = rIn + (rOut - rIn) * ri / rSteps;
+          for (var ai = 0; ai <= aSteps; ai++) {
+            var a = a0 + (a1 - a0) * ai / aSteps;
+            var x = Math.cos(a) * r, z = Math.sin(a) * r;
+            pos.push(x, groundY(x, z) + (yOff == null ? 0.34 : yOff), z);
+          }
+        }
+        for (var rj = 0; rj < rSteps; rj++) for (var aj = 0; aj < aSteps; aj++) {
+          var v0 = rj * (aSteps + 1) + aj, v1 = v0 + 1, v2 = v0 + aSteps + 1, v3 = v2 + 1;
+          idx.push(v0, v2, v1, v1, v2, v3);
+        }
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx); geo.computeVertexNormals();
+        var mesh = new THREE.Mesh(geo, m);
+        mesh.name = name; mesh.receiveShadow = true;
+        return add(mesh);
+      }
+      var C = plan.canal;
+      stats.canalSegs = 0; stats.ringStalls = 0; stats.wedgeTrees = 0; stats.arches = 0;
+      stats.wedgePlanting = 0; stats.wedgeDrifts = 0; stats.apronProps = 0; stats.apronStalls = 0; stats.apronLanterns = 0;
+      var stallRoofs = [0xff7a18, 0x1fd6c4, 0xd94fd9, 0xffcf4a];
+      var apronMat = mat(0x6b5d49, 0.92, 0x1c1408, 0.25); apronMat.side = THREE.DoubleSide;
+      var seed = 1234567;
+      function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+      var treeSpots = [];
+      var plantingSpots = [];
+      var driftSpots = [];
+      for (var wnd2 = 0; wnd2 < plan.midBand.connectors; wnd2++) {
+        var ca = wnd2 / plan.midBand.connectors * Math.PI * 2 + 0.13;
+        var a0 = ca + 0.055, a1 = ca + Math.PI * 2 / plan.midBand.connectors - 0.055;
+        // finished stone apron inside the water ring (marketplace floor
+        // covers r<90; the apron carries the court ground out to the canal)
+        canalSeg(90, C.rIn - 3, a0, a1, apronMat, 'centre-court-apron', 0.30);
+        canalSeg(C.rIn, C.rOut, a0, a1, canalMat, 'centre-canal-water', 0.46); stats.canalSegs++;
+        canalSeg(C.rIn - 3, C.rIn, a0, a1, rimMat, 'centre-canal-rim', 0.54);
+        canalSeg(C.rOut, C.rOut + 3, a0, a1, rimMat, 'centre-canal-rim', 0.54);
+        // bridge deck where the spoke crosses the canal
+        var ux2 = Math.cos(ca), uz2 = Math.sin(ca);
+        var bridge = pathStrip([ux2 * (C.rIn - 10), uz2 * (C.rIn - 10)], [ux2 * (C.rOut + 18), uz2 * (C.rOut + 18)], 12, plazaMat);
+        bridge.name = 'centre-canal-bridge';
+        // market stalls between the water and the court ring road, facing the water
+        [-0.11, 0, 0.11].forEach(function (off, si) {
+          var sa = (a0 + a1) / 2 + off, sr = C.rOut + 22;
+          var sx2 = Math.cos(sa) * sr, sz2 = Math.sin(sa) * sr, sy2 = groundY(sx2, sz2);
+          var stall = box(sx2, sy2 + 3.5, sz2, 22, 7, 12, mat(0x8a5a33, 0.9, 0xff9a3c, 0.12), -sa + Math.PI / 2);
+          stall.name = 'ring-market-stall';
+          var roof = box(sx2, sy2 + 8.8, sz2, 25, 1.1, 15, mat(stallRoofs[(wnd2 + si) % stallRoofs.length], 0.8, stallRoofs[(wnd2 + si) % stallRoofs.length], 0.22), -sa + Math.PI / 2);
+          roof.name = 'ring-market-stall-roof';
+          var slamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.9));
+          slamp.position.set(sx2 - Math.cos(sa) * 7, sy2 + 7.4, sz2 - Math.sin(sa) * 7); slamp.name = 'ring-market-stall-lantern'; add(slamp);
+          stats.ringStalls++;
+        });
+        lampAt(Math.cos((a0 + a1) / 2) * (C.rOut + 10), Math.sin((a0 + a1) / 2) * (C.rOut + 10));
+        // court-apron market dressing (2026-12-04 round 2): planters,
+        // benches and crate stacks on the apron inside the canal at the
+        // wedge mid-angle, clear of spoke paths, bridges and crossings.
+        var midA = (a0 + a1) / 2, apronR = C.rIn - 34;
+        [-0.085, 0.085].forEach(function (po) {
+          var pa = midA + po, px3 = Math.cos(pa) * apronR, pz3 = Math.sin(pa) * apronR, py3 = groundY(px3, pz3);
+          var planter = box(px3, py3 + 2.4, pz3, 26, 4.8, 7, mat(0x7a5a38, 0.9), -pa + Math.PI / 2);
+          planter.name = 'court-apron-planter';
+          var green = box(px3, py3 + 5.8, pz3, 24, 2.4, 6, mat(0x2f7d3e, 0.9), -pa + Math.PI / 2);
+          green.name = 'court-apron-planter-green';
+          stats.apronProps += 2;
+        });
+        var bx3 = Math.cos(midA) * apronR, bz3 = Math.sin(midA) * apronR, by3 = groundY(bx3, bz3);
+        var bench = box(bx3, by3 + 1.8, bz3, 20, 1.6, 4.6, mat(0x6b4a2f, 0.9), -midA + Math.PI / 2);
+        bench.name = 'court-apron-bench'; stats.apronProps++;
+        var cx3 = Math.cos(midA) * (apronR - 26), cz3 = Math.sin(midA) * (apronR - 26), cy3 = groundY(cx3, cz3);
+        var crate1 = box(cx3, cy3 + 3.4, cz3, 10, 6.8, 10, mat(0x8a5a33, 0.9), -midA);
+        crate1.name = 'court-apron-crate';
+        var crate2 = box(cx3 + 2, cy3 + 9.4, cz3 - 1.4, 7.4, 5.2, 7.4, mat(0x9a6a3d, 0.9), -midA + 0.3);
+        crate2.name = 'court-apron-crate'; stats.apronProps += 2;
+        lampAt(Math.cos(midA) * (C.rIn - 14), Math.sin(midA) * (C.rIn - 14));
+        // apron market cluster (2026-12-04 round 3): full-size stalls on
+        // the apron inside the canal so the foreground reads at the
+        // reference angle. Stalls sit at the wedge mid-angle ±0.06 rad,
+        // clear of spoke paths, bridges, crossings and building
+        // footprints; lantern poles flank the planters.
+        [-0.06, 0.06].forEach(function (so, si2) {
+          var sa2 = midA + so, sr2 = apronR - 18;
+          var sx3 = Math.cos(sa2) * sr2, sz3 = Math.sin(sa2) * sr2, sy3 = groundY(sx3, sz3);
+          var astall = box(sx3, sy3 + 4.5, sz3, 30, 9, 16, mat(0x8a5a33, 0.9, 0xff9a3c, 0.14), -sa2 + Math.PI / 2);
+          astall.name = 'apron-market-stall';
+          var aroof = box(sx3, sy3 + 11.4, sz3, 34, 1.4, 19, mat(stallRoofs[(wnd2 + si2 + 1) % stallRoofs.length], 0.8, stallRoofs[(wnd2 + si2 + 1) % stallRoofs.length], 0.24), -sa2 + Math.PI / 2);
+          aroof.name = 'apron-market-stall-roof';
+          var alamp = new THREE.Mesh(new THREE.SphereGeometry(2, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.95));
+          alamp.position.set(sx3 - Math.cos(sa2) * 9, sy3 + 9.6, sz3 - Math.sin(sa2) * 9); alamp.name = 'apron-market-stall-lantern'; add(alamp);
+          stats.apronStalls++; stats.apronProps += 3;
+        });
+        var fore = Math.sin(midA) > 0;
+        [-0.14, 0.14].forEach(function (lo) {
+          var la3 = midA + lo, lr3 = apronR - 6;
+          var lx3 = Math.cos(la3) * lr3, lz3 = Math.sin(la3) * lr3, ly3 = groundY(lx3, lz3);
+          var poleH = fore ? 17 : 13;
+          var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, poleH, 6), mat(0x39414f, 0.9));
+          pole.position.set(lx3, ly3 + poleH / 2, lz3); pole.name = 'apron-lantern-pole'; add(pole);
+          var globe = new THREE.Mesh(new THREE.SphereGeometry(fore ? 2.6 : 2, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.95));
+          globe.position.set(lx3, ly3 + poleH + 1.6, lz3); globe.name = 'apron-lantern'; add(globe);
+          stats.apronLanterns++; stats.apronProps += 2;
+        });
+        // dense tree cover inside the wedge, clear of every ring road
+        // (radii sit between the court ring, band rings and mid-band rings)
+        [640, 760, 940, 1240, 1500, 1850].forEach(function (tr2) {
+          for (var tk = 0; tk < 7; tk++) {
+            var ta = (a0 + a1) / 2 + (rnd() - 0.5) * 0.20;
+            var trr = tr2 + (rnd() - 0.5) * 36;
+            treeSpots.push([Math.cos(ta) * trr, Math.sin(ta) * trr, 3.4 + rnd() * 1.1]);
+            stats.wedgeTrees++;
+          }
+        });
+        // wedge garden planting (2026-12-04 round 2; round 3 raised
+        // height + density): shrub + flower clusters between the ring
+        // roads so day wedges read planted, not flat lawn. Radii sit
+        // mid-band, clear of every road ring; jitter stays inside the
+        // wedge, clear of the spoke paths.
+        [660, 760, 940, 1240, 1400, 1750, 1950].forEach(function (pr2) {
+          for (var pk = 0; pk < 9; pk++) {
+            var pa2 = (a0 + a1) / 2 + (rnd() - 0.5) * 0.34;
+            var prr = pr2 + (rnd() - 0.5) * 24;
+            plantingSpots.push([Math.cos(pa2) * prr, Math.sin(pa2) * prr, 1.4 + rnd() * 1.2, rnd()]);
+            stats.wedgePlanting++;
+          }
+        });
+        // wedge planting drifts (2026-12-04 round 4): broad tangential
+        // shrub masses between the ring roads so the lawn base reads
+        // finished at the widest day zoom, not flat green. Elongated
+        // instanced masses, never discs/dots; jitter stays inside the
+        // wedge, clear of spoke paths and crossings.
+        [730, 960, 1210, 1460, 1760, 1960, 2090].forEach(function (dr2) {
+          for (var dk = 0; dk < 7; dk++) {   // round 5: denser drifts so planting structure reads at world zoom
+            var da2 = (a0 + a1) / 2 + (rnd() - 0.5) * 0.30;
+            var drr = dr2 + (rnd() - 0.5) * 28;
+            driftSpots.push([Math.cos(da2) * drr, Math.sin(da2) * drr, da2, rnd()]);
+            stats.wedgeDrifts++;
+          }
+        });
+        // lit gateway arch at the spoke entrance, just outside the canal
+        // bridge and clear of the court ring crossing: pylons beside the road
+        var archR = C.rOut + 16;
+        var ax2 = Math.cos(ca) * archR, az2 = Math.sin(ca) * archR;
+        var tx2 = -uz2, tz2 = ux2;
+        var stone2 = mat(0x39414f, 0.9), gold2 = mat(0xe8c45c, 0.5, 0xe8c45c, 0.3);
+        [-1, 1].forEach(function (s2) {
+          var px2 = ax2 + tx2 * s2 * 11, pz2 = az2 + tz2 * s2 * 11, py2 = groundY(px2, pz2);
+          var pylon = box(px2, py2 + 11, pz2, 3.4, 22, 3.4, stone2, -ca); pylon.name = 'spoke-gateway-pylon';
+          var cap2 = box(px2, py2 + 22.6, pz2, 4.4, 1.2, 4.4, gold2, -ca); cap2.name = 'spoke-gateway-cap';
+          var lamp2 = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), mat(0xffe9a8, 0.4, 0xffe9a8, 0.9));
+          lamp2.position.set(px2, py2 + 24, pz2); lamp2.name = 'spoke-gateway-lantern'; add(lamp2);
+        });
+        var beam3 = box(ax2, groundY(ax2, az2) + 21, az2, 26, 2.2, 3, stone2, -ca + Math.PI / 2); beam3.name = 'spoke-gateway-beam';
+        var archRing = ring(ax2, groundY(ax2, az2) + 21, az2, 4.5, 0.4, gold2, false); archRing.name = 'spoke-gateway-arch';
+        archRing.rotation.y = -ca + Math.PI / 2;
+        stats.arches++;
+      }
+      // Wedge trees as instanced tiers (dense cover, 4 draw calls total):
+      // trunk + three shrinking canopy slices, same layered read as
+      // sliceCanopy without hundreds of individual meshes.
+      if (treeSpots.length) {
+        var td = new THREE.Object3D();
+        var trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 1.0, 7, 8), mat(0x5a4230, 0.95), treeSpots.length);
+        trunkIM.name = 'wedge-tree-trunk';
+        var tierMats = [mat(0x256b34, 0.9), mat(0x2f7d3e, 0.9), mat(0x55b45e, 0.9)];
+        var tierIMs = tierMats.map(function (tm, ti) {
+          var im = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.04, 0.9, 14), tm, treeSpots.length);
+          im.name = 'wedge-tree-canopy-' + ti; return im;
+        });
+        treeSpots.forEach(function (ts, ti2) {
+          var tx3 = ts[0], tz3 = ts[1], ts3 = ts[2], ty3 = groundY(tx3, tz3);
+          td.rotation.set(0, 0, 0); td.scale.set(ts3, ts3, ts3);
+          td.position.set(tx3, ty3 + 3.5 * ts3, tz3); td.updateMatrix(); trunkIM.setMatrixAt(ti2, td.matrix);
+          tierIMs.forEach(function (im, tj) {
+            var rr = (7.5 - tj * 1.2) * ts3;
+            td.scale.set(rr, ts3 * 1.8, rr); td.rotation.set(0, tj * 0.35, 0);
+            td.position.set(tx3, ty3 + (7 + tj * 1.05) * ts3, tz3); td.updateMatrix(); im.setMatrixAt(ti2, td.matrix);
+          });
+        });
+        trunkIM.instanceMatrix.needsUpdate = true; add(trunkIM);
+        tierIMs.forEach(function (im) { im.instanceMatrix.needsUpdate = true; add(im); });
+        stats.canopies += treeSpots.length;
+      }
+      // Wedge planting as instanced shrubs + flower clusters (4 draw
+      // calls): two shrub greens and two flower colours, split by the
+      // per-spot seed so the beds read varied, never scattered dots.
+      if (plantingSpots.length) {
+        var pd = new THREE.Object3D();
+        var shrubIMs = [mat(0x256b34, 0.95), mat(0x3f9e4d, 0.95)].map(function (sm, si3) {
+          var im2 = new THREE.InstancedMesh(new THREE.SphereGeometry(4.4, 10, 7), sm, plantingSpots.length);
+          im2.name = 'wedge-planting-shrub-' + si3; return im2;
+        });
+        var flowerIMs = [mat(0xffcf4a, 0.8, 0xffcf4a, 0.15), mat(0xd94fd9, 0.8, 0xd94fd9, 0.15)].map(function (fm, fi3) {
+          var im3 = new THREE.InstancedMesh(new THREE.SphereGeometry(1.7, 8, 6), fm, plantingSpots.length);
+          im3.name = 'wedge-planting-flower-' + fi3; return im3;
+        });
+        var zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+        plantingSpots.forEach(function (ps, pi) {
+          var px4 = ps[0], pz4 = ps[1], ps4 = ps[2], py4 = groundY(px4, pz4);
+          pd.rotation.set(0, ps[3] * Math.PI * 2, 0);
+          pd.scale.set(ps4 * 1.6, ps4 * 1.25, ps4 * 1.6);
+          pd.position.set(px4, py4 + 2.6 * ps4, pz4); pd.updateMatrix();
+          shrubIMs.forEach(function (im4, si4) { im4.setMatrixAt(pi, (ps[3] < 0.5 ? 0 : 1) === si4 ? pd.matrix : zeroM); });
+          pd.scale.set(ps4, ps4, ps4);
+          pd.position.set(px4 + 2.4 * ps4, py4 + 4.6 * ps4, pz4 - 1.6 * ps4); pd.updateMatrix();
+          flowerIMs.forEach(function (im5, fi4) { im5.setMatrixAt(pi, (ps[3] < 0.5 ? 0 : 1) === fi4 ? pd.matrix : zeroM); });
+        });
+        shrubIMs.concat(flowerIMs).forEach(function (im6) { im6.instanceMatrix.needsUpdate = true; add(im6); });
+      }
+      // Wedge planting drifts as elongated instanced shrub masses (2 draw
+      // calls): long tangential bodies with a low profile, so the base
+      // lawn carries visible planting structure at world zoom.
+      if (driftSpots.length) {
+        var dd = new THREE.Object3D();
+        var driftIMs = [mat(0x215e2d, 0.95), mat(0x357a3f, 0.95)].map(function (dm, di3) {
+          var im7 = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), dm, driftSpots.length);
+          im7.name = 'wedge-planting-drift-' + di3; return im7;
+        });
+        var zeroD = new THREE.Matrix4().makeScale(0, 0, 0);
+        driftSpots.forEach(function (ds, di4) {
+          var dx4 = ds[0], dz4 = ds[1], da4 = ds[2], ds4 = ds[3], dy4 = groundY(dx4, dz4);
+          var len4 = 44 + ds4 * 30, hgt4 = 6 + ds4 * 4, dep4 = 13 + ds4 * 8;   // round 5: broader masses, still elongated, never discs
+          dd.rotation.set(0, Math.PI / 2 - da4, 0);
+          dd.scale.set(len4, hgt4, dep4);
+          dd.position.set(dx4, dy4 + hgt4 * 0.34, dz4); dd.updateMatrix();
+          driftIMs.forEach(function (im8, di5) { im8.setMatrixAt(di4, (ds4 < 0.5 ? 0 : 1) === di5 ? dd.matrix : zeroD); });
+        });
+        driftIMs.forEach(function (im9) { im9.instanceMatrix.needsUpdate = true; add(im9); });
+      }
+    })();
+
+    // CONTINUOUS BAND GROUND (2026-12-04, owner: green discs rejected,
+    // square pads rejected — "I don't want them at all"). No nodes at
+    // all outside the centre: wedge ground planes follow the spoke
+    // geometry from the court ring to the outer band edge, split into
+    // concentric lawn/terrace bands by the ring roads, with hedge lines
+    // and lamps tied to the roads. The ring paths stay as roads.
+    var bandRings = [plan.ringR + 120, plan.ringR + 260, plan.ringR + 470];
+    bandRings.forEach(function (br2) {
+      var pts2 = [];
+      for (var i2 = 0; i2 < 48; i2++) { var a2 = i2 / 48 * Math.PI * 2; pts2.push([Math.cos(a2) * br2, Math.sin(a2) * br2]); }
+      for (var j2 = 0; j2 < pts2.length; j2++) pathStrip(pts2[j2], pts2[(j2 + 1) % pts2.length], 8);
+      hedgeRing(br2 - 7); hedgeRing(br2 + 7);
+      for (var l2 = 0; l2 < 12; l2++) {
+        var la2 = l2 / 12 * Math.PI * 2 + 0.26, lr2 = br2 + (l2 % 2 ? 11 : -11);
+        lampAt(Math.cos(la2) * lr2, Math.sin(la2) * lr2);
+      }
+    });
+    var outerEdge = plan.midBand.rings[2].r + 100;
+    var radialCuts = [plan.ringR + 8].concat(bandRings.map(function (r) { return r + 6; }),
+      plan.midBand.rings.map(function (b) { return b.r + 6; }), [outerEdge]);
+    var bandMats = [lawnMat, lawnDarkMat, lawnMat, terraceBandMat, lawnDarkMat, lawnMat];
+    for (var wnd = 0; wnd < plan.midBand.connectors; wnd++) {
+      var wa0 = wnd / plan.midBand.connectors * Math.PI * 2 + 0.13 + 0.006;
+      var wa1 = (wnd + 1) / plan.midBand.connectors * Math.PI * 2 + 0.13 - 0.006;
+      for (var rc = 0; rc < radialCuts.length - 1; rc++) {
+        wedgeGround(radialCuts[rc], radialCuts[rc + 1] - 8, wa0, wa1, bandMats[rc % bandMats.length]);
+      }
+    }
+
+    // per-agent wings
+    plan.wings.forEach(function (w) {
+      stats.wings++;
+      var ax = w.anchor[0], az = w.anchor[1], ay = groundY(ax, az);
+      var ux = ax / (Math.hypot(ax, az) || 1), uz = az / (Math.hypot(ax, az) || 1);
+      var tx = -uz, tz = ux, face = Math.atan2(ux, uz);
+      pathStrip(w.spoke[0], w.spoke[1], 8);
+      // wing ground is a wedge of the continuous band, never a pad
+      var wAng = Math.atan2(az, ax);
+      wedgeGround(plan.ringR - 34, plan.ringR + 58, wAng - 0.17, wAng + 0.17, terraceBandMat, 'wing-ground-wedge');
+      hedgeRun([ax + tx * 26 + ux * 9, az + tz * 26 + uz * 9], [ax + tx * 26 + ux * 30, az + tz * 26 + uz * 30]);
+      hedgeRun([ax - tx * 26 + ux * 9, az - tz * 26 + uz * 9], [ax - tx * 26 + ux * 30, az - tz * 26 + uz * 30]);
+      var accent = mat(0x222222, 0.6, w.color, 0.5);
+      if (w.kind === 'nexus-yard') {
+        ring(ax, ay + 9, az, 12, 0.8, accent, false);
+        box(ax + tx * 14, ay + 3, az + tz * 14, 5, 6, 2, accent, face);
+        box(ax - tx * 14, ay + 3, az - tz * 14, 5, 6, 2, accent, face);
+        signPlate(ax - ux * 20, ay + 7, az - uz * 20, w.color, face + Math.PI);
+      } else if (w.kind === 'quill-campus') {
+        hedgeRun([ax + tx * 16 + ux * 9, az + tz * 16 + uz * 9], [ax + tx * 16 + ux * 24, az + tz * 16 + uz * 24]);
+        hedgeRun([ax - tx * 16 + ux * 9, az - tz * 16 + uz * 9], [ax - tx * 16 + ux * 24, az - tz * 16 + uz * 24]);
+        box(ax, ay + 1.2, az, 12, 1.2, 3, mat(0x6b4a2f, 0.9), face);            // reading bench
+        box(ax + ux * 10, ay + 2.2, az + uz * 10, 4, 4.4, 3, mat(0xb98cff, 0.7), face); // book stack totem
+        signPlate(ax - ux * 20, ay + 7, az - uz * 20, w.color, face + Math.PI);
+      } else if (w.kind === 'oracle-garden') {
+        ring(ax, ay + 0.7, az, 16, 0.5, accent, true);
+        for (var s = 0; s < 6; s++) { var sa = s / 6 * Math.PI * 2; box(ax + Math.cos(sa) * 16, ay + 2, az + Math.sin(sa) * 16, 1.6, 4, 1.6, accent, sa); }
+        hedgeRun([ax + ux * 22 - tx * 12, az + uz * 22 - tz * 12], [ax + ux * 22 + tx * 12, az + uz * 22 + tz * 12]);
+        signPlate(ax - ux * 20, ay + 7, az - uz * 20, w.color, face + Math.PI);
+      } else if (w.kind === 'aegis-training') {
+        ring(ax, ay + 0.7, az, 18, 0.6, mat(0xff5a6e, 0.7, 0xff5a6e, 0.25), true);
+        box(ax + tx * 12, ay + 2.5, az + tz * 12, 8, 5, 1.5, mat(0x3a3f4a, 0.8), face);
+        box(ax - tx * 12, ay + 2.5, az - tz * 12, 8, 5, 1.5, mat(0x3a3f4a, 0.8), face);
+        box(ax + ux * 14, ay + 3.5, az + uz * 14, 2, 7, 2, accent, face);
+        signPlate(ax - ux * 22, ay + 7, az - uz * 22, w.color, face + Math.PI);
+      } else if (w.kind === 'markets-edge') {
+        // market stalls live only on the entrance boulevard (2026-12-04);
+        // the ZEROX wing keeps ticker totems + a bench instead.
+        [-1, 1].forEach(function (mk) {
+          box(ax + tx * mk * 15, ay + 4, az + tz * mk * 15, 3, 8, 2, accent, face);
+        });
+        box(ax, ay + 1.2, az, 12, 1.2, 3, mat(0x6b4a2f, 0.9), face);
+        signPlate(ax - ux * 22, ay + 7, az - uz * 22, w.color, face + Math.PI);
+      } else if (w.kind === 'turtletunez-studio') {
+        // studio shell: torus sculpture (the torus instrument motif) + sign,
+        // standing on the continuous wing wedge ground (no stage pad).
+        // Doorway to TurtleTunez itself is PROPOSAL — no portal wired here.
+        var torus = new THREE.Mesh(new THREE.TorusGeometry(11, 2.6, 14, 44), mat(0x1fd6c4, 0.35, 0x1fd6c4, 0.45));
+        torus.position.set(ax, ay + 13, az); torus.rotation.x = Math.PI / 2.6; torus.name = 'turtletunez-torus'; add(torus);
+        box(ax - tx * 13, ay + 4, az - tz * 13, 3, 8, 3, mat(0x22242e, 0.8), face);   // speaker stack
+        box(ax + tx * 13, ay + 4, az + tz * 13, 3, 8, 3, mat(0x22242e, 0.8), face);
+        ring(ax, ay + 0.8, az, 14, 0.45, accent, true);                               // listening ring motif
+        signPlate(ax - ux * 24, ay + 8, az - uz * 24, 0x1fd6c4, face + Math.PI);
+        colliders.push({ cx: ax - tx * 13, cz: az - tz * 13, r: 3 }, { cx: ax + tx * 13, cz: az + tz * 13, r: 3 });
+      }
+      // (wing flanks are hedge lines on the wedge ground — no bed boxes)
+    });
+
+    // ── MID-BAND ROADS: ring paths + hedges + lamps + tree rows ───────────
+    // No mid-band nodes (2026-12-04): the wedge ground above already covers
+    // the band continuously. The rings stay as roads with hedge lines and
+    // lamps; tree rows line the radial connectors.
+    plan.midBand.rings.forEach(function (band) {
+      var pts = [];
+      var segs = 48;
+      for (var i = 0; i < segs; i++) { var a = i / segs * Math.PI * 2; pts.push([Math.cos(a) * band.r, Math.sin(a) * band.r]); }
+      for (var j = 0; j < pts.length; j++) pathStrip(pts[j], pts[(j + 1) % pts.length], band.kind === 'terrace-band' ? 10 : 7);
+      hedgeRing(band.r - 7); hedgeRing(band.r + 7);
+      for (var l = 0; l < 12; l++) {
+        var la = l / 12 * Math.PI * 2 + 0.13, lr = band.r + (l % 2 ? 11 : -11);
+        lampAt(Math.cos(la) * lr, Math.sin(la) * lr);
+      }
+    });
+    // radial connectors: 12 paths court ring → outer band edge, with tree
+    // rows and lamps lining them (rows tied to the road, never scattered).
+    stats.treeRows = 0;
+    for (var c = 0; c < plan.midBand.connectors; c++) {
+      var ca2 = c / plan.midBand.connectors * Math.PI * 2 + 0.13;
+      var cux = Math.cos(ca2), cuz = Math.sin(ca2), ctx = -cuz, ctz = cux;
+      pathStrip([cux * plan.ringR, cuz * plan.ringR],
+                [cux * (plan.midBand.rings[2].r + 120), cuz * (plan.midBand.rings[2].r + 120)], 8);
+      var roadCuts = bandRings.concat(plan.midBand.rings.map(function (b) { return b.r; }));
+      hedgeRadial(ca2, plan.ringR + 30, plan.midBand.rings[2].r + 90, 7, roadCuts);
+      hedgeRadial(ca2, plan.ringR + 30, plan.midBand.rings[2].r + 90, -7, roadCuts);
+      [560, 900, 1240, 1580].forEach(function (tr, ti) {
+        var side = ti % 2 ? 1 : -1;
+        sliceCanopy(cux * tr + ctx * side * 20, cuz * tr + ctz * side * 20, 3.0);
+        stats.treeRows++;
+        lampAt(cux * (tr + 60) - ctx * side * 11, cuz * (tr + 60) - ctz * side * 11);
+      });
+    }
+
+    scene.add(group);
+    if (root.window) {
+      root.window.__hubColliders = root.window.__hubColliders || [];
+      colliders.forEach(function (c) { root.window.__hubColliders.push(c); });
+      root.window.__agentWings = { plan: plan, stats: stats, group: group };
+    }
+    return { plan: plan, stats: stats, group: group, colliders: colliders };
+  }
+
+  var api = { wingPlan: wingPlan, clearanceOk: clearanceOk, buildWorldAgentWings: buildWorldAgentWings };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.WorldAgentWings = api;
+  root.buildWorldAgentWings = buildWorldAgentWings;
+})(typeof window !== 'undefined' ? window : globalThis);
