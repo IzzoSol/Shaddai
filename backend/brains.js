@@ -10,6 +10,7 @@
 const express = require('express');
 const llm = require('./llm-client');
 const pool = require('./key-pool');
+const { buildChatReceipt } = require('./lib/chat-receipt');
 
 // Best-effort billing hook — wired to the billing agent's recordUsage if present.
 // debitCredits:false → we only record usage STATS here; the actual credit charge
@@ -37,12 +38,43 @@ function actionForBrain(brainId, provider) {
 async function meterAction(userId, actionId, byok) {
   try {
     const billing = require('./billing-service');
-    if (!billing || typeof billing.debitForAction !== 'function') return;
+    if (!billing || typeof billing.debitForAction !== 'function') return null;
     const r = await billing.debitForAction(userId, actionId, { byok: !!byok });
     if (r && r.blocked) {
       console.warn(`[credit-meter] BLOCK ${userId} action=${actionId} needed=${r.needed} remaining=${r.remaining} (best-effort pass — response still served)`);
     }
-  } catch (_) { /* metering is best-effort — never fatal */ }
+    return r || null;
+  } catch (_) { /* metering is best-effort — never fatal */ return null; }
+}
+
+// --- PREFLIGHT BINDING (2026-11-27): paid platform spend debits BEFORE the
+// provider call and fails closed (402 insufficient / 503 meter down) instead
+// of serving first and logging the block. Pure law: lib/brains-preflight-binding.
+const brainsPreflight = require('./lib/brains-preflight-binding');
+async function debitOrBlock(userId, actionId) {
+  let r;
+  try {
+    const billing = require('./billing-service');
+    if (!billing || typeof billing.debitForAction !== 'function') throw new Error('meter missing');
+    r = await billing.debitForAction(userId, actionId, { byok: false });
+  } catch (_) {
+    throw brainsPreflight.makeBlockError(brainsPreflight.evaluateDebit(null));
+  }
+  const ev = brainsPreflight.evaluateDebit(r);
+  if (!ev.allow) throw brainsPreflight.makeBlockError(ev);
+  return r;
+}
+async function refundExact(userId, actionId, amount) {
+  if (!(Number(amount) > 0)) return true;
+  try {
+    const cm = require('./credit-meter');
+    if (cm && typeof cm.refundForAction === 'function') { await cm.refundForAction(userId, actionId, amount); return true; }
+  } catch (_) { /* fall through to billing credit */ }
+  try {
+    const b = require('./billing-service');
+    if (b && typeof b.credit === 'function') { b.credit(userId, amount, `refund:action:${actionId}`); return true; }
+  } catch (_) {}
+  return false;
 }
 
 // --- BRAIN REGISTRY: friendly id -> { provider, model, tier, label } ---------
@@ -136,6 +168,18 @@ let _kb = null; try { _kb = require('./knowledge'); } catch (e) { /* KBs optiona
 
 async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard', user = {}, strength = null, byok = null, options = {}, _metered = false }) {
   const r = route(agent, taskTier, user, strength);
+  const meterUserId = user.id || user.userId || 'anon';
+  const byokPresent = !!(byok || options.byok);
+  const billable = brainsPreflight.isBillableIdentity(meterUserId);
+  // PREFLIGHT: billable + platform-paid routed provider + no BYOK → debit
+  // upfront, fail closed before any provider spend (402/503 coded errors
+  // route layers pass through). Free lanes and guests are never gated.
+  const pre = brainsPreflight.decidePreflight({ userId: meterUserId, provider: r.provider, byokPresent });
+  const preAction = actionForBrain(r.brainId, r.provider);
+  let upfront = null;
+  // _metered: an upstream llm-meter middleware already holds the money
+  // (reserve→settle on the micro-Sparks ledger) — never debit twice.
+  if (pre.required && !_metered) upfront = await debitOrBlock(meterUserId, preAction);
   let sys = r.persona;
   // GROUND the answer with the agent's local knowledge base (free, evergreen domain facts) so it gives
   // a REAL answer instead of vague filler. Look up the latest user message; if the KB knows it, inject
@@ -154,9 +198,14 @@ async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard
   const msgs = (messages[0] && messages[0].role === 'system')
     ? messages
     : [{ role: 'system', content: sys }, ...messages];
-  const result = await llm.callLLM(msgs, { ...options, provider: r.provider, model: r.model, agentName: agent, byok: byok || options.byok });
-  const meterUserId = user.id || user.userId || 'anon';
-  const usedByok = !!(byok || options.byok);
+  let result;
+  try {
+    result = await llm.callLLM(msgs, { ...options, provider: r.provider, model: r.model, agentName: agent, byok: byok || options.byok });
+  } catch (e) {
+    // Paid work failed at runtime: return the exact upfront debit, then fail.
+    if (upfront) await refundExact(meterUserId, preAction, upfront.charged || 0);
+    throw e;
+  }
   meter({
     userId: meterUserId, agent, brain: r.brainId,
     provider: result.provider, model: result.model,
@@ -165,8 +214,37 @@ async function agentLLM({ agent = 'SHADDAI', messages = [], taskTier = 'standard
   });
   // Per-action credit charge (outcome/hybrid model). Best-effort: awaited so we
   // debit exactly once, but wrapped so it never throws/blocks the response.
-  if (!_metered) await meterAction(meterUserId, actionForBrain(r.brainId, result.provider), usedByok);
-  return { ...result, brainId: r.brainId, agent };
+  // BYOK-free follows the key that ACTUALLY served (result.byok from
+  // llm-client), not the mere presence of a caller key — a supplied key that
+  // lost the rotation to a platform key must not make the call free.
+  const action = actionForBrain(r.brainId, result.provider);
+  let debit = null;
+  if (upfront) {
+    if (brainsPreflight.needsRefund({ upfrontCharged: upfront.charged || 0, result })) {
+      // A free lane or the caller's key actually served: platform paid
+      // nothing, so the upfront debit returns in full; the tree's free-lane
+      // post-call law then applies. A failed refund leaves the charge
+      // standing and the receipt says so (charged, not hidden).
+      const refunded = await refundExact(meterUserId, preAction, upfront.charged || 0);
+      debit = refunded ? await meterAction(meterUserId, action, result.byok === true) : upfront;
+    } else {
+      debit = upfront;
+    }
+  } else if (billable && !_metered) {
+    // BYOK-present / free-routed path: post-call debit follows the serving
+    // key (result.byok). Guests carry no billable identity: no debit, and
+    // the receipt honestly reports metered:false.
+    debit = await meterAction(meterUserId, action, result.byok === true);
+  }
+  // debit.charged / debit.remaining are micro-Sparks (PR #4 ledger);
+  // the receipt speaks billing credits (100 = 1 Spark) — convert, and
+  // carry the exact micros alongside.
+  const _mpc = require('./credit-meter').MICROS_PER_BILLING_CREDIT || 10000;
+  const receipt = buildChatReceipt(result, debit
+    ? { metered: true, chargedCredits: Math.round((debit.charged || 0) / _mpc), action, remaining: debit.remaining != null ? Math.floor(debit.remaining / _mpc) : undefined, blocked: debit.blocked }
+    : { metered: !!_metered, action });
+  if (debit) { receipt.cost.chargedMicros = debit.charged || 0; receipt.cost.chargedSparks = require('./lib/credits/config').formatSparks(debit.charged || 0); }
+  return { ...result, brainId: r.brainId, agent, receipt };
 }
 
 // --- HTTP API for the Workstation UI -----------------------------------------
@@ -232,7 +310,7 @@ router.post('/test', json, async (req, res) => {
   try {
     const { agent = 'SHADDAI', prompt = 'Say hello in one short sentence.' } = req.body || {};
     const out = await agentLLM({ agent, messages: [{ role: 'user', content: prompt }], options: { maxTokens: 120 } });
-    res.json({ ok: true, agent, brain: out.brainId, provider: out.provider, model: out.model, content: out.content });
+    res.json({ ok: true, agent, brain: out.brainId, provider: out.provider, model: out.model, content: out.content, receipt: out.receipt });
   } catch (e) { res.status(500).json({ ok: false, error: String(e.message || e) }); }
 });
 

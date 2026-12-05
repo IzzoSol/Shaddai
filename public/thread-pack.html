@@ -206,7 +206,7 @@
     $('working').classList.add('on'); stepOn(0);
     var s1=setTimeout(function(){ stepOn(1); },700), s2=setTimeout(function(){ stepOn(2); },1800);
     try{
-      var r=await fetch('/api/thread-pack/preview',{ method:'POST', headers:{'Content-Type':'application/json'},
+      var r=await fetch('/api/thread-pack/preview',{ method:'POST', headers:Object.assign({'Content-Type':'application/json'}, _authHdr()),
         body: JSON.stringify({ topic:topic, angle:$('angle').value.trim(), audience:$('audience').value.trim(), tone:$('tone').value }) });
       var d=await r.json();
       clearTimeout(s1); clearTimeout(s2);
@@ -251,18 +251,19 @@
     navigator.clipboard && navigator.clipboard.writeText(full);
     var b=event.target; b.textContent='Copied ✓'; setTimeout(function(){ b.textContent='Copy whole thread'; },1500);
   };
+  function _authHdr(){ try{ var t=localStorage.getItem('shd_token'); return t ? { Authorization:'Bearer '+t } : {}; }catch(e){ return {}; } }
+
   window.joinWaitlist = function(){
     var email=($('wlEmail').value||'').trim(), msg=$('wlMsg');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ msg.style.color='#ff9d90'; msg.textContent='Enter a valid email.'; return; }
-    msg.style.color='var(--ink2)'; msg.textContent='Saving…';
+    msg.style.color='var(--ink2)'; msg.textContent='Checking checkout…';
     fetch('/api/thread-pack/checkout',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email:email }) })
       .then(function(r){ return r.json(); })
       .then(function(res){
         if(res && res.enabled && res.url){ window.location.href=res.url; return; }
-        msg.style.color='var(--acc)'; msg.textContent="You're on the list ✓ — you'll get the full pack first.";
-        try{ localStorage.setItem('shd_threadpack_email', email); }catch(e){}
+        msg.style.color='var(--ink2)'; msg.textContent=(res && res.message) || 'Checkout is not open yet — your email was not saved.';
       })
-      .catch(function(){ msg.style.color='var(--acc)'; msg.textContent="Saved ✓ — you'll get it first."; });
+      .catch(function(){ msg.style.color='#ff9d90'; msg.textContent='Could not reach checkout — nothing was saved. Try again.'; });
   };
 })();
 </script>

@@ -7,7 +7,8 @@
  *   TRAIN: registers window.__worldTransitApi.addStation({ id:'colosseum', underground:true, ... }) once the ring exists AND the station is unlocked
  *          (same rule as the dashboard Ring Train widget: localStorage shd_dist_visited >= 3 OR you own a room). Arriving by train drops you on the platform
  *          inside the arena (interiors.enter('COLOSSEUM') then place on the platform). Board = walk to the platform edge and use the ring train as usual.
- *   The arrival board shows ACTIVE / LOCKED live. Everything is code-built, tiny, and only ticks while the arena is visible.
+ *   The arrival board shows ACTIVE / LOCKED / UNAVAILABLE from the real transit registry (no invented countdowns).
+ *   Everything is code-built, tiny, and only ticks while the arena is visible.
  */
 (function () {
   'use strict';
@@ -65,14 +66,39 @@
     name.x.fillStyle = '#e8c45c'; name.x.font = '700 76px Georgia, serif'; name.x.textAlign = 'center'; name.x.textBaseline = 'middle'; name.x.fillText('COLOSSEUM  UNDERGROUND', 512, 84); name.tex.needsUpdate = true;
     var nb = new THREE.Mesh(new THREE.PlaneGeometry(22, 3.4), new THREE.MeshBasicMaterial({ map: name.tex })); nb.position.set(cx, 5.2, M.z0 + 0.05); g.add(nb);
     var ab = boardTex(768, 256), abMesh = new THREE.Mesh(new THREE.PlaneGeometry(9, 3), new THREE.MeshBasicMaterial({ map: ab.tex })); abMesh.position.set(M.x0 + 34, 5.6, M.z0 + 0.06); g.add(abMesh);
-    var abLast = '';
+    var abMesh2 = new THREE.Mesh(new THREE.PlaneGeometry(9, 3), new THREE.MeshBasicMaterial({ map: ab.tex })); abMesh2.position.set(M.x0 + 70, 5.6, M.z0 + 0.06); g.add(abMesh2);   // same live board repeated east of the name board, readable from the arrival point
+    var abLast = '', abState = { state: 'unavailable', line1: '', line2: '', line3: '', checked: '' };
+    function boardClock() { var d = new Date(); function p(n) { return (n < 10 ? '0' : '') + n; } return p(d.getHours()) + ':' + p(d.getMinutes()); }
     function drawBoard() {
-      var on = unlocked(), sec = Math.floor(Date.now() / 1000) % 90, eta = sec < 78 ? 78 - sec : 0, msg = on ? (eta > 0 ? 'NEXT RING TRAIN  ' + eta + 's' : 'NOW BOARDING') : 'LINE LOCKED  ·  visit 3 districts or own a room';
-      var key = on + '|' + msg; if (key === abLast) return; abLast = key; var x = ab.x;
-      x.fillStyle = '#05080e'; x.fillRect(0, 0, 768, 256); x.strokeStyle = on ? '#00d4ff' : '#ff5a6e'; x.lineWidth = 8; x.strokeRect(6, 6, 756, 244);
-      x.fillStyle = on ? '#00d4ff' : '#ff5a6e'; x.font = '700 44px monospace'; x.textAlign = 'center'; x.fillText(on ? 'RING LINE · ACTIVE' : 'RING LINE · LOCKED', 384, 80);
-      x.fillStyle = '#e8f6ff'; x.font = '600 34px monospace'; x.fillText(msg, 384, 170); ab.tex.needsUpdate = true;
+      // Honest board: ACTIVE only while this stop is actually registered with the ring transit.
+      // No invented countdowns: LOCKED shows the real unlock rule, no registry = UNAVAILABLE.
+      var on = unlocked(), hasApi = !!(window.__worldTransitApi && window.__worldTransitApi.addStation);
+      var st = !on ? 'locked' : (bootState.registered ? 'active' : 'unavailable');
+      var line1 = st === 'active' ? 'RING LINE · ACTIVE' : st === 'locked' ? 'RING LINE · LOCKED' : 'RING LINE · UNAVAILABLE';
+      var line2 = st === 'active' ? 'Colosseum Underground is a ring stop' : st === 'locked' ? 'visit 3 districts or own a room' : (hasApi ? 'registering this stop…' : 'ring transit offline');
+      var line3 = st === 'active' ? 'press E at the platform edge to ride' : st === 'locked' ? 'the elevator still runs — E at the cab' : 'no service claim — try the elevator';
+      var checked = boardClock(), key = st + '|' + checked; if (key === abLast) return; abLast = key;
+      abState = { state: st, line1: line1, line2: line2, line3: line3, checked: checked };
+      var x = ab.x, col = st === 'active' ? '#00d4ff' : st === 'locked' ? '#ff5a6e' : '#9fb3a8';
+      x.fillStyle = '#05080e'; x.fillRect(0, 0, 768, 256); x.strokeStyle = col; x.lineWidth = 8; x.strokeRect(6, 6, 756, 244);
+      x.textAlign = 'center';
+      x.fillStyle = col; x.font = '700 44px monospace'; x.fillText(line1, 384, 66);
+      x.fillStyle = '#e8f6ff'; x.font = '600 30px monospace'; x.fillText(line2, 384, 132); x.fillText(line3, 384, 178);
+      x.fillStyle = '#8fa79a'; x.font = '400 22px monospace'; x.fillText('source: ring transit registry · checked ' + checked, 384, 224);
+      ab.tex.needsUpdate = true;
     }
+    // wayfinding: hanging signs so an arrival can find the elevator and the boarding edge without guessing
+    function hangSign(text, x, y, z, alongX) {
+      var st2 = boardTex(1024, 192); st2.x.fillStyle = '#05080e'; st2.x.fillRect(0, 0, 1024, 192); st2.x.strokeStyle = '#e8c45c'; st2.x.lineWidth = 6; st2.x.strokeRect(6, 6, 1012, 180);
+      st2.x.fillStyle = '#00d4ff'; st2.x.font = '700 58px monospace'; st2.x.textAlign = 'center'; st2.x.textBaseline = 'middle'; st2.x.fillText(text, 512, 100); st2.tex.needsUpdate = true;
+      var m = new THREE.MeshBasicMaterial({ map: st2.tex });
+      box(alongX ? 0.12 : 6.4, 1.3, alongX ? 6.4 : 0.12, mDark, x, y, z);
+      var offs = alongX ? [[0.08, Math.PI / 2], [-0.08, -Math.PI / 2]] : [[0.08, 0], [-0.08, Math.PI]];
+      offs.forEach(function (o) { var p = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 1.16), m); if (alongX) { p.position.set(x + o[0], y, z); p.rotation.y = o[1]; } else { p.position.set(x, y, z + o[0]); p.rotation.y = o[1]; } g.add(p); });
+      box(0.08, H - y - 0.6, 0.08, mRail, x, (H + y + 0.65) / 2, z);
+    }
+    hangSign('ELEVATOR · COLOSSEUM LOBBY', M.x0 + 26, 4.3, M.z0 + 4.5, true);
+    hangSign('RING TRAIN · PRESS E TO RIDE', cx, 4.3, pz1 - 0.7, false);
     // elevator cabs (lobby side + platform side): glass box, glowing ring pad, "METRO" sign
     function elevator(px, pz, faceX, label) {
       var cab = new THREE.Group(); cab.position.set(px, 0, pz); g.add(cab);
@@ -84,6 +110,41 @@
     }
     elevator(M.lobbyPad[0], M.lobbyPad[1], 1, '▼ METRO');
     elevator(M.metroPad[0], M.metroPad[1], -1, '▲ COLOSSEUM');
+    // subway vision pass (2026-12-03): the Colosseum-side entrance reads as a subway
+    // entry — a stair flight beside the lobby cab, an entry sign, and the line map
+    // (Colosseum ↔ Marketplace ↔ Reef) on the platform wall. Interaction unchanged (E cab).
+    (function subwayEntry() {
+      var sx0 = M.lobbyPad[0] + 5, sz0 = M.lobbyPad[1];
+      // Visible stairwell mouth beside the cab: parapets + a dark lower slot frame a
+      // descending flight whose treads stay readable from the lobby floor (the earlier
+      // below-floor flight was hidden by the lobby floor plane). The cab remains the
+      // working descent; the flight is the signed subway entrance.
+      var mouth = box(13.6, 0.1, 4.1, mDark, sx0 + 6.1, 0.05, sz0); mouth.name = 'colosseum-stairwell-mouth';
+      [-1, 1].forEach(function (sd) {
+        var par = box(13.6, 0.55, 0.2, mWall, sx0 + 6.1, 0.32, sz0 + sd * 1.95); par.name = 'colosseum-stairwell-parapet';
+        box(13.6, 0.1, 0.3, mGold, sx0 + 6.1, 0.64, sz0 + sd * 1.95);   // parapet cap
+      });
+      for (var s = 0; s < 10; s++) { var tread = box(1.15, 0.22, 3.4, mTile, sx0 + 0.7 + s * 1.15, 0.62 - s * 0.055, sz0); tread.name = 'colosseum-subway-step'; }
+      box(2.2, 0.08, 3.4, mDark, sx0 + 12.2, 0.1, sz0);   // dark lower landing slot the flight descends into
+      [-1, 1].forEach(function (sd) {
+        var rail = box(13.9, 0.12, 0.12, mGold, sx0 + 6.1, 1.32, sz0 + sd * 1.78); rail.rotation.z = Math.atan2(-0.55, 13.9); rail.name = 'colosseum-stair-rail';   // sloped handrail following the flight
+        for (var rp = 0; rp < 5; rp++) box(0.1, 0.85 - rp * 0.06, 0.1, mRail, sx0 + 0.9 + rp * 2.9, 0.95 - rp * 0.045, sz0 + sd * 1.78);   // rail posts seated on the parapet
+      });
+      [-3.6, 3.6].forEach(function (dx) { [-1.75, 1.75].forEach(function (dz) { box(0.16, 4.6, 0.16, mRail, sx0 + 3 + dx, 2.3, sz0 + dz); }); });   // sign posts (the entry sign no longer floats)
+      var stairSign = boardTex(1024, 192); stairSign.x.fillStyle = '#05080e'; stairSign.x.fillRect(0, 0, 1024, 192); stairSign.x.strokeStyle = '#e8c45c'; stairSign.x.lineWidth = 6; stairSign.x.strokeRect(6, 6, 1012, 180);
+      stairSign.x.fillStyle = '#e8c45c'; stairSign.x.font = '700 58px monospace'; stairSign.x.textAlign = 'center'; stairSign.x.textBaseline = 'middle'; stairSign.x.fillText('SUBWAY ▼ MARKETPLACE · REEF LINE', 512, 100); stairSign.tex.needsUpdate = true;
+      var ss = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.6), new THREE.MeshBasicMaterial({ map: stairSign.tex })); ss.name = 'colosseum-subway-sign'; ss.position.set(sx0 + 3, 4.6, sz0 - 1.75); ss.rotation.y = Math.PI; g.add(ss);
+      var ssB = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.6), new THREE.MeshBasicMaterial({ map: stairSign.tex })); ssB.position.set(sx0 + 3, 4.6, sz0 + 1.75); g.add(ssB);
+      var map = boardTex(1024, 384); map.x.fillStyle = '#04141c'; map.x.fillRect(0, 0, 1024, 384); map.x.strokeStyle = '#00d4ff'; map.x.lineWidth = 8; map.x.strokeRect(8, 8, 1008, 368);
+      map.x.textAlign = 'center'; map.x.fillStyle = '#eafff3'; map.x.font = '700 52px monospace'; map.x.fillText('UNDERGROUND LINE', 512, 72);
+      map.x.strokeStyle = '#e8c45c'; map.x.lineWidth = 10; map.x.beginPath(); map.x.moveTo(150, 190); map.x.lineTo(874, 190); map.x.stroke();
+      [['COLOSSEUM', 150, '#ffc35a'], ['MARKETPLACE', 512, '#c89fff'], ['REEF CITY', 874, '#2fe8c9']].forEach(function (st) {
+        map.x.fillStyle = st[2]; map.x.beginPath(); map.x.arc(st[1], 190, 24, 0, Math.PI * 2); map.x.fill();
+        map.x.font = '700 40px monospace'; map.x.fillText(st[0], st[1], 272);
+      });
+      map.x.fillStyle = '#4ac8ff'; map.x.font = '600 34px monospace'; map.x.fillText('REEF LEG · GLASS TUNNEL', 512, 336); map.tex.needsUpdate = true;
+      var lm = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.1), new THREE.MeshBasicMaterial({ map: map.tex })); lm.name = 'colosseum-line-map'; lm.position.set(cx, 5.4, M.z1 - 0.05); lm.rotation.y = Math.PI; g.add(lm);
+    })();
 
     /* ── interaction: E at either pad teleports to the other (fade) ── */
     var fade = document.createElement('div'); fade.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:8400;transition:opacity .22s'; document.body.appendChild(fade);
@@ -96,14 +157,16 @@
       fade.style.opacity = '1'; setTimeout(function () { place(to[0], to[1]); setTimeout(function () { fade.style.opacity = '0'; }, 120); }, 240); return true;
     }
     addEventListener('keydown', function (e) { if (e.code === 'KeyE' && !e.repeat && (arena && arena.group && arena.group.visible) && useElevator()) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    var hintT = 0;
+    var hintNear = false;
     function tick(dt) {
       if (!(arena && arena.group && arena.group.visible)) return; drawBoard();
-      hintT -= dt; if (hintT <= 0 && (near(M.lobbyPad) || near(M.metroPad))) { hintT = 3; if (window.__toast) window.__toast('[E] Elevator ' + (near(M.lobbyPad) ? '▼ to the metro platform' : '▲ back to the Colosseum')); }
+      var nl = near(M.lobbyPad), nn = nl || near(M.metroPad);
+      if (nn && !hintNear && window.__toast) window.__toast('[E] Elevator ' + (nl ? '▼ to the metro platform' : '▲ back to the Colosseum'));   // once per approach, not every 3 s while standing on the pad
+      hintNear = nn;
     }
 
     var registered = false;   // registration is done at load by bootRegister() (below) so the stop exists BEFORE the arena is first built
-    arena.metroApi = { tick: tick, unlocked: unlocked, isRegistered: function () { return bootState.registered; }, useElevator: useElevator, group: g, tryRegister: bootTry };
+    arena.metroApi = { tick: tick, unlocked: unlocked, isRegistered: function () { return bootState.registered; }, useElevator: useElevator, group: g, tryRegister: bootTry, boardState: function () { return abState; } };
     return arena.metroApi;
   }
   /* ── train stop: registered at load (does not need the arena built). Arriving by train enters the arena room and stands you on the platform. ── */

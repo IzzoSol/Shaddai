@@ -189,6 +189,28 @@
       ping({ type: 'plot', plot_id: plot_id, state: state });
       return true;
     }
+    // Deed reflection (2026-11-30): apply city-deeds catalog records (or a deeds map) so a
+    // dashboard claim lights the SW beacon and the plot record carries owner/record data.
+    // Read-only: this module never buys. Returns applied count.
+    function applyDeeds(input) {
+      var recs = Array.isArray(input) ? input : Object.keys(input || {}).map(function (id) { var d = input[id] || {}; return { plotId: id, state: 'claimed', owner_ref: d.owner_ref, record_ref: d.record_ref, claimed_at: d.claimed_at }; });
+      var n = 0;
+      recs.forEach(function (r) {
+        var id = r.plotId || r.id; if (!id) return;
+        var st = r.state === 'open' ? 'empty' : r.state;
+        if (setPlotState(id, st)) {
+          var i = plotIdx[id];
+          if (i != null) {
+            plots[i].owner_ref = r.owner_ref != null ? r.owner_ref : (plots[i].owner_ref || null);
+            plots[i].record_ref = r.record_ref != null ? r.record_ref : (plots[i].record_ref || null);
+            plots[i].deed_kind = r.deed_kind != null ? r.deed_kind : (plots[i].deed_kind || null);
+            plots[i].claimed_at = r.claimed_at != null ? r.claimed_at : (plots[i].claimed_at || null);
+          }
+          n++;
+        }
+      });
+      return n;
+    }
 
     // ── art slots: registry only; a mesh exists only while a slot is filled ──
     function geoFor(w, h) {
@@ -298,7 +320,7 @@
       marker: function (name) { return byName[name] || null; },
       plot: function (id) { var i = plotIdx[id]; return i == null ? null : plots[i]; },
       slot: function (id) { return slotIdx[id] || null; },
-      setPlotState: setPlotState, placeArt: placeArt, stats: stats, dispose: dispose,
+      setPlotState: setPlotState, applyDeeds: applyDeeds, placeArt: placeArt, stats: stats, dispose: dispose,
       _beacons: function () { return beacons; }, _artMesh: function (id) { return artMeshes[id] || null; }
     };
     return api;

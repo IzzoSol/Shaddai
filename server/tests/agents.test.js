@@ -148,3 +148,48 @@ test('revoke kills the token', async () => {
   assert.equal((await call('POST', '/xagent/' + globalThis.__GROK.id + '/revoke', {}, 'alice')).status, 200);
   assert.equal((await call('GET', '/xagent/me', null, null, ah)).status, 401);
 });
+
+// SEV-4 TRANSPLANT 2026-11-24: the roster + hire owner gates lived only on
+// side branch realm-g1-sev4sib-2026-11-22 (6cc2445, 711ab33, c9f70b1) and
+// never merged into this tree — anon callers could read any character's
+// roster and hire/station on any characterId, spending the victim's Sparks.
+// These tests pin the transplanted gates in this tree.
+test('roster is owner-scoped (SEV-4 6cc2445 transplant)', async () => {
+  const aliceChar = Object.values(rd(CH)).find(c => c.userId === 'alice').id;
+  const bobChar = Object.values(rd(CH)).find(c => c.userId === 'bob').id;
+  assert.equal((await call('GET', '/agent/roster?characterId=' + aliceChar)).status, 401, 'anon cannot read any roster');
+  assert.equal((await call('GET', '/agent/roster?characterId=' + aliceChar, null, 'bob')).status, 403, 'cannot read somebody else\'s roster');
+  const own = await call('GET', '/agent/roster?characterId=' + aliceChar, null, 'alice');
+  assert.equal(own.status, 200); assert.equal(own.body.roles.gatherer.cost, 50, 'roles catalog still served');
+  assert.equal(own.body.roster.gatherer.key, 'gatherer', 'owner sees their own hired agent (from the legacy hire test)');
+  const unknown = await call('GET', '/agent/roster?characterId=char_nope', null, 'alice');
+  assert.equal(unknown.status, 200); assert.deepEqual(unknown.body.roster, {}, 'unknown characterId still returns an empty roster, no leak');
+  assert.equal((await call('GET', '/agent/roster?characterId=' + bobChar, null, 'alice')).status, 403);
+});
+
+test('hire is owner-scoped, incl. forged stationing (SEV-4 711ab33 + c9f70b1 transplant)', async () => {
+  const aliceChar = Object.values(rd(CH)).find(c => c.userId === 'alice').id;
+  const bobChar = Object.values(rd(CH)).find(c => c.userId === 'bob').id;
+  giveSparks('bob', 500);
+  assert.equal((await call('POST', '/agent/hire', { characterId: bobChar, role: 'scout' })).status, 401, 'anon hire is closed');
+  assert.equal((await call('POST', '/agent/hire', { characterId: bobChar, role: 'scout' }, 'alice')).status, 403, 'cannot hire on somebody else\'s character');
+  assert.equal(sparksOf('bob'), 500, 'forged hire did not spend the victim\'s Sparks');
+  assert.equal((await call('POST', '/agent/hire', { characterId: aliceChar, role: 'scout' }, 'alice')).status, 200, 'owner hires their own role');
+  // Forged stationing: the roster file is shared (not in TMP), back it up and restore it.
+  const FA = path.join(__dirname, '..', '..', 'backend', 'data', 'custom_agents.json');
+  const before = fs.readFileSync(FA, 'utf8');
+  try {
+    const mk = (id, owner) => ({ id, name: id, emoji: '🤖', role: 'Custom Agent', owner, createdAt: new Date().toISOString() });
+    const legacy = { id: 'agent_probe_legacy', name: 'LEGACY', emoji: '🤖', role: 'Custom Agent', createdAt: new Date().toISOString() };
+    fs.writeFileSync(FA, JSON.stringify([mk('agent_probe_alice', 'alice'), mk('agent_probe_bob', 'bob'), legacy], null, 2));
+    assert.equal((await call('POST', '/agent/hire', { characterId: aliceChar, forgedAgentId: 'agent_probe_bob' }, 'alice')).status, 403, 'cannot station somebody else\'s forged agent');
+    assert.equal((await call('POST', '/agent/hire', { characterId: aliceChar, forgedAgentId: 'agent_probe_legacy' }, 'alice')).status, 403, 'ownerless legacy agent cannot be proven yours');
+    assert.equal((await call('POST', '/agent/hire', { characterId: aliceChar, forgedAgentId: 'agent_probe_nope' }, 'alice')).status, 404);
+    const aliceBefore = sparksOf('alice');
+    const ok = await call('POST', '/agent/hire', { characterId: aliceChar, forgedAgentId: 'agent_probe_alice' }, 'alice');
+    assert.equal(ok.status, 200); assert.equal(ok.body.agent.isForged, true);
+    assert.equal(sparksOf('alice'), aliceBefore, 'stationing your own forged agent is free');
+    const bobRoster = await call('GET', '/agent/roster?characterId=' + bobChar, null, 'bob');
+    assert.equal(bobRoster.body.roster.agent_probe_bob, undefined, 'victim roster untouched by the forged attempts');
+  } finally { fs.writeFileSync(FA, before); }
+});

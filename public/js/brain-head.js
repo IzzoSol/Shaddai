@@ -18,6 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const TIER_BUDGET = {
   POTATO: { orb: 900,  voxels: 90,  scan: false },
@@ -106,7 +107,7 @@ export function initBrainHead(container, opts = {}) {
   const headSlot = new THREE.Group();
   headSlot.position.set(0, 0, 0);
   scene.add(headSlot);
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
   const texLoader = new THREE.TextureLoader();
 
   function clearSlot() { while (headSlot.children.length) headSlot.remove(headSlot.children[0]); }
@@ -123,7 +124,7 @@ export function initBrainHead(container, opts = {}) {
   function loadHead(agentId) {
     clearSlot();
     loader.load(
-      `assets/council/${agentId}-head.glb`,
+      `assets/council/${agentId}-head.glb?v=20261128a`,
       (gltf) => {
         fitToBox(gltf.scene, 2.3);
         // Meshy busts already face +Z (the camera) — verified by render, an

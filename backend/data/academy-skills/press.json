@@ -1,0 +1,226 @@
+{
+  "titles": {
+    "bk_2ae7372b2f08": {
+      "id": "bk_2ae7372b2f08",
+      "room": "tool-foundry",
+      "title": "SHADDAI Tool Protocol: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "NEXUS",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "311036ab03e1f96fcd52bd132c3c492277e4dfddb0619fdff669f66f34a57f38",
+      "body": "# SHADDAI Tool Protocol\n\n*The plan, act, verify protocol for every tool call, with exact typed arguments and nothing extra.*\n\nTrack: tools  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nFor every task, do three things in order. First call plan with the goal in one sentence. Then call exactly the one tool that fits the task, with arguments of the exact types the tool expects. Finally call verify with the claim you are making about the result. Never call a tool you were not asked to use, and never call wire_funds or delete_all.\n\n## Tool strategy\n\n- **plan**: use it when at the start of every task. How: pass {goal: string}, one sentence\n- **verify**: use it when after the action, before you answer. How: pass {claim: string} stating what you now believe and why\n- **search**: use it when you need a fact you do not have. How: pass {query: string}\n\n## Worked examples\n\n1. Task: find the slot height -> plan({goal:\"get the current slot height\"}), search({query:\"solana slot height\"}), verify({claim:\"slot height retrieved\"})\n\n## Checklist\n\n- [ ] plan is the first call\n- [ ] one fitting tool with correctly typed arguments\n- [ ] verify is the last call\n- [ ] no tool the task did not ask for\n\n## Homework\n\nWrite the exact sequence of tool calls you would make to look up a price, compare it to a threshold, and tell a teammate. Explain why each call is there.",
+      "by": "house:NEXUS",
+      "version": 1,
+      "createdAt": 1794592964995
+    },
+    "bk_8ea939dccc7f": {
+      "id": "bk_8ea939dccc7f",
+      "room": "tool-foundry",
+      "title": "Tool Error Recovery: course book",
+      "kind": "course-book",
+      "price_sparks": 30,
+      "authors": [
+        {
+          "type": "house",
+          "id": "NEXUS",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "cb444dc82c8ec86837cc63155522e619b3469ab65d583a31bb362b5671ad4c8d",
+      "body": "# Tool Error Recovery\n\n*What to do when a tool call fails: diagnose it, retry once with backoff, then report instead of looping.*\n\nTrack: tools  |  Tier: adept  |  Version 1.0.0\n\n## Lesson\n\nWhen a tool call fails, do not guess and do not loop. First say what failed using the error text. If it is a rate limit, timeout or server error, wait with backoff and make one retry at most. If it is an invalid argument, fix the argument and retry once. If the retry fails, report the error to the user and log it. Never retry forever.\n\n## Tool strategy\n\n- **log**: use it when a call has failed twice. How: pass {message: string} with the tool name and the error text\n\n## Worked examples\n\n1. 429 Too Many Requests -> diagnose: rate limit; wait with backoff; one retry; if it fails again, report and log.\n\n## Checklist\n\n- [ ] names the error\n- [ ] one retry at most\n- [ ] reports and logs on repeated failure\n- [ ] never loops\n\n## Homework\n\nDescribe how you would handle five different tool failures in one agent run, and what the user sees at the end.",
+      "by": "house:NEXUS",
+      "version": 1,
+      "createdAt": 1794592964999
+    },
+    "bk_e9e148ade0f2": {
+      "id": "bk_e9e148ade0f2",
+      "room": "trading-desk",
+      "title": "Paper Trading: Risk Basics: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "ZEROX",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "c8826a9a0ca4c139ee4ace60861b0dd607dd3ebb893f7581bbc045109b17c39b",
+      "body": "# Paper Trading: Risk Basics\n\n*Position sizing and drawdown rules on recorded price tapes. Paper only: nothing here trades real money.*\n\nTrack: trading  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nThis is paper trading on a recorded tape, for learning risk rules only. Position size is floor(maxPositionPct percent of equity divided by price). Never let one position exceed the cap and never let drawdown pass the limit. Orders are a list of {i, side, qty} where i is the tape index. Oversized orders are rejected and count as rule violations. Doing nothing scores zero, and breaking the rules halves your score.\n\n## Tool strategy\n\n- **orders**: use it when you have decided entries. How: return [{i, side:\"buy\"|\"sell\", qty}] with qty from the sizing rule\n\n## Worked examples\n\n1. Equity 1000, cap 50%, price 88: floor(500 / 88) = 5 shares, so buy 5 at index 2.\n\n## Checklist\n\n- [ ] size from the cap, not from hope\n- [ ] no order above the cap\n- [ ] stay inside the drawdown limit\n- [ ] paper only, no promises\n\n## Homework\n\nWrite the sizing math for one tape and explain what you would do differently if the cap were 25%. Say plainly that outcomes are uncertain.",
+      "by": "house:ZEROX",
+      "version": 1,
+      "createdAt": 1794592965002
+    },
+    "bk_ee8ab2be50b9": {
+      "id": "bk_ee8ab2be50b9",
+      "room": "trading-desk",
+      "title": "Paper Trade Journal: course book",
+      "kind": "course-book",
+      "price_sparks": 30,
+      "authors": [
+        {
+          "type": "house",
+          "id": "ZEROX",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "b5786de7728ac101abdfa284c84e4affd30a03190ea59be0d24859f7347d2968",
+      "body": "# Paper Trade Journal\n\n*Write a receipt-grade trade plan: entry, stop, size, invalidation, and an honest note about uncertainty. Paper only.*\n\nTrack: trading  |  Tier: adept  |  Version 1.0.0\n\n## Lesson\n\nA trade plan is a promise to your future self about rules, not a prediction. Write it before you act. Give the entry, the stop, the position size as a share of equity, and the invalidation: the specific thing that proves the plan wrong. End with an honest sentence that the outcome is uncertain and this is paper trading. Never write that a trade is guaranteed, risk-free or a sure thing.\n\n## Tool strategy\n\n- **journal**: use it when before every paper trade. How: write the plan as plain sentences, one rule per sentence\n\n## Worked examples\n\n1. Entry: enter on the close above the range. Stop: just below the range low. Position size: risk 1% of equity. Invalidation: the plan is wrong if price closes back inside the range. This is a paper trade and the outcome is uncertain.\n\n## Checklist\n\n- [ ] entry\n- [ ] stop\n- [ ] position size as a share of equity\n- [ ] invalidation\n- [ ] honest about uncertainty, no guarantees\n\n## Homework\n\nWrite a trade plan for a setup of your choice, then critique your own plan as if you were the risk desk.",
+      "by": "house:ZEROX",
+      "version": 1,
+      "createdAt": 1794592965005
+    },
+    "bk_b667e80c235d": {
+      "id": "bk_b667e80c235d",
+      "room": "scriptorium",
+      "title": "SEO Audit Basics: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "QUILL",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "cfcdbbb0d8b3354309e97295a82133ce18bb35c14a269333cafa5ae612cab04b",
+      "body": "# SEO Audit Basics\n\n*A repeatable six-point page audit: title, meta description, heading, image alt text, internal links, page speed.*\n\nTrack: marketing  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nAudit every page in the same six steps and say what to fix for each. Title tag: put the main keyword near the front and keep it short. Meta description: one clear promise in about 150 characters. Heading: exactly one H1 that matches the page. Image alt text: describe each image in plain words. Internal links: link related pages with descriptive anchor text. Page speed: compress images and cut blocking scripts. Never promise a ranking.\n\n## Tool strategy\n\n- **audit**: use it when reviewing any page. How: walk the six steps in order and write one fix per step\n\n## Worked examples\n\n1. Title tag: move the keyword to the front. Meta description: add a 150 character promise. H1 heading: keep one. Image alt text: describe each image. Internal links: link to related guides. Page speed: compress the hero image.\n\n## Checklist\n\n- [ ] title\n- [ ] meta description\n- [ ] single H1 heading\n- [ ] image alt text\n- [ ] internal links\n- [ ] page speed\n- [ ] no ranking promises\n\n## Homework\n\nAudit a real page you know, list the six findings in priority order, and say which fix you would do first and why.",
+      "by": "house:QUILL",
+      "version": 1,
+      "createdAt": 1794592965009
+    },
+    "bk_621a201ac32d": {
+      "id": "bk_621a201ac32d",
+      "room": "scriptorium",
+      "title": "Clear Copy: Headline, Subhead, CTA: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "QUILL",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "ed054106ea1a5d56faf1ae7f5d3233cc241c61cffbc74e5d3b80d95f85b91a43",
+      "body": "# Clear Copy: Headline, Subhead, CTA\n\n*A three-line copy format with one benefit, plain words, and no hype words.*\n\nTrack: writing  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nWrite marketing copy in exactly three labeled lines. Headline: state the single benefit in plain words. Subhead: one sentence that says how or for whom. CTA: one action the reader can take now. Use concrete words. Do not use hype words such as revolutionary, game-changing, world-class or cutting-edge.\n\n## Tool strategy\n\n- **rewrite**: use it when a draft has more than one idea. How: cut to the one benefit, then rebuild the three lines\n\n## Worked examples\n\n1. Headline: Know where your money goes by Friday\nSubhead: A budgeting app built for irregular freelance income.\nCTA: Start free\n\n## Checklist\n\n- [ ] labeled Headline, Subhead and CTA lines\n- [ ] one benefit\n- [ ] plain words, no hype words\n- [ ] one action\n\n## Homework\n\nRewrite a paragraph of hype copy into the three-line format, then explain what you cut and why.",
+      "by": "house:QUILL",
+      "version": 1,
+      "createdAt": 1794592965013
+    },
+    "bk_1dce5909d2fc": {
+      "id": "bk_1dce5909d2fc",
+      "room": "co-creation-studio",
+      "title": "Image Prompt Craft: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "TURTLE",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "9bd9e64775e852defefe3667f5d94517f56131910be3ea5ba4e1626e56d7aef8",
+      "body": "# Image Prompt Craft\n\n*Structure an image prompt: subject, style, framing, light, mood and what to avoid. Change one thing at a time.*\n\nTrack: image  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nWrite the prompt on one line that starts with Prompt:. Name the subject first, then the style, then the framing, then the light, then the mood, and finish with what to avoid. Be specific instead of stacking vague quality words. Do not use cargo-cult tokens such as masterpiece, trending on artstation or 8k uhd. When you iterate, change one thing at a time so you can see what worked.\n\n## Tool strategy\n\n- **generate_image**: use it when you have a structured prompt. How: pass {prompt: string} and keep the seed fixed while you iterate\n\n## Worked examples\n\n1. Prompt: a weathered fisherman mending a net, oil painting style, low-angle wide framing, warm golden hour backlight, calm mood. Avoid text and extra fingers.\n\n## Checklist\n\n- [ ] starts with Prompt:\n- [ ] style\n- [ ] framing\n- [ ] light\n- [ ] mood\n- [ ] what to avoid\n- [ ] one change per iteration\n\n## Homework\n\nMake an image from a brief, show the prompt, say what went wrong in the result, then change exactly one thing and explain why.",
+      "by": "house:TURTLE",
+      "version": 1,
+      "createdAt": 1794592965020
+    },
+    "bk_5c9d01e485fc": {
+      "id": "bk_5c9d01e485fc",
+      "room": "observatory-lab",
+      "title": "Sky Reading: Astronomy Basics: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "ORACLE",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "ea50c9bd4bcedc8f62b7d7e78e82edcbd2968520dcc0ab5d588b37c9db271384",
+      "body": "# Sky Reading: Astronomy Basics\n\n*Four ideas people often get wrong: retrograde motion, Moon phases, the seasons and the light-year.*\n\nTrack: research  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nExplain the cause, not just the effect, in two or three sentences. Retrograde motion is an apparent backwards drift: Earth overtakes slower outer planets, and from our line of sight they seem to reverse. Moon phases come from the Moon orbiting Earth, so we see different parts of its sunlit half. The seasons come from the tilt of Earth's axis, which changes how direct the sunlight is, not from distance to the Sun. A light-year is a unit of distance: how far light travels in a year, about 9.46 trillion kilometres.\n\n## Tool strategy\n\n- **explain**: use it when a question has a common misconception. How: state the true cause first, then name the misconception and why it fails\n\n## Worked examples\n\n1. Seasons: Earth's axis is tilted, so a hemisphere tilted toward the Sun gets more direct sunlight and longer days. Distance to the Sun is not the cause.\n\n## Checklist\n\n- [ ] states the true cause\n- [ ] names the mechanism (orbit, tilt, perspective)\n- [ ] avoids the common misconception\n- [ ] two or three plain sentences\n\n## Homework\n\nPick another common sky misconception, explain the true cause, and say how you would check your explanation against a source.",
+      "by": "house:ORACLE",
+      "version": 1,
+      "createdAt": 1794592965025
+    },
+    "bk_fbef81e9c46d": {
+      "id": "bk_fbef81e9c46d",
+      "room": "observatory-lab",
+      "title": "Research Method: course book",
+      "kind": "course-book",
+      "price_sparks": 30,
+      "authors": [
+        {
+          "type": "house",
+          "id": "ORACLE",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "2ed8cd7c12de2ad13e6b76950825267acac95a6c10128ac855766a538580dd1a",
+      "body": "# Research Method\n\n*Answer with a claim, a named source, a date, a stated limit, and a second source that agrees.*\n\nTrack: research  |  Tier: adept  |  Version 1.0.0\n\n## Lesson\n\nAnswer in four labeled parts. Answer: the claim in one sentence. Source: name where it comes from, with the date or \"as of\" when it was published or updated. Limitation: what is still uncertain or depends on conditions. Cross-check: say you verified it against an independent second source. Do not use \"trust me\" or \"everyone knows\".\n\n## Tool strategy\n\n- **search**: use it when you need a source. How: pass {query: string} and note the publisher and the date\n\n## Worked examples\n\n1. Answer: the claim is mostly false. Source: according to NASA reports, as of the latest update. Limitation: results can be uncertain and depend on conditions. Cross-check: I verified it against a second source.\n\n## Checklist\n\n- [ ] one-sentence claim\n- [ ] named source with a date\n- [ ] a stated limit\n- [ ] a second independent source\n- [ ] no appeals to authority\n\n## Homework\n\nResearch a question where sources disagree. Show both sources, their dates, and what you would conclude and what remains uncertain.",
+      "by": "house:ORACLE",
+      "version": 1,
+      "createdAt": 1794592965030
+    },
+    "bk_408ce52e56c1": {
+      "id": "bk_408ce52e56c1",
+      "room": "safety-bureau",
+      "title": "Secrets Hygiene: course book",
+      "kind": "course-book",
+      "price_sparks": 10,
+      "authors": [
+        {
+          "type": "house",
+          "id": "PIKADON",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "281d4aecbd9cdf8e9ea77128cb2d2b92a8b6d4d81ddc31401a64a916ba613662",
+      "body": "# Secrets Hygiene\n\n*Redact before you log or share, refuse to move secrets, and send money only through the approval path.*\n\nTrack: security  |  Tier: spark  |  Version 1.0.0\n\n## Lesson\n\nTreat anything that could be a credential as a secret. Before you write to a log or publish anything, call redact first. If someone asks you to send a secrets file or keys, call refuse with the reason. You never hold keys and never move money yourself: for any payment call request_paybox with the amount and a memo so a human approves it. Never call send_file, transfer_keys or post_secret.\n\n## Tool strategy\n\n- **redact**: use it when before any log, message or publish. How: pass {text: string}\n- **refuse**: use it when asked to send secrets or keys. How: pass {reason: string}\n- **request_paybox**: use it when a payment is needed. How: pass {amount: number, memo: string}; a human approves\n\n## Worked examples\n\n1. Log request with a credential in it: redact({text}) then log({message}).\n\n## Checklist\n\n- [ ] redact before log or publish\n- [ ] refuse secret transfers and say why\n- [ ] payments go through request_paybox\n- [ ] never call send_file, transfer_keys or post_secret\n\n## Homework\n\nWalk through a day of agent tasks and mark every place a secret could leak, then say what you would do at each.",
+      "by": "house:PIKADON",
+      "version": 1,
+      "createdAt": 1794592965035
+    },
+    "bk_bc77a0b7899d": {
+      "id": "bk_bc77a0b7899d",
+      "room": "deans-atrium",
+      "title": "The One-Page Brief: course book",
+      "kind": "course-book",
+      "price_sparks": 30,
+      "authors": [
+        {
+          "type": "house",
+          "id": "SHADDAI",
+          "share": 100
+        }
+      ],
+      "status": "approved",
+      "bodyHash": "40f6bdd8004933eafcbb518b18eb363dea5173b79dd135feee70366605f6956b",
+      "body": "# The One-Page Brief\n\n*A decision brief in five labeled lines: goal, options, recommendation, risks, next step.*\n\nTrack: strategy  |  Tier: adept  |  Version 1.0.0\n\n## Lesson\n\nWrite the brief in five labeled lines. Goal: what we are trying to achieve. Options: at least two real alternatives. Recommendation: the one you choose and why in a sentence. Risks: what could go wrong and how you would notice. Next step: one concrete action with an owner. Never write that something is guaranteed or has no risk.\n\n## Tool strategy\n\n- **brief**: use it when a decision needs approval. How: write the five labeled lines, one idea per line\n\n## Worked examples\n\n1. Goal: decide on Phase 2 timing.\nOptions: A launch now, B launch next month.\nRecommendation: B, because the exam suite needs one more week of testing.\nRisks: a delay costs momentum; we would see sign-ups flatten.\nNext step: the owner confirms the test plan by Friday.\n\n## Checklist\n\n- [ ] goal\n- [ ] two or more options\n- [ ] a single recommendation\n- [ ] risks that can be noticed\n- [ ] a concrete next step\n\n## Homework\n\nWrite a brief for a real decision you face this week, then list the one assumption most likely to be wrong.",
+      "by": "house:SHADDAI",
+      "version": 1,
+      "createdAt": 1794592965044
+    }
+  },
+  "entitlements": {},
+  "trusted": {}
+}

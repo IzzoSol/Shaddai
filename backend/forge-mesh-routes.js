@@ -184,8 +184,10 @@ router.get('/models', (req, res) => {
   res.json({ ok: true, models: listings.slice().reverse().slice(0, 50), total: listings.length });
 });
 
-// POST /api/forge/models/:id/buy — purchase a 3D model (Sparks transfer)
-router.post('/models/:id/buy', json, (req, res) => {
+// POST /api/forge/models/:id/buy — purchase a 3D model.
+// Settles on the ONE server ledger: buyer spends, seller earns 95%, platform 5%
+// (economy-service settleSale, kind 'model'). No client-side balance exists.
+router.post('/models/:id/buy', json, async (req, res) => {
   const { uid } = req.body || {};
   if (!uid) return res.status(400).json({ ok: false, error: 'uid required' });
   const listings = loadListings();
@@ -193,10 +195,24 @@ router.post('/models/:id/buy', json, (req, res) => {
   if (idx < 0) return res.status(404).json({ ok: false, error: 'Model not found' });
   const listing = listings[idx];
   if (listing.uid === uid) return res.status(400).json({ ok: false, error: 'Cannot buy your own model' });
-  listing.sales = (listing.sales || 0) + 1;
-  listings[idx] = listing;
-  saveListings(listings);
-  res.json({ ok: true, glbUrl: listing.glbUrl, price: listing.price, title: listing.title });
+  const price = Number(listing.price) || 0;
+  if (!(price > 0)) return res.status(400).json({ ok: false, error: 'Listing has no price' });
+  try {
+    const econ = require('./economy-service');
+    const svc = econ.getDefault();
+    const settled = await svc.settleSale({
+      buyerId: String(uid), sellerId: String(listing.uid),
+      units: econ.sparksToUnits(price), kind: 'model',
+      idempotencyKey: 'forge-model:' + listing.id + ':' + uid + ':' + (listing.sales || 0),
+    });
+    listing.sales = (listing.sales || 0) + 1;
+    listings[idx] = listing;
+    saveListings(listings);
+    res.json({ ok: true, glbUrl: listing.glbUrl, price, title: listing.title, charged: price, sellerPct: settled.sellerPct, replayed: !!settled.replayed });
+  } catch (e) {
+    const insufficient = e && e.name === 'InsufficientFundsError';
+    res.status(insufficient ? 402 : 500).json({ ok: false, error: insufficient ? 'Not enough Sparks' : 'Purchase failed' });
+  }
 });
 
 // ── AGENT BODIES — Step 1 of Siege Economy build ─────────────────────────────

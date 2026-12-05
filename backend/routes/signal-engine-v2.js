@@ -12,6 +12,15 @@ const router = express.Router();
 const fs = require('fs');
 const path = require('path');
 const { trackCoin, getMultiplierBaseline } = require('./coin-tracker');
+const { softAuth } = require('../auth-guard');
+
+// G1 SEV-5(b) (iii) — transplanted 2026-11-24: this router is mounted WITHOUT
+// softAuth in prod — the gate is applied per route. /recent-calls returned
+// the full call history (278 calls) anon.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const DATA_DIR = path.join(__dirname, '../data');
 
@@ -259,14 +268,14 @@ async function callSignal(coin, evaluation) {
     // 1. Build Telegram message with CORRECT entry/exit (calculated from entry price)
     let tgMsg = `
 🔥 *ZEROX SIGNAL* 🔥
-*${coin.symbol}* ${curMult > 1 ? `📈 ${curMult}x` : ''}
+*${coin.symbol}* ${multipliers.curMult > 1 ? `📈 ${multipliers.curMult}x` : ''}
 Score: \`${evaluation.score}\`
 Entry: ${evaluation.timing}
 Category: ${evaluation.category}
 
-Entry FDV: $${Math.round(entryFdv / 1000)}K
+Entry FDV: $${Math.round(multipliers.entryFdv / 1000)}K
 Current FDV: $${Math.round(currentFdv / 1000)}K
-Multiplier: ${curMult}x
+Multiplier: ${multipliers.curMult}x
 
 Holders: ${coin.holders?.toLocaleString() || '—'}
 Liquidity: $${(coin.liquidity / 1000 || 0).toFixed(0)}K
@@ -304,6 +313,19 @@ Volume 24h: $${(coin.volume24h / 1000 || 0).toFixed(0)}K
     // tg-calls.json is OWNED by telegram-pnl.js as { calls: [...] } — never write a
     // bare array here (a bare-array write corrupts the shape every pnl reader expects
     // and is the cause of the "calls.slice is not a function" flood).
+    // Levels for the stored record: there is no separate levels computation
+    // in this module — signal-levels.js exports no levels function
+    // (calculateSignalLevels is route-local there) — so build the record
+    // from the TP/SL prices already computed above from entryPrice. These
+    // are the same numbers the Telegram message shows.
+    const levelData = {
+      tpTargets: [
+        { level: '1TP (1.5x)', price: tp1Price, gainPercent: 50 },
+        { level: '2TP (3x)', price: tp2Price, gainPercent: 200 },
+        { level: '3TP (5x)', price: tp3Price, gainPercent: 400 },
+      ],
+      stopLoss: slPrice,
+    };
     const callsPath = path.join(DATA_DIR, 'tg-calls.json');
     let store = { calls: [] };
     try { store = JSON.parse(fs.readFileSync(callsPath, 'utf8') || '{"calls":[]}'); } catch (_) {}
@@ -338,8 +360,8 @@ Volume 24h: $${(coin.volume24h / 1000 || 0).toFixed(0)}K
       called: true,
       symbol: coin.symbol,
       score: evaluation.score,
-      multiplier: curMult,
-      entryFdv: Math.round(entryFdv / 1000),
+      multiplier: multipliers.curMult,
+      entryFdv: Math.round(multipliers.entryFdv / 1000),
       currentFdv: Math.round(currentFdv / 1000),
       tgSent: true,
       levelsIncluded: levelData && !levelData.error,
@@ -357,23 +379,32 @@ Volume 24h: $${(coin.volume24h / 1000 || 0).toFixed(0)}K
 /**
  * POST /api/signal-engine/evaluate
  * Evaluate coin and call if it meets criteria
+ * G1 SEV-5(b) (v) — transplanted 2026-11-24: gated behind _requireSignedIn —
+ * anon calls reached callSignal (live DexScreener fetch + Telegram post
+ * attempt + tg-calls.json write). The evaluate logic is also exported as
+ * router.evaluateCoin so the in-process caller in signal-discovery.js needs
+ * no HTTP hop (and no auth bypass) — see signal-discovery.js /call-candidate.
  */
-router.post('/evaluate', async (req, res) => {
+async function evaluateCoin(coin) {
+  const evaluation = scoreSignalV2(coin);
+  const result = await callSignal(coin, evaluation);
+  return {
+    symbol: coin.symbol,
+    evaluation,
+    result,
+    timestamp: Date.now(),
+  };
+}
+router.evaluateCoin = evaluateCoin;
+
+router.post('/evaluate', softAuth, _requireSignedIn, async (req, res) => {
   try {
     const { coin } = req.body;
     if (!coin || !coin.symbol) {
       return res.json({ error: 'Missing coin data' });
     }
 
-    const evaluation = scoreSignalV2(coin);
-    const result = await callSignal(coin, evaluation);
-
-    res.json({
-      symbol: coin.symbol,
-      evaluation,
-      result,
-      timestamp: Date.now(),
-    });
+    res.json(await evaluateCoin(coin));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -395,7 +426,7 @@ router.get('/categories', (req, res) => {
  * GET /api/signal-engine/recent-calls
  * Recent signals that were actually called
  */
-router.get('/recent-calls', (req, res) => {
+router.get('/recent-calls', softAuth, _requireSignedIn, (req, res) => {
   try {
     const store = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'tg-calls.json'), 'utf8') || '{"calls":[]}');
     const calls = (store && Array.isArray(store.calls)) ? store.calls : [];

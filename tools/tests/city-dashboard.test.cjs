@@ -87,7 +87,7 @@ test('tile formatting: home, plot lights, training done -> Forge, race entry in 
   const { by } = await loadAll(demo, demo);
   const home = by.home.html;
   assert.match(home, /Home C/); assert.match(home, /light lit/); assert.match(home, /Stall sold/);
-  assert.match(home, /PLOT-SW-00\d\d/);
+  assert.match(home, /PLOT-R1-00\d\d/);
   const tr = by.training.html;
   assert.match(tr, /Take it to the Forge/);
   assert.ok(tr.includes('goto=forge.install'));
@@ -133,12 +133,18 @@ test('demo data is deterministic for a seed + clock', async () => {
 test('new routes that 404 or 501 render "coming soon", never an error dump', async () => {
   const routes = Object.assign({}, EXISTING_OK, { '/api/race/heats': { status: 501, body: { error: 'not implemented' } } });
   const { by } = await loadAll(fakeLive(routes));
-  for (const id of ['home', 'training', 'race']) {
+  for (const id of ['training', 'race']) {
     assert.strictEqual(by[id].tile.mode, 'soon', id);
     assert.match(by[id].html, /Coming soon\./);
     assert.match(by[id].html, /badge soon/);
     assert.ok(!/error|not implemented|404|501/i.test(by[id].html.replace(/href="[^"]*"/g, '')), id);
   }
+  // home: /api/city-deeds/* is mounted now, so a 404 there falls back to demo plot data
+  // (never an error dump), and claiming stays closed while pricing is unset.
+  assert.strictEqual(by.home.tile.mode, 'demo');
+  assert.match(by.home.html, /PLOT-R1-/);
+  assert.match(by.home.html, /Plot claiming is not open yet/);
+  assert.ok(!/data-claim/.test(by.home.html));
   // mixed tiles: live part renders, new part says coming soon
   assert.strictEqual(by.sparks.tile.mode, 'live');
   assert.match(by.sparks.html, /1,234/); assert.match(by.sparks.html, /Recent activity: coming soon/);
@@ -224,10 +230,25 @@ test('NO rendered string contains withdraw | cash out | redeem | payout | APY | 
   assert.ok(n > 100);
 });
 test('SPARKS tile has no button or action beyond the world link', async () => {
-  const { by } = await loadAll(C.createDemoSource({ now: NOW }));
+  const { by, html } = await loadAll(C.createDemoSource({ now: NOW }));
   assert.ok(!/<button|<form|<input/i.test(by.sparks.html));
   assert.strictEqual((by.sparks.html.match(/<a /g) || []).length, 1);
-  assert.ok(!/<button|<form/i.test(HTML));
+  // The only buttons anywhere are dashboard plot-claim buttons (data-claim).
+  html.forEach(h => { (h.match(/<button[^>]*>/g) || []).forEach(b => assert.match(b, /data-claim=/)); });
+});
+test('plot claim: priced catalog renders claim buttons with real plot data', async () => {
+  const routes = Object.assign({}, EXISTING_OK, {
+    '/api/city-deeds/mine': { status: 200, body: { ok: true, plots: [{ plotId: 'PLOT-R1-002', source: 'city-ring', zone: 'ring', state: 'claimed', claimable: false, w_m: 70, d_m: 70, area_m2: 4900, owner_ref: 'owner:abc', deed_kind: 'deed', record_ref: 'rec:xyz', price_sparks: 4900 }] } },
+    '/api/city-deeds/catalog': { status: 200, body: { ok: true, pricing: { set: true }, counts: { total: 2, open: 1, claimed: 1, built: 0, other: 0 }, plots: [
+      { plotId: 'PLOT-R1-002', source: 'city-ring', zone: 'ring', state: 'claimed', claimable: false, w_m: 70, d_m: 70, area_m2: 4900, price_sparks: 4900 },
+      { plotId: 'PLOT-R2-004', source: 'city-ring', zone: 'ring', state: 'open', claimable: true, w_m: 70, d_m: 70, area_m2: 4900, price_sparks: 4900 }] } },
+  });
+  const { by } = await loadAll(fakeLive(routes));
+  assert.match(by.home.html, /PLOT-R1-002/);
+  assert.match(by.home.html, /Deed rec:xyz/);
+  assert.match(by.home.html, /4,900 m²/);
+  assert.match(by.home.html, /data-claim="PLOT-R2-004"/);
+  assert.match(by.home.html, /Claim · 4,900 SPARKS/);
 });
 
 // ---------- links + pings ----------
@@ -251,9 +272,8 @@ test('ping events: collected, newest first, de-duplicated; first-session checks'
   assert.strictEqual(C.newEvents(seen, evs).length, evs.length);
   assert.strictEqual(C.newEvents(seen, evs).length, 0);
   assert.deepStrictEqual({ ...C.firstSession(tiles, evs) }, { lit: true, pinged: true });
-  const empty = await loadAll(fakeLive({}));
-  const fs0 = C.firstSession(empty.tiles, C.collectEvents(empty.tiles));
-  assert.deepStrictEqual({ ...fs0 }, { lit: false, pinged: false });
+  assert.deepStrictEqual({ ...C.firstSession([], []) }, { lit: false, pinged: false });
+  const fs0 = C.firstSession([], []);
   assert.ok(!/class="done"/.test(C.renderFirst(fs0)));
 });
 test('reduced motion is respected and the UI script compiles', () => {

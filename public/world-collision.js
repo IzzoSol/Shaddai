@@ -23,7 +23,7 @@
  *   `_resolveBuildingCollision();` (~line 1855). Replace that one line with:
  *        window.WORLD_RESOLVE_POS(playerPos);
  *   WORLD_RESOLVE_POS reproduces the shape-aware box/circle push AND still applies
- *   window.__hubColliders (the central bazaar stalls), so nothing is lost. If you
+ *   window.__hubColliders (the central marketplace stalls), so nothing is lost. If you
  *   leave the HTML as-is, the inline resolver keeps working — no regression — but
  *   building sizes then live in two places (`_BLDG_R` in the HTML and here).
  *
@@ -117,7 +117,7 @@
     console.log('[world-collision] Built ' + _rc.length + ' REALM colliders (solid realm structures).');
 
     if (!BUILDINGS_SOLID) {
-      // No building colliders. __hubColliders (bazaar stalls) still apply via _pushOut.
+      // No building colliders. __hubColliders (marketplace stalls) still apply via _pushOut.
       _built = true;
       console.log('[world-collision] Building colliders DISABLED — free movement (buildings on pillars, enter via elevator).');
       return { colliders: _colliders };
@@ -196,7 +196,7 @@
    * For each collider the player is inside of, push straight OUT to the nearest
    * wall — boxes along the axis of LEAST penetration (a clean slide along the wall,
    * corner-correct, no jitter), circles radially. Also applies window.__hubColliders
-   * (central bazaar stalls / fountain) so those stay solid too. This is the exact
+   * (central marketplace stalls / fountain) so those stay solid too. This is the exact
    * behaviour the HTML inline resolver had, kept here as the single source.
    */
   function _pushOut(pos) {
@@ -226,7 +226,7 @@
       }
     }
 
-    // Central bazaar stalls + fountain — solid circles set at runtime by the bazaar builder.
+    // Central marketplace stalls + fountain — solid circles set at runtime by the marketplace builder.
     var hc = global.__hubColliders;
     if (hc) {
       for (var j = 0; j < hc.length; j++) {

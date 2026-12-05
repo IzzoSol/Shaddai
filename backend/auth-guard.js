@@ -293,6 +293,8 @@ async function verifyFirebaseToken(req, res, next) {
     try {
       const decoded = await firebaseAuth.verifyIdToken(bearerToken);
       req.userId = decoded.uid;
+      req.tokenVerified = true; // identity came from a verified token, not a caller-named fallback
+      req.isAuthenticated = true;
       req.userEmail = (decoded.email || '').toLowerCase();  // VERIFIED email (safe for admin allowlist)
       return next();
     } catch (err) {
@@ -303,6 +305,13 @@ async function verifyFirebaseToken(req, res, next) {
       // Dev-permissive: fall through to header fallback below.
       console.warn('[auth-guard] token verification failed (dev-permissive):', err.message);
     }
+  }
+
+  // App-issued JWTs (login + guest sessions) verify through the same path
+  // softAuth uses, so billing identity matches the rest of the dashboard.
+  if (bearerToken) {
+    const uid = await _identityFromBearer(bearerToken);
+    if (uid) { req.userId = uid; req.tokenVerified = true; req.isAuthenticated = true; return next(); }
   }
 
   // No token (or Firebase not available).

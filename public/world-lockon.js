@@ -4,6 +4,7 @@
  *   lk.toggle() lock best / release      lk.cycle() next target      lk.release()
  *   lk.update(dt)                         auto-release + overlay + felled timer
  *   lk.yawAssist(currentYaw, dt) -> yaw DELTA (host ADDS it; never overwrite). Yaw convention: forward = (sin yaw, cos yaw).
+ *   lk.pitchAssist(currentPitch, dt) -> pitch DELTA (host ADDS it, then clamps). Needs getPlayer().y + target.y; 0 without them. Pitch: + = up.
  *   lk.felled(name, id?)                  gold "ENEMY FELLED" card, once per id, 1.6 s hold then fade
  *   lk.target() · lk.isLocked() · lk.state()
  * Lock acquire range 18 m, release hysteresis 20 m. Damping k=4. */
@@ -14,10 +15,11 @@
 
   function create(o) {
     o = o || {};
+    var range = o.range || RANGE, rel = o.release || RELEASE;   // lane05r: was `release`, which shadowed release() below — lk.release exported the number, not the function
     var doc = o.doc || null, lockedId = null, lastTarget = null, clock = 0;
     var felledSeen = {}, card = null, cardT0 = -1, cardOp = -1;
-    var plate = null, bar = null, nameEl = null, reticle = null;
-    var cache = { px: null, py: null, op: -1, hp: -1, name: null, rx: null, ry: null, rop: -1 };
+    var plate = null, bar = null, ghostBar = null, nameEl = null, hpEl = null, reticle = null;
+    var cache = { px: null, py: null, op: -1, hp: -1, hpRaw: -1, name: null, tid: null, ghost: null, ghostShown: -1, ghostAt: 0, flashUntil: 0, flash: -1, low: -1, rx: null, ry: null, rop: -1, rstate: null, rscale: -1 };
 
     function alive(t) { return t && t.alive !== false && !(t.hp <= 0); }
     function dist(p, t) { var dx = t.x - p.x, dz = t.z - p.z; return Math.sqrt(dx * dx + dz * dz); }
@@ -38,6 +40,15 @@
       out.sort(function (x, y) { return x.score - y.score; });
       return out;
     }
+    function visible(c) {
+      if (!o.project) return true;
+      try { var s = o.project(c.t.x, c.t.y, c.t.z); return !!(s && s.on); } catch (e) { return false; }
+    }
+    function visibleFirst(list) {
+      var vis = list.filter(visible);
+      return vis.length ? vis : list;
+    }
+    function dampK(diff) { return K + Math.min(3, Math.abs(diff) * 1.5); }
     function set(t) {
       var id = t ? t.id : null; if (id === lockedId) return;
       lockedId = id; lastTarget = t || null;
@@ -48,16 +59,25 @@
     function toggle() {
       if (lockedId !== null) { set(null); return null; }
       if (!allowed()) return null;
-      var c = candidates(RANGE); if (!c.length) return null;
+      var c = visibleFirst(candidates(range)); if (!c.length) return null;
       set(c[0].t); return c[0].t;
     }
-    function cycle() {
+    function cycle(dir) {
+      dir = dir < 0 ? -1 : 1;
       if (!allowed()) return null;
-      var c = candidates(RANGE); if (!c.length) return null;
-      if (lockedId === null) { set(c[0].t); return c[0].t; }
+      var c = candidates(range); if (!c.length) return null;
+      if (lockedId === null) { c = visibleFirst(c); set(c[0].t); return c[0].t; }
+      // lane05r: the locked target may sit in the hysteresis band (beyond acquire, within release) and be
+      // absent from candidates(range) — include it so switching steps from the actual current target
+      // (before, the not-found index skipped c[0] and could jump two steps).
+      var present = false; for (var j = 0; j < c.length; j++) if (c[j].t.id === lockedId) present = true;
+      if (!present) { var cur = find(lockedId); if (cur && alive(cur) && dist(o.getPlayer(), cur) <= rel) c.push({ t: cur, score: 0, d: dist(o.getPlayer(), cur) }); }
       c.sort(function (x, y) { return bearing(o.getPlayer(), x.t) - bearing(o.getPlayer(), y.t); });
       var i = 0; for (; i < c.length; i++) if (c[i].t.id === lockedId) break;
-      var n = c[(i + 1) % c.length].t; set(n); return n;
+      var start = i >= c.length ? 0 : i + dir, n = null;
+      for (var s = 0; s < c.length; s++) { var cand = c[((start + s * dir) % c.length + c.length) % c.length]; if (cand.t.id !== lockedId && visible(cand)) { n = cand.t; break; } }
+      if (!n) n = (i >= c.length ? c[0] : c[((i + dir) % c.length + c.length) % c.length]).t;
+      set(n); return n;
     }
     function release() { set(null); }
     function target() { return lockedId === null ? null : (find(lockedId) || null); }
@@ -65,18 +85,59 @@
     function yawAssist(yaw, dt) {
       var t = target(); if (!t || !(dt > 0)) return 0;
       var diff = wrap(bearing(o.getPlayer(), t) - yaw);
-      return diff * (1 - Math.exp(-K * dt));
+      return diff * (1 - Math.exp(-dampK(diff) * dt));
+    }
+
+    // lane05r: pitch assist — same damp as yawAssist. Pitch convention: 0 = level, positive = looking up.
+    // Needs getPlayer().y (eye height, same units as targets) and target.y; returns 0 when either is absent,
+    // so hosts that only supply {x,z,yaw} keep the old yaw-only behaviour.
+    function pitchAssist(pitch, dt) {
+      var t = target(); if (!t || !(dt > 0)) return 0;
+      var p = o.getPlayer(); if (p.y == null || t.y == null) return 0;
+      var want = Math.atan2(t.y - p.y, dist(p, t)), diff = want - pitch;
+      return diff * (1 - Math.exp(-dampK(diff) * dt));
+    }
+
+    // Soft aim assist for ranged/staff play: same additive deltas as yaw/pitch assist, with a
+    // stronger settle inside the soft cone so the reticle sticks without snapping across the screen.
+    function aimAssist(yaw, pitch, dt, opts) {
+      var t = target(); if (!t || !(dt > 0)) return { yawDelta: 0, pitchDelta: 0, locked: false, angle: null, soft: false, distance: null };
+      opts = opts || {};
+      var p = o.getPlayer(), cone = opts.cone != null ? opts.cone : 0.38;
+      var yd = wrap(bearing(p, t) - yaw);
+      var pd = 0;
+      if (p.y != null && t.y != null) pd = Math.atan2(t.y - p.y, dist(p, t)) - pitch;
+      var angle = Math.sqrt(yd * yd + pd * pd);
+      var soft = angle <= cone;
+      var boost = soft ? 1.65 : 1;
+      var ky = (dampK(yd) + (soft ? 2.2 : 0)) * boost;
+      var kp = (dampK(pd) + (soft ? 2.2 : 0)) * boost;
+      return {
+        yawDelta: yd * (1 - Math.exp(-ky * dt)),
+        pitchDelta: pd * (1 - Math.exp(-kp * dt)),
+        locked: true, angle: angle, soft: soft, distance: dist(p, t)
+      };
+    }
+    function reticleState() {
+      var t = target(); if (!t) return { locked: false, scale: 1, state: 'none' };
+      var p = o.getPlayer(), d = dist(p, t);
+      var scale = d <= 8 ? 0.88 : d >= 28 ? 1.18 : 0.88 + (d - 8) / 20 * 0.3;
+      var pct = Math.max(0, Math.min(100, Math.round((t.hp / (t.maxHp || 1)) * 100)));
+      return { locked: true, scale: scale, state: t.boss ? 'boss' : pct <= 25 ? 'low' : 'lock', distance: d, hpPct: pct };
     }
 
     // ---- DOM ----
     function mk(css) { var e = doc.createElement('div'); e.style.cssText = css; (doc.body || doc.documentElement).appendChild(e); return e; }
     function ensureDom() {
       if (!doc || plate) return;
-      plate = mk('position:fixed;left:0;top:0;pointer-events:none;z-index:60;display:none;transform:translate(-50%,-100%);text-align:center;font:600 12px sans-serif;color:#fff;text-shadow:0 1px 2px #000');
-      nameEl = doc.createElement('div'); plate.appendChild(nameEl);
-      var track = doc.createElement('div'); track.style.cssText = 'width:84px;height:6px;background:#300;border:1px solid #000;margin:2px auto 0';
-      bar = doc.createElement('div'); bar.style.cssText = 'height:100%;width:100%;background:#d33'; track.appendChild(bar); plate.appendChild(track);
-      reticle = mk('position:fixed;left:0;top:0;pointer-events:none;z-index:59;display:none;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid #e8c45c;border-radius:50%;box-shadow:0 0 8px #e8c45c');
+      plate = mk('position:fixed;left:0;top:0;pointer-events:none;z-index:60;display:none;transform:translate(-50%,-100%);text-align:left;font:800 15px/1.05 sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.85);background-color:rgba(3,13,16,.96);background-image:linear-gradient(135deg,rgba(255,255,255,.10),transparent 34%),linear-gradient(180deg,rgba(9,31,35,.97),rgba(3,13,18,.96) 52%,rgba(1,6,9,.98));border:1px solid #18e6a3;border-radius:12px;padding:7px 11px 8px;min-width:178px;max-width:238px;box-shadow:0 0 0 1px rgba(255,210,74,.14),0 0 16px rgba(24,230,163,.20),0 7px 22px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(3px)');
+      nameEl = doc.createElement('div'); nameEl.style.cssText = 'font:800 15px/1.05 sans-serif;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'; plate.appendChild(nameEl);
+      var track = doc.createElement('div'); track.style.cssText = 'position:relative;width:156px;height:10px;overflow:hidden;background:linear-gradient(180deg,#26080e,#120306 52%,#050203);border:1px solid rgba(255,255,255,.18);border-radius:999px;margin:6px auto 0;box-shadow:inset 0 1px 4px rgba(0,0,0,.62),0 0 9px rgba(24,230,163,.12)';
+      ghostBar = doc.createElement('div'); ghostBar.style.cssText = 'position:absolute;left:0;top:0;height:100%;width:100%;border-radius:999px;background:repeating-linear-gradient(90deg,rgba(2,10,12,.28) 0 1px,transparent 1px 15.6px),rgba(255,170,90,.78)'; track.appendChild(ghostBar);
+      bar = doc.createElement('div'); bar.style.cssText = 'position:absolute;left:0;top:0;height:100%;width:100%;border-radius:999px;background:repeating-linear-gradient(90deg,rgba(2,10,12,.34) 0 1px,transparent 1px 15.6px),linear-gradient(180deg,#ff9a7c 0,#ff5438 28%,#dd1830 62%,#7a0d1c 100%);box-shadow:inset -3px 0 0 #fff7d6,inset 0 2px 0 rgba(255,255,255,.42),inset 0 -2px 0 rgba(0,0,0,.22),0 0 9px rgba(255,80,60,.38)'; track.appendChild(bar); plate.appendChild(track);
+      hpEl = doc.createElement('div'); hpEl.style.cssText = 'font:700 11.5px/1.1 sans-serif;font-variant-numeric:tabular-nums;color:#c9f7e7;margin-top:4px;text-align:right'; plate.appendChild(hpEl);
+      reticle = mk('position:fixed;left:0;top:0;pointer-events:none;z-index:59;display:none;width:44px;height:44px;margin:-22px 0 0 -22px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.8))');
+      reticle.innerHTML = '<i style="position:absolute;left:0;top:0;width:11px;height:11px;border:2px solid #ffd24a;border-right:0;border-bottom:0;border-radius:3px 0 0 0"></i><i style="position:absolute;right:0;top:0;width:11px;height:11px;border:2px solid #ffd24a;border-left:0;border-bottom:0;border-radius:0 3px 0 0"></i><i style="position:absolute;left:0;bottom:0;width:11px;height:11px;border:2px solid #ffd24a;border-right:0;border-top:0;border-radius:0 0 0 3px"></i><i style="position:absolute;right:0;bottom:0;width:11px;height:11px;border:2px solid #ffd24a;border-left:0;border-top:0;border-radius:0 0 3px 0"></i><i style="position:absolute;left:13px;top:13px;width:16px;height:16px;border:1px solid rgba(125,249,255,.75);border-radius:50%"></i><i style="position:absolute;left:20.5px;top:20.5px;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 5px #ffd24a"></i>';
       card = mk('position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);pointer-events:none;z-index:70;display:none;opacity:0;padding:10px 28px;font:700 28px serif;letter-spacing:6px;color:#e8c45c;border:1px solid #e8c45c;background:rgba(6,8,11,.7);text-shadow:0 0 12px #e8c45c');
       card.textContent = 'ENEMY FELLED';
     }
@@ -86,20 +147,41 @@
       var t = target(), show = false;
       if (t && alive(t)) {
         var p = o.getPlayer();
-        if (dist(p, t) <= RANGE && o.project) {
+        if (dist(p, t) <= rel && o.project) {   // lane05: indicator lives through the hysteresis band (locked until release, not just acquire range)
           var s = o.project(t.x, t.y, t.z);
           if (s && s.on) {
             show = true;
             var px = Math.round(s.x), py = Math.round(s.y);
             if (cache.op !== 1) { plate.style.display = 'block'; reticle.style.display = 'block'; cache.op = 1; }
-            if (cache.px !== px || cache.py !== py) { plate.style.left = px + 'px'; plate.style.top = (py - 24) + 'px'; reticle.style.left = px + 'px'; reticle.style.top = py + 'px'; cache.px = px; cache.py = py; }
-            var nm = t.name || '', pct = Math.max(0, Math.min(100, Math.round((t.hp / (t.maxHp || 1)) * 100)));
-            if (cache.name !== nm) { nameEl.textContent = nm; cache.name = nm; }
-            if (cache.hp !== pct) { bar.style.width = pct + '%'; cache.hp = pct; }
+            if (cache.px !== px || cache.py !== py) { plate.style.left = px + 'px'; plate.style.top = (py - 30) + 'px'; reticle.style.left = px + 'px'; reticle.style.top = py + 'px'; cache.px = px; cache.py = py; }
+            var nm = (t.boss ? '★ ' : '') + (t.name || ''), pct = Math.max(0, Math.min(100, Math.round((t.hp / (t.maxHp || 1)) * 100))), hpRaw = Math.max(0, Math.round(t.hp));
+            if (cache.tid !== t.id) { cache.tid = t.id; cache.hp = -1; cache.hpRaw = -1; cache.ghost = pct; cache.ghostShown = -1; cache.ghostAt = clock; cache.flashUntil = 0; cache.flash = -1; cache.low = -1; }
+            if (cache.name !== nm) { nameEl.textContent = nm; cache.name = nm; nameEl.style.fontSize = t.boss ? '16px' : '15px'; }
+            if (cache.hp >= 0 && pct < cache.hp) { cache.ghost = Math.max(cache.ghost == null ? cache.hp : cache.ghost, cache.hp); cache.flashUntil = clock + 0.32; cache.ghostAt = clock; }
+            else if (cache.hp >= 0 && pct > cache.hp) { cache.ghost = pct; cache.flashUntil = 0; cache.ghostAt = clock; }
+            if (cache.ghost == null || cache.ghost < pct) cache.ghost = pct;
+            if (cache.ghost > pct) { var gdt = Math.max(0, clock - (cache.ghostAt || clock)); cache.ghost = Math.max(pct, cache.ghost - gdt * 85); cache.ghostAt = clock; } else cache.ghostAt = clock;
+            var flash = clock < cache.flashUntil ? Math.ceil(((cache.flashUntil - clock) / 0.32) * 4) : 0;
+            var low = pct <= 25 && hpRaw > 0, lowBucket = low ? Math.floor(clock * 4) % 2 : 2, ghostPct = Math.round(cache.ghost);
+            if (cache.hp !== pct || cache.hpRaw !== hpRaw || cache.ghostShown !== ghostPct || cache.flash !== flash || cache.low !== lowBucket) {
+              bar.style.width = pct + '%'; if (ghostBar) ghostBar.style.width = ghostPct + '%';
+              bar.style.background = low ? (lowBucket ? 'repeating-linear-gradient(90deg,rgba(2,10,12,.34) 0 1px,transparent 1px 15.6px),linear-gradient(180deg,#ffb08a 0,#ff6a55 32%,#8f0f1d 100%)' : 'repeating-linear-gradient(90deg,rgba(2,10,12,.34) 0 1px,transparent 1px 15.6px),linear-gradient(180deg,#ff8a6a 0,#ff2d20 32%,#8f0f1d 100%)') : pct > 50 ? 'repeating-linear-gradient(90deg,rgba(2,10,12,.34) 0 1px,transparent 1px 15.6px),linear-gradient(180deg,#ff9a7c 0,#ff5438 28%,#dd1830 62%,#7a0d1c 100%)' : 'repeating-linear-gradient(90deg,rgba(2,10,12,.34) 0 1px,transparent 1px 15.6px),linear-gradient(180deg,#ffc08a 0,#ffa04a 34%,#9a3410 100%)';
+              if (ghostBar) ghostBar.style.background = flash ? 'repeating-linear-gradient(90deg,rgba(2,10,12,.28) 0 1px,transparent 1px 15.6px),rgba(255,224,150,.96)' : 'repeating-linear-gradient(90deg,rgba(2,10,12,.28) 0 1px,transparent 1px 15.6px),rgba(255,170,90,.78)';
+              plate.style.borderColor = flash ? '#ffd9a0' : t.boss ? '#e8c45c' : low ? (lowBucket ? '#ffb199' : '#ff3b30') : '#18e6a3';
+              plate.style.boxShadow = flash ? '0 0 0 1px rgba(255,217,160,.65),0 0 20px rgba(255,217,160,.38),0 7px 22px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.20)' : t.boss ? '0 0 0 1px rgba(24,230,163,.20),0 0 18px rgba(232,196,92,.30),0 7px 22px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.16)' : low ? '0 0 0 1px rgba(255,210,74,.14),0 0 18px rgba(255,59,48,.30),0 7px 22px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.16)' : '0 0 0 1px rgba(255,210,74,.14),0 0 16px rgba(24,230,163,.20),0 7px 22px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.16)';
+              var rstate = flash ? 'flash' : t.boss ? 'boss' : low ? 'low' : 'lock';
+              var rs = reticleState(), rscale = Math.round(rs.scale * 20);
+              if (cache.rstate !== rstate || cache.rscale !== rscale) { cache.rstate = rstate; cache.rscale = rscale; reticle.style.filter = rstate === 'flash' ? 'drop-shadow(0 0 8px rgba(255,217,160,.95))' : rstate === 'low' ? 'drop-shadow(0 0 8px rgba(255,59,48,.85))' : rstate === 'boss' ? 'drop-shadow(0 0 8px rgba(232,196,92,.9))' : 'drop-shadow(0 0 7px rgba(24,230,163,.75))'; reticle.style.transform = 'scale(' + (rs.scale * (rstate === 'flash' || rstate === 'boss' ? 1.08 : 1)).toFixed(3) + ')'; }
+              if (hpEl) hpEl.style.color = low ? '#ffd7d0' : '#c9f7e7';
+              if (hpEl) hpEl.textContent = hpRaw + ' / ' + (t.maxHp || 0);
+              cache.hp = pct; cache.hpRaw = hpRaw; cache.ghostShown = ghostPct; cache.flash = flash; cache.low = lowBucket;
+            }
+            var rs2 = reticleState(), rscale2 = Math.round(rs2.scale * 20);
+            if (cache.rscale !== rscale2) { cache.rscale = rscale2; reticle.style.transform = 'scale(' + (rs2.scale * (cache.rstate === 'flash' || cache.rstate === 'boss' ? 1.08 : 1)).toFixed(3) + ')'; }
           }
         }
       }
-      if (!show && cache.op !== 0) { plate.style.display = 'none'; reticle.style.display = 'none'; cache.op = 0; cache.px = cache.py = null; }
+      if (!show && cache.op !== 0) { plate.style.display = 'none'; reticle.style.display = 'none'; cache.op = 0; cache.px = cache.py = null; cache.tid = null; cache.hp = -1; cache.hpRaw = -1; cache.ghost = null; cache.ghostShown = -1; cache.flashUntil = 0; cache.flash = -1; cache.low = -1; cache.rstate = null; }
     }
     function renderCard() {
       if (!card || cardT0 < 0) return;
@@ -116,7 +198,7 @@
       if (dt > 0) clock += dt;
       if (lockedId !== null) {
         var t = find(lockedId);
-        if (!t || !alive(t) || !allowed() || dist(o.getPlayer(), t) > RELEASE) set(null);
+        if (!t || !alive(t) || !allowed() || dist(o.getPlayer(), t) > rel) set(null);
       }
       if (doc) { renderLock(); renderCard(); }
     }
@@ -135,7 +217,7 @@
       return { locked: lockedId !== null, id: lockedId, cardVisible: cardT0 >= 0 && clock - cardT0 < HOLD + FADE, cardOpacity: cardOp < 0 ? 0 : cardOp, clock: clock };
     }
     return {
-      toggle: toggle, cycle: cycle, release: release, update: update, yawAssist: yawAssist, felled: felled,
+      toggle: toggle, cycle: cycle, release: release, update: update, yawAssist: yawAssist, pitchAssist: pitchAssist, aimAssist: aimAssist, reticleState: reticleState, felled: felled,
       target: target, isLocked: function () { return lockedId !== null; }, state: state, RANGE: RANGE, RELEASE: RELEASE
     };
   }

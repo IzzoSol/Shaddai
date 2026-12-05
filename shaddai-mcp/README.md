@@ -139,14 +139,22 @@ pg-boss can replace the loop later if Postgres appears; until then it runs on ti
 
 ## The money gate (off by default)
 
-The four money tools (**create agent / set spend policy / revoke / ledger**) move money, so they are **OFF by default** — a least-privilege default. They only register and run when you opt in:
+The four money tools (**create agent / set spend policy / revoke / ledger**) move money, so they are **OFF by default** — a least-privilege default. The shipped configs set it to `"0"`; the tools only register and run when you deliberately opt in by setting it to `"1"`:
 
 ```json
 "env": { "SHADDAI_API_URL": "https://shaddai-g81x.onrender.com",
-         "SHADDAI_ENABLE_MONEY": "1" }
+         "SHADDAI_ENABLE_MONEY": "0" }
 ```
 
-Without it, calling a money tool returns `Money tools are disabled by default (PIKADON)…`.
+Without opting in, calling a money tool returns `Money tools are disabled by default (PIKADON)…`.
+
+## Session gate
+
+Spend and execute tools also require a bound session principal. Set
+`SHADDAI_MCP_USER_ID` in the MCP server environment (or let the workflow
+runner thread its server-side caller context). A client-supplied
+`args.user_id` may only agree with that principal; it cannot create one or
+override it. Reads, paper tools, and plan-only orchestration stay open.
 
 ## Config
 
@@ -155,6 +163,7 @@ Without it, calling a money tool returns `Money tools are disabled by default (P
 | `SHADDAI_API_URL` | The SHADDAI API base URL | `https://shaddai-g81x.onrender.com` |
 | `SHADDAI_API_KEY` | Optional — sent as the `x-shaddai-key` header for gated/subscriber access. **Never logged or returned.** | empty |
 | `SHADDAI_ENABLE_MONEY` | `1`/`true` exposes the money tools | off |
+| `SHADDAI_MCP_USER_ID` | Bound session principal required by spend/execute tools; `args.user_id` cannot override it | empty |
 | `SHADDAI_RATE_PER_SEC` | Token-bucket cap on `tools/call` throughput (paid `/api/ask` etc. protection) | `5` |
 | `VIRTUALS_API_KEY` | Virtuals Protocol ACP key (ZEROX). Sent as the `x-api-key` header. Read from `backend/.env` when not set here. | empty |
 | `VIRTUALS_ACP_BASE` | Virtuals ACP REST base for `/acp/*` (me / jobs / offerings) | `https://claw-api.virtuals.io` |

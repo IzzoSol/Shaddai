@@ -212,7 +212,7 @@
     <h1>◈ PORTAL ADMIN</h1>
     <a class="back" href="/">← SHADDAI</a>
     <div class="token-wrap">
-      <span class="subtle">◇ open testing mode — no token required</span>
+      <label>Admin token <input type="password" id="adminToken" placeholder="x-admin-token" autocomplete="off"></label>
     </div>
   </div>
 
@@ -345,9 +345,20 @@
   var typeSel = $("f_type");
   var toast = $("toast");
 
-  // ---- open testing mode: no admin token required ----
+  // ---- admin token: stored locally, sent as x-admin-token on writes ----
+  var tokenInput = $("adminToken");
+  if (tokenInput) {
+    tokenInput.value = localStorage.getItem(TOKEN_KEY) || "";
+    tokenInput.addEventListener("change", function(){
+      var v = tokenInput.value.trim();
+      if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY);
+    });
+  }
   function adminHeaders(base){
-    return base || {};
+    var hh = base || {};
+    var t = localStorage.getItem(TOKEN_KEY);
+    if (t) hh["x-admin-token"] = t;
+    return hh;
   }
 
   // ---- toast ----

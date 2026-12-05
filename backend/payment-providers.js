@@ -45,8 +45,9 @@ class PaymentProvider {
   }
 
   verifyWebhookSignature(payload, signature, secret) {
+    if (!secret || typeof signature !== 'string' || !/^[0-9a-f]{64}$/i.test(signature)) return false;
     const computed = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(computed));
+    return crypto.timingSafeEqual(Buffer.from(signature, 'hex'), Buffer.from(computed, 'hex'));
   }
 }
 
@@ -142,7 +143,7 @@ class PayboxProvider extends PaymentProvider {
       if (!this.webhookSecret) throw new Error('Webhook secret not configured');
 
       const payload = JSON.stringify(body);
-      this.verifyWebhookSignature(payload, signature, this.webhookSecret);
+      if (!this.verifyWebhookSignature(payload, signature, this.webhookSecret)) throw new Error('Signature mismatch');
 
       return {
         verified: true,
@@ -371,7 +372,7 @@ class MoonPayProvider extends PaymentProvider {
     try {
       if (!this.webhookSecret) throw new Error('Webhook secret not configured');
       const payload = JSON.stringify(body);
-      this.verifyWebhookSignature(payload, signature, this.webhookSecret);
+      if (!this.verifyWebhookSignature(payload, signature, this.webhookSecret)) throw new Error('Signature mismatch');
       return { verified: true };
     } catch (e) {
       return { verified: false, error: e.message };

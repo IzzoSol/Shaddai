@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShaddaiAI for Business — Done-For-You Agents &amp; Bots</title>
+<meta name="description" content="ShaddaiAI B2B: we set up and run AI agents, AI influencers, VTuber streams and clipper/UGC content for your business. Pricing is settled on a call.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --emerald:#00E5A0; --emerald-dim:rgba(0,229,160,.55); --gold:#ffd45e;
+    --ink:#eafff5; --muted:#9fb8ad; --bg:#05080a;
+    --glass:linear-gradient(155deg, rgba(11,17,22,.88) 0%, rgba(6,10,14,.78) 52%, rgba(0,229,160,.07) 100%);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:
+      radial-gradient(70% 40% at 85% 0%, rgba(0,229,160,.10), transparent 70%),
+      radial-gradient(50% 34% at 4% 100%, rgba(255,212,94,.05), transparent 70%),
+      var(--bg);
+    color:var(--ink); font-family:'Rajdhani',sans-serif; font-size:17px; line-height:1.5;
+    -webkit-font-smoothing:antialiased; padding:26px 16px 60px}
+  .wrap{max-width:1060px;margin:0 auto}
+  /* ── window standard: holographic glass, THICK glowing emerald rim, one gold accent, vine signature ── */
+  .window{position:relative;overflow:hidden;border-radius:18px;background:var(--glass);
+    border:3px solid var(--emerald-dim);
+    box-shadow:0 0 0 1px rgba(0,229,160,.25), 0 0 34px -6px rgba(0,229,160,.45), 0 24px 50px -20px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.07);
+    backdrop-filter:blur(9px) saturate(1.15); padding:34px 30px; margin-bottom:26px}
+  .window::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.10;mix-blend-mode:overlay;
+    background:repeating-linear-gradient(0deg, rgba(255,255,255,.5) 0 1px, transparent 1px 4px)}
+  .window::after{content:"";position:absolute;top:0;left:18px;right:18px;height:2px;
+    background:linear-gradient(90deg, transparent, rgba(0,229,160,.85), rgba(255,212,94,.7), transparent)}
+  .vine{position:absolute;right:10px;top:8px;width:120px;height:120px;opacity:.5;pointer-events:none}
+  .brandrow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px}
+  .brand{font-weight:800;letter-spacing:.14em;font-size:22px}
+  .brand em{font-style:normal;color:var(--emerald)}
+  .badge{font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:.1em;color:var(--gold);
+    border:1px solid rgba(255,212,94,.5);background:rgba(255,212,94,.08);border-radius:6px;padding:3px 9px}
+  h1{font-size:clamp(30px,5.2vw,50px);font-weight:800;line-height:1.06;letter-spacing:.01em;max-width:16ch}
+  h1 .hl{color:var(--emerald);text-shadow:0 0 22px rgba(0,229,160,.45)}
+  .lede{color:var(--muted);font-size:19px;max-width:62ch;margin-top:14px}
+  .cta-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px;align-items:center}
+  .btn-gold{display:inline-block;background:linear-gradient(180deg,#ffe9a3,#ffd45e);color:#191104;font-weight:800;
+    letter-spacing:.05em;font-size:16px;padding:13px 24px;border-radius:11px;text-decoration:none;border:none;cursor:pointer;
+    box-shadow:0 6px 22px rgba(255,212,94,.35);font-family:'Rajdhani',sans-serif}
+  .btn-gold:hover{filter:brightness(1.06)}
+  .cta-note{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--muted)}
+  h2{font-size:26px;font-weight:800;letter-spacing:.03em;margin-bottom:6px}
+  h2 .hl{color:var(--emerald)}
+  .sub{color:var(--muted);margin-bottom:20px;max-width:66ch}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  /* service cards — media-tile language: layered glass, mesh glow, scan grain, sheen */
+  .svc{position:relative;overflow:hidden;border-radius:15px;padding:18px;background:var(--glass);
+    border:1px solid rgba(0,229,160,.28);box-shadow:0 14px 30px -16px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.05)}
+  .svc::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background:radial-gradient(60% 46% at 85% 6%, rgba(0,229,160,.20), transparent 70%)}
+  .svc h3{font-size:18px;font-weight:800;letter-spacing:.04em;position:relative}
+  .svc p{color:var(--muted);font-size:15.5px;margin-top:5px;position:relative}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .step{border:1px solid rgba(255,255,255,.09);border-radius:13px;padding:16px;background:rgba(255,255,255,.025)}
+  .step .n{font-family:'Share Tech Mono',monospace;color:var(--emerald);font-size:13px;letter-spacing:.1em}
+  .step h3{font-size:18px;margin:4px 0}
+  .step p{color:var(--muted);font-size:15.5px}
+  .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .plan{border:1px solid rgba(255,255,255,.10);border-radius:13px;padding:18px;background:rgba(255,255,255,.025)}
+  .plan .pname{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:.12em;color:var(--muted)}
+  .plan .price{font-size:32px;font-weight:800;margin:4px 0}
+  .plan .price span{font-size:15px;color:var(--muted);font-weight:600}
+  .plan p{color:var(--muted);font-size:15px}
+  .plan.featured{border:2px solid var(--emerald-dim);box-shadow:0 0 24px -6px rgba(0,229,160,.5)}
+  .plan.featured .pname{color:var(--emerald)}
+  form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .full{grid-column:1/-1}
+  label{display:block;font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:.08em;color:var(--muted);margin-bottom:6px}
+  label .req{color:var(--emerald)}
+  input[type=text],input[type=email],input[type=tel],textarea{width:100%;background:rgba(0,0,0,.35);color:var(--ink);
+    border:1px solid rgba(0,229,160,.30);border-radius:10px;padding:12px 13px;font-family:'Rajdhani',sans-serif;font-size:16.5px}
+  input:focus,textarea:focus{outline:none;border-color:var(--emerald);box-shadow:0 0 0 3px rgba(0,229,160,.18)}
+  textarea{min-height:96px;resize:vertical}
+  fieldset{border:1px solid rgba(255,255,255,.10);border-radius:12px;padding:14px 16px}
+  legend{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:.08em;color:var(--muted);padding:0 6px}
+  .checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:8px 14px}
+  .chk{display:flex;gap:9px;align-items:flex-start;font-family:'Rajdhani',sans-serif;font-size:16px;letter-spacing:0;color:var(--ink);cursor:pointer;margin:0}
+  .chk input{margin-top:4px;accent-color:#00c98a;width:17px;height:17px}
+  .hp{position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden}
+  .form-msg{display:none;border-radius:11px;padding:14px 16px;font-size:16.5px;margin-top:16px}
+  .form-msg.ok{display:block;border:1px solid rgba(0,229,160,.55);background:rgba(0,229,160,.09)}
+  .form-msg.err{display:block;border:1px solid rgba(255,110,110,.55);background:rgba(255,110,110,.08)}
+  footer{color:var(--muted);font-size:14.5px;text-align:center;margin-top:8px}
+  footer .mono{font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:.06em}
+  @media(max-width:640px){ form{grid-template-columns:1fr} .window{padding:26px 20px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ══ HERO ══ -->
+  <section class="window">
+    <svg class="vine" viewBox="0 0 120 120" fill="none" stroke="#00E5A0" stroke-width="2" aria-hidden="true">
+      <path d="M6 114 C 40 96, 30 66, 58 52 C 84 39, 78 16, 108 8" stroke-linecap="round"/>
+      <path d="M34 84 q -12 -2 -16 -13 q 12 1 16 13Z" fill="rgba(0,229,160,.25)"/>
+      <path d="M62 50 q -3 -12 6 -19 q 4 11 -6 19Z" fill="rgba(0,229,160,.25)"/>
+      <path d="M88 26 q -12 -4 -14 -14 q 12 2 14 14Z" fill="rgba(0,229,160,.25)"/>
+    </svg>
+    <div class="brandrow">
+      <div class="brand">SHADDAI<em>AI</em></div>
+      <span class="badge">FOR BUSINESS · DONE FOR YOU</span>
+    </div>
+    <h1>Your business, <span class="hl">run by agents</span> — set up by us.</h1>
+    <p class="lede">ShaddaiAI's B2B is the done-for-you side of the house. Instead of learning another dashboard, you hand us the work that eats your week — the phones, the follow-ups, the content, the chasing — and we set up AI agents and bots that do it for your business, then keep them running.</p>
+    <div class="cta-row">
+      <a class="btn-gold" href="#intake">TELL US WHAT TO AUTOMATE</a>
+      <span class="cta-note">B2B pricing is settled on a call.</span>
+    </div>
+  </section>
+
+  <!-- ══ WHAT WE SET UP AND RUN ══ -->
+  <section class="window">
+    <h2>What we set up <span class="hl">and run for you</span></h2>
+    <p class="sub">Every service below is a working tool in our stack today — the same tools inside the ShaddaiAI dashboard and its partner slate. We configure them on your business, in your name, and keep them running.</p>
+    <div class="grid">
+      <div class="svc"><h3>AI RECEPTIONIST</h3><p>Answers your calls and website chat around the clock, captures every lead, books the appointment, and sends you a summary of every conversation — so no customer ever hits a dead phone again.</p></div>
+      <div class="svc"><h3>LEAD FINDER</h3><p>An agent that studies what you sell, finds the businesses and people who buy it, verifies their emails, handles the outreach and the replies, and books the call when a lead is ready.</p></div>
+      <div class="svc"><h3>SITE CHAT AGENT</h3><p>Your website answers questions and captures leads at 2am, trained on your own pages and documents — it answers the way you would, asks the qualifying questions, and hands hot prospects to you.</p></div>
+      <div class="svc"><h3>REVIEW ENGINE</h3><p>The moment a job is marked done, the review request goes out automatically, follows up until it lands, gets a reply in your voice, and your best reviews are shown where the next customer is looking.</p></div>
+      <div class="svc"><h3>BOOKED &amp; PAID</h3><p>The proposal, the contract with e-signature, and the first payment in a single link your client opens once — and if an invoice ever sits unpaid, the system chases it for you.</p></div>
+      <div class="svc"><h3>CONTENT AUTOPILOT</h3><p>One recording — a podcast, a webinar, a long video — becomes a week of captioned short clips, ready and posted for Shorts, TikTok and Reels while you do the actual work.</p></div>
+      <div class="svc"><h3>AI INFLUENCER</h3><p>An original fictional presenter built for your brand: persona, look, voice, content plan and clip pack. The same studio you can use yourself — done for you, with AI disclosure on every post.</p></div>
+      <div class="svc"><h3>CLIPPER / UGC SERVICES</h3><p>Creator-style clips planned from your offer: hooks, timed beats, captions and a posting queue you approve before anything goes out.</p></div>
+      <div class="svc"><h3>VTUBER SETUP</h3><p>Your influencer or agent set up as a stream preview: body, voice, scenes and OBS prep. You keep the stream key and the final go-live tap.</p></div>
+      <div class="svc"><h3>CUSTOM AGENTS FOR YOUR BUSINESS</h3><p>Your own agents and bots, set up in an office inside ShaddaiAI and put to work on your recurring jobs: follow-ups, scheduling, reports, the inbox. You bring the business; the agents bring the hours.</p></div>
+    </div>
+  </section>
+
+  <!-- ══ HOW IT WORKS ══ -->
+  <section class="window">
+    <h2>How it <span class="hl">works</span></h2>
+    <p class="sub">Three steps. No software to learn before we start, no long contract talk — a form, a call, then working agents.</p>
+    <div class="steps">
+      <div class="step"><div class="n">STEP 1</div><h3>Tell us what eats your week</h3><p>Fill in the form below: your business, how to reach you, and which of the jobs above you want off your plate.</p></div>
+      <div class="step"><div class="n">STEP 2</div><h3>We map it on a call</h3><p>We get on a short call, walk through how your business actually runs, and scope exactly what the agents will do. B2B pricing is settled on that call — every business is different, so we quote it straight, with the scope in front of both of us.</p></div>
+      <div class="step"><div class="n">STEP 3</div><h3>We build it and run it</h3><p>We set everything up, put the agents to work, and keep them running — you get the summaries, the booked calls and the results, and a human to talk to when you want something changed.</p></div>
+    </div>
+  </section>
+
+  <!-- ══ TWO WAYS IN ══ -->
+  <section class="window">
+    <h2>Two ways <span class="hl">in</span></h2>
+    <p class="sub">ShaddaiAI is self-serve if you like doing it yourself — the plans below are the real, public prices. B2B is the other door: the same studio, done for you.</p>
+    <div class="plans">
+      <div class="plan"><div class="pname">BUILD · SELF-SERVE</div><div class="price">$9<span>/mo</span></div><p>The dashboard, your agents and the tools — you drive.</p></div>
+      <div class="plan"><div class="pname">BUILDER · SELF-SERVE</div><div class="price">$19<span>/mo</span></div><p>More room, more tools, more agents working for you.</p></div>
+      <div class="plan"><div class="pname">PRO · SELF-SERVE</div><div class="price">$49<span>/mo</span></div><p>The full platform at full strength, for power users.</p></div>
+      <div class="plan featured"><div class="pname">B2B · DONE FOR YOU</div><div class="price">On a call</div><p>We set up and run the agents for your business. Pricing is settled on a call, scoped to your business — nothing is quoted sight unseen.</p></div>
+    </div>
+  </section>
+
+  <!-- ══ INTAKE ══ -->
+  <section class="window" id="intake">
+    <h2>Start with <span class="hl">the form</span></h2>
+    <p class="sub">Two minutes. A human reads every submission and replies to set up your call — no automated sales sequence, no obligation.</p>
+    <form id="consultForm" novalidate>
+      <div>
+        <label for="fBusiness">BUSINESS NAME <span class="req">*</span></label>
+        <input type="text" id="fBusiness" name="businessName" maxlength="120" autocomplete="organization" required>
+      </div>
+      <div>
+        <label for="fContact">YOUR NAME <span class="req">*</span></label>
+        <input type="text" id="fContact" name="contactName" maxlength="120" autocomplete="name" required>
+      </div>
+      <div>
+        <label for="fEmail">EMAIL</label>
+        <input type="email" id="fEmail" name="email" maxlength="160" autocomplete="email">
+      </div>
+      <div>
+        <label for="fPhone">PHONE</label>
+        <input type="tel" id="fPhone" name="phone" maxlength="40" autocomplete="tel">
+      </div>
+      <div class="full" style="font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--muted);margin-top:-6px">Give us an email or a phone — at least one way to reach you. <span style="color:var(--emerald)">*</span></div>
+      <fieldset class="full">
+        <legend>WHAT DO YOU WANT AUTOMATED?</legend>
+        <div class="checks">
+          <label class="chk"><input type="checkbox" name="services" value="ai-receptionist"> AI Receptionist — calls &amp; chat answered 24/7</label>
+          <label class="chk"><input type="checkbox" name="services" value="lead-finder"> Lead Finder — new clients, found for you</label>
+          <label class="chk"><input type="checkbox" name="services" value="site-chat"> Site Chat Agent — your website captures leads</label>
+          <label class="chk"><input type="checkbox" name="services" value="review-engine"> Review Engine — reviews on autopilot</label>
+          <label class="chk"><input type="checkbox" name="services" value="booked-and-paid"> Booked &amp; Paid — proposals to payment, one link</label>
+          <label class="chk"><input type="checkbox" name="services" value="content-autopilot"> Content Autopilot — clips from your recordings</label>
+          <label class="chk"><input type="checkbox" name="services" value="custom-agents"> AI Influencer — presenter + content plan built for me</label>
+          <label class="chk"><input type="checkbox" name="services" value="content-autopilot"> Clipper / UGC — creator-style clips for my offer</label>
+          <label class="chk"><input type="checkbox" name="services" value="custom-agents"> VTuber Setup — stream body, voice and scenes</label>
+          <label class="chk"><input type="checkbox" name="services" value="custom-agents"> Custom Agents — bots that run my recurring work</label>
+        </div>
+      </fieldset>
+      <div class="full">
+        <label for="fDetails">ANYTHING ELSE WE SHOULD KNOW?</label>
+        <textarea id="fDetails" name="details" maxlength="2000" placeholder="The work that eats your week, the tools you already use, what a win looks like…"></textarea>
+      </div>
+      <div>
+        <label for="fCallTime">PREFERRED CALL TIME</label>
+        <input type="text" id="fCallTime" name="callTime" maxlength="120" placeholder="e.g. Weekday mornings, Eastern">
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <button type="submit" class="btn-gold" id="fSubmit" style="width:100%">REQUEST MY CALL</button>
+      </div>
+      <!-- honeypot: humans never see this field; bots fill it and are silently dropped -->
+      <div class="hp" aria-hidden="true">
+        <label>Company website <input type="text" name="company_website" tabindex="-1" autocomplete="off"></label>
+      </div>
+    </form>
+    <div class="form-msg" id="formMsg" role="status"></div>
+  </section>
+
+  <footer>
+    <div>SHADDAI<span style="color:var(--emerald)">AI</span> · Bring your bot. Give it an office.</div>
+    <div class="mono" style="margin-top:4px">FERNANDINA BEACH, FL · B2B PRICING IS SETTLED ON A CALL</div>
+  </footer>
+</div>
+
+<script>
+(function(){
+  var form = document.getElementById('consultForm');
+  var msg = document.getElementById('formMsg');
+  var btn = document.getElementById('fSubmit');
+  function show(kind, text){ msg.className = 'form-msg ' + kind; msg.textContent = text; }
+  form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var business = form.businessName.value.trim();
+    var contact = form.contactName.value.trim();
+    var email = form.email.value.trim();
+    var phone = form.phone.value.trim();
+    if(!business) return show('err', 'Please add your business name.');
+    if(!contact) return show('err', 'Please add your name.');
+    if(!email && !phone) return show('err', 'Please give us an email or a phone number so we can reach you.');
+    var services = Array.prototype.map.call(form.querySelectorAll('input[name="services"]:checked'), function(c){ return c.value; });
+    btn.disabled = true; btn.textContent = 'SENDING…';
+    fetch('/api/consultancy/intake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessName: business, contactName: contact, email: email, phone: phone,
+        services: services, details: form.details.value, callTime: form.callTime.value,
+        company_website: form.company_website.value
+      })
+    }).then(function(r){ return r.json().then(function(j){ return { status: r.status, j: j }; }); })
+      .then(function(out){
+        btn.disabled = false; btn.textContent = 'REQUEST MY CALL';
+        if(out.j && out.j.ok){
+          form.reset();
+          show('ok', 'Request received — thank you. A human reads every one of these; expect a reply at the contact you gave us to set up your call. Pricing and scope are settled on that call.');
+        } else {
+          show('err', (out.j && out.j.error) ? out.j.error : 'Something went wrong — please try again.');
+        }
+      })
+      .catch(function(){
+        btn.disabled = false; btn.textContent = 'REQUEST MY CALL';
+        show('err', 'Could not send just now — please try again in a moment.');
+      });
+  });
+})();
+</script>
+</body>
+</html>
