@@ -190,7 +190,7 @@ function _autoMatchup(seed) {
  *   @param {number} [opts.baseSeed=1]- starting seed
  * @returns {Object} Aggregate metrics block.
  */
-function runLab({ lineupA, lineupB, runs = 1000, baseSeed = 1 } = {}) {
+function runLab({ lineupA, lineupB, runs = 1000, baseSeed = 1, persist = true } = {}) {
   const r = Math.max(1, runs | 0);
   const base = (baseSeed | 0) >>> 0;
 
@@ -215,13 +215,17 @@ function runLab({ lineupA, lineupB, runs = 1000, baseSeed = 1 } = {}) {
 
   const metrics = _toMetrics(accumA, accumB, r);
 
-  // Persist a compact summary (best-effort, never throws).
-  _persistSummary({
-    type:     'runLab',
-    runs:     r,
-    baseSeed: base,
-    metrics,
-  });
+  // Persist a compact summary (best-effort, never throws). HTTP
+  // callers pass persist:false unless the session is verified
+  // (football-lab-binding); direct trusted callers keep the default.
+  if (persist !== false) {
+    _persistSummary({
+      type:     'runLab',
+      runs:     r,
+      baseSeed: base,
+      metrics,
+    });
+  }
 
   return metrics;
 }
@@ -252,6 +256,7 @@ function compareLoadouts({
   opponentPool,
   runs    = 500,
   baseSeed = 1,
+  persist = true,
 } = {}) {
   const r      = Math.max(1, runs | 0);
   const base   = (baseSeed | 0) >>> 0;
@@ -299,14 +304,16 @@ function compareLoadouts({
 
   const result = { x, y, verdict, deltaWinRate: delta };
 
-  _persistSummary({
-    type:    'compareLoadouts',
-    agent:   (agent && agent.name) || 'unknown',
-    role:    roleForAgent || null,
-    runs:    r,
-    verdict,
-    deltaWinRate: delta,
-  });
+  if (persist !== false) {
+    _persistSummary({
+      type:    'compareLoadouts',
+      agent:   (agent && agent.name) || 'unknown',
+      role:    roleForAgent || null,
+      runs:    r,
+      verdict,
+      deltaWinRate: delta,
+    });
+  }
 
   return result;
 }
@@ -325,7 +332,7 @@ function compareLoadouts({
  *   @param {number}   [opts.runs=300]
  * @returns {{ roleResults: Array<{ role, ...metrics }>, bestRole: string }}
  */
-function roleLab({ agent, skills, roles, opponentPool, runs = 300 } = {}) {
+function roleLab({ agent, skills, roles, opponentPool, runs = 300, persist = true } = {}) {
   const r    = Math.max(1, runs | 0);
   const pool = opponentPool || COUNCIL_POOL;
 
@@ -373,13 +380,15 @@ function roleLab({ agent, skills, roles, opponentPool, runs = 300 } = {}) {
 
   const result = { roleResults, bestRole: best };
 
-  _persistSummary({
-    type:     'roleLab',
-    agent:    hero.name,
-    roles:    roleList,
-    runs:     r,
-    bestRole: best,
-  });
+  if (persist !== false) {
+    _persistSummary({
+      type:     'roleLab',
+      agent:    hero.name,
+      roles:    roleList,
+      runs:     r,
+      bestRole: best,
+    });
+  }
 
   return result;
 }

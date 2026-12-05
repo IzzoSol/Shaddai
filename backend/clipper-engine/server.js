@@ -66,6 +66,21 @@ const upload = multer({
 const jobs = new Map();
 const videos = new Map();
 
+// ─── Capability probe (boot-time, cached) ────────────────────────────────────
+// Health used to hardcode ffmpeg:true / whisper:true. Whisper is provisioned
+// only inside the Docker image (Dockerfile installs openai-whisper into
+// /opt/venv); on a host without it, /clipper/subtitles would fail at the
+// Whisper step after wasting an audio extract. Probe once at boot so health
+// tells the truth; a whisper installed later needs a restart to be picked up.
+const { execSync } = require('child_process');
+const WHISPER_PATH = process.env.WHISPER_PATH || '/opt/venv/bin/whisper';
+const capabilities = { ffmpeg: false, whisper: false };
+try { execSync('command -v ffmpeg', { stdio: 'ignore' }); capabilities.ffmpeg = true; } catch { /* ffmpeg absent */ }
+(async () => {
+  try { await fs.access(WHISPER_PATH, require('fs').constants.X_OK); capabilities.whisper = true; } catch { /* whisper absent */ }
+  console.log(`Capabilities: ffmpeg=${capabilities.ffmpeg} whisper=${capabilities.whisper} (whisper path: ${WHISPER_PATH})`);
+})();
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function runCommand(cmd, args) {
   return new Promise((resolve, reject) => {
@@ -88,7 +103,7 @@ async function runFFmpeg(input, args, output) {
 }
 
 async function runWhisper(audioPath, language = 'en') {
-  const whisperPath = process.env.WHISPER_PATH || '/opt/venv/bin/whisper';
+  const whisperPath = WHISPER_PATH;
   const outputDir = path.dirname(audioPath);
   const baseName = path.basename(audioPath, path.extname(audioPath));
   
@@ -113,8 +128,8 @@ app.get('/clipper/health', (req, res) => {
     status: 'ok', 
     service: 'shaddai-clipper',
     version: '1.0.0',
-    ffmpeg: true,
-    whisper: true
+    ffmpeg: capabilities.ffmpeg,
+    whisper: capabilities.whisper
   });
 });
 
@@ -234,7 +249,19 @@ app.post('/clipper/extract-frames', async (req, res) => {
     await fs.mkdir(framesDir, { recursive: true });
 
     const outputPattern = path.join(framesDir, 'frame-%04d.jpg');
-    await runFFmpeg(video.path, ['-vf', `fps=1/${Math.ceil(30/count)}`, '-vframes', count.toString()], outputPattern);
+    // ffmpeg 8 refuses MJPEG output from limited-range yuv420p (the range
+    // almost every phone/camera upload carries) unless strictness is relaxed;
+    // without this the encoder fails to open and zero frames are written.
+    // Spread `count` frames across the actual duration: the old fixed
+    // 30 s assumption (fps=1/ceil(30/count)) yields zero frames for any
+    // clip shorter than the interval (e.g. a 3 s clip at fps=1/10).
+    // Fall back to the old interval when the probe gives no duration.
+    let interval = Math.ceil(30 / count);
+    try {
+      const duration = await getVideoDuration(video.path);
+      if (duration > 0) interval = Math.max(1, Math.floor(duration / count));
+    } catch { /* keep the fallback interval */ }
+    await runFFmpeg(video.path, ['-vf', `fps=1/${interval}`, '-vframes', count.toString(), '-strict', 'unofficial'], outputPattern);
 
     const files = await fs.readdir(framesDir);
     const frames = files.map(f => `/clipper/download-frame/${jobId}/${f}`);
@@ -267,6 +294,11 @@ app.post('/clipper/subtitles', async (req, res) => {
     const { videoId, language = 'en' } = req.body;
     const video = videos.get(videoId);
     if (!video) return res.status(404).json({ error: 'Video not found' });
+
+    // Fail fast: no whisper binary on this host (see boot capability probe).
+    if (!capabilities.whisper) {
+      return res.status(503).json({ error: 'Whisper not available on this host', detail: `no executable at ${WHISPER_PATH}; provision via the Dockerfile (openai-whisper in /opt/venv) or set WHISPER_PATH` });
+    }
 
     const jobId = uuidv4();
     const audioPath = path.join(tempDir, `${jobId}.wav`);

@@ -107,6 +107,16 @@
   function esc(s) { return String(s == null ? '' : s); }
 
   async function jfetch(url, opts) {
+    opts = opts || {};
+    // Owner binding (2026-11-26): library borrow/return/loans key on
+    // the verified session, so send the stored Bearer token like the
+    // dashboard's other surfaces do.
+    try {
+      var t = localStorage.getItem('shd_token');
+      if (t) {
+        opts.headers = Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + t });
+      }
+    } catch (e) {}
     var res = await fetch(url, opts);
     var data = null;
     try { data = await res.json(); } catch (e) { data = {}; }

@@ -228,7 +228,7 @@ h2.cat{ font-family:var(--f-mono); font-size:10px; letter-spacing:.24em; text-tr
       if (!key) { say(msg, 'Paste a key first.', 'err'); return; }
       btn.disabled = true;
       fetch('/api/vault/key', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
         body: JSON.stringify({ password: PW, provider: provider, key: key }),
       }).then(function (r) { return r.json(); }).then(function (d) {
         btn.disabled = false;
@@ -243,7 +243,7 @@ h2.cat{ font-family:var(--f-mono); font-size:10px; letter-spacing:.24em; text-tr
       // The password is required to delete — deletion is irreversible, so a
       // hijacked session alone must not be enough to destroy someone's keys.
       fetch('/api/vault/key', {
-        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        method: 'DELETE', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
         body: JSON.stringify({ password: PW, provider: provider }),
       }).then(function (r) { return r.json(); }).then(function (d) {
         btn.disabled = false;
@@ -253,10 +253,17 @@ h2.cat{ font-family:var(--f-mono); font-size:10px; letter-spacing:.24em; text-tr
     }
   });
 
+  // Vault key routes require the verified session; send the stored
+  // sign-in token so keys land under this user, never the shared bucket.
+  function authHeaders() {
+    try { var t = localStorage.getItem('shd_token'); return t ? { Authorization: 'Bearer ' + t } : {}; }
+    catch (e) { return {}; }
+  }
+
   function load() {
     Promise.all([
       fetch('/api/vault/catalog').then(function (r) { return r.json(); }),
-      fetch('/api/vault/mine').then(function (r) { return r.json(); }).catch(function () { return { providers: [] }; }),
+      fetch('/api/vault/mine', { headers: authHeaders() }).then(function (r) { return r.json(); }).catch(function () { return { providers: [] }; }),
     ]).then(function (res) {
       linked = (res[1] && res[1].providers) || [];
       render((res[0] && res[0].providers) || []);

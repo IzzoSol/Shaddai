@@ -1,16 +1,16 @@
 'use strict';
-// tools/tests/world-riders.test.cjs — public/world-riders.js (generic mount + stance IK) against real three.js, riding
-// an Object3D vehicle, the real hoverboard, the real dragon-ride core and the real Grid Bike (world-actions.js).
+// tools/tests/world-riders.test.cjs — world-riders.js against real three.js: Object3D vehicle, hoverboard,
+// dragon-ride core, Grid Bike.
 // Run: node tools/tests/world-riders.test.cjs < /dev/null
 const path = require('path'), assert = require('assert');
 const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
-// world-actions.js builds a small DOM HUD — a stub is enough for veh.bike
+// world-actions.js builds a small DOM HUD — stub it
 const el = () => ({ style: {}, appendChild() {}, addEventListener() {}, removeEventListener() {}, set textContent(v) {}, set innerHTML(v) {}, classList: { add() {}, remove() {}, contains() { return false; } } });
 global.window = global;
 global.document = { createElement: el, body: el(), getElementById: el, activeElement: null, addEventListener() {} };
 global.addEventListener = () => {}; global.localStorage = { getItem() { return null; }, setItem() {} };
 const PUB = path.join(__dirname, '..', '..', 'public');
-require(path.join(PUB, 'world-actions.js'));           // window.WorldRiderPose + buildWorldActions (veh.bike)
+require(path.join(PUB, 'world-actions.js'));           // WorldRiderPose + veh.bike
 require(path.join(PUB, 'world-hoverboards.js'));
 require(path.join(PUB, 'world-hoverboard.js'));
 require(path.join(PUB, 'world-riders.js'));
@@ -26,7 +26,7 @@ const CT = Object.assign({}, T);
   CT[k] = class extends T[k] { constructor(...a) { super(...a); allocs++; } };
 });
 
-// ── a Meshy-style agent: the 24 joints of fal-assets/characters/zerox/zerox-rigged.glb under an Armature scaled 0.01 (cm), T-pose, 7 units tall, faces +Z ──
+// ── a Meshy-style agent: 24 joints under an Armature scaled 0.01 (cm), T-pose, 7 units tall, faces +Z ──
 function meshyAgent(THREE) {
   const avatar = new THREE.Group(), model = new THREE.Group(); avatar.add(model);
   const arm = new THREE.Object3D(); arm.name = 'Armature'; arm.scale.setScalar(0.01); model.add(arm);
@@ -49,7 +49,7 @@ const wp = (o, v) => (v || new T.Vector3()).setFromMatrixPosition(o.matrixWorld)
 
 console.log('world-riders tests');
 
-test('the synthetic agent really has the 24 Meshy bones', () => {
+test('synthetic agent has 24 bones', () => {
   const { B } = meshyAgent(T);
   assert.strictEqual(Object.keys(B).length, 24);
 });
@@ -101,7 +101,7 @@ test('lean + crouch blend from input tilts the spine and the root', () => {
 
 test('saddle: the player agent is visibly ON the dragon through a flight (dragon-ride core)', () => {
   const H = markers.find(m => m.name === 'VEH_DRAGON_HARNESS').pos_m;
-  const playerPos = { x: H[0] * U, y: 6 * U, z: -H[1] * U };      // stand at the harness (metres → units)
+  const playerPos = { x: H[0] * U, y: 6 * U, z: -H[1] * U };      // at the harness
   const ride = RIDE.createRideCore({ heightAt: () => 6 * U, playerPos, markers, tune: { arriveTime: 0 } });
   assert(ride.mount('tamed'), 'mount refused: ' + ride.lastRefusal());
   const riders = window.buildRiders({ THREE: T });
@@ -129,7 +129,7 @@ test('saddle: the player agent is visibly ON the dragon through a flight (dragon
 
 test('bike: the player agent is visibly ON the Grid Bike (veh.bike physics + riders seat)', () => {
   const scene = new T.Scene();
-  const gridBike = new T.Group();                        // stand-in for the host's primitive light-cycle (same extents)
+  const gridBike = new T.Group();                        // host light-cycle stand-in
   const box = new T.Mesh(new T.BoxGeometry(0.42, 1.2, 3.95)); box.position.set(0, 0.7, -0.05); gridBike.add(box);
   scene.add(gridBike);
   const { avatar, B } = meshyAgent(T);
@@ -173,7 +173,7 @@ test('stand: a companion stands on a flying hoverboard (kit stand socket) throug
     hover.update(1 / 60, IN({ fwd: true, jump: i < 80, left: i > 90 && i < 120 }), 0);
     riders.update(1 / 60);
     riders.vehicle(hover.board).socket('stand', sp, sq);
-    worst = Math.max(worst, h.rider.position.distanceTo(sp) / U);    // capsule placeholder: root sits on the deck
+    worst = Math.max(worst, h.rider.position.distanceTo(sp) / U);    // capsule: root on deck
   }
   assert(worst < 1e-3, 'companion off the deck by ' + worst.toFixed(4) + ' m');
   assert(h.rider.parent === scene && h.rider.getObjectByName('rider-placeholder'), 'placeholder capsule until the GLB lands');
@@ -193,14 +193,46 @@ test('companion on a sky-traffic ship follows the ship; adoptModel swaps in a ri
     riders.update(1 / 60);
   }
   sv.socket('seat', sp, sq);
-  assert(sp.y > ship.y, 'seat is on top of the hull');
+  assert(sp.y < ship.y + 0.5 * 2 * U, 'seat is inside the hull, below its top (2026-11-28: rider in the ship, not on it)');
+  assert(sp.y - 0.42 * U > ship.y - 0.5 * 2 * U, 'seated feet stay above the hull floor');
   let hips = null; h.rider.traverse(o => { if (o.name === 'Hips') hips = o; });
   assert(hips, 'rigged body adopted');
   const hp = wp(hips);
   assert(hp.distanceTo(sp) < 0.6 * U, 'companion hips near the ship seat: ' + (hp.distanceTo(sp) / U).toFixed(2) + ' m');
 });
 
-test('no allocation: riders.update over seat + saddle + stand riders builds no THREE objects', () => {
+test('hoverboard: soles flat on deck', () => {
+  const scene = new T.Scene(), playerPos = new T.Vector3();
+  const { avatar, B } = meshyAgent(T);
+  const hover = window.buildWorldHoverboard({ THREE: T, scene, playerPos, heightAt: () => 0, worldHalf: 1e7, colliders: [] });
+  hover.mount(avatar, { yaw: 0 });
+  const IN = o => Object.assign({ fwd: false, back: false, left: false, right: false, boost: false, jump: false }, o || {});
+  const frame = inp => { avatar.position.set(playerPos.x, 0, playerPos.z); avatar.rotation.set(0, hover.heading(), 0); hover.update(1 / 60, inp, hover.heading()); };
+  for (let i = 0; i < 90; i++) frame(IN());
+  let worstPitch = 0, worstGap = 0, worstToeGap = 0;
+  const restPitch = Math.abs(Math.asin(15 / Math.hypot(15, 40))) * 180 / Math.PI;   // ToeBase offset (0,-15,40)
+  const fp = new T.Vector3(), tp = new T.Vector3(), up = new T.Vector3(), dir = new T.Vector3(), tq = new T.Quaternion();
+  for (let i = 0; i < 300; i++) {
+    frame(IN({ fwd: true, left: i > 150 && i < 200 }));
+    if (i < 60) continue;
+    hover.trickNode.getWorldQuaternion(tq); up.set(0, 1, 0).applyQuaternion(tq);
+    const deckY = hover.state().y + hover.kit().userData.deckTopM * U;
+    [['LeftFoot', 'LeftToeBase'], ['RightFoot', 'RightToeBase']].forEach(([f, t]) => {
+      wp(B[f], fp); wp(B[t], tp); dir.subVectors(tp, fp);
+      const pitch = Math.abs(Math.asin(Math.max(-1, Math.min(1, dir.dot(up) / (dir.length() || 1))))) * 180 / Math.PI;
+      worstPitch = Math.max(worstPitch, Math.abs(pitch - restPitch));   // sole flat = rest pitch preserved
+      worstGap = Math.max(worstGap, Math.abs((fp.y - deckY) - 0.2));   // ankle height 0.2
+      worstToeGap = Math.max(worstToeGap, Math.abs((tp.y - deckY) - 0.05));   // toe height 0.05
+    });
+  }
+  assert(hover.speedMS() > 5, 'cruising: ' + hover.speedMS().toFixed(1));
+  assert(worstPitch < 6, 'sole pitch err ' + worstPitch.toFixed(1) + ' deg');
+  assert(worstGap < 0.08 * U, 'ankle height off by ' + (worstGap / U).toFixed(3) + ' m');
+  assert(worstToeGap < 0.08 * U, 'toe height off by ' + (worstToeGap / U).toFixed(3) + ' m');
+  return 'pitch err ' + worstPitch.toFixed(1) + '°, ankle ' + (worstGap / U * 100).toFixed(1) + ' cm, toe ' + (worstToeGap / U * 100).toFixed(1) + ' cm';
+});
+
+test('no allocation in riders.update', () => {
   const riders = window.buildRiders({ THREE: CT });
   const car = new T.Group(); riders.addSocket(car, 'seat', 0, 3, 0);
   const H = markers.find(m => m.name === 'VEH_DRAGON_HARNESS').pos_m;
@@ -220,3 +252,4 @@ test('no allocation: riders.update over seat + saddle + stand riders builds no T
 });
 
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+                                 

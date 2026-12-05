@@ -263,6 +263,11 @@ router.post('/approvals/:id', requireAdmin, json, (req, res) => {
   if (p.status !== 'pending') return res.status(409).json({ ok: false, error: `already ${p.status}` });
   res.json({ ok: true, approval: guard.setPendingStatus(p.id, decision) });
 });
+// PayBox permission layer + agent-pay loop (2026-11-30): scoped/revocable
+// permissions, quote → PayBox approval → execute → HMAC webhook receipt,
+// MoonPay widget/platform seams, and commerce intents. Local SIM by default;
+// no provider is called and no money moves in this build.
+try { router.use(require('./paybox-permission-routes').makePayboxPermissionRouter({ softAuth })); } catch (e) { console.warn('[paybox-routes] permission loop unavailable:', e.message); }
 
 // GET /api/paybox/agent-wallets — each agent's PAYBOX balance (read-only; Solana and Hyperliquid report coming_soon)
 try { router.use('/agent-wallets', require('./lib/paybox-agent-wallets')()); } catch (e) { console.warn('[paybox-routes] agent-wallets unavailable:', e.message); }

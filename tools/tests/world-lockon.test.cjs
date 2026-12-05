@@ -52,6 +52,12 @@ test('cannot acquire beyond 18 m even though hysteresis is 20', () => {
   const { s, lk } = mkLock(); s.targets = [T('a', 0, 19)];
   assert.strictEqual(lk.toggle(), null);
 });
+test('range option widens acquire (host passes 32 m for mob lock-on)', () => {
+  const { s, lk } = mkLock({ range: 32, release: 36 });
+  s.targets = [T('a', 0, 25)]; assert.strictEqual(lk.toggle().id, 'a');
+  s.targets[0].z = 35; lk.update(0.016); assert.ok(lk.isLocked());
+  s.targets[0].z = 37; lk.update(0.016); assert.ok(!lk.isLocked());
+});
 test('canLock false (passive mode) blocks acquire and releases', () => {
   const { s, lk } = mkLock();
   s.targets = [T('a', 0, 5)]; lk.toggle(); assert.ok(lk.isLocked());
@@ -79,6 +85,71 @@ test('yawAssist takes the shortest angle across the wrap', () => {
 });
 test('yawAssist is 0 with no lock', () => {
   const { lk } = mkLock(); assert.strictEqual(lk.yawAssist(1, 0.1), 0);
+});
+test('lane05r: pitchAssist converges onto an elevated target (additive delta, + = up)', () => {
+  const { s, lk } = mkLock();
+  s.player = { x: 0, y: 0, z: 0, yaw: 0 };
+  s.targets = [T('a', 0, 10, { y: 10 })]; lk.toggle(); // want = atan2(10, 10) = PI/4
+  let pitch = 0; const d0 = lk.pitchAssist(pitch, 0.1);
+  assert.ok(d0 > 0 && d0 < Math.PI / 4, 'd0=' + d0);
+  for (let i = 0; i < 120; i++) pitch += lk.pitchAssist(pitch, 1 / 60);
+  assert.ok(Math.abs(pitch - Math.PI / 4) < 0.01, 'pitch=' + pitch);
+  // target below eye level pulls pitch down
+  s.targets[0].y = -10; const dn = lk.pitchAssist(0, 0.1);
+  assert.ok(dn < 0, 'dn=' + dn);
+});
+test('lane05r: pitchAssist is 0 with no lock or no eye height (yaw-only hosts unchanged)', () => {
+  const { s, lk } = mkLock();
+  assert.strictEqual(lk.pitchAssist(0.3, 0.1), 0);
+  s.targets = [T('a', 0, 10, { y: 10 })]; lk.toggle(); // mkLock player has no y
+  assert.strictEqual(lk.pitchAssist(0.3, 0.1), 0);
+});
+test('combat r3: cycle(-1) steps backward through bearing order', () => {
+  const { s, lk } = mkLock();
+  s.targets = [T('left', -4, 8), T('mid', 0, 8), T('right', 4, 8)];
+  lk.toggle();
+  const first = lk.target().id;
+  const fwd = lk.cycle(1).id;
+  const back = lk.cycle(-1).id;
+  assert.strictEqual(back, first, 'backward returns to the previous target');
+  assert.notStrictEqual(fwd, first);
+});
+test('combat r3: aimAssist soft cone settles harder and reports state', () => {
+  const { s, lk } = mkLock();
+  s.player = { x: 0, y: 0, z: 0, yaw: 0 };
+  s.targets = [T('a', 1, 10, { y: 1 })]; lk.toggle();
+  const soft = lk.aimAssist(0, 0, 0.05);
+  assert.strictEqual(soft.locked, true);
+  assert.strictEqual(soft.soft, true);
+  assert(soft.yawDelta > 0 && soft.pitchDelta > 0, 'deltas toward target');
+  const hard = lk.aimAssist(-2.5, -1.2, 0.05);
+  assert.strictEqual(hard.soft, false);
+  assert(hard.angle > soft.angle);
+  const rs = lk.reticleState();
+  assert.strictEqual(rs.locked, true);
+  assert(rs.scale >= 0.88 && rs.scale <= 1.18, 'reticle scale ' + rs.scale);
+  lk.release();
+  assert.strictEqual(lk.aimAssist(0, 0, 0.05).locked, false);
+  assert.strictEqual(lk.reticleState().locked, false);
+});
+test('lane05r: lk.release() is callable and drops the lock (was shadowed by the release-range var)', () => {
+  const { s, lk } = mkLock();
+  assert.strictEqual(typeof lk.release, 'function');
+  s.targets = [T('a', 0, 5)]; lk.toggle(); assert.ok(lk.isLocked());
+  lk.release(); assert.strictEqual(lk.isLocked(), false);
+  assert.deepStrictEqual(s.changes, ['a', null]);
+});
+test('lane05r: cycle from the hysteresis band steps from the actual current target', () => {
+  const { s, lk } = mkLock({ range: 32, release: 36 });
+  s.targets = [T('b', -5, 10), T('c', 2, 10), T('cur', 10, 25)];
+  lk.toggle(); // best score: c (dist ~10.2 + small angle) — force cur instead:
+  lk.release(); s.targets = [T('cur', 10, 25)]; lk.toggle();
+  assert.strictEqual(lk.target().id, 'cur');
+  s.targets = [T('b', -5, 10), T('c', 2, 10), T('cur', 10, 33.5)]; // cur now ~35 m out, bearing ~0.29 (largest)
+  lk.update(0.016); assert.ok(lk.isLocked(), 'cur held in the hysteresis band');
+  // bearing order: b (-0.464), c (0.197), cur (0.29) -> next after cur wraps to b
+  assert.strictEqual(lk.cycle().id, 'b');
+  assert.strictEqual(lk.cycle().id, 'c');
 });
 
 function stubDoc() {
@@ -122,12 +193,67 @@ test('DOM writes only on change (no per-frame style churn)', () => {
   s.targets[0].hp = 20; lk.update(0.016);
   assert.ok(doc.writes.n > after2);
 });
+test('health bar: lock plate shows a trailing damage ghost, flash border, then settles at low HP', () => {
+  const doc = stubDoc();
+  const { s, lk } = mkLock({ doc });
+  s.targets = [T('a', 0, 5, { hp: 80 })]; lk.toggle(); lk.update(0.016);
+  const plate = doc.body.children[0], track = plate.children[1], ghost = track.children[0], bar = track.children[1], hpEl = plate.children[2];
+  assert.strictEqual(bar.style.width, '80%'); assert.strictEqual(ghost.style.width, '80%');
+  s.targets[0].hp = 20; lk.update(0.016);
+  assert.strictEqual(bar.style.width, '20%');
+  assert(parseInt(ghost.style.width, 10) > 20, 'ghost trails lost HP: ' + ghost.style.width);
+  assert.strictEqual(plate.style.borderColor, '#ffd9a0', 'damage flash border');
+  lk.update(1.0);
+  assert.strictEqual(ghost.style.width, '20%', 'ghost settles');
+  assert.strictEqual(hpEl.textContent, '20 / 100');
+  assert(['#ff3b30', '#ffb199'].includes(plate.style.borderColor), 'low-HP border state: ' + plate.style.borderColor);
+});
+test('lane05: lock indicator stays visible through the hysteresis band (release, not acquire range)', () => {
+  const doc = stubDoc();
+  const { s, lk } = mkLock({ doc, range: 32, release: 36 });   // host mob lock-on ranges
+  s.targets = [T('a', 0, 25)]; lk.toggle(); lk.update(0.016);
+  const plate = doc.body.children[0];
+  assert.strictEqual(plate.style.display, 'block', 'indicator on at 25 m');
+  s.targets[0].z = 35; lk.update(0.016);   // inside release (36) but beyond acquire (32)
+  assert.ok(lk.isLocked(), 'still locked at 35 m');
+  assert.strictEqual(plate.style.display, 'block', 'indicator still visible in the hysteresis band');
+  s.targets[0].z = 37; lk.update(0.016);
+  assert.ok(!lk.isLocked(), 'released at 37 m');
+  assert.strictEqual(plate.style.display, 'none', 'indicator hides on release');
+});
 test('overlay hides when target projects off-screen', () => {
   const doc = stubDoc(); let on = true;
   const { s, lk } = mkLock({ doc, project: () => ({ x: 5, y: 5, on }) });
   s.targets = [T('a', 0, 5)]; lk.toggle(); lk.update(0.016);
   const n = doc.writes.n; on = false; lk.update(0.016);
   assert.ok(doc.writes.n > n);
+});
+
+test('combat feel: acquire/cycle prefer projected-visible targets when one is available', () => {
+  const seen = new Set(['front']);
+  const { s, lk } = mkLock({ project: (x, y, z) => ({ x: 100 + x, y: 100 - z, on: seen.has(s.targets.find(t => t.x === x && t.z === z)?.id) }) });
+  s.targets = [T('hidden', 0, 4), T('front', 0, 8)];
+  assert.strictEqual(lk.toggle().id, 'front', 'visible target wins over nearer off-screen target');
+  seen.add('hidden'); seen.delete('front');
+  assert.strictEqual(lk.cycle().id, 'hidden', 'cycle steps to the next visible target');
+});
+test('combat r2: cycling through a camp visits each target once before repeating', () => {
+  const { s, lk } = mkLock();
+  s.targets = [T('left', -6, 6), T('front', 0, 7), T('right', 6, 6), T('back', 0, -6)];
+  const seq = [lk.toggle().id, lk.cycle().id, lk.cycle().id, lk.cycle().id, lk.cycle().id];
+  assert.deepStrictEqual(seq, ['front', 'right', 'back', 'left', 'front']);
+});
+test('combat feel: reticle state follows plate flash/low states without static churn', () => {
+  const doc = stubDoc();
+  const { s, lk } = mkLock({ doc });
+  s.targets = [T('a', 0, 5, { hp: 80 })]; lk.toggle(); lk.update(0.016);
+  const reticle = doc.body.children[1];
+  assert.strictEqual(reticle.style.transform, 'scale(0.880)', 'close target reticle uses distance scale');
+  s.targets[0].hp = 20; lk.update(0.016);
+  assert.strictEqual(reticle.style.transform, 'scale(0.950)', 'flash state enlarges reticle with plate');
+  const writes = doc.writes.n;
+  lk.update(0.016); lk.update(0.016);
+  assert(doc.writes.n <= writes + 2, 'reticle state is bucketed, not per-frame churn');
 });
 
 // ---- music ----

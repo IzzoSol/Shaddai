@@ -3,8 +3,8 @@
  *   moon 2: a small cool-grey moon on its own slower orbit (crater texture, waxing crescent shading), only when above the horizon, dimmed by day
  *   planets: a banded RINGED gas giant, a violet-teal ice world with halo, a small ember world — fixed in the sky, drifting very slowly, fading in as the night deepens
  * Everything lives in one Group that follows the camera at a fixed distance (inside the far plane), renders AFTER the sky (renderOrder 9999), depthTest on so the world still hides it, no fog, additive/transparent.
- * API: buildNightSkyExtras({ THREE, scene, camera, getNight()->0..1, getTime?()->0..1 (day phase), radius?, rng? }) -> { group, update(dt), spawnShootingStar(), stats(), dispose() }
- * Pure helpers (tested): dirFromAzEl · planetVisibility · nextMeteorIn · meteorPoint · moon2Dir
+ * API: buildNightSkyExtras({ THREE, scene, camera, getNight()->0..1, getTime?()->0..1 (day phase), getEmphasis?()->{gas,ice,ember} 0..1, radius?, rng? }) -> { group, update(dt), spawnShootingStar(), stats(), dispose() }
+ * Pure helpers (tested): dirFromAzEl · planetVisibility · emphasisFor · nextMeteorIn · meteorPoint · moon2Dir
  */
 (function (root) {
   'use strict';
@@ -13,6 +13,10 @@
   function smooth(e0, e1, x) { var t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
   function dirFromAzEl(az, el) { var c = Math.cos(el); return [Math.sin(az) * c, Math.sin(el), Math.cos(az) * c]; }   // y up
   function planetVisibility(night) { return smooth(0.25, 0.7, night); }
+  /* per-realm planet emphasis (finish loop 5): the host may pass getEmphasis() -> { gas, ice, ember }
+   * multipliers; missing/invalid values fall back to 1, so behaviour without the callback is
+   * identical to before. Positions never move — emphasis only scales opacity. */
+  function emphasisFor(map, name) { var v = map ? map[name] : null; return (typeof v === 'number' && isFinite(v)) ? clamp(v, 0, 1) : 1; }
   function nextMeteorIn(rng, night) { var base = 6 + rng() * 14; return base / Math.max(0.35, night); }   // dusk = rarer, deep night = frequent
   /* a meteor is a great-circle-ish arc: start az/el, heading, length (deg). f in [0,1] -> unit direction; elevation is clamped above the horizon */
   function meteorPoint(m, f) { var az = m.az + Math.sin(m.head) * m.len * f, el = clamp(m.el + Math.cos(m.head) * m.len * f * 0.6, 4 * DEG, 85 * DEG); return dirFromAzEl(az, el); }
@@ -90,10 +94,11 @@
       meteors.forEach(function (m) { if (m.alive) stepMeteor(m, dt); });
       starsL.u.uTime.value = t; milky.u.uTime.value = t * 0.7; var sv = smooth(0.08, 0.55, night); starsL.u.uNight.value = sv; milky.u.uNight.value = sv; starsL.pts.visible = milky.pts.visible = sv > 0.01;
       var vis = planetVisibility(night);
-      planets.forEach(function (p) { p.az += dt * 0.0015; var d = dirFromAzEl(p.az, p.el); p.group.position.set(d[0] * R, d[1] * R, d[2] * R); p.group.lookAt(0, 0, 0); p.u.uOpacity.value = vis * 0.95; p.sph.visible = vis > 0.01; if (p.ring) { p.ring.material.opacity = vis * 0.9; p.ring.visible = vis > 0.01; } if (p.halo) { p.halo.material.opacity = vis * 0.8; p.halo.visible = vis > 0.01; } });
+      var emph = o.getEmphasis ? o.getEmphasis() : null;
+      planets.forEach(function (p) { p.az += dt * 0.0015; var d = dirFromAzEl(p.az, p.el); p.group.position.set(d[0] * R, d[1] * R, d[2] * R); p.group.lookAt(0, 0, 0); var em = emphasisFor(emph, p.def.name); p.u.uOpacity.value = vis * 0.95 * em; p.sph.visible = vis > 0.01; if (p.ring) { p.ring.material.opacity = vis * 0.9 * em; p.ring.visible = vis > 0.01; } if (p.halo) { p.halo.material.opacity = vis * 0.8 * em; p.halo.visible = vis > 0.01; } });
       if (m2) { var md = moon2Dir(time); m2.position.set(md.dir[0] * R, md.dir[1] * R, md.dir[2] * R); m2.lookAt(0, 0, 0); m2.material.opacity = md.el > -0.05 ? smooth(0.0, 0.25, night + 0.2) * clamp((md.el + 0.05) / 0.2, 0, 1) : 0; m2.visible = m2.material.opacity > 0.01; }
     }
     return { group: grp, update: update, spawnShootingStar: spawnShootingStar, stats: function () { return { meteorsAlive: meteors.filter(function (m) { return m.alive; }).length, stars: starsL.pts.geometry.attributes.position.count, milkyWay: milky.pts.geometry.attributes.position.count, planets: planets.length, moon2: !!m2, night: night, radius: R }; }, _planets: planets, _stars: function () { return starsL; }, _milky: function () { return milky; }, _moon2: function () { return m2; }, _meteors: meteors, dispose: function () { o.scene.remove(grp); } };
   }
-  root.buildNightSkyExtras = buildNightSkyExtras; root.WorldNightSkyExtras = { dirFromAzEl: dirFromAzEl, planetVisibility: planetVisibility, nextMeteorIn: nextMeteorIn, meteorPoint: meteorPoint, moon2Dir: moon2Dir };
+  root.buildNightSkyExtras = buildNightSkyExtras; root.WorldNightSkyExtras = { dirFromAzEl: dirFromAzEl, planetVisibility: planetVisibility, emphasisFor: emphasisFor, nextMeteorIn: nextMeteorIn, meteorPoint: meteorPoint, moon2Dir: moon2Dir };
 })(typeof window !== 'undefined' ? window : globalThis);

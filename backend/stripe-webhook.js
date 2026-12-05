@@ -18,6 +18,7 @@ let billing = null; try { billing = require('./billing-service'); } catch (_) {}
 let Stripe = null;  try { Stripe = require('stripe'); } catch (_) {}
 let economy = null; try { economy = require('./economy-service').getDefault(); } catch (_) {}
 let founders = null; try { founders = require('./lib/founders'); } catch (_) {}
+const progress = require('./lib/stripe-webhook-progress');
 
 // item id (from payment-config.json) -> what it grants.
 // Tiers map to billing-service tiers (free/pro/elite). Founder = lifetime Pro + bonus credits.
@@ -35,10 +36,25 @@ try {
              credits_10:{credits:1000}, credits_25:{credits:2750}, credits_50:{credits:6000}, credits_100:{credits:13000} };
 }
 
-// Idempotency — Stripe retries webhooks; never grant twice for the same session.
+// Idempotency + retry safety — Stripe retries webhooks; never grant twice
+// for the same session, and never mark an event processed when a grant
+// step failed. Progress is tracked per step (lib/stripe-webhook-progress):
+// a step is recorded only after it succeeds, the event is marked done
+// only after every step succeeds, and any failure returns 500 so Stripe
+// retries the remaining steps. Each step is idempotent on its own
+// (billing.creditOnce is ledger-keyed, founder claim is session-keyed,
+// economy.grant is idempotency-keyed, tier re-apply does not
+// double-top-up), so a retry can never double-grant.
 const PROCESSED_FILE = path.join(__dirname, 'data', 'stripe-processed.json');
-function loadProcessed() { try { return new Set(JSON.parse(fs.readFileSync(PROCESSED_FILE, 'utf8'))); } catch (_) { return new Set(); } }
-function saveProcessed(set) { try { fs.writeFileSync(PROCESSED_FILE, JSON.stringify([...set].slice(-5000))); } catch (_) {} }
+function loadState() {
+  try { return progress.parseProcessed(fs.readFileSync(PROCESSED_FILE, 'utf8')); }
+  catch (_) { return progress.parseProcessed(''); }
+}
+function saveState(state) {
+  // Throws on write failure: the caller 500s and Stripe retries, which
+  // is safe because every grant step is idempotent.
+  fs.writeFileSync(PROCESSED_FILE, progress.serialize(state));
+}
 
 // uid ↔ stripeCustomerId map — captured at checkout so LATER lifecycle events
 // (subscription.deleted / invoice.payment_succeeded) which carry only the Stripe
@@ -95,80 +111,105 @@ module.exports = async function stripeWebhook(req, res) {
   try {
     if (event.type === 'checkout.session.completed') {
       const s = event.data.object;
-      const processed = loadProcessed();
-      if (processed.has(s.id)) return res.json({ received: true, duplicate: true });
+      const state = loadState();
+      if (progress.isDone(state, s.id)) return res.json({ received: true, duplicate: true });
 
       const { uid, item } = parseRef(s.client_reference_id);
-      if (uid && uid !== 'guest' && billing) {
-        const email = (s.customer_details && s.customer_details.email) || undefined;
-        try { await billing.getOrCreateCustomer(uid, email); } catch (_) {}
-        // Capture the Stripe customer id so later subscription/invoice events resolve to this uid.
-        if (s.customer) { mapCustomer(s.customer, uid); linkBillingRecord(uid, s.customer); }
-        const g = GRANTS[item];
-        // PAID SPARKS (durable ledger): packs land in the append-only,
-        // idempotent ledger as integer micro-Sparks (billing credits × 10,000,
-        // since 100 billing credits = 1 Spark). ensureAccount runs FIRST so the one-time legacy
-        // migration snapshot can never also count this purchase. If the ledger
-        // write fails we return 500 WITHOUT marking the session processed, so
-        // Stripe retries; the idempotency key makes the retry safe.
-        if (g && g.credits) {
-          const cm = require('./credit-meter');
-          try { await cm.ensureAccount(uid); } catch (_) { /* migration is best-effort */ }
-          await require('./lib/credits/credit-ledger').getDefault()
-            .grant(uid, Math.round(g.credits * cm.MICROS_PER_BILLING_CREDIT), 'stripe_purchase', 'stripe:' + s.id + ':credits', { ref: item });
-        }
-        if (g) {
-          if (g.tier)    { try { await billing.updateSubscription(uid, g.tier); } catch (e) { console.warn('[stripe-webhook] tier grant failed:', e.message); } }
-          if (g.credits) { try { billing.credit(uid, g.credits, 'stripe:' + item); } catch (e) { console.warn('[stripe-webhook] credit grant failed:', e.message); } }
-          console.log(`[stripe-webhook] granted "${item}" to ${uid}` + (g.credits ? ` (+${g.credits} credits)` : ''));
-
-          /* A founding seat is more than a tier. pricing.html promises a mark
-             that is never minted again, a name in the build, and first claim
-             on land — none of which a 'pro' tier can express. The register
-             assigns the seat number those promises are made of, and is
-             idempotent on the session id so a Stripe retry cannot burn two. */
-          if (item === 'founder' && founders) {
-            try {
-              const seat = founders.claim(uid, {
-                sessionId: s.id,
-                email: (s.customer_details && s.customer_details.email) || null,
-                amountTotal: s.amount_total,
-              });
-              console.log(`[stripe-webhook] founder seat ${seat.seat}` +
-                (seat.overflow ? ' (BEYOND CAP — decide: honour or refund)' : '') +
-                (seat.alreadyRecorded ? ' (already held)' : ''));
-            } catch (e) { console.warn('[stripe-webhook] founder register failed:', e.message); }
-          }
-        } else {
-          console.warn('[stripe-webhook] unknown item "' + item + '" (amount ' + s.amount_total + ') — no grant');
-        }
-        // SPARKS: 1 Spark = $1, fixed — computed from the REAL amount Stripe
-        // charged (amount_total, in cents), not from the credit-pack table
-        // above (those numbers bake in marketing bonuses, not a clean $1
-        // rate). This is the "$1 = 1 Spark" TOP-UP path into the real Sparks
-        // economy (economy-service.js), separate from the credits/tier grant.
-        // s.id is the idempotency key, so a retry can never double-grant.
-        //
-        // TOP-UPS ONLY. This used to fire on every payment including
-        // subscriptions, which — once tiers carried a monthly Spark allowance —
-        // meant a $49 Pro signup granted 49 Sparks from the amount PLUS the 20
-        // Spark allowance: $69 of credit sold for $49, on every subscription.
-        // A subscription buys its allowance; a pack buys Sparks by the dollar.
-        const isTopUp = /^credits_/.test(String(item || ''));
-        if (economy && isTopUp && Number(s.amount_total) > 0) {
-          const sparksToGrant = Math.floor(Number(s.amount_total) / 100);
-          if (sparksToGrant > 0) {
-            try {
-              await economy.grant(uid, sparksToGrant, 'stripe_topup:' + item, 'stripe:' + s.id);
-              console.log(`[stripe-webhook] granted ${sparksToGrant} Sparks top-up to ${uid} (session ${s.id})`);
-            } catch (e) { console.warn('[stripe-webhook] Sparks grant failed:', e.message); }
-          }
-        }
-      } else {
+      const g = GRANTS[item];
+      const decision = progress.decideCheckout({
+        uid, billingAvailable: !!billing, grant: g, amountTotal: s.amount_total,
+      });
+      if (decision === 'done-unattributable') {
         console.warn('[stripe-webhook] no uid on session ' + s.id + ' — cannot attribute (guest checkout?)');
+        progress.markDone(state, s.id);
+        saveState(state);
+        return res.json({ received: true });
       }
-      processed.add(s.id);
-      saveProcessed(processed);
+      if (decision === 'done-no-grant') {
+        console.warn('[stripe-webhook] unknown item "' + item + '" (amount ' + s.amount_total + ') — no grant');
+        progress.markDone(state, s.id);
+        saveState(state);
+        return res.json({ received: true });
+      }
+      if (decision === 'retry') {
+        // Billing down, or a paid session with no grant defined: do NOT
+        // mark processed — 500 so Stripe retries instead of the payment
+        // being silently swallowed.
+        console.error('[stripe-webhook] checkout ' + s.id + ' not grantable yet (billing ' +
+          (billing ? 'up' : 'DOWN') + ', item "' + item + '") — asking Stripe to retry');
+        return res.status(500).json({ ok: false, error: 'grant not applied — retry' });
+      }
+
+      // SPARKS: 1 Spark = $1, fixed — computed from the REAL amount Stripe
+      // charged (amount_total, in cents), not from the credit-pack table
+      // above (those numbers bake in marketing bonuses, not a clean $1
+      // rate). This is the "$1 = 1 Spark" TOP-UP path into the real Sparks
+      // economy (economy-service.js), separate from the credits/tier grant.
+      // s.id is the idempotency key, so a retry can never double-grant.
+      //
+      // TOP-UPS ONLY. This used to fire on every payment including
+      // subscriptions, which — once tiers carried a monthly Spark allowance —
+      // meant a $49 Pro signup granted 49 Sparks from the amount PLUS the 20
+      // Spark allowance: $69 of credit sold for $49, on every subscription.
+      // A subscription buys its allowance; a pack buys Sparks by the dollar.
+      const isTopUp = /^credits_/.test(String(item || ''));
+      const sparksToGrant = isTopUp && Number(s.amount_total) > 0
+        ? Math.floor(Number(s.amount_total) / 100) : 0;
+
+      const steps = progress.checkoutStepsFor({ grant: g, item, sparksToGrant });
+      for (const step of progress.remainingSteps(state, s.id, steps)) {
+        try {
+          if (step === 'customer') {
+            const email = (s.customer_details && s.customer_details.email) || undefined;
+            await billing.getOrCreateCustomer(uid, email);
+            // Capture the Stripe customer id so later subscription/invoice events resolve to this uid.
+            if (s.customer) { mapCustomer(s.customer, uid); linkBillingRecord(uid, s.customer); }
+          } else if (step === 'tier') {
+            await billing.updateSubscription(uid, g.tier);
+            console.log(`[stripe-webhook] granted "${item}" tier ${g.tier} to ${uid}`);
+          } else if (step === 'credits') {
+            // PAID SPARKS (durable ledger, PR #4): the pack lands as integer
+            // micro-Sparks first (idempotent on the Stripe session), then the
+            // legacy billing credit mirrors it for display. ensureAccount
+            // runs first so the legacy migration can never double-count.
+            const cm = require('./credit-meter');
+            try { await cm.ensureAccount(uid); } catch (_) { /* migration is best-effort */ }
+            await require('./lib/credits/credit-ledger').getDefault()
+              .grant(uid, Math.round(g.credits * cm.MICROS_PER_BILLING_CREDIT), 'stripe_purchase', 'stripe:' + s.id + ':credits', { ref: item });
+            if (typeof billing.creditOnce !== 'function') throw new Error('billing.creditOnce unavailable');
+            const r = billing.creditOnce(uid, g.credits, 'stripe:' + item, 'stripe:' + item + ':' + s.id);
+            console.log(`[stripe-webhook] credit grant "${item}" to ${uid}: ` +
+              (r.credited ? `+${g.credits} credits` : 'already applied'));
+          } else if (step === 'founder') {
+            /* A founding seat is more than a tier. pricing.html promises a mark
+               that is never minted again, a name in the build, and first claim
+               on land — none of which a 'pro' tier can express. The register
+               assigns the seat number those promises are made of, and is
+               idempotent on the session id so a Stripe retry cannot burn two. */
+            if (!founders) throw new Error('founder register unavailable');
+            const seat = founders.claim(uid, {
+              sessionId: s.id,
+              email: (s.customer_details && s.customer_details.email) || null,
+              amountTotal: s.amount_total,
+            });
+            console.log(`[stripe-webhook] founder seat ${seat.seat}` +
+              (seat.overflow ? ' (BEYOND CAP — decide: honour or refund)' : '') +
+              (seat.alreadyRecorded ? ' (already held)' : ''));
+          } else if (step === 'sparks') {
+            if (!economy) throw new Error('economy unavailable');
+            await economy.grant(uid, sparksToGrant, 'stripe_topup:' + item, 'stripe:' + s.id);
+            console.log(`[stripe-webhook] granted ${sparksToGrant} Sparks top-up to ${uid} (session ${s.id})`);
+          }
+        } catch (e) {
+          console.error(`[stripe-webhook] step "${step}" failed for session ${s.id}:`, e.message);
+          try { saveState(state); } catch (_) {}
+          return res.status(500).json({ ok: false, error: 'grant step failed: ' + step });
+        }
+        progress.markStep(state, s.id, step);
+        saveState(state);
+      }
+      progress.markDone(state, s.id);
+      saveState(state);
     }
 
     // ── SUBSCRIPTION LIFECYCLE ────────────────────────────────────────────────
@@ -181,41 +222,50 @@ module.exports = async function stripeWebhook(req, res) {
     ) {
       const obj = event.data.object || {};
       const customerId = obj.customer;
+      const state = loadState();
+      if (progress.isDone(state, event.id)) return res.json({ received: true, duplicate: true });
+
       const uid = uidForCustomer(customerId);
+      const decision = progress.decideLifecycle({ uid, billingAvailable: !!billing });
+      if (decision === 'retry') {
+        // No uid mapping yet (the checkout may not have landed) or billing
+        // down: do NOT mark processed — 500 so Stripe retries instead of
+        // a downgrade/renewal being lost forever.
+        console.error(`[stripe-webhook] ${event.type} for customer ${customerId} not applicable yet (billing ` +
+          (billing ? 'up' : 'DOWN') + ', uid ' + (uid || 'unmapped') + ') — asking Stripe to retry');
+        return res.status(500).json({ ok: false, error: 'lifecycle not applied — retry' });
+      }
 
-      // Idempotency — skip if we've already handled this exact event id.
-      const processed = loadProcessed();
-      if (processed.has(event.id)) return res.json({ received: true, duplicate: true });
+      // Ensure billing-service's own reverse lookup + reset logic can resolve this uid.
+      linkBillingRecord(uid, customerId);
 
-      if (!uid || !billing) {
-        console.warn(`[stripe-webhook] ${event.type} for customer ${customerId} — no uid mapping (checkout predates map?)`);
-      } else {
-        // Ensure billing-service's own reverse lookup + reset logic can resolve this uid.
-        linkBillingRecord(uid, customerId);
-
-        if (event.type === 'customer.subscription.deleted') {
-          // Churned → downgrade to free.
-          try {
+      const steps = event.type === 'customer.subscription.deleted' ? ['downgrade']
+        : event.type === 'invoice.payment_succeeded' ? ['reset'] : ['sync'];
+      for (const step of progress.remainingSteps(state, event.id, steps)) {
+        try {
+          if (step === 'downgrade') {
+            // Churned → downgrade to free.
             await billing.updateSubscription(uid, 'free');
             console.log(`[stripe-webhook] subscription cancelled — downgraded ${uid} to free`);
-          } catch (e) { console.warn('[stripe-webhook] downgrade failed:', e.message); }
-        } else if (event.type === 'invoice.payment_succeeded') {
-          // Successful renewal → reset monthly credits for the current tier.
-          // billing.handleWebhook performs the reset AND persists it (no public setter exists),
-          // resolving the uid via the stripeCustomerId we just linked above.
-          try {
-            if (typeof billing.handleWebhook === 'function') await billing.handleWebhook(event);
-
-            console.log(`[stripe-webhook] invoice paid — ${uid} renewed`);
-          } catch (e) { console.warn('[stripe-webhook] credit reset failed:', e.message); }
-        } else if (event.type === 'customer.subscription.updated') {
-          // Tier/status change from Stripe (plan swap, past_due, etc.) — let billing sync it.
-          try { if (typeof billing.handleWebhook === 'function') await billing.handleWebhook(event); }
-          catch (e) { console.warn('[stripe-webhook] subscription update sync failed:', e.message); }
+          } else {
+            // Renewal reset / tier sync — billing.handleWebhook performs
+            // it AND persists it, resolving the uid via the
+            // stripeCustomerId linked above. Its own event log makes a
+            // retry after success a no-op.
+            if (typeof billing.handleWebhook !== 'function') throw new Error('billing.handleWebhook unavailable');
+            await billing.handleWebhook(event);
+            console.log(`[stripe-webhook] ${event.type} applied for ${uid}`);
+          }
+        } catch (e) {
+          console.error(`[stripe-webhook] step "${step}" failed for event ${event.id}:`, e.message);
+          try { saveState(state); } catch (_) {}
+          return res.status(500).json({ ok: false, error: 'lifecycle step failed: ' + step });
         }
+        progress.markStep(state, event.id, step);
+        saveState(state);
       }
-      processed.add(event.id);
-      saveProcessed(processed);
+      progress.markDone(state, event.id);
+      saveState(state);
     }
     res.json({ received: true });
   } catch (e) {

@@ -2,6 +2,11 @@
 //   CRAFT (Slipstream) → flies: WASD horizontal, Space up, Shift down; banks on turns, hover-bobs, cyan trail.
 //   ROVER (Arctic)     → drives fast on the terrain with smooth acceleration.
 //   Press G near a parked vehicle to board; G again to dismount (parks where you are).
+//   NOTE (2026-11-28): world-main.js deliberately does NOT call initRideables (owner removed the
+//   rideable voyagers as "sloppy"); this module stays dormant. Its model URLs pointed at missing
+//   files (vehicles/rover.glb + vehicles/craft.glb never existed) — repaired to the existing,
+//   previously unreferenced hover pods (render-verified 2026-11-28, nose -X on both), so the module
+//   loads real models if it is ever re-enabled. The procedural fallback below is unchanged.
 //
 // Integration (the world file calls five hooks each frame):
 //   import { initRideables } from './world-rideables.js';
@@ -15,15 +20,15 @@ export function initRideables({ THREE, scene, GLTFLoader, playerPos, keys, getGr
   // ─── Vehicle definitions ──────────────────────────────────────────────────
   const VEHICLES = {
     rover: {
-      url: '/assets/vehicles/rover.glb', name: 'ARCTIC ROVER',
+      url: '/assets/models/veh-hover-pod-green.glb', name: 'ARCTIC ROVER',
       size: 7,  park: new THREE.Vector3(34, 0, 18),  speed: 46,
-      fly: false, model: null, yOff: 0, faceOffset: Math.PI / 2,
+      fly: false, model: null, yOff: 0, faceOffset: Math.PI / 2,   // pod nose is -X (top-view proof 2026-11-28)
       glowColor: 0x00aaff, glowIntensity: 2.5, glowLight: null,
     },
     craft: {
-      url: '/assets/vehicles/craft.glb', name: 'SLIPSTREAM',
+      url: '/assets/models/veh-hover-pod-blue.glb', name: 'SLIPSTREAM',
       size: 9,  park: new THREE.Vector3(-34, 0, 22), speed: 72,
-      fly: true,  model: null, yOff: 0, faceOffset: 0,
+      fly: true,  model: null, yOff: 0, faceOffset: Math.PI / 2,   // pod nose is -X (top-view proof 2026-11-28); was 0 for the missing craft.glb
       glowColor: 0x27e0ff, glowIntensity: 3.5, glowLight: null,
     },
   };

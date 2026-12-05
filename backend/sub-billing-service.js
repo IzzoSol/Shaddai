@@ -338,6 +338,15 @@ function constructWebhookEvent(rawBody, signature) {
 // is below the minimum. User id is read from req.userId / req.user.uid / header
 // / query / body (in that order) so it works regardless of the auth layer.
 function resolveUserId(req) {
+  // G1 X-USER-ID (2026-11-23): the verified session uid only — 'local' is
+  // softAuth's anonymous placeholder, never an identity. Header/query/body
+  // fallbacks are dev-only: in production an anonymous caller could
+  // otherwise pass a pro victim's id and clear a requireTier gate.
+  // Currently unmounted (no requireTier caller in-tree); fixed so a future
+  // mount is safe.
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return req.userId;
+  if (req.user && (req.user.uid || req.user.id)) return req.user.uid || req.user.id;
+  if (process.env.NODE_ENV === 'production') return '';
   return (
     (req.userId) ||
     (req.user && (req.user.uid || req.user.id)) ||

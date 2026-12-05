@@ -1,6 +1,6 @@
 /* SHADDAI V119 — HUB. The two floating corner buttons become real menus.
    SHADDAI = Navi: type a workflow in plain words ("price btc", "research mangroves", "news"), jump to chat/office/agents, or hide the button.
-   SHOP: Sparks, Cosmetics (2D and 3D), Bazaar, Membership, each opens a floating showcase of items with one-tap buy.
+   SHOP: Sparks, Cosmetics (2D and 3D), Marketplace, Membership, each opens a floating showcase of items with one-tap buy.
    Everything reads the server (catalog, balance, bridge). Nothing is faked: if the server is not reachable the panels say so. */
 (function () {
   'use strict';
@@ -13,11 +13,13 @@
   }
   function hdr(json) { var o = {}; if (json) o['Content-Type'] = 'application/json'; var t = LS.get('shd_token'); if (t) o.Authorization = 'Bearer ' + t; return o; }
   function safeTimeout(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
-  function apiOnce(method, path, body) { return fetch(path, { method: method, headers: hdr(!!body), credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined, signal: safeTimeout(8000) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { d._s = r.status; return d; }); }).catch(function () { return { _s: 0, _offline: true }; }); }
-  /* Every call is time-boxed (8s, same pattern as shop-client.js) so a hung request can never leave a panel
-     sitting on its loading note forever — it settles as _offline and the panels show their honest error state.
-     GETs (catalog, balance — safe to repeat) get one automatic retry; POSTs are never silently repeated. */
-  function api(method, path, body) { return apiOnce(method, path, body).then(function (d) { if (method === 'GET' && d._offline) return apiOnce(method, path, body); return d; }); }
+  /* P1-11 (2026-11-21): every call is time-boxed so a hung request can never leave a panel sitting on its
+     loading note forever — it settles as _offline and the panels show their honest error state. Loads
+     (GET catalog/balance) get 5 s so the first error is visible inside the <5 s bar; actions (POST
+     purchase/bridge) get 12 s, matching shop-client.js jpost. No retry: a retry would push a hung
+     load past the 5 s bar. Port of dashperf Fix 1 (3f12c9f, never merged into this branch) at P1-11 budgets. */
+  function apiOnce(method, path, body) { var ms = method === 'GET' ? 5000 : 12000; return fetch(path, { method: method, headers: hdr(!!body), credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined, signal: safeTimeout(ms) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { d._s = r.status; return d; }); }).catch(function () { return { _s: 0, _offline: true }; }); }
+  function api(method, path, body) { return apiOnce(method, path, body); }
   function toast(m) { try { if (typeof window.notify === 'function') window.notify(m); } catch (e) { /* ignore */ } }
   function uid() { return LS.get('shd_userid') || ''; }
   var openMenu = null;
@@ -57,6 +59,13 @@
         item('Agents', 'Your team', function () { if (window.showView) showView('agents'); }),
         item('Worlds', 'Plots, Colosseum', function () { if (window.showView) showView('worlds'); })
       ]),
+      h('div', { class: 'hb-grid' }, [
+        item('Inbox', 'Panel inbox', function () { if (window.showPanel) showPanel('inbox'); }),
+        item('Mission', 'Panel missions', function () { if (window.showPanel) showPanel('mission'); }),
+        item('Commands', 'Panel commands', function () { if (window.showPanel) showPanel('commands'); }),
+        item('Status', 'Panel status', function () { if (window.showPanel) showPanel('status'); }),
+        item('Memory', 'Panel memory', function () { if (window.showPanel) showPanel('memory'); })
+      ]),
       h('button', { type: 'button', class: 'hb-hide', text: 'Hide this button', onclick: function () { closeMenus(); hideNavi(true); toast('Navi hidden. Tap the small ◉ tab to bring it back.'); } })
     ]);
     anchor(m, btn); inp.focus();
@@ -67,17 +76,24 @@
     else { LS.del('shd_navi_hidden'); b.style.display = ''; if (tab) tab.remove(); }
   }
 
+  function hideShop(on) {
+    var b = document.getElementById('shopFab'); if (!b) return; var tab = document.getElementById('shdShopTab');
+    if (on) { LS.set('shd_shop_hidden', '1'); b.style.display = 'none'; if (!tab) { tab = h('button', { id: 'shdShopTab', type: 'button', class: 'hb-tab', 'aria-label': 'Show Shop', title: 'Show Shop', text: '⬡', onclick: function () { hideShop(false); } }); tab.style.bottom = '64px'; document.body.appendChild(tab); } }
+    else { LS.del('shd_shop_hidden'); b.style.display = ''; if (tab) tab.remove(); }
+  }
+
   /* ── SHOP ──────────────────────────────────────────────────────────── */
   var SECTIONS = [
     { id: 'sparks', name: 'Sparks', sub: 'Top up and spend', icon: '✦', test: /spark|credit|boost/i },
     { id: 'cosmetics', name: 'Cosmetics', sub: '2D and 3D looks', icon: '◈', test: /cosmetic|skin|aura|hat|outfit|wear|badge|avatar|model|glow|accessor|emote|trail|banner|poster/i },
-    { id: 'bazaar', name: 'Bazaar', sub: 'Furniture, gear, themes', icon: '⬡', test: /furnit|decor|room|theme|gear|tool|bot|item|upgrade|plot/i },
+    { id: 'bazaar', name: 'Marketplace', sub: 'Furniture, gear, themes', icon: '⬡', test: /furnit|decor|room|theme|gear|tool|bot|item|upgrade|plot/i },
     { id: 'member', name: 'Membership', sub: 'Plans and perks', icon: '★', test: /^$/ }
   ];
   function shopMenu(btn) {
     closeMenus();
     var m = h('div', { class: 'hb-menu hb-shop', role: 'menu', 'aria-label': 'Shop' }, [h('div', { class: 'hb-kick', text: 'SHOP' }), h('div', { class: 'hb-title', text: 'Spend Sparks, get things' }),
-      h('div', { class: 'hb-tiles' }, SECTIONS.map(function (s) { return h('button', { type: 'button', class: 'hb-tile', 'data-s': s.id, onclick: function () { closeMenus(); if (s.id === 'member') { if (window.shdPlans) shdPlans.open(); } else showcase(s.id); } }, [h('i', { text: s.icon }), h('b', { text: s.name }), h('small', { text: s.sub })]); }))]);
+      h('div', { class: 'hb-tiles' }, SECTIONS.map(function (s) { return h('button', { type: 'button', class: 'hb-tile', 'data-s': s.id, onclick: function () { closeMenus(); if (s.id === 'member') { if (window.shdPlans) shdPlans.open(); } else showcase(s.id); } }, [h('i', { text: s.icon }), h('b', { text: s.name }), h('small', { text: s.sub })]); })),
+      h('button', { type: 'button', class: 'hb-hide', text: 'Hide shop button', onclick: function () { closeMenus(); hideShop(true); toast('Shop hidden. Tap the small ⬡ tab to bring it back.'); } })]);
     anchor(m, btn);
   }
   var sc = null;
@@ -120,7 +136,7 @@
   function wire() {
     var navi = document.getElementById('popChatBtn'), shop = document.getElementById('shopFab');
     if (navi && !navi.dataset.hub) { navi.dataset.hub = '1'; navi.setAttribute('aria-haspopup', 'menu'); navi.addEventListener('click', function (e) { e.preventDefault(); e.stopImmediatePropagation(); if (openMenu && openMenu.getAttribute('aria-label') === 'Navi') closeMenus(); else naviMenu(navi); }, true); if (LS.get('shd_navi_hidden') === '1') hideNavi(true); }
-    if (shop && !shop.dataset.hub) { shop.dataset.hub = '1'; shop.setAttribute('aria-haspopup', 'menu'); shop.addEventListener('click', function (e) { e.preventDefault(); e.stopImmediatePropagation(); if (openMenu && openMenu.getAttribute('aria-label') === 'Shop') closeMenus(); else shopMenu(shop); }, true); }
+    if (shop && !shop.dataset.hub) { shop.dataset.hub = '1'; shop.setAttribute('aria-haspopup', 'menu'); shop.addEventListener('click', function (e) { e.preventDefault(); e.stopImmediatePropagation(); if (openMenu && openMenu.getAttribute('aria-label') === 'Shop') closeMenus(); else shopMenu(shop); }, true); if (LS.get('shd_shop_hidden') === '1') hideShop(true); }
     return !!(navi && shop);
   }
   var tries = 0, t = setInterval(function () { if (wire() || ++tries > 40) clearInterval(t); }, 500);

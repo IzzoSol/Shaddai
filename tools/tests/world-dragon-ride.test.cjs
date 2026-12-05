@@ -226,5 +226,23 @@ test('element breath (2026-09-28): held breath drains stamina, stops when empty 
   return 'on/off events ' + ev.join(',');
 });
 
+test('saddle phase-lock (2026-11-28): setSaddleOverride moves the saddle to the breast-bone socket; clearing restores fractions', () => {
+  const A = mk({}); A.standAt('PERCH_MAIN');
+  assert(A.r.mount('tamed') && A.r.isRiding());
+  run(A.r, 0.5, IN());
+  const base = { ...A.r.saddle() };
+  A.r.setSaddleOverride(base.x + 3, base.y + 2, base.z - 1);
+  const ov = A.r.saddle();
+  assert(Math.abs(ov.x - (base.x + 3)) < 1e-9 && Math.abs(ov.y - (base.y + 2)) < 1e-9 && Math.abs(ov.z - (base.z - 1)) < 1e-9, 'override applied immediately');
+  run(A.r, 0.2, IN());
+  const ov2 = A.r.saddle();
+  assert(Math.abs(ov2.y - (base.y + 2)) < 1e-9, 'override survives update (writeSaddle keeps it)');
+  A.r.setSaddleOverride(null);
+  run(A.r, 0.2, IN());
+  const back = A.r.saddle();
+  assert(Math.abs(back.y - (base.y + 2)) > 0.5, 'clearing restores the static fraction saddle');
+  return 'override +3/+2/-1 held, cleared back to fractions';
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

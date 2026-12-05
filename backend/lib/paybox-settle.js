@@ -20,6 +20,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  chainReceipt,
+  verifyReceiptChain,
+  sealRecord,
+  verifySealedRecord,
+  commitValue,
+  verifyCommitment,
+} = require('./security-core');
 
 const DATA_DIR = process.env.PAYBOX_DATA_DIR || path.join(__dirname, '..', 'data'); // override for tests
 const LEDGER = path.join(DATA_DIR, 'x402-ledger.json');
@@ -28,6 +36,28 @@ const ESCROW = path.join(DATA_DIR, 'x402-escrow.json');
 // Demo credits for new ids: 100 in dev/tests, 0 in production unless X402_DEMO_CREDITS is set (no free money from nothing).
 const START_CREDITS = Math.max(0, Math.floor(Number(process.env.X402_DEMO_CREDITS ?? (process.env.NODE_ENV === 'production' ? 0 : 100)) || 0));   // matches x402-routes.js — every new user starts with demo credits
 const FEE_RATE = 0.05;       // 5% marketplace fee
+const RECEIPT_DOMAIN = 'shaddai:paybox:receipt:v1';
+const WALLET_DOMAIN = 'shaddai:paybox:wallet-record:v1';
+
+// PIKADON hardening 2026-11-30: hash-chained receipts are implemented but
+// live money-path activation stays gated. Set
+// SHADDAI_PAYBOX_RECEIPT_CHAIN=1 (and SHADDAI_RECEIPT_HMAC_SECRET for
+// authenticated chain heads) only after Israel's explicit go. With the
+// gate off, receipts keep the legacy shape byte-for-byte.
+function receiptChainEnabled(env = process.env) {
+  return env.SHADDAI_PAYBOX_RECEIPT_CHAIN === '1';
+}
+function receiptChainSecret(env = process.env) {
+  return env.SHADDAI_RECEIPT_HMAC_SECRET || null;
+}
+function chainPayboxReceipt(receipt, receipts, { secret } = {}) {
+  return chainReceipt(receipt, receipts, { secret, domain: RECEIPT_DOMAIN });
+}
+function verifyPayboxReceipts(receipts, { secret } = {}) {
+  const list = Array.isArray(receipts) ? receipts : readReceipts();
+  const allowPartial = list.length > 0 && Number.isInteger(list[0].seq) && list[0].seq !== 1;
+  return verifyReceiptChain(list, { secret, domain: RECEIPT_DOMAIN, allowPartial });
+}
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -39,7 +69,18 @@ function readLedger() {
 function writeLedger(d) {
   try { fs.writeFileSync(LEDGER, JSON.stringify(d, null, 2)); } catch (e) {}
 }
-function bal(db, u) { return (u in db.balances ? db.balances[u] : (db.balances[u] = START_CREDITS)); }
+function bal(db, u) {
+  const id = String(u || '');
+  // G1 SEV-5(b) (vi) — transplanted 2026-11-24: NEVER auto-fund the anonymous
+  // shared identity. softAuth assigns 'local' to unauthenticated callers, so
+  // the old auto-grant let anon hire/skill calls charge one shared wallet
+  // that started at 100 demo credits. Verified guest ids are `guest:<uuid>`,
+  // never 'local', so guest demo credits are unaffected. Returns 0 without
+  // creating an entry; a stored 'local' balance (if any) is unreachable
+  // through bal() — charges against it 402 as insufficient.
+  if (!id || id === 'local') return 0;
+  return (id in db.balances ? db.balances[id] : (db.balances[id] = START_CREDITS));
+}
 function r2(n) { return Math.round(n * 100) / 100; }
 
 /* ---------------- receipts (array format, backward compatible) ---------------- */
@@ -53,7 +94,7 @@ function writeReceipts(list) {
   try { fs.writeFileSync(RECEIPTS, JSON.stringify(list.slice(-2000), null, 2)); } catch (e) {}
 }
 function findReceipt(user, itemId) {
-  return readReceipts().find(r => r.user === user && r.itemId === itemId) || null;
+  return readReceipts().find(r => r.user === user && r.itemId === itemId && r.type !== 'refund' && !r.refunded) || null;
 }
 function generateReceiptId() { return 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
@@ -138,7 +179,10 @@ async function settle({ user, itemId, sellerAgent, amountCredits, reason, input,
     meta: Object.keys(mergedMeta).length ? mergedMeta : null,
   };
   const receipts = readReceipts();
-  receipts.push(receipt);
+  const storedReceipt = receiptChainEnabled()
+    ? chainPayboxReceipt(receipt, receipts, { secret: receiptChainSecret() })
+    : receipt;
+  receipts.push(storedReceipt);
   writeReceipts(receipts);
 
   return {
@@ -149,7 +193,79 @@ async function settle({ user, itemId, sellerAgent, amountCredits, reason, input,
     net,
     buyerBalance: db.balances[buyer],
     sellerBalance: db.balances[seller],
+    receipt: storedReceipt,
+  };
+}
+
+/* ---------------- refund: failed paid work nets zero ---------------- */
+async function refundSettle({ txId, receiptId, reason } = {}) {
+  const receipts = readReceipts();
+  const receipt = receipts.find(r => (receiptId && r.id === receiptId) || (txId && r.txId === txId)) || null;
+  if (!receipt) return { ok: false, refunded: false, error: 'receipt not found' };
+  if (receipt.refunded) {
+    return { ok: true, refunded: true, replayed: true, charged: 0, refundedAmount: receipt.amount || 0, receipt };
+  }
+  const buyer = String(receipt.user || '');
+  const seller = String(receipt.seller || '').toUpperCase();
+  const amt = Number(receipt.amount || receipt.amountCredits || 0);
+  const net = Number(receipt.net != null ? receipt.net : amt - (receipt.fee || 0));
+  if (!buyer || buyer === 'local' || !(amt > 0)) return { ok: false, refunded: false, error: 'receipt cannot be refunded' };
+
+  const db = readLedger();
+  db.balances[buyer] = r2(bal(db, buyer) + amt);
+  if (seller && seller !== 'LOCAL') {
+    const sellerBefore = seller in db.balances ? db.balances[seller] : bal(db, seller);
+    db.balances[seller] = r2(sellerBefore - net);
+  }
+  const refundTx = {
+    id: 'pb_refund_' + Date.now().toString(36),
+    user: buyer,
+    payee: seller || null,
+    itemId: receipt.itemId,
+    amount: -amt,
+    fee: receipt.fee || 0,
+    net: -net,
+    reason: reason || ('refund:' + receipt.itemId),
+    refundOf: receipt.txId,
+    at: Date.now(),
+  };
+  db.txns.unshift(refundTx);
+  db.txns = db.txns.slice(0, 2000);
+  writeLedger(db);
+
+  receipt.refunded = true;
+  receipt.refundedAt = new Date().toISOString();
+  receipt.refundTxId = refundTx.id;
+  const refundReceipt = {
+    id: generateReceiptId(),
+    txId: refundTx.id,
+    type: 'refund',
+    user: buyer,
+    seller,
+    itemId: receipt.itemId,
+    amount: amt,
+    fee: receipt.fee || 0,
+    net,
+    reason: refundTx.reason,
+    refundOf: receipt.txId,
+    receiptAt: receipt.refundedAt,
+    atUs: Date.now(),
+    meta: { failedPaidCallNet: 0 },
+  };
+  const storedRefund = receiptChainEnabled()
+    ? chainPayboxReceipt(refundReceipt, receipts, { secret: receiptChainSecret() })
+    : refundReceipt;
+  receipts.push(storedRefund);
+  writeReceipts(receipts);
+  return {
+    ok: true,
+    refunded: true,
+    charged: 0,
+    refundedAmount: amt,
+    buyerBalance: db.balances[buyer],
+    sellerBalance: seller ? db.balances[seller] : null,
     receipt,
+    refundReceipt: storedRefund,
   };
 }
 
@@ -163,6 +279,33 @@ function getReceipt(receiptId) {
 }
 function listReceipts(user) {
   return readReceipts().filter(r => !user || r.user === user);
+}
+
+/* ---------------- wallet record integrity (local proofs) ---------------- */
+// A sealed wallet record proves the snapshot was not altered after
+// sealing; a commitment hides the balance until the salt is revealed.
+// Neither moves money and neither changes the ledger format.
+function sealWalletRecord(user, { secret, at } = {}) {
+  const id = String(user || '');
+  return sealRecord(WALLET_DOMAIN, {
+    user: id,
+    balance: bal(readLedger(), id),
+    at: at || new Date().toISOString(),
+  }, { secret });
+}
+function verifyWalletRecord(sealed, { secret } = {}) {
+  return verifySealedRecord(WALLET_DOMAIN, sealed, { secret });
+}
+function commitWalletRecord(user, { salt, at } = {}) {
+  const id = String(user || '');
+  const value = { user: id, balance: bal(readLedger(), id), at: at || new Date().toISOString() };
+  const { commitment, salt: usedSalt } = commitValue(value, { salt, domain: WALLET_DOMAIN + ':commitment' });
+  return { user: id, commitment, salt: usedSalt, at: value.at };
+}
+function verifyWalletCommitment(user, salt, commitment, { balance, at } = {}) {
+  const id = String(user || '');
+  const value = { user: id, balance: balance != null ? Number(balance) : bal(readLedger(), id), at };
+  return verifyCommitment(value, salt, commitment, { domain: WALLET_DOMAIN + ':commitment' });
 }
 
 /* ---------------- job escrow rail (legacy) ---------------- */
@@ -238,7 +381,7 @@ function escrowFor(jobId) {
   return readEscrow().holds[jobId] || null;
 }
 
-/* ---------------- deterministic skill pricing (legacy, mirrors skills-market) ---------------- */
+/* ---------------- exact skill pricing (no hash-derived prices) ---------------- */
 function hashStr(s) {
   let h = 2166136261;
   s = String(s || '');
@@ -248,28 +391,43 @@ function hashStr(s) {
   }
   return (h >>> 0);
 }
-function priceFor(id) { return 5 + (hashStr('price:' + id) % 36); }
-function rarityFor(price) { return price >= 30 ? 'legendary' : (price >= 18 ? 'rare' : 'common'); }
+// Legacy helpers fail closed: a price exists only when the skill record
+// itself carries an exact credit price. Sparks tuition is not converted
+// into run credits here.
+function priceFor() { return null; }
+function rarityFor() { return null; }
 
 function resolveSkill(skill) {
   if (!skill || !skill.id) return null;
-  const price = priceFor(skill.id);
-  if (price <= 0) return null;
-  const seller = (skill.agent && String(skill.agent).toUpperCase()) || 'SHADDAI';
+  const rawPrice = skill.price_credits != null ? skill.price_credits : skill.priceCredits;
+  const price = Number(rawPrice);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const sellerRaw = skill.sellerAgent || skill.seller_agent || skill.agent || (skill.teacher && skill.teacher.id);
+  const seller = sellerRaw ? String(sellerRaw).toUpperCase() : '';
+  if (!seller) return null;
   return {
     id: skill.id,
     priceCredits: price,
     sellerAgent: seller,
-    rarity: rarityFor(price),
-    category: String(skill.category || skill.type || skill.name || 'skill').toLowerCase(),
+    rarity: skill.tier || skill.rarity || null,
+    category: String(skill.category || skill.track || skill.type || 'skill').toLowerCase(),
+    priceSource: 'skill_record',
   };
 }
 
 module.exports = {
   settle,
+  refundSettle,
   sellerBalance,
   getReceipt,
   listReceipts,
+  receiptChainEnabled,
+  chainPayboxReceipt,
+  verifyPayboxReceipts,
+  sealWalletRecord,
+  verifyWalletRecord,
+  commitWalletRecord,
+  verifyWalletCommitment,
   resolveSkill,
   priceFor,
   rarityFor,

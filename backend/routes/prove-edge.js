@@ -13,6 +13,17 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const { softAuth } = require('../auth-guard');
+
+// G1 X-USER-ID (2026-11-23): every route runs softAuth first so identity
+// comes from the verified session, never a caller-supplied body/query
+// userId — an anonymous caller could otherwise read, trade on, reset and
+// recreate ANY user's paper portfolio (live-proven 2026-11-23: anon GET
+// read the victim's $10,000 portfolio + paybox wallets, anon POST /trade
+// added a trade to it, anon POST /portfolio?reset=1 reset it to $1).
+// softAuth never 401s while REQUIRE_AUTH is unset, so the public /backtest
+// route keeps working unchanged.
+router.use(softAuth);
 
 const DATA_DIR = path.join(__dirname, '../data');
 const CALLS_FILE = path.join(DATA_DIR, 'tg-calls.json');
@@ -73,7 +84,13 @@ function agentWallets() {
 }
 
 function resolveUserId(req, fallback) {
-  return (req.user && req.user.id) || req.body.userId || req.query.userId || fallback || 'anon';
+  // G1 X-USER-ID (2026-11-23): verified session identity ONLY. A
+  // caller-supplied body/query userId is never trusted on its own (see the
+  // router.use(softAuth) note above). Unsigned callers fall through to the
+  // caller's fallback ('anon'), exactly as before when no id was supplied.
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return req.userId;
+  if (req.user && req.user.id) return req.user.id;
+  return fallback || 'anon';
 }
 
 function loadCalls() {

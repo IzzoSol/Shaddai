@@ -74,4 +74,58 @@ t('AI fleets finish a match deterministically with the same seed; no NaN positio
   const play = () => { const g = N.create({ mode: 'fleet', seed: 21, monsters: true, boats: [{ id: 'a1', cls: 'galleon', team: 'A', ai: true }, { id: 'a2', cls: 'skimmer', team: 'A', ai: true }, { id: 'b1', cls: 'nautilus', team: 'B', ai: true }, { id: 'b2', cls: 'skimmer', team: 'B', ai: true }] }); for (let i = 0; i < 20 * 200 && !g.state().over; i++) g.step(0.05, {}); return g.state(); };
   const s1 = play(), s2 = play(); assert(s1.over, 'ended'); assert.strictEqual(s1.winner, s2.winner); assert.strictEqual(s1.t, s2.t); assert(s1.boats.every(b => isFinite(b.x) && isFinite(b.z) && isFinite(b.psi)));
 });
+
+t('attacks: swept collision — a fast energy shot cannot tunnel past a hull between frames', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b'); place(a, 0, 0, Math.PI / 2); place(b, 14.3, 3.0, 0);
+  g.step(0.05, { a: { fire: true } }); run(g, 0.3, {}, 0.1);
+  assert(b.hp < b.hpMax, 'segment passed within hull radius and registered the hit, hp ' + b.hp);
+});
+t('attacks: fire events carry muzzle spawn coordinates for aligned FX', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'); place(a, 0, 0, Math.PI / 2); g.step(0.05, { a: { fire: true } });
+  const f = g.drain().find(e => e.type === 'fire'); assert(f, 'fire event'); assert(Math.abs(f.sx - 2.3) < 0.01 && Math.abs(f.sz) < 0.01, 'spawn at hull edge ' + f.sx + ',' + f.sz);
+});
+t('attacks: hit events carry kind and target coordinates; shield overflow flows into whole hull damage', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'galleon', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b');
+  place(a, 0, 0, 0); place(b, 25, 0, 0); b.shield = 10;
+  g.step(0.05, { a: { fire: true } }); run(g, 1.0);
+  const evs = g.drain(), sh = evs.find(e => e.type === 'hit' && e.shield), hull = evs.find(e => e.type === 'hit' && !e.shield);
+  assert(sh && sh.kind === 'cannon' && sh.x === 25 && sh.z === 0 && sh.shieldLeft === 0, 'shield hit event ' + JSON.stringify(sh));
+  assert(hull && hull.dmg === 18 && hull.x === 25, 'overflow rounds to 18 whole hull damage ' + JSON.stringify(hull));
+  assert.strictEqual(b.hp % 1, 0, 'hull hp stays whole');
+});
+t('attacks: spent shots splash where they land; shots leaving the field splash at the edge', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b'); place(a, 0, 0, Math.PI / 2); place(b, -40, 30, 0);
+  g.step(0.05, { a: { fire: true } }); run(g, 1.6);
+  const sp = g.drain().filter(e => e.type === 'splash'); assert(sp.length >= 1 && sp[0].kind === 'energy' && sp[0].x > 60, 'expiry splash ' + JSON.stringify(sp[0]));
+  const g2 = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a2 = g2.boat('a'); place(a2, 55, 0, Math.PI / 2); g2.step(0.05, { a: { fire: true } }); run(g2, 0.5);
+  assert(g2.drain().some(e => e.type === 'splash'), 'boundary splash');
+});
+t('attacks: monster hits carry coordinates and kind for impact feedback', () => {
+  const g = N.create({ mode: 'hunt', seed: 3, boats: [{ id: 'a', cls: 'skimmer', team: 'crew' }] }), a = g.boat('a');
+  g._spawnMonster('serpent'); const m = g.state().monsters[0]; place(a, 0, 0, Math.PI / 2); m.x = 20; m.z = 0; m.cd = 99;
+  g.step(0.05, { a: { fire: true } }); run(g, 0.6);
+  const mh = g.drain().find(e => e.type === 'monster-hit'); assert(mh && mh.kind === 'energy' && typeof mh.x === 'number' && mh.hp < 130, JSON.stringify(mh));
+});
+t('physics: head-on boats separate with a collision impulse and lose closing speed', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b');
+  place(a, -3, 0, Math.PI / 2); place(b, 3, 0, -Math.PI / 2); a.v = 8; b.v = 8; a.ai = b.ai = false;
+  run(g, 1.2, { a: { thr: 1 }, b: { thr: 1 } });
+  const d = Math.hypot(a.x - b.x, a.z - b.z), col = g.drain().find(e => e.type === 'collision');
+  assert(d >= 4.6 - 0.01, 'hulls separated to class radii: ' + d.toFixed(2));
+  assert(col && col.impulse > 0, 'collision event with impulse: ' + JSON.stringify(col));
+});
+t('physics: wall contact slides along the ellipse and the hull circle stays inside', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'skimmer', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b');
+  place(a, 58, 0, Math.PI / 2); place(b, -40, 30, 0); a.v = 10; a.ai = false;
+  run(g, 1.6, { a: { thr: 1, turn: 0.4 } });
+  const q = Math.sqrt((a.x / (62 - 2.3)) ** 2 + (a.z / (44 - 2.3)) ** 2);
+  assert(q <= 1.001, 'hull circle inside bounds: q=' + q.toFixed(3));
+  assert(Math.abs(a.z) > 0.5, 'boat slid along the wall: z=' + a.z.toFixed(2));
+});
+t('physics: a submerged boat passes under a surfaced one without collision', () => {
+  const g = mk({ boats: [{ id: 'a', cls: 'nautilus', team: 'A' }, { id: 'b', cls: 'skimmer', team: 'B' }] }), a = g.boat('a'), b = g.boat('b');
+  place(a, 0, 0, 0); place(b, 0, 0, 0); a.sub = true; a.ai = b.ai = false;
+  run(g, 0.3, {});
+  assert(!g.drain().some(e => e.type === 'collision'), 'no collision across depths');
+});
 console.log(pass + ' passed');
