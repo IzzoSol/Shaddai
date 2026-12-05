@@ -1,8 +1,11 @@
 // bazaar-checkout.js — settle Skill-Bazaar purchases through the existing x402 ledger.
 //   The Bazaar (skills market) sells skill runs. Every purchase is a real x402 charge:
 //   the buyer is debited, the seller agent is paid the net, and the 5% fee → treasury.
-//   This module is a thin HTTP wrapper over the live /api/x402 endpoints (no direct
-//   ledger access) so it works against whatever server is running.
+//   Settlement runs in-process via x402-routes.chargeCredits (the hire-routes
+//   precedent): the old HTTP self-call to /api/x402/charge carried no session,
+//   so it lost the caller-resolved buyer identity — and the public charge
+//   route is now session-bound, so trusted server-side settlement must not
+//   ride it. The caller owns buyer binding; this module only settles.
 //
 //   bazaarCheckout({ userId, itemId, amountCredits, payTo, reason }) → { txId, newBalance, fee }
 //   settleSale({ grossCredits, sellerId, agentId })                  → revenue split breakdown
@@ -19,23 +22,14 @@
 
 const BASE = process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + (process.env.PORT || 8099));
 
-// Minimal JSON POST helper. Uses global fetch (Node 18+); returns { status, body }.
-async function postJSON(pathname, payload) {
-  const res = await fetch(BASE + pathname, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  let body = null;
-  try { body = await res.json(); } catch (e) { body = null; }
-  return { status: res.status, body: body || {} };
-}
+let x402 = null; try { x402 = require('../x402-routes'); } catch (e) { /* ledger unavailable — checkout fails closed below */ }
 
-// Settle a purchase through the x402 ledger. Throws INSUFFICIENT_CREDITS on HTTP 402.
+// Settle a purchase through the x402 ledger. Throws INSUFFICIENT_CREDITS on 402.
 async function bazaarCheckout({ userId, itemId, amountCredits, payTo, reason }) {
   const amount = Number(amountCredits);
   if (!(amount > 0)) throw new Error('amountCredits must be a positive number');
-  const { status, body } = await postJSON('/api/x402/charge', {
+  if (!x402 || typeof x402.chargeCredits !== 'function') throw new Error('x402 ledger unavailable');
+  const { status, body } = await x402.chargeCredits({
     user: userId || 'guest',
     amount,
     reason: reason || ('skill:' + (itemId || 'unknown')),
@@ -43,7 +37,7 @@ async function bazaarCheckout({ userId, itemId, amountCredits, payTo, reason }) 
   });
   if (status === 402) throw new Error('INSUFFICIENT_CREDITS');
   if (status >= 400 || !body.ok) throw new Error(body.error || ('x402 charge failed (' + status + ')'));
-  // /charge returns { ok, charged, fee, net, balance, tx }
+  // chargeCredits returns { ok, charged, fee, net, balance, tx }
   return { txId: body.tx && body.tx.id, newBalance: body.balance, fee: body.fee };
 }
 

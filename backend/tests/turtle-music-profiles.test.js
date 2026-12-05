@@ -1,4 +1,6 @@
 'use strict';
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');

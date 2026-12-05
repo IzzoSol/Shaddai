@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 // backend/tests/quickstart-usecases.test.js
 const { USE_CASES } = require('../quickstart-usecases');
 

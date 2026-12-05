@@ -7,11 +7,37 @@ const COMMON = { archetype:'artisan', organic:true, slots:{
   body:'humanoid', headwear:'mage-hood', outfit:'hoodie', aura:'neon',
   handheld:'coffee-cup', hair:'natural', eyes:'normal', background:'void', accent:'azure' } };
 
-test('catalog: 9 slots, 8 archetypes, every preset slot valid', () => {
+test('catalog: 9 slots, 15 archetypes, every preset slot valid', () => {
   assert.equal(core.SLOTS.length, 9);
-  assert.equal(Object.keys(core.ARCHETYPES).length, 8);
+  // 8 original + 7 founder bot picks registered 2026-11-18; six renamed 2026-11-29
+  // with stable ids (ORBIT, GLIDE, LEDGER, Serie, RIVET, STRIDE, VAULT).
+  assert.equal(Object.keys(core.ARCHETYPES).length, 15);
   for (const a of Object.keys(core.ARCHETYPES))
     assert.deepEqual(core.validateBuild(core.loadoutFor(a)), []);
+});
+
+test('founder bots: renamed displays, stable ids, tier progression, rig slots', () => {
+  const expect = {
+    'nebula-prime': ['ORBIT', 'wheeled', 'lower', 'minimal', 'analyst', 'android'],
+    'nebula-wheel': ['GLIDE', 'wheeled', 'lower', 'minimal', 'unicycle', 'cyborg'],
+    auditor: ['LEDGER', 'wheeled', 'lower', 'minimal', 'analyst', 'android'],
+    salvage: ['RIVET', 'walking', 'higher', 'full', 'scrap', 'humanoid'],
+    courier: ['STRIDE', 'walking', 'higher', 'full', 'lanky', 'sylvan-form'],
+    'high-roller': ['VAULT', 'endgame', 'unlock', 'unlock', 'casino', 'android'],
+  };
+  for (const [id, [name, tier, sparkTier, taskScope, rig, body]] of Object.entries(expect)) {
+    const a = core.ARCHETYPES[id];
+    assert.equal(a.name, name, id);
+    assert.equal(a.progression.startOwned, false, id);
+    assert.equal(a.progression.tier, tier, id);
+    assert.equal(a.progression.sparkTier, sparkTier, id);
+    assert.equal(a.progression.taskScope, taskScope, id);
+    assert.equal(a.progression.rig, rig, id);
+    assert.equal(a.loadout.body, body, id);
+    assert.deepEqual(core.validateBuild(core.loadoutFor(id)), [], id);
+  }
+  assert.equal(core.ARCHETYPES['high-roller'].progression.unlock, 'endgame');
+  assert.equal(core.ARCHETYPES['high-roller'].progression.perks, 'tentative');
 });
 
 test('buildHash deterministic + order-independent; changes on slot change', () => {

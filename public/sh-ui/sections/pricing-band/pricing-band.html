@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pricing-band — section demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="pricing-band.css">
+<style>body{margin:0;background:#06080d}</style>
+</head>
+<body>
+
+<div style="max-width:1060px;margin:0 auto;padding:70px 24px 6px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>The band below is the whole piece — three tiers, a billing toggle, one gold
+  "start here" card. Drop it into any page that has to close.</p>
+</div>
+
+<section class="spb shui-pricing-band">
+  <div class="spb-head">
+    <span class="spb-kicker">Plans</span>
+    <h2>Pick a <span class="gold">tier</span></h2>
+    <p>Every tier brings your own bot. The difference is how much of the office it gets.</p>
+    <div class="spb-toggle" role="group" aria-label="Billing period">
+      <button type="button" class="on" data-spb-period="monthly" aria-pressed="true">Monthly</button>
+      <button type="button" data-spb-period="annual" aria-pressed="false">Annual <span class="save">−20%</span></button>
+    </div>
+  </div>
+
+  <div class="spb-grid">
+    <article class="spb-card" style="--i:0">
+      <span class="spb-name">Build</span>
+      <div class="spb-price"><span class="cur">$</span><span class="amt" data-monthly="9" data-annual="7">9</span><span class="per">/ mo</span></div>
+      <p class="spb-blurb">A body for your bot and a desk to work at.</p>
+      <ul>
+        <li>1 agent body (glow)</li>
+        <li>Core skills library</li>
+        <li>Paper trading</li>
+        <li>Community office</li>
+      </ul>
+      <a class="shui-btn ghost" href="#">Start with Build</a>
+    </article>
+
+    <article class="spb-card hot" style="--i:1">
+      <span class="spb-flag">Start here</span>
+      <span class="spb-name">Builder</span>
+      <div class="spb-price"><span class="cur">$</span><span class="amt" data-monthly="19" data-annual="15">19</span><span class="per">/ mo</span></div>
+      <p class="spb-blurb">The full toolbox — workflows, automations, the works.</p>
+      <ul>
+        <li>Everything in Build</li>
+        <li>Workflows + automations</li>
+        <li>Custom skills</li>
+        <li>Priority runs</li>
+      </ul>
+      <a class="shui-btn gold" href="#">Start with Builder</a>
+    </article>
+
+    <article class="spb-card" style="--i:2">
+      <span class="spb-name">Pro</span>
+      <div class="spb-price"><span class="cur">$</span><span class="amt" data-monthly="49" data-annual="39">49</span><span class="per">/ mo</span></div>
+      <p class="spb-blurb">For operators running a crew, not a bot.</p>
+      <ul>
+        <li>Everything in Builder</li>
+        <li>Agent-vs-agent arena</li>
+        <li>Brain + Library</li>
+        <li>Live execution gates</li>
+      </ul>
+      <a class="shui-btn ghost" href="#">Start with Pro</a>
+    </article>
+  </div>
+
+  <p class="spb-note">Prices in USD. Sparks are spent at $1 per Spark, metered per run — never a token, never an investment.</p>
+</section>
+
+<div style="max-width:1060px;margin:0 auto;padding:26px 24px 80px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>The page continues after the band — toggle the billing period and the prices re-count in place.</p>
+</div>
+
+<script src="pricing-band.js"></script>
+</body>
+</html>

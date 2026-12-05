@@ -1,0 +1,114 @@
+{
+  "coins": {},
+  "positions": {},
+  "previews": {},
+  "receipts": [],
+  "receiptsByKey": {},
+  "events": [
+    {
+      "seq": 1,
+      "type": "agent_registered",
+      "ts": 1794677350556,
+      "agentId": "SHADDAI",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 2,
+      "type": "agent_registered",
+      "ts": 1794677350671,
+      "agentId": "ZEROX",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 3,
+      "type": "agent_registered",
+      "ts": 1794677350749,
+      "agentId": "ORACLE",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 4,
+      "type": "agent_registered",
+      "ts": 1794677350768,
+      "agentId": "NEXUS",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 5,
+      "type": "agent_registered",
+      "ts": 1794677350842,
+      "agentId": "TURTLE",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 6,
+      "type": "agent_registered",
+      "ts": 1794677350859,
+      "agentId": "QUILL",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 7,
+      "type": "agent_registered",
+      "ts": 1794677350870,
+      "agentId": "PIKADON",
+      "ownerUserId": "israel"
+    },
+    {
+      "seq": 8,
+      "type": "agent_registered",
+      "ts": 1794677350882,
+      "agentId": "ASIMOV",
+      "ownerUserId": "israel"
+    }
+  ],
+  "featured": null,
+  "agents": {
+    "SHADDAI": {
+      "agentId": "SHADDAI",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350556
+    },
+    "ZEROX": {
+      "agentId": "ZEROX",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350671
+    },
+    "ORACLE": {
+      "agentId": "ORACLE",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350749
+    },
+    "NEXUS": {
+      "agentId": "NEXUS",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350768
+    },
+    "TURTLE": {
+      "agentId": "TURTLE",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350842
+    },
+    "QUILL": {
+      "agentId": "QUILL",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350859
+    },
+    "PIKADON": {
+      "agentId": "PIKADON",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350870
+    },
+    "ASIMOV": {
+      "agentId": "ASIMOV",
+      "ownerUserId": "israel",
+      "registeredAt": 1794677350882
+    }
+  },
+  "seq": {
+    "coin": 0,
+    "preview": 0,
+    "receipt": 0,
+    "event": 8
+  }
+}

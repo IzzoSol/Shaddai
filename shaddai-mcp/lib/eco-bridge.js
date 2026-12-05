@@ -19,6 +19,7 @@ function register(a) {
   const agent = {
     id: String(a.id), name: String(a.name || a.id).slice(0, 60),
     platform: String(a.platform || 'custom'), url: String(a.url), status: 'live',
+    owner: String(a.owner || ''),
     tools: Array.isArray(a.tools) ? a.tools : [],
     prices_usdc: a.prices_usdc || {}, split: SPLIT,
     created_at: d.agents[a.id] ? d.agents[a.id].created_at : new Date().toISOString(),

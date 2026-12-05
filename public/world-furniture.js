@@ -9,7 +9,7 @@
  */
 (function (root) {
   'use strict';
-  var URL = '/assets/kits/shaddai_furniture_kit_v01.glb';
+  var URL = '/assets/kits/shaddai_furniture_kit_v01.glb?v=20261128a';
   // CC0 gap-filler set (Poly Haven, tools/realm-assets/build-furniture-kit.mjs): same furn_<kind> contract, loaded
   // second; it only adds kinds the realm's own kit does not have (e.g. 'crate'). ?furniture=kit = the original kit only.
   var URL_CC0 = '/assets/kits/shaddai_furniture_cc0_v01.glb';
@@ -37,7 +37,10 @@
       }
       function loadKit(url, real) {
         return new Promise(function (resolve) {
-          new GLTFLoader().load(url, function (gltf) { parseKit(gltf, real); resolve(true); },
+          var _fnLoader = new GLTFLoader();
+          // 2026-11-28 compression lane: kits are meshopt-compressed; self-load the decoder (no host pass-through here).
+          var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && _fnLoader.setMeshoptDecoder) _fnLoader.setMeshoptDecoder(d); }); var _ol = _fnLoader.load.bind(_fnLoader); _fnLoader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); };
+          _fnLoader.load(url, function (gltf) { parseKit(gltf, real); resolve(true); },
             undefined, function (err) { console.warn('[furniture] ' + url + ' failed to load:', err && err.message); resolve(false); });
         });
       }

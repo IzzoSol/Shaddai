@@ -1,0 +1,50 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#101418}canvas{display:block}#lbl{position:fixed;left:12px;top:10px;color:#dff;font:16px monospace}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script src="/world-weapons.js"></script></head><body><div id="lbl">boot</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const lbl=document.getElementById('lbl');
+const U=7/1.8; // realm scale law V4_U units per metre (world-main.js:596); 1.8 m agent = 7 realm units
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(900,700); renderer.setClearColor(0x141a20); document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff,0x223344,2.2));
+const key=new THREE.DirectionalLight(0xffffff,2.5); key.position.set(3*U,5*U,4*U); scene.add(key);
+const fill=new THREE.DirectionalLight(0x99ccff,1.0); fill.position.set(-4*U,2*U,-3*U); scene.add(fill);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(3*U,32),new THREE.MeshStandardMaterial({color:0x1d2b22})); ground.rotation.x=-Math.PI/2; scene.add(ground);
+const cam=new THREE.PerspectiveCamera(40,900/700,0.1,300);
+const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); let cur=null;
+const CLIPKEY={heavy:/^heavy$/i,combo:/^combo$/i,attack1:/^attack1$/i};
+window.__show=async function(code,mode,angle){
+  if(cur){scene.remove(cur.body);cur=null;}
+  lbl.textContent=code+' loading';
+  const gltf=await loader.loadAsync('/assets/agents/'+code+'.glb');
+  const body=gltf.scene; scene.add(body);
+  const box=new THREE.Box3().setFromObject(body); const h=box.max.y-box.min.y; const s=(1.8*U)/h; body.scale.setScalar(s);
+  body.position.y=-box.min.y*s;
+  const prof=window.attackProfileFor?window.attackProfileFor(code.toLowerCase()):null;
+  const info={code,nativeHeight:h,realmHeight:1.8*U,scale:s,anims:gltf.animations.map(a=>a.name),profile:prof};
+  let w=null,att=null;
+  if(window.buildAgentWeapon){ try{ w=window.buildAgentWeapon({THREE,agent:code.toLowerCase()}); att=window.attachWeapon(w,body,{hand:prof?prof.limb:'right',sheathed:mode==='sheathed'}); if(!att) info.skippedBakedHammer=!!w._skippedBakedHammer; }catch(e){ info.weaponErr=String(e.message);} }
+  info.attached=!!att; info.drawn=w?w.drawn:null; info.unitsPerMetre=w&&w._att?w._att.unitsPerMetre:null;
+  info.bakedHammerSocket=window.hasBakedHammerSocket?window.hasBakedHammerSocket(body):null;
+  const mixer=new THREE.AnimationMixer(body);
+  let clip=null; const want=prof?CLIPKEY[prof.clip]:null;
+  if(want) clip=gltf.animations.find(a=>want.test(a.name));
+  if(!clip) clip=gltf.animations.find(a=>/attack|heavy|combo|jab/i.test(a.name))||gltf.animations[0];
+  info.clip=clip?clip.name:null;
+  if(clip){ const act=mixer.clipAction(clip); act.play(); mixer.update(clip.duration*0.45); }
+  body.updateMatrixWorld(true);
+  const bb=new THREE.Box3().setFromObject(body); const c=bb.getCenter(new THREE.Vector3());
+  const back = angle==='back';
+  cam.position.set(c.x+(back?2.6:-2.6)*U,c.y+0.5*U,c.z+(back?3.4:-3.4)*U); cam.lookAt(c.x,c.y,c.z);
+  const st=mode==='sheathed'?'idle':'attack';
+  for(let i=0;i<90;i++){ if(w&&att) w.update(0.033,st); if(mixer)mixer.update(0.016); renderer.render(scene,cam); }
+  info.state=st; info.beamVisible=w&&w.beam?w.beam.visible:null; info.trailVisible=w&&w.trail?w.trail.visible:null;
+  lbl.textContent=code+' '+(prof?prof.weapon:'')+' clip='+(info.clip||'-')+' state='+st+' realm-scale 7u';
+  renderer.render(scene,cam);
+  cur={body}; window.__info=info; return info;
+};
+window.__ready=true; lbl.textContent='ready';
+</script></body></html>

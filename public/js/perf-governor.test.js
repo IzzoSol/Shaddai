@@ -1,3 +1,5 @@
+const { describe, test } = require('node:test');
+const { expect } = require('../../backend/jest-shim.cjs');
 // public/js/perf-governor.test.js
 const { createGovernor } = require('./perf-governor');
 

@@ -24,5 +24,5 @@ test('skin normals face outward', () => {
   assert(ok / n > 0.9, ok + '/' + n);
 });
 test('emissive materials exposed for the day/night ramp', () => assert(ud.emissiveMats.length >= 4 && ud.emissiveMats.every(m => m.emissiveIntensity > 0)));
-test('clone(true) keeps instanced seats (transit clones the model per track)', () => { const c = g.clone(true); let inst = 0; c.traverse(o => { if (o.isInstancedMesh) inst += o.count; }); assert.strictEqual(inst, ud.seats.length * 2); });
+test('clone(true) keeps instanced seats (transit clones the model per track)', () => { const c = g.clone(true); let inst = 0; c.traverse(o => { if (o.isInstancedMesh) inst += o.count; }); assert.strictEqual(inst, ud.seats.length * 4); });   // base + back + cushion pad + gold trim (interior upgrade 2026-11-28)
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

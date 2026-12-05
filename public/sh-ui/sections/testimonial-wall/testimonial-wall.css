@@ -1,0 +1,32 @@
+/* testimonial-wall — a masonry field of quote cards. CSS columns keep the
+   wall ragged and editorial; cards rise in stagger on entry. One card may
+   carry .hot (gold) as the featured voice. Reduced motion: static wall. */
+.stw{position:relative;background:#06080d;color:var(--shui-ink);padding:72px 0 64px}
+.stw-head{max-width:1060px;margin:0 auto;padding:0 24px 28px;display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.stw-head h2{margin:0;font:700 clamp(26px, 3.6vw, 40px)/1.1 var(--shui-font);letter-spacing:.02em;text-transform:uppercase}
+.stw-head h2 .gold{color:#ffce63}
+.stw-head p{margin:0 0 4px;max-width:44ch;color:var(--shui-muted);font-size:14px;line-height:1.55}
+.stw-head .grow{flex:1}
+.stw-wall{max-width:1060px;margin:0 auto;padding:0 24px;columns:3;column-gap:16px}
+.stw-card{break-inside:avoid;margin:0 0 16px;border:1px solid var(--shui-line);border-radius:14px;
+  background:var(--shui-bg);padding:20px;display:flex;flex-direction:column;gap:14px;
+  opacity:0;transform:translateY(18px);transition:opacity .7s ease, transform .7s cubic-bezier(.19,1,.22,1);
+  transition-delay:calc(var(--i, 0) * 80ms)}
+.stw.in .stw-card{opacity:1;transform:none}
+.stw-card blockquote{margin:0;font-size:15.5px;line-height:1.6;color:var(--shui-ink)}
+.stw-card blockquote::before{content:"“";display:block;font:700 30px/0.6 var(--shui-font);
+  color:var(--shui-accent);margin-bottom:12px}
+.stw-card figcaption{display:flex;align-items:center;gap:10px;border-top:1px solid var(--shui-line);padding-top:12px}
+.stw-card .av{width:30px;height:30px;border-radius:50%;flex:0 0 auto;
+  background:radial-gradient(circle at 32% 30%, #7dffd9, var(--shui-accent) 55%, #047857)}
+.stw-card figcaption b{display:block;font-size:13px}
+.stw-card figcaption small{color:var(--shui-muted);font:600 10px var(--shui-mono);letter-spacing:.08em}
+.stw-card.hot{border-color:color-mix(in srgb, #ffce63 55%, transparent);
+  background:linear-gradient(180deg, rgba(255,206,99,.07), rgba(255,206,99,0) 55%), var(--shui-bg)}
+.stw-card.hot blockquote::before{color:#ffce63}
+.stw-card.hot .av{background:linear-gradient(135deg,#ffce63,#b97f16)}
+@media (max-width:960px){ .stw-wall{columns:2} }
+@media (max-width:600px){ .stw-wall{columns:1} }
+@media (prefers-reduced-motion: reduce){
+  .stw-card{opacity:1;transform:none;transition:none}
+}

@@ -1,11 +1,12 @@
 // node tools/ual/hovership-glb.test.mjs — Blender K5 race-ship hulls swapped into WorldHoverCars.buildGroup (REAL GLBs, REAL GLTFLoader)
 import * as THREE from 'three';
 import { GLTFLoader as GL } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import fs from 'node:fs'; import assert from 'node:assert'; import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 globalThis.window = globalThis; require('../../public/world-hovercars.js'); const HC = globalThis.WorldHoverCars;
-class Loader { load(url, ok, _p, err) { const f = '../../public' + url; let b; try { b = fs.readFileSync(new URL(f, import.meta.url)); } catch (e) { return err(e); }
-  new GL().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', ok, err); } }
+class Loader { setMeshoptDecoder(d) { this._dec = d; } load(url, ok, _p, err) { const f = '../../public' + String(url).split('?')[0]; let b; try { b = fs.readFileSync(new URL(f, import.meta.url)); } catch (e) { return err(e); }
+  const gl = new GL(); gl.setMeshoptDecoder(this._dec || MeshoptDecoder); gl.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', ok, err); } }
 let pass = 0; const t = (n, fn) => { fn(); pass++; console.log('  ok ', n); };
 const before = HC.buildGroup(THREE, 'arrow');
 const n = await HC.loadShips(THREE, Loader);

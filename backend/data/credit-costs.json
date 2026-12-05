@@ -40,6 +40,18 @@
     "voice_tts": {
       "credits": 10,
       "label": "Voice / TTS generation"
+    },
+    "worldgen_draft": {
+      "credits": 25,
+      "label": "World Forge generation - Draft world (Marble 1.0 Draft). PROPOSED price: 25 credits = 0.25 Sparks at this file's own topup rate (100 credits = 1 Spark = $1); real API cost for a text prompt 230 API credits = $0.184 (official pricing, checked 2026-11-22)."
+    },
+    "worldgen_standard": {
+      "credits": 200,
+      "label": "World Forge generation - Standard world (Marble 1.1). PROPOSED price: 200 credits = 2 Sparks; real API cost ~$1.26/world (vendor docs, checked 2026-11-22)."
+    },
+    "worldgen_plus": {
+      "credits": 300,
+      "label": "World Forge generation - Plus world (Marble 1.1 Plus, largest). PROPOSED price: 300 credits = 3 Sparks; real API cost up to ~$2.48/world (vendor docs, checked 2026-11-22)."
     }
   },
   "defaultActionCredits": 1,
@@ -47,16 +59,6 @@
     "free": {
       "monthlyCredits": 500,
       "label": "Free",
-      "_mirror_of": "lib/tiers.js"
-    },
-    "build": {
-      "monthlyCredits": 1500,
-      "label": "Build",
-      "_mirror_of": "lib/tiers.js"
-    },
-    "builder": {
-      "monthlyCredits": 2500,
-      "label": "Builder",
       "_mirror_of": "lib/tiers.js"
     },
     "pro": {

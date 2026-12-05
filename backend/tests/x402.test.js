@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const x402 = require('../lib/x402');
 
 function mockRes() {
@@ -24,7 +26,7 @@ describe('x402 discovery', () => {
 });
 
 describe('requirePayment middleware', () => {
-  afterEach(() => { delete process.env.X402_ENABLED; delete process.env.X402_FACILITATOR_URL; });
+  afterEach(() => { delete process.env.X402_ENABLED; delete process.env.X402_FACILITATOR_URL; delete process.env.NODE_ENV; });
 
   test('is a no-op (free) when X402_ENABLED is unset', async () => {
     const mw = x402.requirePayment('image.premium');
@@ -57,5 +59,32 @@ describe('requirePayment middleware', () => {
     await mw(req, res, () => { called = true; });
     expect(called).toBe(true);
     expect(res.headers['X-PAYMENT-RESPONSE']).toBeTruthy();
+  });
+
+  test('production: refuses 503 when payments disabled (gated work never runs free)', async () => {
+    process.env.NODE_ENV = 'production';
+    const mw = x402.requirePayment('agent.hire');
+    const req = { headers: {}, protocol: 'https', get: () => 'localhost', originalUrl: '/api/x402/agent/ZEROX/hire' };
+    const res = mockRes(); let called = false;
+    await mw(req, res, () => { called = true; });
+    expect(called).toBe(false);
+    expect(res.code).toBe(503);
+  });
+
+  test('production: enabled + header but no facilitator returns 402 (header blob never settles)', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.X402_ENABLED = 'true';
+    const mw = x402.requirePayment('agent.hire');
+    const req = { headers: { 'x-payment': 'fakeblob' }, protocol: 'https', get: () => 'localhost', originalUrl: '/api/x402/agent/ZEROX/hire' };
+    const res = mockRes(); let called = false;
+    await mw(req, res, () => { called = true; });
+    expect(called).toBe(false);
+    expect(res.code).toBe(402);
+    expect(res.headers['X-PAYMENT-RESPONSE']).toBeFalsy();
+  });
+
+  test('production: verifyPayment fails closed without a facilitator', async () => {
+    process.env.NODE_ENV = 'production';
+    expect(await x402.verifyPayment('fakeblob', 'agent.hire', {})).toBe(false);
   });
 });

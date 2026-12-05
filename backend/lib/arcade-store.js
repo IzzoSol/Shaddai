@@ -5,6 +5,7 @@
 // Scores only — NO money / wagering.
 const fs = require('fs');
 const path = require('path');
+const { publicArcadeScore } = require('./arcade-score-binding');
 
 const FILE = path.join(__dirname, '..', 'data', 'arcade-scores.json');
 
@@ -14,6 +15,7 @@ const SCORE_MAX = {
   basketball: 400,
   football: 63,
   dodgeball: 2000,
+  soccer: 30,
   'sigil-storm': 2000000,
 };
 function clampScore(game, s) {
@@ -45,7 +47,7 @@ function writeAll(arr) {
 }
 
 // record a single play. Returns { rank, best } for this score within its game.
-function record({ game, agent, score, win } = {}) {
+function record({ game, agent, score, win, ownerId } = {}) {
   game = String(game || '').trim();
   agent = String(agent || '').trim().toUpperCase();
   const raw = Math.round(Number(score));
@@ -54,7 +56,7 @@ function record({ game, agent, score, win } = {}) {
   if (!Number.isFinite(raw)) throw new Error('numeric score required');
   const s = clampScore(game, raw);
 
-  const entry = { game, agent, score: s, win: !!win, ts: Date.now() };
+  const entry = { game, agent, score: s, win: !!win, ts: Date.now(), ownerId: ownerId || null };
   const all = readAll();
   all.push(entry);
   // cap array to the last 2000 records
@@ -79,7 +81,7 @@ function leaderboard({ game, agent, limit = 20 } = {}) {
   let rows = all;
   if (game) rows = rows.filter(r => r.game === String(game));
   if (agent) rows = rows.filter(r => r.agent === String(agent).toUpperCase());
-  return rows.slice().sort((a, b) => b.score - a.score).slice(0, lim);
+  return rows.slice().sort((a, b) => b.score - a.score).slice(0, lim).map(publicArcadeScore);
 }
 
 module.exports = { record, leaderboard, FILE };

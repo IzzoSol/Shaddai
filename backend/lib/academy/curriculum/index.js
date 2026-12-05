@@ -21,7 +21,13 @@ function seedCurriculum(academy) {
       if (!out.ok) throw new Error('seed benchmark ' + e.bench.id + ': ' + JSON.stringify(out.errors));
       report.benchmarks++;
     }
-    if (academy.registry.get(e.skill.id)) report.skipped++;
+    const existing = academy.registry.get(e.skill.id);
+    if (existing && !existing.delta && e.skill.delta) {
+      // Delta backfill: same house teacher, version bump, content otherwise identical.
+      const out = academy.registry.publish(Object.assign({}, e.skill, { version: '1.0.1' }));
+      if (!out.ok) throw new Error('seed delta ' + e.skill.id + ': ' + JSON.stringify(out.errors));
+      report.skills++;
+    } else if (existing) report.skipped++;
     else {
       const out = academy.registry.publish(e.skill);
       if (!out.ok) throw new Error('seed skill ' + e.skill.id + ': ' + JSON.stringify(out.errors));

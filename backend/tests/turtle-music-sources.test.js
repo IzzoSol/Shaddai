@@ -1,4 +1,6 @@
 'use strict';
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const src = require('../lib/music-sources');
 
 describe('filterKnockoffs', () => {
