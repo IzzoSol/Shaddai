@@ -5,6 +5,7 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { installKitColorFix } from '/kit-color-fix.js?v=20261022a'; installKitColorFix(GLTFLoader);   // 2026-10-22 owner-approved: kit vertex colours were linearized twice (13x dark); ?kitcolorfix=0 = old
 import { installKTX2 } from '/world-ktx2.js?v=20261115a';
@@ -64,9 +65,9 @@ import { attachUAL } from './ual-retarget.js?v=20260925a';   // Quaternius UAL2 
 
 // GLOBAL TOAST (2026-10-11): ~dozens of modules call window.__toast(msg) behind an `if (window.__toast)` guard, but nothing ever defined it, so every one of those
 // messages (train "dragon guards this stop", vendors, races...) was silently dropped and the action looked dead. Now: Navi.toast when present, else a small DOM toast.
-if(!window.__toast){ let _tt = null, _tm = 0; window.__toast = function(msg){ try{ if(window.Navi && window.Navi.toast) return window.Navi.toast(msg); }catch(_){}
+if(!window.__toast){ let _tt = null, _tm = 0; window.__toast = function(msg, opts){ try{ if(window.Navi && window.Navi.toast) return window.Navi.toast(msg, opts); }catch(_){}
   try{ if(!_tt){ _tt = document.createElement('div'); _tt.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:99999;max-width:70vw;padding:10px 18px;background:rgba(6,10,12,.92);border:1px solid #e8c45c;border-radius:10px;color:#eafff3;font:700 14px Rajdhani,Segoe UI,sans-serif;pointer-events:none;opacity:0;transition:opacity .2s'; document.body.appendChild(_tt); }
-    _tt.textContent = String(msg); _tt.style.opacity = '1'; clearTimeout(_tm); _tm = setTimeout(function(){ _tt.style.opacity = '0'; }, 3200); }catch(_){} }; }
+    _tt.textContent = String(msg); _tt.style.opacity = '1'; clearTimeout(_tm); _tm = setTimeout(function(){ _tt.style.opacity = '0'; }, (opts && opts.life) || 3200); }catch(_){} }; }
 // TEXTURE DIET (2026-10-11, owner: "stuck loading for minutes"): a measured tab sat at 2.2 GB on an 8 GB / HD 620 machine. 436 textures, a lot of 2048-4096 px PNG/JPG, each
 // uploaded as full RGBA + mips. Every colour/detail texture is now downscaled to at most `cap` px on its longest side BEFORE the first GPU upload (4x less memory per halving).
 // cap: 1024 default, ?tex=2048 for big GPUs, ?texdiet=0 off. Covers TextureLoader (props, terrain splat) and ImageBitmapLoader (GLB-embedded textures). Never touches DataTexture / compressed / cube.
@@ -82,6 +83,7 @@ if(!window.__toast){ let _tt = null, _tm = 0; window.__toast = function(msg){ tr
           if(m.map || m.emissiveMap){ if(!m.emissiveMap) m.emissiveMap = m.map; m.emissive.setRGB(1, 1, 1); m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 3.0); }
           if(m.color && m.color.r + m.color.g + m.color.b < 0.3 && m.map) m.color.setRGB(1, 1, 1); m.needsUpdate = true; }); }); }catch(_){}
       if(onLoad) onLoad(g); }, onProgress, onError); }; })();
+if(window.WorldCharacterDetail) window.WorldCharacterDetail.install(THREE, GLTFLoader);   // character detail polish on the real 15 (material sheen + bone-attached trim; ?chardetail=0 = off)
 (function textureDiet(){ if(/[?&]texdiet=0\b/.test(location.search)) return;
   const m = /[?&]tex=(\d+)/.exec(location.search), cap = m ? Math.max(256, +m[1]) : 1024; window.__texCap = cap; let shrunk = 0, saved = 0;
   const fit = function(w, h){ const k = cap / Math.max(w, h); return k >= 1 ? null : [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))]; };
@@ -160,9 +162,13 @@ scene.background = new THREE.Color(0x04060d);
 scene.fog = new THREE.FogExp2(0x070b1a, 0.0006);   // MAP v2: 5000u world — soft haze at ~1500u, far-horizon fade at ~2500u (was 0.0026 = 96% fog at 700u)  // FULL MAP: 0.0036→0.0026 — the map tripled (half 380→720); slightly thinner fog keeps the outer realms readable at distance while preserving the night mood.
 // PBR metal armor (the agent bodies) needs an environment to reflect, or it renders flat/grey.
 { const _pm = new THREE.PMREMGenerator(renderer); scene.environment = _pm.fromScene(new RoomEnvironment(), 0.03).texture; }
+// GRAPHICS POLISH (world-graphics-polish.js): anisotropy + bounded env response on the live scene.
+// Idempotent per material, so a slow re-apply catches streamed-in assets at zero per-frame cost.
+if(window.WorldGraphicsPolish){ const _gfxApply = function(){ try{ window.WorldGraphicsPolish.applyToScene(scene, renderer); }catch(e){} }; _gfxApply(); setInterval(_gfxApply, 5000); }
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.1, 6000);   // MAP v2: see distant realms + the mountain ring  // PERF: far 2000→1500. Nothing real lives past ~1300 (world half=380, starfield≤900 from origin, skyDome now camera-follows at r=1400). Tighter far = better z-precision + culls the empty 1500-2000 band.
 camera.position.set(110, 380, 0); camera.lookAt(0, 0, 0);   // START IN THE SKY (not [0,2.2,26], which is now INSIDE the enlarged temple — that made the warm-up frame show "inside shaddai's temple")
+scene.add(camera);   // first-person viewmodel (NEXUS laser gun) rides the camera — children of camera only render when camera is in the scene graph
 window.__w3dDebug = { scene, camera, renderer, THREE };
 // REEF STATION (?reef=1, off by default): world-reef.js on the existing ocean. Finds the first stretch of water by a coarse
 // grid search over the map, sits the station on it, and logs where it went. No second ocean: it reads _v4Water.
@@ -199,10 +205,10 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
     const scene = _pivot(at, YAW_A, 'reef-a-pivot');
     // FPS (draw profile 2026-10-16: the two reef cities cost 577 draw calls from spawn): each reef pivot + the bridge + the train only draw within 1.6 km
     // of the player; the instanced glass tube stays (2 draws). ?reefcull=0 = always draw.
-    if(!/[?&]reefcull=0/.test(location.search)) setInterval(function(){ const P = playerPos, R2 = Math.pow(1600 * V4_U, 2);
+    if(!/[?&]reefcull=0/.test(location.search)) setInterval(function(){ const P = playerPos; const _show2 = Math.pow(1550 * V4_U, 2), _hide2 = Math.pow(1650 * V4_U, 2); const _vis = function(o, d2){ const v = o.visible ? d2 < _hide2 : d2 < _show2; if(o.visible !== v) o.visible = v; };   // GLITCH FIX 2026-11-28: hysteresis (show <1550u, hide >1650u) — single 1600u threshold flickered whole reef cities at the boundary; show radius only grew
       [['reef-a-pivot', at], ['reef-b-pivot', window.__reefTwin], ['reef-bridge', window.__reefTwin ? { x: (at.x + window.__reefTwin.x) / 2, z: (at.z + window.__reefTwin.z) / 2 } : null]].forEach(function(e){
-        if(!e[1]) return; const o = _sceneW.getObjectByName(e[0]); if(!o) return; const dx = P.x - e[1].x, dz = P.z - e[1].z; o.visible = dx * dx + dz * dz < R2; });
-      const tr = window.__reefTrain; if(tr){ const dx = P.x - tr.position.x, dz = P.z - tr.position.z; tr.visible = dx * dx + dz * dz < R2; } }, 500);
+        if(!e[1]) return; const o = _sceneW.getObjectByName(e[0]); if(!o) return; const dx = P.x - e[1].x, dz = P.z - e[1].z; _vis(o, dx * dx + dz * dz); });
+      const tr = window.__reefTrain; if(tr){ const dx = P.x - tr.position.x, dz = P.z - tr.position.z; _vis(tr, dx * dx + dz * dz); } }, 500);
     // Blender station (assets/reef/reef-station.glb, Draco, 7 meshes, metres): scaled to world units, sat on the water.
     // If it fails to load, the code-built station is used instead.
     const _gl = new GLTFLoader(), _dr = new DRACOLoader(); _dr.setDecoderPath('/vendor/three/addons/libs/draco/'); _gl.setDRACOLoader(_dr);
@@ -277,7 +283,13 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
           const tile = r[0].scene.getObjectByName('glass_tube_18m'); if(!tile){ _oldTube(); return; }
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(V4_U, V4_U, V4_U), p3 = new THREE.Vector3();
           tile.updateMatrixWorld(true); tile.traverse(function(src){ if(!src.isMesh) return; const rel = new THREE.Matrix4().copy(tile.matrixWorld).invert().multiply(src.matrixWorld);
-            const im = new THREE.InstancedMesh(src.geometry, src.material, N); im.name = 'reef-glass-tube-' + src.name; im.frustumCulled = false;
+            // sleek glass pass (2026-12-03): the kit's glass gets a polished physical finish
+            // (subtle tint, clean env reflections, clearcoat sheen; no transmission cost) and
+            // the frame metal a polished rim finish — same geometry, same draw count.
+            const sleek = function(m){ if(!m) return m; if(m.name === 'glass_tube') return new THREE.MeshPhysicalMaterial({ color: 0xbfe9f7, transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0, envMapIntensity: 1.7, clearcoat: 0.6, clearcoatRoughness: 0.08, depthWrite: false, side: THREE.DoubleSide });
+              if(m.name === 'shaddai_body'){ const c = m.clone(); c.roughness = 0.3; c.metalness = 0.8; c.envMapIntensity = 1.25; return c; } return m; };
+            const mat = Array.isArray(src.material) ? src.material.map(sleek) : sleek(src.material);
+            const im = new THREE.InstancedMesh(src.geometry, mat, N); im.name = 'reef-glass-tube-' + src.name; im.frustumCulled = false;
             for(let k = 0; k < N; k++){ const p = tiles[k]; q.setFromAxisAngle(Y, p.yaw); p3.set(p.x, p.y, p.z); m4.compose(p3, q, sc).multiply(rel); im.setMatrixAt(k, m4); }
             _sceneW.add(im); });
           const portal = r[1] && r[1].scene.getObjectByName('shore_portal');
@@ -371,6 +383,38 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
           _row.forEach(function(it){ const bx = c0.x + sx * it[1] * V4_U, bz = c0.z + sz * it[1] * V4_U, d = dsrc.clone(true);
             d.scale.setScalar(V4_U); const _edge = it[0] === 'reef-shop.glb' ? 2.6 : 11.5; d.position.set(bx + tx * _edge * V4_U, _wy0 + 4 * V4_U, bz + tz * _edge * V4_U); d.rotation.y = Math.atan2(-tx, -tz); d.name = 'door-' + si + '-' + it[0]; scene.add(d); }); }); })
         .catch(function(e){ console.warn('[reef] doors failed:', e && e.message); });
+      // REEF HOME DEEDS + REST POINTS (2026-11-28): each set's home-M and dome are buyable lots (home:reef-a:<0..7>,
+      // backend/home-deed-routes.js REEF_HOME_LOTS; same 2500-Spark price as town homes). Door points are rotated into
+      // world coords (the sets live on the yaw pivot); lots register in __reefHomeLots, which world-home-deeds.js
+      // merges with the town lots (realm-kits overwrites __homeLots, so reef lots live apart). Beds = rest points.
+      const _reefLots = function(hub, yaw, stationId, spFn){ const lots = window.__reefHomeLots = window.__reefHomeLots || [];
+        _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = spFn(a), sx = Math.cos(a), sz = Math.sin(a), tx = -Math.sin(a), tz = Math.cos(a);
+          [['reef-home-M.glb', -22], ['reef-dome.glb', 22]].forEach(function(it, hi){ const bx = c0.x + sx * it[1] * V4_U, bz = c0.z + sz * it[1] * V4_U;
+            const door = _rotAbout({ x: bx + tx * 11.5 * V4_U, z: bz + tz * 11.5 * V4_U }, hub, yaw), ctr = _rotAbout({ x: bx, z: bz }, hub, yaw);
+            const id = 'home:' + stationId + ':' + (si * 2 + hi);
+            if(!lots.some(function(l){ return l.id === id; })) lots.push({ id: id, realm: 'reef', x: door.x, z: door.z });
+            const WS = window.WorldSurvival; if(WS && WS.registerRestPoint) WS.registerRestPoint({ id: id, kind: 'realm-bed', name: 'Reef home (rest house)', x: door.x, z: door.z, r: 3.2 * V4_U, spawn: { x: door.x, z: door.z, y: _wy0 + 4 * V4_U, yMode: 'floor', face: { x: ctr.x, z: ctr.z } } }); }); }); };
+      // REEF HOME INTERIORS (2026-11-28): furnish home-M + dome insides with the K12 furniture kit
+      // (world-reef-interiors.js); exteriors/doors/decks/deed lots untouched. ?reeffurnish=0 = bare shells.
+      const _reefIntReady = _loadScript('/world-reef-interiors.js?v=20261203a').catch(function(e){ console.warn('[reef] interiors module failed:', e && e.message); });
+      // FURNISHED GATING (2026-11-28): each home carries its deed id; world-reef-interiors dresses it only
+      // when the deed is furnished (unfurnished = bare shell). Walls: home/dome/shop shells get OBB colliders.
+      const _dressReefHomes = function(parent, hub, yaw, stationId, spFn, y){ _reefIntReady.then(function(){ const RI = window.WorldReefInteriors; if(!RI) return;
+        _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = spFn(a), sx = Math.cos(a), sz = Math.sin(a);
+          [['home', -22], ['dome', 22]].forEach(function(it, hi){ RI.dressHome({ THREE: THREE, parent: parent,
+            centre: { x: c0.x + sx * it[1] * V4_U, z: c0.z + sz * it[1] * V4_U }, y: y, a: a, type: it[0],
+            homeId: 'home:' + stationId + ':' + (si * 2 + hi),
+            hub: hub, yaw: yaw, stationId: stationId, setIndex: si, U: V4_U,
+            loadFurniture: function(){ const F = window.SHADDAI_FURNITURE; if(!F || F.kinds.length || F._p) return; try{ F.load(THREE, GLTFLoader); }catch(e){} } }); });
+          if (RI.dressShop) RI.dressShop({ THREE: THREE, parent: parent,
+            centre: { x: c0.x, z: c0.z }, y: y, a: a,
+            hub: hub, yaw: yaw, stationId: stationId, setIndex: si, U: V4_U,
+            loadFurniture: function(){ const F = window.SHADDAI_FURNITURE; if(!F || F.kinds.length || F._p) return; try{ F.load(THREE, GLTFLoader); }catch(e){} } });
+          [['home', -22], ['shop', 0], ['dome', 22]].forEach(function(it){ RI.registerWalls({
+            centre: { x: c0.x + sx * it[1] * V4_U, z: c0.z + sz * it[1] * V4_U }, y: y, a: a, type: it[0],
+            hub: hub, yaw: yaw, stationId: stationId, setIndex: si, U: V4_U }); }); }); }); };
+      _reefLots(_sites[0], YAW_A, 'reef-a', _sp);
+      _dressReefHomes(scene, _sites[0], YAW_A, 'reef-a', _sp, _wy0 + 4 * V4_U);
       // CONTINUOUS BRIDGES: one bridge per connection, built to its exact length from start to end (no chained-segment gaps).
       // Local +X runs along the bridge; the deck top is at y. The walkability registry reads each bridge's length from userData.
       const _bdeck = new THREE.MeshPhysicalMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.45, roughness: 0.05 });
@@ -391,6 +435,10 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
         return { fc: fc, u: { x: ux, z: uz }, a: { x: fc.x - lx * 34 * V4_U, z: fc.z - lz * 34 * V4_U }, b: { x: fc.x + lx * 34 * V4_U, z: fc.z + lz * 34 * V4_U } }; });
       _fw.forEach(function(f, si){ reefSpan(_H.x + f.u.x * 44 * V4_U, _H.z + f.u.z * 44 * V4_U, f.fc.x, f.fc.z, _ry, 'spoke-' + si);   // hub -> front walkway
         reefSpan(f.a.x, f.a.z, f.b.x, f.b.z, _ry, 'row-' + si); });                                                                     // front walkway
+      // SHOP SPANS: the water shop sits 13 m behind its front walkway with only a 4 m shell —
+      // a short deck from the walkway centreline to the shop door (2.6 m) so the shop is reachable on foot.
+      _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = _sp(a), tx = -Math.sin(a), tz = Math.cos(a);
+        reefSpan(c0.x + tx * 13 * V4_U, c0.z + tz * 13 * V4_U, c0.x + tx * 2.6 * V4_U, c0.z + tz * 2.6 * V4_U, _ry, 'span-shop-' + si); });
       [[0, 1], [1, 2], [2, 3], [3, 0]].forEach(function(p, i){ const A = [_fw[p[0]].a, _fw[p[0]].b], B = [_fw[p[1]].a, _fw[p[1]].b]; let best = null, bd = 1e18;
         A.forEach(function(q){ B.forEach(function(r){ const d = Math.hypot(q.x - r.x, q.z - r.z); if(d < bd){ bd = d; best = [q, r]; } }); });
         reefSpan(best[0].x, best[0].z, best[1].x, best[1].z, _ry, 'set-ring-' + i); });                                                  // set ring
@@ -461,27 +509,56 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
       // RAMPS: from the water up to the deck, on the outer side of each station and each set (so people can step onto the decks)
       const _rmp = new THREE.MeshPhysicalMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.5, roughness: 0.05 });
       window.reefRamp = function(ax, az, bx, bz, y0, y1, name){ const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if(L < 1e-3) return;
-        const g = new THREE.Group(); g.name = name; g.rotation.order = 'YXZ';
+        const g = new THREE.Group(); g.name = name; g.rotation.order = 'YXZ'; g.userData.len = L; g.userData.ramp = true; g.userData.y0 = y0; g.userData.y1 = y1;
         g.add(new THREE.Mesh(new THREE.BoxGeometry(L, 0.4 * V4_U, 4 * V4_U), _rmp));
         g.position.set((ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2);
         g.rotation.y = Math.atan2(-dz, dx); g.rotation.z = Math.atan2(y1 - y0, L); scene.add(g); return g; };
       const _wyAt = function(x, z){ const w = _v4Water.waterHeightAt(x, z); return w != null ? w : _wy0; };
       const _unit = function(ax, az, bx, bz){ const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1; return { x: dx / L, z: dz / L }; };
-      _sites.slice(1).forEach(function(st, si){ const u = _unit(_sites[0].x, _sites[0].z, st.x, st.z);
+      _sites.slice(1).forEach(function(st, si){ if(si === 0) return; // harbour station: the gangway + pier is its water access — a station ramp here ran through the harbour house and its surface was fully masked by the harbour deck (2026-12-03)
+        const u = _unit(_sites[0].x, _sites[0].z, st.x, st.z);
         const P0 = { x: st.x + u.x * 75 * V4_U, z: st.z + u.z * 75 * V4_U }, P1 = { x: st.x + u.x * 55 * V4_U, z: st.z + u.z * 55 * V4_U };
         reefRamp(P0.x, P0.z, P1.x, P1.z, _wyAt(P0.x, P0.z), _ry, 'ramp-st-' + si); });
-      _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = _sp(a), u = _unit(_sites[0].x, _sites[0].z, c0.x, c0.z);
-        const P0 = { x: c0.x + u.x * 34 * V4_U, z: c0.z + u.z * 34 * V4_U }, P1 = { x: c0.x + u.x * 16 * V4_U, z: c0.z + u.z * 16 * V4_U };
+      // Set ramps land on the front-walkway end / set-ring junction (36 m along the row, clear of
+      // the dome shell): the old shop-axis landing ended over open water with no deck to step onto.
+      _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = _sp(a), u = _unit(_sites[0].x, _sites[0].z, c0.x, c0.z), l = { x: Math.cos(a), z: Math.sin(a) };
+        const P0 = { x: c0.x + u.x * 34 * V4_U + l.x * 36 * V4_U, z: c0.z + u.z * 34 * V4_U + l.z * 36 * V4_U }, P1 = { x: c0.x - u.x * 13 * V4_U + l.x * 36 * V4_U, z: c0.z - u.z * 13 * V4_U + l.z * 36 * V4_U };
         reefRamp(P0.x, P0.z, P1.x, P1.z, _wyAt(P0.x, P0.z), _ry, 'ramp-set-' + si); });
-      // WALKABILITY (reef docs): every deck segment (hub spokes, set spokes, set ring, station spokes) is a walkable surface at its deck top.
-      // The registry reads the placed segments and registers one surface function with the terrain's ride-extra hook (the race deck uses it too).
-      (function reefWalk(){ let n = 0; const iv = setInterval(function(){ if(++n > 60){ clearInterval(iv); return; }
+      // HARBOUR GANGWAY: the pier deck sits 1.6 m over the water, below the +4 m harbour spans —
+      // a short ramp from the span end down to the pier deck.
+      reefRamp(_sites[0].x, _sites[0].z - 228 * V4_U, _sites[0].x, _sites[0].z - 235 * V4_U, _ry, _wyAt(_sites[0].x, _sites[0].z - 235 * V4_U) + 1.6 * V4_U, 'ramp-harbour');
+      // WALKABILITY (reef docs): every above-ground reef deck surface supports the player — spans
+      // (incl. harbour links), water ramps, hub/station deck discs, home/dome/shop floors and door
+      // corridors — registered as one surface function with the terrain's ride-extra hook (2026-12-03).
+      // Retry window 3600 ticks (30 min): playable can take minutes on slow loads, and the old
+      // 60-tick (30 s) window expired before __loadPlayable on a 339 s boot, leaving every reef
+      // deck unwalkable that session (2026-12-03).
+      (function reefWalk(){ let n = 0; const iv = setInterval(function(){ if(++n > 3600){ clearInterval(iv); return; }
         if(!window.__loadPlayable || !_v4T || !_v4T.addRideExtra) return; clearInterval(iv);
-        const segs = [], _wp = new THREE.Vector3(); _sceneW.traverse(function(o){ if(/^(twin-)?(hub-spoke|spoke|row|set-ring|span-)/.test(o.name || '')){ o.getWorldPosition(_wp); const pr = (o.parent && o.parent.userData.reefPivot) ? o.parent.rotation.y : 0; segs.push({ x: _wp.x, z: _wp.z, rot: o.rotation.y + pr, len: (o.userData && o.userData.len) || 40 * V4_U, w: 4 * V4_U, y: o.position.y }); } });
-        // local frame: the segment's long axis is (cos rot, -sin rot) in (x, z); u along it, v across it
-        const surf = function(x, z){ for(let i = 0; i < segs.length; i++){ const s = segs[i], dx = x - s.x, dz = z - s.z, c = Math.cos(s.rot), sn = Math.sin(s.rot);
-          const u = dx * c - dz * sn, v = dx * sn + dz * c; if(Math.abs(u) <= s.len / 2 && Math.abs(v) <= s.w / 2) return s.y; } return null; };
-        _v4T.addRideExtra(surf); window.__reefDeckSegs = segs.length; console.log('[reef] walkable deck segments: ' + segs.length); }, 500); })();
+        const RA = window.WorldReefAccess, surfaces = [], _wp = new THREE.Vector3();
+        const _rotVec = function(v, yaw){ const c = Math.cos(yaw), s = Math.sin(yaw); return { x: v.x * c + v.z * s, z: -v.x * s + v.z * c }; };
+        _sceneW.traverse(function(o){ if(/^(twin-)?(hub-spoke|spoke|row|set-ring|span-|harbour-span|ramp-)/.test(o.name || '')){ o.getWorldPosition(_wp); const pr = (o.parent && o.parent.userData.reefPivot) ? o.parent.rotation.y : 0, rot = o.rotation.y + pr, len = (o.userData && o.userData.len) || 40 * V4_U;
+          if(RA){ const d = (o.userData && o.userData.ramp) ? RA.ramp(_wp.x, _wp.z, rot, len, 4 * V4_U, o.userData.y0, o.userData.y1) : RA.segment(_wp.x, _wp.z, rot, len, 4 * V4_U, o.position.y); if(d) surfaces.push(d); }
+          else surfaces.push({ x: _wp.x, z: _wp.z, rot: rot, len: len, w: 4 * V4_U, y: o.position.y }); } });
+        if(RA){
+          const _city = function(hub, yaw, deckY, spFn, stations){ const hd = RA.disc(hub.x, hub.z, 44 * V4_U, deckY); if(hd) surfaces.push(hd);
+            stations.forEach(function(st){ const w = _rotAbout(st, hub, yaw), sw = _v4Water.waterHeightAt(st.x, st.z), sd = RA.disc(w.x, w.z, 55 * V4_U, (sw != null ? sw : deckY - 4 * V4_U) + 4 * V4_U); if(sd) surfaces.push(sd); });
+            // Harbour: the house crossing at deck height (the spans meet the house footprint) and
+            // the pier deck at its measured 1.6 m over the water, reached by the gangway ramp.
+            const hdir = _rotVec({ x: 0, z: -1 }, yaw), hw = _rotAbout({ x: hub.x, z: hub.z - 212 * V4_U }, hub, yaw), hs = RA.segment(hw.x, hw.z, Math.atan2(-hdir.z, hdir.x), RA.HARBOUR.houseSpan * V4_U, 4 * V4_U, deckY); if(hs) surfaces.push(hs);
+            const pw = _rotAbout({ x: hub.x, z: hub.z + RA.HARBOUR.pier.centreZ * V4_U }, hub, yaw), pwater = _v4Water.waterHeightAt(pw.x, pw.z), po = RA.obb(pw.x, pw.z, RA.HARBOUR.pier.hx * V4_U, RA.HARBOUR.pier.hz * V4_U, yaw, (pwater != null ? pwater : deckY - 4 * V4_U) + RA.HARBOUR.pier.deckTop * V4_U); if(po) surfaces.push(po);
+            _sets.forEach(function(deg){ const a = deg / 180 * Math.PI, c0 = spFn(a), sx = Math.cos(a), sz = Math.sin(a), t = _rotVec({ x: -Math.sin(a), z: Math.cos(a) }, yaw);
+              [['home', -22], ['dome', 22]].forEach(function(it){ const ctr = _rotAbout({ x: c0.x + sx * it[1] * V4_U, z: c0.z + sz * it[1] * V4_U }, hub, yaw), F = RA.FLOORS[it[0]], fd = RA.disc(ctr.x, ctr.z, F.R * V4_U, deckY + F.floorTop * V4_U); if(fd) surfaces.push(fd);
+                const dc = RA.doorCorridor(it[0], V4_U, deckY), midR = (dc.outerR + dc.innerR) / 2 * V4_U, cd = RA.ramp(ctr.x + t.x * midR, ctr.z + t.z * midR, Math.atan2(t.z, -t.x), dc.len, dc.w, dc.y0, dc.y1); if(cd) surfaces.push(cd); });
+              const doorDir = Math.cos(2 * a) >= 0 ? 1 : -1, SF = RA.FLOORS.shop, front = doorDir >= 0 ? SF.front : SF.back, back = doorDir >= 0 ? SF.back : SF.front, lz = (doorDir >= 0 ? 1 : -1) * (front - back) / 2;
+              const pv = { x: c0.x + lz * sz * V4_U, z: c0.z + lz * Math.cos(a) * V4_U }, sc = _rotAbout(pv, hub, yaw), so = RA.obb(sc.x, sc.z, SF.hx * V4_U, (SF.front + SF.back) / 2 * V4_U, yaw + a + (doorDir < 0 ? Math.PI : 0), deckY + SF.floorTop * V4_U); if(so) surfaces.push(so); }); };
+          _city(_sites[0], YAW_A, _ry, _sp, _sites.slice(1));
+          const tA = window.__reefTwin; if(tA){ const tw = _v4Water.waterHeightAt(tA.x, tA.z), tRy = (tw != null ? tw : _wy0) + 4 * V4_U;
+            _city(tA, YAW_B, tRy, function(a){ return { x: tA.x + Math.sin(a) * 66 * V4_U, z: tA.z - Math.cos(a) * 66 * V4_U }; }, [0, 90, 180, 270].map(function(deg){ const a = deg / 180 * Math.PI; return { x: tA.x + Math.sin(a) * 150 * V4_U, z: tA.z - Math.cos(a) * 150 * V4_U }; })); }
+        }
+        // local frame: a segment's long axis is (cos rot, -sin rot) in (x, z); u along it, v across it
+        const surf = RA ? function(x, z){ return RA.surfaceAt(surfaces, x, z); } : function(x, z){ for(let i = 0; i < surfaces.length; i++){ const s = surfaces[i], dx = x - s.x, dz = z - s.z, c = Math.cos(s.rot), sn = Math.sin(s.rot); const u = dx * c - dz * sn, v = dx * sn + dz * c; if(Math.abs(u) <= s.len / 2 && Math.abs(v) <= s.w / 2) return s.y; } return null; };
+        _v4T.addRideExtra(surf); window.__reefDeckSegs = surfaces.length; console.log('[reef] walkable deck segments: ' + surfaces.length); }, 500); })();
       // REEF B - THE TWIN (owner sketch 2026-10-16: the rectangle south-west of Reef A). Same hub + atrium + 4 sets + elevator + underwater stop,
       // laid out exactly like Reef A, joined to it by the REEF BRIDGE. ?reeftwin=0 = Reef A only.
       // BOAT HIRE (owner 2026-10-16: "add the boats and a dock in the reef area"): at each harbour house press E for a water craft - the six-seat
@@ -514,11 +591,20 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
           _row.forEach(function(it){ const ox = c0.x + sx * it[1] * V4_U, oz = c0.z + sz * it[1] * V4_U;
             put(it[0], 'twin-set' + si + '-' + it[0], ox, tRy, oz, a);
             if(it[0] === 'reef-dome.glb') put('reef-interior.glb', 'twin-set' + si + '-dome-interior', ox, tRy, oz, a); }); });
+        // twin doors + home/shop interiors (2026-11-28): Reef A had them, the twin didn't — same GLBs, same placement
+        _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = tSp(a), sx = Math.cos(a), sz = Math.sin(a), tx = -Math.sin(a), tz = Math.cos(a);
+          _row.forEach(function(it){ const bx = c0.x + sx * it[1] * V4_U, bz = c0.z + sz * it[1] * V4_U, edge = it[0] === 'reef-shop.glb' ? 2.6 : 11.5;
+            put('reef-door.glb', 'twin-door-' + si + '-' + it[0], bx + tx * edge * V4_U, tRy, bz + tz * edge * V4_U, Math.atan2(-tx, -tz)); });
+          [['reef-int-home.glb', -22], ['reef-int-shop.glb', 0]].forEach(function(it){ put(it[0], 'twin-int-' + si + '-' + it[0], c0.x + sx * it[1] * V4_U, tRy, c0.z + sz * it[1] * V4_U, a); }); });
+        _reefLots(tA, YAW_B, 'reef-b', tSp);
+        _dressReefHomes(pivB, tA, YAW_B, 'reef-b', tSp, tRy);
         // walkways: same pattern as Reef A (hub -> front walkway, front walkway, set ring)
         const fw = _sets.map(function(deg){ const a = deg / 180 * Math.PI, c0 = tSp(a), ux = Math.sin(a), uz = -Math.cos(a), lx = Math.cos(a), lz = Math.sin(a);
           const fc = { x: c0.x - ux * 13 * V4_U, z: c0.z - uz * 13 * V4_U };
           return { fc: fc, u: { x: ux, z: uz }, a: { x: fc.x - lx * 34 * V4_U, z: fc.z - lz * 34 * V4_U }, b: { x: fc.x + lx * 34 * V4_U, z: fc.z + lz * 34 * V4_U } }; });
         fw.forEach(function(f, si){ toB(reefSpan(tA.x + f.u.x * 44 * V4_U, tA.z + f.u.z * 44 * V4_U, f.fc.x, f.fc.z, tRy, 'twin-spoke-' + si)); toB(reefSpan(f.a.x, f.a.z, f.b.x, f.b.z, tRy, 'twin-row-' + si)); });
+        _sets.forEach(function(deg, si){ const a = deg / 180 * Math.PI, c0 = tSp(a), tx = -Math.sin(a), tz = Math.cos(a);
+          toB(reefSpan(c0.x + tx * 13 * V4_U, c0.z + tz * 13 * V4_U, c0.x + tx * 2.6 * V4_U, c0.z + tz * 2.6 * V4_U, tRy, 'twin-span-shop-' + si)); });
         [[0, 1], [1, 2], [2, 3], [3, 0]].forEach(function(p, i){ const A = [fw[p[0]].a, fw[p[0]].b], B = [fw[p[1]].a, fw[p[1]].b]; let best = null, bd = 1e18;
           A.forEach(function(q){ B.forEach(function(r){ const d = Math.hypot(q.x - r.x, q.z - r.z); if(d < bd){ bd = d; best = [q, r]; } }); });
           toB(reefSpan(best[0].x, best[0].z, best[1].x, best[1].z, tRy, 'twin-set-ring-' + i)); });
@@ -530,11 +616,12 @@ window.__w3dDebug = { scene, camera, renderer, THREE };
           put('reef-int-lounge.glb', 'twin-lounge-' + si, st.x, sy + 4 * V4_U, st.z);
           toB(reefSpan(tA.x + ux * 44 * V4_U, tA.z + uz * 44 * V4_U, tA.x + ux * 110 * V4_U, tA.z + uz * 110 * V4_U, tRy, 'twin-span-st-' + si));
           const P0 = { x: st.x + ux * 75 * V4_U, z: st.z + uz * 75 * V4_U }, P1 = { x: st.x + ux * 55 * V4_U, z: st.z + uz * 55 * V4_U };
-          toB(reefRamp(P0.x, P0.z, P1.x, P1.z, sy, tRy, 'twin-ramp-st-' + si)); });
+          if(si !== 0) toB(reefRamp(P0.x, P0.z, P1.x, P1.z, sy, tRy, 'twin-ramp-st-' + si)); });   // harbour station: gangway + pier is its water access (see Reef A)
         // HARBOUR (same as Reef A): pier with berths + moored boats 235 m out past station 0, harbour house at 212 m, walkway spans
         const tWy = tRy - 4 * V4_U;
         put('reef-harbor.glb', 'reef-twin-harbor', tA.x, tWy, tA.z - 235 * V4_U); put('reef-harbor-house.glb', 'reef-twin-harbor-house', tA.x, tWy, tA.z - 212 * V4_U);
         toB(reefSpan(tA.x, tA.z - 186 * V4_U, tA.x, tA.z - 200 * V4_U, tRy, 'twin-harbour-span-a')); toB(reefSpan(tA.x, tA.z - 224 * V4_U, tA.x, tA.z - 228 * V4_U, tRy, 'twin-harbour-span-b'));
+        toB(reefRamp(tA.x, tA.z - 228 * V4_U, tA.x, tA.z - 235 * V4_U, tRy, tWy + 1.6 * V4_U, 'twin-ramp-harbour'));
         reefBoatHire([{ name: 'Reef A Harbour', hire: _rotAbout({ x: at.x, z: at.z - 212 * V4_U }, at, YAW_A), water: _rotAbout({ x: at.x + 26 * V4_U, z: at.z - 250 * V4_U }, at, YAW_A), yaw: YAW_A + Math.PI },
           { name: 'Reef B Harbour', hire: _rotAbout({ x: tA.x, z: tA.z - 212 * V4_U }, tA, YAW_B), water: _rotAbout({ x: tA.x + 26 * V4_U, z: tA.z - 250 * V4_U }, tA, YAW_B), yaw: YAW_B + Math.PI }]);
         put('reef-elevator.glb', 'twin-hub-elevator', tA.x + 22 * V4_U, tRy, tA.z); put('reef-tube-station.glb', 'twin-underwater-stop', tA.x + 22 * V4_U, tRy - 8 * V4_U, tA.z);
@@ -744,7 +831,13 @@ function _safeBox(obj){ const box = new THREE.Box3(), bb = new THREE.Box3(), _bp
   obj.updateMatrixWorld(true);
   obj.traverse(function(o){
     if(o.isSkinnedMesh && o.skeleton && o.skeleton.bones){
-      for(let i = 0; i < o.skeleton.bones.length; i++){ const b = o.skeleton.bones[i]; if(b && b.matrixWorld){ bb.makeEmpty(); bb.expandByPoint(_bp.setFromMatrixPosition(b.matrixWorld)); box.union(bb); } }
+      let minY = Infinity, maxY = -Infinity, toeY = Infinity;
+      for(let i = 0; i < o.skeleton.bones.length; i++){ const b = o.skeleton.bones[i]; if(b && b.matrixWorld){ bb.makeEmpty(); bb.expandByPoint(_bp.setFromMatrixPosition(b.matrixWorld)); box.union(bb);
+        minY = Math.min(minY, _bp.y); maxY = Math.max(maxY, _bp.y);
+        if(/toe|foot/i.test(b.name || '')) toeY = Math.min(toeY, _bp.y); } }
+      // Bone bounds stop at the toe/foot JOINT, ~2.2% of body height above the sole. Expand the
+      // skinned box down to the sole so grounding (-box.min.y) puts feet ON the floor, not sunk into it.
+      if(isFinite(toeY) && isFinite(minY) && isFinite(maxY) && maxY > minY){ bb.makeEmpty(); bb.expandByPoint(_bp.set(box.min.x, toeY - (maxY - minY) * 0.022, box.min.z)); box.union(bb); }
       return; }
     if(!o.isMesh || !o.geometry) return; const g = o.geometry; if(!g.boundingBox) g.computeBoundingBox(); if(!g.boundingBox) return; bb.copy(g.boundingBox).applyMatrix4(o.matrixWorld); box.union(bb); });
   if(box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)); return box; }
@@ -847,6 +940,7 @@ window.__worldBuilt = false;
       if(window.buildColosseumExterior) window.__colosseumExt = window.buildColosseumExterior(THREE, { scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   // real-size Southern Colosseum on the map (lobby doors → E → arena)
       if(L && window.buildWorldFalProps)  window.__worldFalProps = window.buildWorldFalProps({ THREE, scene, loader: _ocLoader, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   // fal models at REAL size (×3.89 u/m)
       if(L && window.buildWorldNature)    window.__worldNature = window.buildWorldNature({ THREE, scene, loader: _ocLoader, layout: L, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   // CC0 nature, instanced, real size
+      if(L && window.buildWorldBeautyPolish) window.__worldBeautyPolish = window.buildWorldBeautyPolish({ THREE, scene, layout: L, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   // beauty polish layer (2026-12-01): forge-station density, ring rocks, plank bridges, cave pillars, station clusters, atmosphere
       if(L && window.buildWorldTransit){ window.__worldTransitApi = window.buildWorldTransit({ THREE, scene, layout: L, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) }); console.info('[transit] built OK'); } else { console.warn('[transit] SKIPPED — L=' + !!L + ' buildWorldTransit=' + !!window.buildWorldTransit); } 
       // MOBILE LITE CUT 1 (2026-11-15, wave1 fix 7 / MOBILE_PASS2_PLAN P-M2): the four dressing builders below
       // are the realm-dressing GLB wave (kits ~45 MB + npcs ~31 MB trees). They start pre-entry and are still
@@ -864,16 +958,45 @@ window.__worldBuilt = false;
       };
       if(!_MOBILE_LITE && !/[?&]dress=early/.test(location.search)){ var _dressInline = _dress; _dress = function(){ window.__mobileDress = _dressInline; }; }   // WAVE3 JOB 2: on desktop, calling _dress() now parks the wave in the same slot _afterSpawn already drains on mobile — one deferral path for all platforms; ?dress=early skips the wrap and the line below runs the builders inline, exactly as desktop did before wave 3
       if(_MOBILE_LITE) window.__mobileDress = _dress; else _dress();
-      // LOAD SPEED (2026-10-23): the edge realms, the bazaar and the city screens (~10 MB of GLBs) start only after the player has spawned,
+      // LOAD SPEED (2026-10-23): the edge realms, the marketplace and the city screens (~10 MB of GLBs) start only after the player has spawned,
       // so their downloads never compete with the boot. Nothing changes visually - they stream in a few seconds after landing.
       (function _afterSpawn(){ window.__afterSpawnT0 = window.__afterSpawnT0 || Date.now(); if(!((document.body.classList.contains('in-world') && window.__spawnBusy === false) || (window.__loadPlayable && Date.now() - window.__afterSpawnT0 > 30000))){ setTimeout(_afterSpawn, 1000); return; }   /* 2026-10-24 fallback: never wait forever on the intro flag */
       if(window.__mobileDress){ var _md = window.__mobileDress; window.__mobileDress = null; try{ _md(); }catch(e){ console.warn('[mobile-dress]', e && e.message); } }   // wave1 fix 7 Cut 1: the deferred dressing wave starts now — post-spawn, off the loader peak
       if(window.WorldBiomeScatter) window.WorldBiomeScatter.build({ THREE, scene, getPlayer: function(){ return playerPos; }, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   /* 2026-10-23 forests / desert / mountains */
+      try{ if(window.WorldSnowStairs) window.__snowStairs = window.WorldSnowStairs.build({ THREE, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) }); }catch(e){ console.warn('[snow-stairs]', e && e.message); }   /* 2026-11-30 snow stairs + mountain detail + summit platforms */
+      try{ if(window.HarvestLive) window.HarvestLive.build({ THREE, scene, camera, renderer, getPlayer: function(){ return playerPos; }, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) }); }catch(e){ console.warn('[harvest-live]', e && e.message); }   /* 2026-11-29 lane 08R: harvest families 01/06/07/08/09 live (Harvest Proving Grounds); ?harvest=0 = off */
       if(window.WorldRealmRoads) window.WorldRealmRoads.build({ THREE, scene, transit: window.__worldTransitApi, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0),
         waterAt: function(x,z){ let y = null; const r = window.__rivers && window.__rivers.at(x,z); if(r != null) y = r; if(_v4Water && _v4Water.isWater && _v4Water.isWater(x,z)){ const w = _v4Water.waterHeightAt(x,z); if(w != null && (y == null || w > y)) y = w; } return y; } }).catch(function(e){ console.warn('[realm-roads]', e && e.message); });   /* 2026-10-23 roads to every realm + Skyline Spur rail */
-      if(window.WorldEdgeRealms) window.WorldEdgeRealms.build({ THREE, GLTFLoader, scene, meta: _v4Meta, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isOnFoot: function(){ return !bikeMode && !veh.mode && !(hover && hover.isRiding && hover.isRiding()) && !_rideOn(); } }).catch(function(e){ console.warn('[edge-realms]', e && e.message); });   // 2026-10-23 K31 edge realms
+      if(window.WorldRealmTransitions) try{ window.__realmTransitions = window.WorldRealmTransitions.build({ THREE, scene, layout: L, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) }); }catch(e){ console.warn('[realm-transitions]', e && e.message); }   /* 2026-11-30 inner/outer threshold gates where each realm road crosses its boundary */
+      if(window.WorldAgentAutonomy && !/[?&]agentauto=0\b/.test(location.search)) try{
+        const _aaGraph = window.WorldAgentAutonomy.buildGraph({ layout: L, spawnPoints: window.WorldSpawnPoints, transitions: window.WorldRealmTransitions, camps: (window.__mobs && window.__mobs.camps ? window.__mobs.camps() : []) });
+        window.__agentAutonomyReceipts = [];
+        const _aa = window.WorldAgentAutonomy.createController({ graph: _aaGraph, label: 'LOCAL',
+          receiptSink: function(r){ window.__agentAutonomyReceipts.push(r); if(window.__agentAutonomyReceipts.length > 200) window.__agentAutonomyReceipts.splice(0, window.__agentAutonomyReceipts.length - 200); },
+          interact: function(agent, goal, stopId){ const n = _aaGraph.nodes[stopId]; if(!n) return []; if(goal.action === 'use_station' && n.kind === 'station') return ['station_used']; if(goal.action === 'shop_errand' && (n.kind === 'building' || n.kind === 'landmark')) return ['shop_visited']; if(goal.action === 'tour') return ['tour_stop']; if(goal.action === 'quest') return ['quest_objective']; if(goal.action === 'onboard') return ['onboarded']; return []; } });
+        agentSprites.forEach(function(s){ const code = String(s.a && s.a.codename || '').toUpperCase(); if(!code || code === 'SHADDAI') return;   // SHADDAI stays in the sky temple
+          _aa.registerAgent({ id: code, kind: 'council', name: s.a.codename, homeId: 'building:' + code, speed: 22,
+            getPos: function(){ return { x: s.x, z: s.z }; },
+            setPos: function(x, z, yaw){ const dx = x - s.x, dz = z - s.z; s.x = x; s.z = z;
+              [s.sprite, s.frame, s.ring, s.beam, s.crown].forEach(function(o){ if(o){ o.position.x = x; o.position.z = z; } });
+              if(s.body){ s.body.position.x += dx; s.body.position.z += dz; s.body.rotation.y = yaw; }
+              if(s.aura && s.aura.points){ s.aura.points.position.x = x; s.aura.points.position.z = z; } } }); });
+        window.__agentAutonomyDispatch = function(botId, goal){   // Globot errands through the WorldBots seam (stay + sim drive)
+          const sim = window.WorldBots && window.WorldBots._sim ? window.WorldBots._sim()[botId] : null;
+          if(!sim) return { ok: false, error: 'bot_not_active' };
+          if(!_aa.agentState(botId)) _aa.registerAgent({ id: botId, kind: 'globot', name: botId, speed: 30,
+            getPos: function(){ return { x: sim.x || 0, z: sim.z || 0 }; },
+            setPos: function(x, z, yaw){ sim.x = x; sim.z = z; sim.yaw = yaw; if(window.WorldBots.setFollow) window.WorldBots.setFollow(botId, 'stay'); } });
+          return _aa.assignGoal(botId, goal); };
+        const _aaNext = {};
+        window.__agentAutonomyTick = function(dt){ _aa.tick(dt, { playerPos: { x: playerPos.x, z: playerPos.z } });
+          agentSprites.forEach(function(s){ const code = String(s.a && s.a.codename || '').toUpperCase(); if(!code || code === 'SHADDAI') return;
+            const st = _aa.agentState(code); if(st && st.status === 'idle' && Date.now() > (_aaNext[code] || 0)){ _aaNext[code] = Date.now() + 25000; _aa.roam(code); } }); };
+        window.__agentAutonomy = _aa; if(window.__w3dDebug) window.__w3dDebug.agentAutonomy = _aa;
+      }catch(e){ console.warn('[agent-autonomy]', e && e.message); }   /* 2026-11-30 realm-agent wiring: autonomous council movement + receipts; ?agentauto=0 = off */
+      if(window.WorldEdgeRealms) window.WorldEdgeRealms.build({ THREE, GLTFLoader, meshopt: MeshoptDecoder, scene, meta: _v4Meta, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isOnFoot: function(){ return !bikeMode && !veh.mode && !(hover && hover.isRiding && hover.isRiding()) && !_rideOn(); } }).catch(function(e){ console.warn('[edge-realms]', e && e.message); });   // 2026-10-23 K31 edge realms; meshopt passed 2026-11-28: kits are meshopt-compressed and the stale boot bundle's self-load left 11/12 edge GLBs failing
       if(window.WorldUndergroundBazaar) window.WorldUndergroundBazaar.build({ THREE, GLTFLoader, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isInside: function(){ return !!(_interiors && _interiors.isInside()); },
-        setPlayer: function(x,y,z){ playerPos.set(x,y,z); if(_pctl) _pctl.setPos(x,y,z); } }).catch(function(e){ console.warn('[bazaar]', e && e.message); });   // 2026-10-23 K32 underground bazaar
+        setPlayer: function(x,y,z){ playerPos.set(x,y,z); if(_pctl) _pctl.setPos(x,y,z); } }).catch(function(e){ console.warn('[marketplace]', e && e.message); });   // 2026-10-23 K32 underground marketplace
       try{ if(window.WorldCityScreens) window.WorldCityScreens.build({ THREE, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; } }); }catch(e){ console.warn('[screens]', e && e.message); }   // ZEROX market wall + SHADDAI news screen (live free feeds)   // 2026-10-22 Blender-authored realm dressing (realm-dress-v1.json)
       })();
       if(!MAP_V4 && L && window.buildWorldTrails)    worldTrails     = window.buildWorldTrails({ THREE, scene, layout: L, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0) });   // v4: skipped (Map v3 mountain-pass roads)
@@ -893,8 +1016,8 @@ window.__worldBuilt = false;
     // if(L && window.buildWorldMarketsScreen) worldMarkets = window.buildWorldMarketsScreen(THREE, scene, L);
   }catch(e){ console.warn('world core build failed:', e && e.message); }
   // MAP v4: load terrain → water, THEN the heightAt-dependent realm modules + buildings (below).
-  window.__mapV4Ready = !MAP_V4 ? Promise.resolve(null) : (_ldBegin('terrain'), _loadScript('/world-terrain-v4.js?v=20261105a', 'high'))
-    .then(()=> _loadScript('/world-water.js?v=20261107b', 'high'))
+  window.__mapV4Ready = !MAP_V4 ? Promise.resolve(null) : (_ldBegin('terrain'), _loadScript('/world-terrain-v4.js?v=20261204a', 'high'))
+    .then(()=> _loadScript('/world-water.js?v=20261204b', 'high'))
     .then(()=> window.buildWorldTerrainV4({ THREE, scene, camera, base: /[?&]waterways=1\b/.test(location.search) ? '/assets/terrain-ww/' : '/assets/terrain/' }))   // ?waterways=1: patched heightmap + Harbor Ring Canal (tools/carve-ring-canal.py)
     .then(function(api){
       _v4T = api; _v4Meta = api.meta || null; window.__w3dDebug.terrainV4 = api;
@@ -954,17 +1077,73 @@ window.__worldBuilt = false;
     // GAMEPLAY SYSTEMS FIRST (mobs + mounts + store panel): they load right after the city actions, ahead of the heavy visual extras (fill / clusters / dragons / wildlife)
     .then(_ldStep('mobs', function(api){   // WILDERNESS MOBS (world-mobs.js): 8 camps, themed enemies, Sparks loot, respawn timer
       if(!api) return api;
-      return _loadScript('/world-mobs.js?v=20261024a', 'low').then(function(){
+      return _loadScript('/world-mobs.js?v=20261204a', 'low').then(function(){
+        const _ml = new GLTFLoader(); _ml.setDRACOLoader(dracoLoader); _ml.setMeshoptDecoder(MeshoptDecoder);
         window.__mobs = window.buildWorldMobs({ THREE, scene, camera, heightAt: api.heightAt, terrainMeta: _v4Meta || null,
-          extraCamps: [{ id: 'citadel-guard', kind: 'skeleton', x: 0, z: -4060 * V4_U, n: 6, spread_m: 9 }],   /* 2026-10-24 skeleton guard in front of the citadel gate (aggro only within 10 m) */
-          getPlayer: ()=> ({ pos: playerPos, alive: !(_interiors && _interiors.isInside()) && (window.__playerHP == null || window.__playerHP > 0) && (!window.WorldCombatMode || window.WorldCombatMode.mobsTarget()) }),
+          wolfModel: { loader: _ml, cloneSkinned, url: '/assets/creatures/wolf.glb' }, characterModel: { loader: _ml, cloneSkinned, url: '/assets/enemies/character.glb', clipsUrl: '/assets/anim/agent-clips.glb' },
+          extraCamps: [{ id: 'citadel-guard', kind: 'skeleton', x: 0, z: -4060 * V4_U, n: 6, spread_m: 9 },   /* 2026-10-24 skeleton guard in front of the citadel gate (aggro only within 10 m) */
+            { id: 'void-wraiths', kind: 'wraith', x: 150 * V4_U, z: -3980 * V4_U, n: 4, spread_m: 11 },   /* 2026-11-28 void wraiths by the citadel/void gate */
+            /* 2026-11-28 pass4 Tier A placed camps: gate boss + castle-approach ambush + void shades; volcano camps ride the biome centre (0.86 = volcano-gate approach factor in world-volcano.js) */
+            { id: 'gate-guardian', kind: 'gate_guardian', x: 0, z: -4030 * V4_U, n: 1, spread_m: 9 },
+            /* 2026-11-28 pass9: castle camps were anchored at the citadel (x~0, z~-3900 m), ~3.9 km from the keep — derive flank anchors on the real castle approach ribbon (hero-castle -> darkvault, 170 m out, +-16 m flanks; volcano biome-centre precedent) so the guard line reads composed at the castle front */
+            /* 2026-11-28 pass19: flank 16 -> 12 m (positions only, no balance change) — at +-16 m the guard line sat at the frame edges behind scatter trees at play distance; +-12 m keeps the formation in view on approach and still clears the 4.5 m walk corridor */
+            /* 2026-11-28 pass20: winding-road guard anchor — camps flank the road itself at its -42°/163 m wrap bend (world-realmprops.js roadCtrl), tangent-flanked at the pass19 12 m, so the guard line sits on the real route instead of the old straight bearing */
+            ...((()=>{ const L = window.WORLD_LAYOUT || {}; const c = (L.realmModels || []).find(m => m.id === 'hero-castle'); const st = (L.stations || []).find(s => s.id === 'darkvault'); if (!c || !st || !st.pos) return []; let dx = st.pos[0] - c.x, dz = st.pos[1] - c.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl; const fanA = Math.atan2(dz, dx); const pol = (deg, r) => { const a = fanA + deg * Math.PI / 180; return [c.x + Math.cos(a) * r * V4_U, c.z + Math.sin(a) * r * V4_U]; }; const A = pol(-42, 163), B = pol(-18, 152), D = pol(-70, 158); let tx = D[0] - B[0], tz = D[1] - B[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const px = -tz, pz = tx, flank = 12 * V4_U, ax = A[0], az = A[1]; return [{ id: 'castle-skeletons-key', kind: 'skeleton', x: ax + px * flank, z: az + pz * flank, n: 3, spread_m: 9, key: 'key-darkforest' }, { id: 'castle-skeletons', kind: 'skeleton', x: ax - px * flank, z: az - pz * flank, n: 3, spread_m: 9 }];   /* owner 2026-12-03: castle guard is skeletons only (bones + skulls) — cultist/mugger camps removed, key stays on the flank camp */ })()),
+            /* 2026-11-30 castle-deep lane: outer-bailey guard presence (existing types/stats; gate line + road-wrap ambush) */
+            ...((()=>{ const L = window.WORLD_LAYOUT || {}; const c = (L.realmModels || []).find(m => m.id === 'hero-castle'); const st = (L.stations || []).find(s => s.id === 'darkvault'); if (!c || !st || !st.pos) return []; let dx = st.pos[0] - c.x, dz = st.pos[1] - c.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl; const fanA = Math.atan2(dz, dx); const pol = (deg, r) => { const a = fanA + deg * Math.PI / 180; return [c.x + Math.cos(a) * r * V4_U, c.z + Math.sin(a) * r * V4_U]; }; const G = pol(0, 139), GG = pol(0, 148), S = pol(-100, 165); return [{ id: 'castle-bailey-guard', kind: 'skeleton', x: G[0], z: G[1], n: 6, spread_m: 9 }, { id: 'castle-bailey-gate', kind: 'gate_guardian', x: GG[0], z: GG[1], n: 1, spread_m: 9 }, { id: 'castle-road-stalkers', kind: 'stalker', x: S[0], z: S[1], n: 4, spread_m: 10 }]; })()),
+            { id: 'void-shades', kind: 'shade', x: -150 * V4_U, z: -4000 * V4_U, n: 3, spread_m: 10, key: 'key-void' },
+            { id: 'shadow-wraith', kind: 'shadow_wraith', x: 220 * V4_U, z: -4020 * V4_U, n: 1, spread_m: 10 },
+            ...((()=>{ const b = ((window.WORLD_LAYOUT && window.WORLD_LAYOUT.biomes) || []).find(x => x.id === 'volcano'); if (!b) return []; const gx = b.center[0] * 0.86, gz = b.center[1] * 0.86; return [{ id: 'volcano-lavahounds', kind: 'lavahound', x: gx, z: gz, n: 4, spread_m: 10, key: 'key-volcano' }, { id: 'volcano-magmagolem', kind: 'magmagolem', x: b.center[0] * 0.92, z: b.center[1] * 0.92, n: 1, spread_m: 10 }]; })()),
+            /* 2026-11-28 realm keys: one key camp per remaining realm wedge (biome-centre factors as volcano; kinds from the camp themes in world-mobs) */
+            ...((()=>{ const bs = (window.WORLD_LAYOUT && window.WORLD_LAYOUT.biomes) || []; const out = []; const camp = (id, kind, realm, f, key, n) => { const b = bs.find(x => x.id === realm); if (b) out.push({ id, kind, x: b.center[0] * f, z: b.center[1] * f, n: n || 4, spread_m: 10, key }); };
+              camp('desert-mummies', 'mummy', 'desert', 0.9, 'key-desert'); camp('forest-stalkers', 'stalker', 'forest', 0.92, 'key-forest'); camp('meadow-boars', 'boar', 'meadow', 0.9, 'key-meadow'); camp('arctic-wraiths', 'wraith', 'arctic', 0.9, 'key-arctic'); return out; })()),
+            /* 2026-11-28 pass8 Tier B placed camps: beach crabs+gulls at the ocean dock/reef edge (dock = shore point; crabs shoreward 0.96, gulls hover seaward 1.02), city drones on the suburb approach (0.86 gate-approach factor, as volcano) */
+            ...((()=>{ const bs = (window.WORLD_LAYOUT && window.WORLD_LAYOUT.biomes) || []; const oc = bs.find(x => x.id === 'ocean'), sb = bs.find(x => x.id === 'suburb'); const out = [];
+              if (oc) { const dk = oc.dock || [oc.center[0] * 0.66, oc.center[1] * 0.66]; out.push({ id: 'beach-crabs', kind: 'crab', x: dk[0] * 0.96, z: dk[1] * 0.96, n: 4, spread_m: 9, key: 'key-ocean' }, { id: 'beach-gulls', kind: 'gull', x: dk[0] * 1.02, z: dk[1] * 1.02, n: 3, spread_m: 10 }); }
+              if (sb) out.push({ id: 'city-drones', kind: 'drone', x: sb.center[0] * 0.86, z: sb.center[1] * 0.86, n: 3, spread_m: 10, key: 'key-suburb' });
+              return out; })())],
+          getPlayer: ()=> ({ pos: playerPos, alive: (!(_interiors && _interiors.isInside()) || (_interiors.code && _interiors.code() === 'CASTLE')) && (window.__playerHP == null || window.__playerHP > 0) && (!window.WorldCombatMode || window.WorldCombatMode.mobsTarget()) }),   /* castle-deep lane: castle interior guards fight inside the keep */
           nightFactor: ()=> (_v4Sky && _v4Sky.nightFactor != null ? (typeof _v4Sky.nightFactor === 'function' ? _v4Sky.nightFactor() : _v4Sky.nightFactor) : 0),
           onHitPlayer: (dmg, kind, info)=> window.__onDragonHit && window.__onDragonHit(dmg, kind, info),
           isWater: (_v4Water && _v4Water.isWater) ? (x,z)=> _v4Water.isWater(x,z) : null,
-          onKill: function(k){ try{ if(window.WorldQuests) window.WorldQuests.note('kill',1); if(window.ShdSparks) window.ShdSparks.add(k.sparks, 'mob-kill', k.name); const K = JSON.parse(localStorage.getItem('shd_mobkills_v1') || '{"total":0,"by":{}}'); K.total++; K.by[k.type] = (K.by[k.type] || 0) + 1; localStorage.setItem('shd_mobkills_v1', JSON.stringify(K)); }catch(_){}
+          onKill: function(k){ try{ if(window.WorldQuests) { window.WorldQuests.note('kill',1); if(window.WorldQuests.noteMission) window.WorldQuests.noteMission('kill', k); } if(window.ShdSparks) window.ShdSparks.add(k.sparks, 'mob-kill', k.name); const K = JSON.parse(localStorage.getItem('shd_mobkills_v1') || '{"total":0,"by":{}}'); K.total++; K.by[k.type] = (K.by[k.type] || 0) + 1; localStorage.setItem('shd_mobkills_v1', JSON.stringify(K)); }catch(_){}
             if(window.Navi && window.Navi.toast) window.Navi.toast(k.name + ' defeated  +' + k.sparks + ' Sparks' + (k.night ? ' (night bonus)' : '') + (window.WorldCopy ? '  \u2014 ' + window.WorldCopy.pick('toasts.mob_kill') : '')); } });
+        if(window.__mobs && window.__mobs.on) window.__mobs.on('pickupStart', function(){ _playPlayerInteraction('pickup', { requireSlow: true }); });   // animations polish: bend/reach as the drop starts its collect flight; grant timing unchanged
         window.__w3dDebug.mobs = window.__mobs; return api;
       }).catch(function(e){ console.warn('[mobs] failed', e && e.message); return api; });
+    }))
+    .then(_ldStep('dragonfish', function(api){   // DEEP-WATER DRAGON-FISH (world-dragonfish.js): rare telegraphed hazard for swimmers; boats safe
+      if(!api || !window.buildWorldDragonFish) return api;
+      try {
+        window.__dragonFish = window.buildWorldDragonFish({ THREE, scene,
+          getPlayer: ()=> ({ pos: playerPos, alive: !(_interiors && _interiors.isInside()) && (window.__playerHP == null || window.__playerHP > 0), swimming: !!_swimming,
+            inBoat: !!(_onTrain || veh.mode || _rideOn() || (hover && hover.isRiding && hover.isRiding()) || (window.__naval && window.__naval.active && window.__naval.active())) }),
+          waterHeightAt: (_v4Water && _v4Water.waterHeightAt) ? (x,z)=> _v4Water.waterHeightAt(x,z) : null,
+          heightAt: api.heightAt,
+          onHitPlayer: (dmg, kind, info)=> window.__onDragonHit && window.__onDragonHit(dmg, kind, info),
+          onEvent: function(type){ if(type === 'telegraph' && window.Navi && window.Navi.toast) window.Navi.toast('Something long is circling below…'); } });
+        window.__w3dDebug.dragonFish = window.__dragonFish;
+      } catch(e){ console.warn('[dragonfish] failed', e && e.message); }
+      return api;
+    }))
+    .then(_ldStep('castle-deep', function(api){   // CASTLE DEEP (world-castle-deep.js): flooded deep serpent boss + interior guard camps (2026-11-30)
+      if(!api || !window.buildWorldCastleDeep) return api;
+      try {
+        const SKEY = 'w3d_castle_serpent_defeated';
+        window.__castleDeep = window.buildWorldCastleDeep({ THREE,
+          getPlayer: ()=> ({ pos: playerPos, alive: (window.__playerHP == null || window.__playerHP > 0), swimming: !!_swimming }),
+          isCastleInside: ()=> !!(_interiors && _interiors.isInside && _interiors.isInside() && _interiors.code && _interiors.code() === 'CASTLE'),
+          onHitPlayer: (dmg, kind, info)=> window.__onDragonHit && window.__onDragonHit(dmg, kind, info),
+          isDefeated: ()=> { try{ return localStorage.getItem(SKEY) === '1'; }catch(_){ return false; } },
+          setDefeated: ()=> { try{ localStorage.setItem(SKEY, '1'); }catch(_){} },
+          onDefeat: function(e){ const org = window.__castleInteriorOrigin || { x: 0, z: 0 }; const loot = (window.__mobs && window.__mobs.TYPES && window.__mobs.TYPES.gate_guardian) ? window.__mobs.TYPES.gate_guardian.loot : [40, 58]; const sparks = loot[0] + Math.floor(Math.random() * (loot[1] - loot[0] + 1)); try{ if(window.ShdSparks) window.ShdSparks.add(sparks, 'castle-serpent', 'Castle Serpent'); }catch(_){} try{ if(window.__mobs && window.__mobs.spawnPickup) window.__mobs.spawnPickup(window.__mobs.dropFor ? window.__mobs.dropFor('gate_guardian') : 'holowall', org.x + (e.x || 0), org.z + (e.z || -88), { source: 'castle-serpent', kind: 'gate_guardian', y: -44 }); }catch(_){} if(window.Navi && window.Navi.toast) window.Navi.toast('Castle Serpent defeated  +' + sparks + ' Sparks'); },
+          onEvent: function(type){ if(type === 'telegraph' && window.Navi && window.Navi.toast) window.Navi.toast('Something long is circling in the deep water…'); } });
+        window.__w3dDebug.castleDeep = window.__castleDeep;
+        /* interior guard camps land once the castle room origin exists (first castle entry builds the room) */
+        let _campsDone = false;
+        const _campIv = setInterval(function(){ if(_campsDone){ clearInterval(_campIv); return; } const org = window.__castleInteriorOrigin; if(!org || !window.__mobs || !window.__mobs.addExtraCamp || !window.WorldCastleDeep) return; _campsDone = true; clearInterval(_campIv); window.WorldCastleDeep.INTERIOR_CAMPS.forEach(function(c){ window.__mobs.addExtraCamp({ id: c.id, kind: c.kind, x: org.x + c.lx, z: org.z + c.lz, y: c.y, n: c.n, spread_m: c.spread_m }); }); }, 1000);
+      } catch(e){ console.warn('[castle-deep] failed', e && e.message); }
+      return api;
     }))
     .then(_ldStep('mount-ride', function(api){   // MOUNTS (world-mount-ride.js + world-mounts.js): M = Mount Store, E = mount / dismount
       if(!api) return api;
@@ -996,10 +1175,10 @@ window.__worldBuilt = false;
     }))
     .then(_ldStep('dragons', function(api){   // MAP v4 CROSSING DRAGONS (world-dragons.js) — one per ring station, beaten = crossing open forever
       if(!api) return api;
-      return _loadScript('/world-dragons.js?v=20261105b', 'low').then(function(){
+      return _loadScript('/world-dragons.js?v=20261203a', 'low').then(function(){
         const dl = new GLTFLoader(); dl.setDRACOLoader(dracoLoader); dl.setMeshoptDecoder(MeshoptDecoder);
         const KEY = 'w3d_dragons_defeated';
-        const load = ()=>{ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(_){ return []; } };
+        const load = ()=>{ try{ const a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(_){ return []; } };   /* lane17R2: non-array JSON must read as no defeats, not throw inside isDefeated at spawn */
         window.__dragons = window.buildWorldDragons({ THREE, scene, camera, loader: dl, heightAt: api.heightAt,
           layout: window.WORLD_LAYOUT,
           getPlayer: ()=> ({ pos: playerAvatar ? playerAvatar.position : playerPos,
@@ -1007,10 +1186,25 @@ window.__worldBuilt = false;
           nightFactor: ()=> (_v4Sky && _v4Sky.nightFactor != null ? (typeof _v4Sky.nightFactor === 'function' ? _v4Sky.nightFactor() : _v4Sky.nightFactor) : 0),
           onHitPlayer: (dmg, kind, info)=> window.__onDragonHit && window.__onDragonHit(dmg, kind, info),
           isDefeated: id => load().indexOf(id) >= 0,
-          setDefeated: id => { const a = load(); if(a.indexOf(id) < 0){ a.push(id); try{ localStorage.setItem(KEY, JSON.stringify(a)); }catch(_){} } },
+          setDefeated: id => {   /* lane17R9 D1: return true only when the id is verified in storage; false lets the core retry instead of marking persisted. Each attempt re-reads the union base, so a concurrent tab's ids are kept; verify-after-write catches a lost update and retries (bounded). */
+            for(let attempt = 0; attempt < 3; attempt++){
+              const a = load();
+              if(a.indexOf(id) >= 0) return true;
+              a.push(id);
+              try{ localStorage.setItem(KEY, JSON.stringify(a)); }catch(e){ console.warn('[dragons] defeat save failed for ' + id, e && e.message); return false; }
+              if(load().indexOf(id) >= 0) return true;
+            }
+            console.warn('[dragons] defeat save could not be verified for ' + id + '; core will retry');
+            return false;
+          },
           // LAIRS (owner 2026-10-23: "dragons sleeping in each terrain ... a mission to defeat each and obtain the shard"): each dragon sleeps on the
           // highest dry ground of its realm 3.75-4.5 km out, off the road axis (+-6..18 deg), instead of perching at the train station. ?dragonlairs=0 = old perches.
-          lairFor: /[?&]dragonlairs=0/.test(location.search) ? null : function(st){ if(st.realm === 'void') return { x: 70 * V4_U, z: -4050 * V4_U };   /* the Void dragon sleeps by the citadel's keep gate (owner 2026-10-23) */ const c0 = Math.atan2(st.pos[0], -st.pos[1]) * 180 / Math.PI, wl = ((_v4Meta && +_v4Meta.water_level_m) || 2) + 6; let best = null;
+          lairFor: /[?&]dragonlairs=0/.test(location.search) ? null : function(st){ if(st.realm === 'void') return { x: 70 * V4_U, z: -4050 * V4_U };   /* the Void dragon sleeps by the citadel's keep gate (owner 2026-10-23) */
+            if(st.realm === 'darkforest'){ /* 2026-11-28 castle upgrade: the Darkforest dragon guards the Darkrealm Keep approach (owner: "the dragon in each realm protecting each") — lair on the approach flank; defeat-once pacify is the existing isDefeated/setDefeated save above. 2026-12-01 lane7: flank moved 210/55 -> 205/90 (along/perp m): measured 32.4 m from the castle road (was 66.3 m), inside the 45 m sleep-wake radius so road travellers actually wake the guard; still off-road and outside the bailey (r 224 m) */
+              const ca2 = 292 * Math.PI / 180, cx2 = Math.sin(ca2) * 3912 * V4_U, cz2 = -Math.cos(ca2) * 3912 * V4_U;
+              let adx = st.pos[0] - cx2, adz = st.pos[1] - cz2; const adl = Math.hypot(adx, adz) || 1; adx /= adl; adz /= adl;
+              return { x: cx2 + adx * 205 * V4_U - adz * 90 * V4_U, z: cz2 + adz * 205 * V4_U + adx * 90 * V4_U }; }
+            const c0 = Math.atan2(st.pos[0], -st.pos[1]) * 180 / Math.PI, wl = ((_v4Meta && +_v4Meta.water_level_m) || 2) + 6; let best = null;
             for(let dc = -18; dc <= 18; dc += 3){ if(Math.abs(dc) < 6) continue; for(let r = 3750; r <= 4500; r += 75){ const a = (c0 + dc) * Math.PI / 180, x = Math.sin(a) * r * V4_U, z = -Math.cos(a) * r * V4_U, g = api.heightAt(x, z);
               if(g > wl * V4_U && (!best || g > best.g)) best = { x, z, g }; } }
             return best; },
@@ -1020,8 +1214,17 @@ window.__worldBuilt = false;
         ['land','roar','swoop'].forEach(function(ev){ window.__dragons.on(ev, function(e){
           if(!e || !e.shake || !e.pos) return; const d = Math.hypot(e.pos.x - playerPos.x, e.pos.z - playerPos.z);
           if(d < 150 * V4_U){ window.__dragonShake && window.__dragonShake(e.shake.intensity, e.shake.duration); } }); });
-        window.__dragons.on('defeated', function(e){ if(window.WorldDragonShards) window.WorldDragonShards.award(e); else if(window.__toast) window.__toast('🐉 ' + (e && e.name || 'The dragon') + ' bows'); });
-        window.__dragons.on('wake', function(e){ if(window.__toast) window.__toast('🐉 ' + (e && e.name || 'A dragon') + ' wakes!'); });
+        window.__dragons.on('defeated', function(e){ if(window.WorldQuests && window.WorldQuests.noteMission) window.WorldQuests.noteMission('dragon', e || {}); if(window.WorldDragonShards) window.WorldDragonShards.award(e); else if(window.__toast) window.__toast('' + (e && e.name || 'The dragon') + ' bows'); });   /* lane16: dragon-gate missions read the same defeated event the shard system already uses */
+        window.__dragons.on('wake', function(e){ if(window.__toast) window.__toast('' + (e && e.name || 'A dragon') + ' wakes!'); });
+        const _defeatSaveWarned = {};
+        window.__dragons.on('defeatSaveFailed', function(e){ const id = e && e.id; if(id && _defeatSaveWarned[id]) return; if(id) _defeatSaveWarned[id] = true; if(window.__toast) window.__toast('Dragon defeat could not be saved — keep this tab open, retrying'); });   /* lane17R9 D1: surface once per dragon; core retries with backoff */
+        window.__dragons.on('defeatSaveRecovered', function(e){ if(e && e.id) delete _defeatSaveWarned[e.id]; });
+        window.addEventListener('storage', function(e){   /* lane17R9 D2: another tab saved a defeat — union-merge into memory so gate/badge/ride refresh without reload; clear/corrupt values never un-defeat */
+          if(!e || e.key !== KEY || e.newValue == null) return;
+          let remote; try{ remote = JSON.parse(e.newValue); }catch(_){ return; }
+          if(!Array.isArray(remote)) return;
+          if(window.__dragons && window.__dragons.syncDefeated) window.__dragons.syncDefeated(remote);
+        });
         if(window.WorldDragonShards) window.WorldDragonShards.attach(window.__dragons);
         if(window.WorldTitans) window.WorldTitans.build({ THREE, GLTFLoader, scene, cloneSkinned, heightAt: api.heightAt, meta: _v4Meta, getPlayer: ()=> (playerAvatar ? playerAvatar.position : playerPos), onHitPlayer: (dmg, kind, info)=> window.__onDragonHit && window.__onDragonHit(dmg, kind, info) }).catch(function(e){ console.warn('[titans]', e && e.message); });   /* 2026-10-24 realm titans */
         // element status (slow/burn/root/blind/drain/shock) → optional HUD/controller hook; movement reads __dragons.statusMods().speedMul
@@ -1031,7 +1234,7 @@ window.__worldBuilt = false;
     .then(_ldStep('wildlife', function(api){   // MAP v4 WILDLIFE (world-wildlife-v4.js): wolf packs in the wilderness — calm by day, more + hunting at night
       if(!api || !_v4Meta) return api;
       if(/[?&]wildlife=0/.test(location.search) || window.__isMobile) return api;   // wolves off on phones   // owner wants wolves/skeletons kept (2026-10-03); ?wildlife=0 turns them off for perf tests
-      return _loadScript('/world-wildlife-v4.js?v=20260927a', 'low').then(function(){
+      return _loadScript('/world-wildlife-v4.js?v=20261203a', 'low').then(function(){
         const wl = new GLTFLoader(); wl.setMeshoptDecoder(MeshoptDecoder);
         window.__wildlife = window.buildWorldWildlifeV4({ THREE, scene, loader: wl, cloneSkinned, heightAt: api.heightAt, terrainMeta: _v4Meta,
           getPlayer: ()=> ({ pos: playerPos, alive: !(_interiors && _interiors.isInside()) }),
@@ -1054,8 +1257,8 @@ window.__worldBuilt = false;
           const _rb = on => e => { if(e.button !== 0 || !window.__dragonRide.isRiding()) return; e.stopImmediatePropagation(); (window.__dragonRideIn || (window.__dragonRideIn = {})).breath = on; };
           addEventListener('mousedown', _rb(true), true); addEventListener('mouseup', _rb(false), true);
           window.__dragonRide.on('refused', function(e){ if(!window.__toast) return;
-            window.__toast({ skill: '🐉 Needs the pilot.dragon skill (Perch access)', far: '🐉 Stand on a Perch pad or at the Dragon Harness',
-              airborne: '🐉 Land first, or hover low over a Perch pad', wild: '🐉 That dragon has not bowed to you' }[e.reason] || ('🐉 ' + e.reason)); });
+            window.__toast({ skill: 'Needs the pilot.dragon skill (Perch access)', far: 'Stand on a Perch pad or at the Dragon Harness',
+              airborne: 'Land first, or hover low over a Perch pad', wild: 'That dragon has not bowed to you' }[e.reason] || ('' + e.reason)); });
         });
       }).catch(function(e){ console.warn('[map-v4] dragon ride failed:', e && e.message); }).then(function(){ return api; });
     }))
@@ -1126,6 +1329,18 @@ window.__worldBuilt = false;
         Array.prototype.push.apply(tops, window.__voidCastle.walkableTops);
         if(L && window.buildWorldCollision) window.buildWorldCollision(L);
         window.__w3dDebug.voidCastle = window.__voidCastle;
+        /* VOID DUNGEON (world-void-dungeon.js, 2026-11-30): undercroft under the plinth + Deep Gate to the serpent deep */
+        return _loadScript('/world-void-dungeon.js?v=20261130a').then(function(){
+          window.__voidDungeon = window.buildWorldVoidDungeon({ THREE, scene, castle: window.__voidCastle,
+            hasKey: function(k){ return !!(window.WorldGadgets && window.WorldGadgets.has && window.WorldGadgets.has(k)); },
+            getPlayer: ()=> ({ pos: playerPos }),
+            onDeepGate: function(){ try{ if(_interiors && _interiors.enter){ _interiors.enter('CASTLE'); var org = window.__castleInteriorOrigin; if(org && window.WorldVoidDungeon){ var t = window.WorldVoidDungeon.deepGateTarget(org); playerPos.set(t.x, t.y, t.z); if(_pctlOn && _pctl) _pctl.setPos(t.x, t.y, t.z); } if(window.Navi && window.Navi.toast) window.Navi.toast('Deep Gate — the flooded deep'); } }catch(_){} } });
+          if(L){ Array.prototype.push.apply(L.realmColliders, window.__voidDungeon.colliders); }
+          Array.prototype.push.apply(tops, window.__voidDungeon.walkableTops);
+          if(L && window.buildWorldCollision) window.buildWorldCollision(L);
+          var _vdCamps = false; var _vdIv = setInterval(function(){ if(_vdCamps){ clearInterval(_vdIv); return; } if(!window.__mobs || !window.__mobs.addExtraCamp) return; _vdCamps = true; clearInterval(_vdIv); window.__voidDungeon.camps.forEach(function(c){ window.__mobs.addExtraCamp(c); }); }, 1000);
+          window.__w3dDebug.voidDungeon = window.__voidDungeon;
+        }).catch(function(e){ console.warn('[map-v4] void dungeon failed:', e && e.message); });
       }).catch(function(e){ console.warn('[map-v4] void castle failed:', e && e.message); }).then(function(){ return api; });
     }))
     .then(_ldStep('sky-traffic', function(api){   // MAP v4 SKY TRAFFIC (world-sky-traffic.js): 40 voxel ships on 12 lanes over The Grid, night running lights
@@ -1146,8 +1361,12 @@ window.__worldBuilt = false;
     .then(_ldStep('interiors-v3', function(api){   // MAP v4 INTERIORS v3 (world-interiors-v3.js): 3,349 walk-in shops/offices/labs/market/homes/culture lane/deed office/campus (docs/INTERIORS-V3.md). Lazy: data index only until you are within 40 m.
       if(!api) return api;
       // furniture library (world-furniture.js, Blender kit K12): registers at once, GLB loads in the background; rooms laid out before it lands keep the box fallback. ?furniture=0 = boxes only
-      const furn = /[?&]furniture=0/.test(location.search) ? Promise.resolve() : _loadScript('/world-furniture.js?v=20261203a', 'low').then(function(){ if(window.SHADDAI_FURNITURE) window.SHADDAI_FURNITURE.load(THREE, GLTFLoader); }).catch(function(e){ console.warn('[furniture] loader failed', e); });
-      return furn.then(function(){ return _loadScript('/world-interiors-v3.js?v=20261024a', 'low'); }).then(function(){
+      const furn = /[?&]furniture=0/.test(location.search) ? Promise.resolve() : _loadScript('/world-furniture.js?v=20261204a', 'low').catch(function(e){ console.warn('[furniture] loader failed', e); });
+      return furn.then(function(){ return _loadScript('/world-interiors-v3.js?v=20261204b', 'low'); }).then(function(){ return _loadScript('/world-highend-homes.js?v=20261130a'); }).then(function(){   // high-end homes 2026-11-30: registers styles/recipes/furniture builders before interiors build
+        // load AFTER highend installs its builders (2026-12-01 lane9): the install wraps
+        // lib.load to capture THREE; loading first left THREEref null and every high-end
+        // piece fell back to boxes in the live host.
+        if(window.SHADDAI_FURNITURE) window.SHADDAI_FURNITURE.load(THREE, GLTFLoader);
         window.__interiorsV3 = window.buildWorldInteriorsV3({ THREE, scene, heightAt: api.heightAt, city: window.__cityV3,
           getPlayer: ()=> ({ pos: (_interiors && _interiors.isInside()) ? null : playerPos }),
           onUse: function(e){ if(window.__onInteriorUse) window.__onInteriorUse(e); else console.info('[interiors-v3] use', e.type, e.kind, e.building.id); },
@@ -1156,9 +1375,156 @@ window.__worldBuilt = false;
         const prev = window.__onCityInteract;
         window.__onCityInteract = function(m){ const mine = window.__interiorsV3.handleInteract(m); if(prev && !(mine && m.interior && m.interior.type === 'lift')) prev(m); };
         window.__w3dDebug.interiorsV3 = window.__interiorsV3;
+        // CITY SHOP MENUS (2026-11-28 buildings-furnished lane): interior shop uses (storefront/techlab/forge/gallery/
+        // market counters) open the real WorldShops menu — Sparks closed-loop, existing pool prices only. Before this,
+        // shop uses fell through to console.info and no menu ever opened in a city shop. Bank kiosks keep their own path.
+        (function interiorShopMenus(){
+          const prevUse = window.__onInteriorUse, shops = {};
+          let panel = null, openKey = null, cat = 'items', selSlot = -1;
+          function close(){ if(panel) panel.style.display = 'none'; openKey = null; selSlot = -1; if(window.__interiorsV3 && window.__interiorsV3.setShopSelection) window.__interiorsV3.setShopSelection(null); }
+          function spendFn(n, k, i){ return window.ShdSparks ? window.ShdSparks.spend(n, k, i) : false; }
+          function toast(m){ if(window.__toast) window.__toast(m); }
+          function sync(){ if(window.ShdSparks && window.ShdSparks.sync) window.ShdSparks.sync(); }
+          function ensureShopStyle(){
+            if(document.getElementById('interiorShopPanelStyle')) return;
+            const st = document.createElement('style'); st.id = 'interiorShopPanelStyle';
+            st.textContent = [
+              '#interiorShopPanel{position:fixed;left:24px;bottom:96px;z-index:9300;width:min(540px,94vw);max-height:min(82vh,760px);overflow:hidden;padding:0;background:linear-gradient(145deg,rgba(4,24,20,.82),rgba(3,10,16,.80) 55%,rgba(2,18,14,.86));border:3px solid #00ff9c;border-radius:22px;color:#eafff5;font:700 16px Rajdhani,Arial,sans-serif;box-shadow:0 0 0 1px rgba(0,255,156,.34),0 0 34px rgba(0,255,156,.38),inset 0 0 0 1px rgba(180,255,226,.16),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(10px) saturate(1.25);-webkit-backdrop-filter:blur(10px) saturate(1.25)}',
+              '#interiorShopPanel .shop-shell{display:flex;flex-direction:column;max-height:min(82vh,760px)}',
+              '#interiorShopPanel .shop-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding:18px 20px 12px;border-bottom:1px solid rgba(0,255,156,.28);background:linear-gradient(180deg,rgba(0,255,156,.10),rgba(0,255,156,0))}',
+              '#interiorShopPanel .shop-kicker{font:900 11px Orbitron,Arial,sans-serif;letter-spacing:.24em;color:#8fffd2;text-transform:uppercase}',
+              '#interiorShopPanel .shop-title{font:900 24px Orbitron,Arial,sans-serif;letter-spacing:.12em;color:#ffffff;line-height:1.05;margin-top:3px;text-shadow:0 0 16px rgba(0,255,156,.45)}',
+              '#interiorShopPanel .shop-balance{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:7px 11px;border:1px solid #e8c45c;border-radius:999px;color:#ffe9a8;background:rgba(232,196,92,.08);font-size:15px}',
+              '#interiorShopPanel .shop-vine{width:118px;height:44px;flex:0 0 auto;opacity:.95;filter:drop-shadow(0 0 8px rgba(0,255,156,.55))}',
+              '#interiorShopPanel .shop-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px 20px 10px}',
+              '#interiorShopPanel .shop-tab{min-height:44px;padding:9px 10px;border:1px solid rgba(0,255,156,.65);border-radius:13px;background:rgba(0,255,156,.06);color:#bfffe4;font:900 15px Rajdhani,Arial,sans-serif;cursor:pointer}',
+              '#interiorShopPanel .shop-tab[aria-pressed="true"]{background:#00ff9c;color:#03130d;box-shadow:0 0 18px rgba(0,255,156,.42)}',
+              '#interiorShopPanel .shop-body{overflow:auto;min-height:0;padding:4px 20px 16px;scrollbar-color:#00ff9c rgba(0,0,0,.25)}',
+              '#interiorShopPanel .shop-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 12px;margin:8px 0;border:1px solid rgba(0,255,156,.22);border-radius:15px;background:linear-gradient(135deg,rgba(255,255,255,.055),rgba(0,255,156,.035));box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}',
+              '#interiorShopPanel .shop-row.owned{border-color:rgba(0,255,156,.72);box-shadow:inset 3px 0 0 #00ff9c,0 0 12px rgba(0,255,156,.16)}',
+              '#interiorShopPanel .shop-row{cursor:pointer}',
+              '#interiorShopPanel .shop-row.selected{border-color:#e8c45c;box-shadow:inset 3px 0 0 #e8c45c,0 0 16px rgba(232,196,92,.35)}',
+              '#interiorShopPanel .shop-selinfo{margin:10px 20px 0;padding:10px 12px;border:1px solid rgba(232,196,92,.55);border-radius:13px;background:rgba(232,196,92,.07);font-size:15px;color:#ffe9a8}',
+              '#interiorShopPanel .shop-glyph{width:52px;height:52px;border:1px solid rgba(0,255,156,.4);border-radius:13px;background:rgba(0,255,156,.07);display:flex;align-items:center;justify-content:center}',
+              '#interiorShopPanel .shop-glyph svg{width:34px;height:34px}',
+              '#interiorShopPanel .shop-kind{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(0,255,156,.16);color:#8fffd2;font:900 11px Orbitron,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase}',
+              '#interiorShopPanel .shop-section{margin:14px 2px 4px;font:900 12px Orbitron,Arial,sans-serif;letter-spacing:.2em;color:#8fffd2;text-transform:uppercase}',
+              '#interiorShopPanel .shop-name{font-size:18px;line-height:1.08;color:#ffffff}',
+              '#interiorShopPanel .shop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:13px;line-height:1.2;color:#b9d8cb}',
+              '#interiorShopPanel .shop-chip{padding:2px 7px;border:1px solid rgba(0,255,156,.28);border-radius:999px;background:rgba(0,0,0,.18)}',
+              '#interiorShopPanel .shop-chip.warn{border-color:rgba(255,107,107,.55);color:#ffc4c4}',
+              '#interiorShopPanel .shop-action{min-width:132px;min-height:44px;padding:9px 14px;border:1px solid #00ff9c;border-radius:13px;background:linear-gradient(180deg,#37ffb2,#00d982);color:#03130d;font:900 15px Rajdhani,Arial,sans-serif;cursor:pointer;box-shadow:0 0 14px rgba(0,255,156,.28)}',
+              '#interiorShopPanel .shop-action.secondary{background:rgba(0,255,156,.08);color:#bfffe4}',
+              '#interiorShopPanel .shop-action:disabled{opacity:.46;cursor:not-allowed;box-shadow:none;filter:grayscale(.25)}',
+              '#interiorShopPanel .shop-note{margin:10px 2px 2px;color:#a9cabe;font-size:14px;line-height:1.35}',
+              '#interiorShopPanel .shop-wide{width:100%;margin-top:10px}',
+              '#interiorShopPanel .shop-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px;border-top:1px solid rgba(0,255,156,.22)}',
+              '#interiorShopPanel .shop-close{min-height:42px;padding:8px 16px;border:1px solid rgba(234,255,245,.42);border-radius:12px;background:rgba(255,255,255,.05);color:#eafff5;font:900 15px Rajdhani,Arial,sans-serif;cursor:pointer}',
+              '#interiorShopPanel .shop-hp{padding:12px;margin:8px 0 12px;border:1px solid rgba(0,255,156,.26);border-radius:15px;background:rgba(0,0,0,.18)}',
+              '#interiorShopPanel .shop-hp-top{display:flex;justify-content:space-between;gap:12px;font-size:17px;color:#ffffff}',
+              '#interiorShopPanel .shop-hp-track{height:16px;margin-top:9px;border:1px solid rgba(0,255,156,.68);border-radius:999px;background:rgba(0,0,0,.38);overflow:hidden}',
+              '#interiorShopPanel .shop-hp-fill{height:100%;background:linear-gradient(90deg,#00c978,#00ff9c);box-shadow:0 0 14px rgba(0,255,156,.72)}',
+              '@media (max-width:640px){#interiorShopPanel{left:50%;transform:translateX(-50%);bottom:12px;width:96vw;max-height:88vh;border-radius:18px;font-size:17px}#interiorShopPanel .shop-shell{max-height:88vh}#interiorShopPanel .shop-head{padding:15px 14px 10px}#interiorShopPanel .shop-title{font-size:21px}#interiorShopPanel .shop-vine{width:82px;height:32px}#interiorShopPanel .shop-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px 8px}#interiorShopPanel .shop-body{padding:2px 14px 14px}#interiorShopPanel .shop-row{grid-template-columns:44px minmax(0,1fr);gap:9px}#interiorShopPanel .shop-glyph{width:44px;height:44px}#interiorShopPanel .shop-row>div:last-child{grid-column:1/-1}#interiorShopPanel .shop-action{width:100%;min-height:48px}#interiorShopPanel .shop-foot{padding:10px 14px 14px}}'
+            ].join('\n');
+            document.head.appendChild(st);
+          }
+          function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+          function chip(text, warn){ return '<span class="shop-chip' + (warn ? ' warn' : '') + '">' + esc(text) + '</span>'; }
+          var GLYPHS = {
+            item: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z" fill="none" stroke="#00ff9c" stroke-width="1.8"/><path d="M4 8l8 4 8-4M12 12v8" fill="none" stroke="#00ff9c" stroke-width="1.8"/></svg>',
+            mount: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20c-1-6 2-13 8-15 4-1 6 1 6 3l-3 1c1 4-1 9-4 11" fill="none" stroke="#00ff9c" stroke-width="1.8"/><circle cx="16" cy="7" r="1" fill="#00ff9c"/><path d="M5 20h6" stroke="#00ff9c" stroke-width="1.8"/></svg>',
+            race: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4" stroke="#00ff9c" stroke-width="1.8"/><path d="M5 4h13l-3 4 3 4H5" fill="rgba(0,255,156,.25)" stroke="#00ff9c" stroke-width="1.8"/></svg>',
+            board: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c6 2 12 2 18-1l-2 3c-5 2-10 2-14 0z" fill="rgba(0,255,156,.25)" stroke="#00ff9c" stroke-width="1.8"/><path d="M7 20h10" stroke="#00ff9c" stroke-width="1.8"/></svg>',
+            ship: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15h16l-2 4H7z" fill="rgba(0,255,156,.25)" stroke="#00ff9c" stroke-width="1.8"/><path d="M12 15V5l6 7H12" fill="none" stroke="#00ff9c" stroke-width="1.8"/></svg>',
+            health: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z" fill="rgba(0,255,156,.3)" stroke="#00ff9c" stroke-width="1.6"/></svg>'
+          };
+          function row(name, meta, action, kind, owned, slot, stockText){ return '<div class="shop-row' + (owned ? ' owned' : '') + (slot === selSlot ? ' selected' : '') + '" data-sel="' + slot + '" data-sel-name="' + esc(name) + '" data-sel-stock="' + esc(stockText || '') + '" tabindex="0"><div class="shop-glyph">' + (GLYPHS[kind] || GLYPHS.item) + '</div><div><div class="shop-name">' + esc(name) + '</div><div class="shop-meta"><span class="shop-kind">' + esc(kind || 'item') + '</span>' + (meta || '') + '</div></div><div>' + action + '</div></div>'; }
+          function mountKind(x){ if(x.kind === 'board') return 'board'; if(/^(kart-|car-)/.test(x.id)) return 'race'; return 'mount'; }
+          function actionBtn(attr, id, label, disabled, secondary){ return '<button type="button" class="shop-action' + (secondary ? ' secondary' : '') + '"' + (attr ? ' ' + attr + '="' + esc(id) + '"' : '') + (disabled ? ' disabled aria-disabled="true"' : '') + '>' + esc(label) + '</button>'; }
+          function priceBtn(attr, id, price, balance, block){ const cant = !block && balance < price; return actionBtn(attr, id, price + ' Sparks', !!(block || cant)); }
+          function affordChip(price, balance, block){ if(block) return chip(block, true); if(balance < price) return chip('Need ' + (price - balance) + ' more', true); return chip('Ready'); }
+          function itemBlock(x){
+            if(!x || (x.qty || 0) <= 0) return 'Out of stock';
+            if(window.WorldGadgets && window.WorldGadgets.CATALOG){ const c = window.WorldGadgets.CATALOG.filter(function(g){ return g.id === x.id; })[0]; if(c){ if(c.stack && window.WorldGadgets.count(x.id) >= c.stack) return 'Carry max'; if(!c.stack && window.WorldGadgets.has(x.id)) return 'Already owned'; } }
+            if(window.WorldGear && window.WorldGear.owned && window.WorldGear.owned().some(function(g){ return g.id === x.id; })) return 'Already owned';
+            return null;
+          }
+          function draw(shop, title){
+            if(!panel){ ensureShopStyle(); panel = document.createElement('div'); panel.id = 'interiorShopPanel';
+              document.body.appendChild(panel);
+              panel.addEventListener('click', function(ev){
+                const s = shops[openKey]; if(!s) return;
+                const c = ev.target.closest('[data-close]'); if(c){ close(); return; }
+                const rw = ev.target.closest('[data-sel]'); if(rw){ selSlot = +rw.getAttribute('data-sel'); panel._selName = rw.getAttribute('data-sel-name'); panel._selStock = rw.getAttribute('data-sel-stock'); if(window.__interiorsV3 && window.__interiorsV3.setShopSelection) window.__interiorsV3.setShopSelection({ slot: selSlot }); if(!ev.target.closest('button')){ draw(s, panel._title); return; } }
+                const t = ev.target.closest('[data-buy]'); if(t){ const r = s.buy(t.getAttribute('data-buy')); toast(r.msg); sync(); draw(s, panel._title); return; }
+                const mb = ev.target.closest('[data-mbuy]'); if(mb && window.WorldMounts){ const r = window.WorldMounts.buy(mb.getAttribute('data-mbuy'), spendFn); toast(r.ok ? 'Bought ' + r.item.name + ' for ' + r.paid + ' Sparks' : r.why); sync(); draw(s, panel._title); return; }
+                const ms = ev.target.closest('[data-mstore]'); if(ms){ if(window.__mountRide && window.__mountRide.panel){ close(); window.__mountRide.panel(true); } else toast('Mount Store loading...'); return; }
+                const sb = ev.target.closest('[data-sbuy]'); if(sb && window.WorldShips){ const r = window.WorldShips.buy(sb.getAttribute('data-sbuy')); toast(r.ok ? 'Bought ' + r.item.name + ' for ' + r.paid + ' Sparks' : r.why); sync(); draw(s, panel._title); return; }
+                const ss = ev.target.closest('[data-ssel]'); if(ss && window.WorldShips){ window.WorldShips.select(ss.getAttribute('data-ssel')); toast('Ship selected'); draw(s, panel._title); return; }
+                const hu = ev.target.closest('[data-huse]'); if(hu && window.WorldGadgets){ const r = window.WorldGadgets.use(hu.getAttribute('data-huse')); if(r && !r.ok) toast(r.msg); draw(s, panel._title); return; }
+              }); }
+            panel._title = title;
+            const balance = shop.balance();
+            const ownedMap = {}; (shop.owned ? shop.owned() : []).forEach(function(o){ ownedMap[o.id] = o.count || 0; });
+            let h = '<div class="shop-shell"><div class="shop-head"><div><div class="shop-kicker">Specialized store</div><div class="shop-title">' + esc(title) + '</div><div class="shop-balance">Balance <b>' + balance + ' Sparks</b></div></div>';
+            h += '<svg class="shop-vine" viewBox="0 0 120 44" aria-hidden="true"><path d="M4 34 C28 8 44 42 66 18 C82 2 96 8 114 4" fill="none" stroke="#00ff9c" stroke-width="3" stroke-linecap="round"/><path d="M34 24 q-10-12-22-8 q8 12 22 8M76 14 q-4-14-18-14 q4 14 18 14M98 8 q2-12 14-14 q-2 12-14 14" fill="rgba(0,255,156,.22)" stroke="#00ff9c" stroke-width="2"/></svg></div>';
+            // SPECIALIZED STORES (2026-11-28): this counter sells ONE category (WorldShops.storeCategoryFor);
+            // other categories live at their own stores. Existing catalogs/prices/buy paths only.
+            const CAT_LABEL = { items: 'Items', mounts: 'Mounts & Race', ships: 'Ships', health: 'Health' };
+            h += '<div class="shop-note" style="margin:10px 20px 0">This store sells <b>' + esc(CAT_LABEL[cat] || cat) + '</b> only — other goods are at their own stores. Tap a row to highlight it on the shelves.</div>';
+            if(selSlot >= 0 && panel._selName) h += '<div class="shop-selinfo">Selected: <b>' + esc(panel._selName) + '</b> — ' + esc(panel._selStock || '') + '</div>';
+            h += '<div class="shop-body">';
+            let slotN = 0;
+            if(cat === 'mounts'){
+              if(window.WorldMounts){ const Mo = window.WorldMounts, lost = Mo.lost ? Mo.lost() : [];
+                const mRow = function(x){ const own = Mo.has(x.id), price = Mo.replaceCost(x.id), isLost = lost.indexOf(x.id) >= 0;
+                  return row(x.name, chip(own ? 'Owned' : (isLost ? 'Lost' : 'Catalog')) + (x.flying ? chip('Flying') : '') + chip(price + ' Sparks') + (own ? '' : affordChip(price, balance, null)), own ? actionBtn(null, null, 'Owned', true, true) : priceBtn('data-mbuy', x.id, price, balance, null), mountKind(x), own, slotN++, own ? 'Already owned' : 'Catalog order — no shelf stock tracked'); };
+                const mOwn = Mo.CATALOG.filter(function(x){ return Mo.has(x.id); }), mAvail = Mo.CATALOG.filter(function(x){ return !Mo.has(x.id); });
+                if(mOwn.length){ h += '<div class="shop-section">Owned</div>'; mOwn.forEach(function(x){ h += mRow(x); }); }
+                if(mAvail.length){ h += '<div class="shop-section">Available</div>'; mAvail.forEach(function(x){ h += mRow(x); }); }
+                h += '<button type="button" class="shop-action secondary shop-wide" data-mstore="1">Open Mount Store (summon / ride)</button>';
+              } else h += '<div class="shop-note">Mount catalog loading...</div>';
+            } else if(cat === 'ships'){
+              if(window.WorldShips){ const Ws = window.WorldShips, lost = Ws.lost ? Ws.lost() : [];
+                const sRow = function(x){ const own = Ws.has(x.id), price = Ws.replaceCost(x.id), selected = Ws.selected() === x.id, isLost = lost.indexOf(x.id) >= 0;
+                  return row(x.name, chip(x.note || 'Ship') + chip(own ? (selected ? 'Selected' : 'Owned') : (isLost ? 'Lost' : price + ' Sparks')) + (own ? '' : affordChip(price, balance, null)), own ? actionBtn('data-ssel', x.id, selected ? 'Selected' : 'Select', selected, selected) : priceBtn('data-sbuy', x.id, price, balance, null), 'ship', own, slotN++, own ? 'Already owned' : 'Catalog order — no shelf stock tracked'); };
+                const sOwn = Ws.CATALOG.filter(function(x){ return Ws.has(x.id); }), sAvail = Ws.CATALOG.filter(function(x){ return !Ws.has(x.id); });
+                if(sOwn.length){ h += '<div class="shop-section">Owned</div>'; sOwn.forEach(function(x){ h += sRow(x); }); }
+                if(sAvail.length){ h += '<div class="shop-section">Available</div>'; sAvail.forEach(function(x){ h += sRow(x); }); }
+              } else h += '<div class="shop-note">Ship catalog loading...</div>';
+            } else if(cat === 'health'){
+              const hp = Math.max(0, Math.min(100, window.__playerHP == null ? 100 : Math.round(window.__playerHP)));
+              h += '<div class="shop-hp"><div class="shop-hp-top"><span>Health</span><b>' + hp + ' / 100</b></div><div class="shop-hp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + hp + '"><div class="shop-hp-fill" style="width:' + hp + '%"></div></div></div>';
+              if(window.WorldGadgets){ const G = window.WorldGadgets;
+                [['dressing-spray','Dressing Spray','+12 HP'],['cell-regen','Cellular Regenerator','3 HP/s for 12 s']].forEach(function(g){ const n = G.count(g[0]), block = n <= 0 ? 'None carried' : (hp >= 100 ? 'HP full' : null);
+                  h += row(g[1], chip('Owned x' + n) + chip(g[2]) + (block ? chip(block, true) : chip('Ready')), actionBtn('data-huse', g[0], 'Use', !!block), 'health', n > 0, slotN++, 'Carried: ' + n); });
+                h += '<div class="shop-note">Field gear is earned from missions and pickups, not sold.</div>';
+              }
+              const np = shop.stock().filter(function(x){ return x.id === 'tl-nano-patch'; })[0], npPrice = np ? np.price : (window.WorldShops ? window.WorldShops.priceOf('tl-nano-patch') : 90), npBlock = np ? itemBlock(np) : 'Not stocked here';
+              h += row('Nano Repair Patch', chip(np ? 'Stock x' + np.qty : 'Stocked at techlab / marketplace counters') + chip('Owned x' + (ownedMap['tl-nano-patch'] || 0)) + chip(npPrice + ' Sparks') + affordChip(npPrice, balance, npBlock), priceBtn('data-buy', 'tl-nano-patch', npPrice, balance, npBlock), 'health', (ownedMap['tl-nano-patch'] || 0) > 0, slotN++, np ? 'Stock left: ' + np.qty : 'Not stocked here');
+            } else {
+              shop.stock().forEach(function(x){ const block = itemBlock(x);
+                h += row(x.name, chip('Stock x' + x.qty) + chip('Owned x' + (ownedMap[x.id] || 0)) + chip(x.price + ' Sparks') + affordChip(x.price, balance, block), priceBtn('data-buy', x.id, x.price, balance, block), 'item', (ownedMap[x.id] || 0) > 0, slotN++, 'Stock left: ' + x.qty); });
+            }
+            h += '</div><div class="shop-foot"><button type="button" class="shop-close" data-close="1">Close</button></div></div>';
+            panel.innerHTML = h; panel.style.display = 'block';
+          }
+          window.__onInteriorUse = function(e){
+            if(e && (e.type === 'shop' || e.type === 'trade' || e.type === 'farm-market') && window.WorldShops){
+              const type = window.WorldShops.typeForRecipe(e.building && e.building.recipe) || window.WorldShops.typeForMarker(e.marker) || 'bazaar';
+              if(type !== 'bank'){ const key = 'int-' + e.building.id;
+                if(openKey === key){ close(); return; }
+                if(!shops[key]) shops[key] = window.WorldShops.create({ key: key, type: type, seed: e.building.id });
+                openKey = key; selSlot = -1; cat = window.WorldShops.storeCategoryFor ? window.WorldShops.storeCategoryFor(e.building) : 'items';
+                const TITLES = { items: type.replace(/-/g, ' ').toUpperCase() + ' SHOP', mounts: 'MOUNT STORE', ships: 'SHIP STORE', health: 'HEALTH STORE' };
+                draw(shops[key], TITLES[cat] || TITLES.items); return; } }
+            if(prevUse) prevUse(e);
+          };
+        })();
         _loadScript('/world-interior-levels.js?v=20261023a', 'low').then(function(){ if(window.WorldInteriorLevels) window.WorldInteriorLevels.attach({ THREE, scene, interiors: window.__interiorsV3, getPlayer: function(){ return playerPos; } }); }).catch(function(e){ console.warn('[levels]', e && e.message); });   // building upper floors + roof via the lift
         // REAL AGENTS INSIDE (2026-10-16): staff + seated agents instead of capsules (world-interior-agents.js, ?interioragents=0 = capsules)
         _loadScript('/world-interior-agents.js?v=20261016b', 'low').then(function(){ if(window.WorldInteriorAgents) window.WorldInteriorAgents.attach({ THREE, interiors: window.__interiorsV3, loader: agentBodyLoader, cloneSkinned: cloneSkinned, animLib: _agentAnimLib }); }).catch(function(e){ console.warn('[interior-agents]', e && e.message); });
+        _loadScript('/world-furniture-placement.js?v=20261204a').then(function(){ if(window.WorldFurniturePlacement) window.__furniturePlacement = window.WorldFurniturePlacement.attach({ THREE, scene, camera, interiors: window.__interiorsV3, getPlayer: function(){ return playerPos; }, getReefHome: function(){ return window.WorldReefInteriors && window.WorldReefInteriors.descriptorAt ? window.WorldReefInteriors.descriptorAt(playerPos) : null; } }); }).catch(function(e){ console.warn('[furniture-placement]', e && e.message); });   // place owned furniture in an owned home
         // REALM HOMES (world-realm-homes.js, docs/REALM-HOMES.md): earth burrows, cave homes, leaf tree homes, pod homes, arctic domes — instanced, enterable
         return window.__interiorsV3.ready.then(function(){ if(window.WorldRealmInteriors) window.WorldRealmInteriors.sync(); return _loadScript('/world-realm-homes.js?v=20261015c', 'low'); }).then(function(){
           const rh = window.__realmHomes = window.buildWorldRealmHomes({ THREE, scene, heightAt: api.heightAt, interiors: window.__interiorsV3, layout: window.WORLD_LAYOUT });
@@ -1170,17 +1536,24 @@ window.__worldBuilt = false;
           stVillages(PLAN);
           // BLENDER HOMES (2026-10-15): K21 forest pods replace the code pod-homes (suburb + harbor); K18 desert homes give the desert station a village.
           // Kits missing / ?homekits=0 -> the old code pod villages.
+          const _hkLoader = new GLTFLoader(); _hkLoader.setMeshoptDecoder(MeshoptDecoder);   // home kits ship meshopt+quantization (2026-11-28 fps-terrain lane; plain loader could not decode them)
           const _hk = /[?&]homekits=0/.test(location.search) ? Promise.resolve([]) : Promise.all([
-            rh.addGlbKits(new GLTFLoader(), '/assets/kits/shaddai_forest_homes_v01.glb', [['small', 'Forest pod'], ['long', 'Forest long pod'], ['grand', 'Forest grand pod']].map(function(p){ return { type: 'forest-pod-' + p[0], node: 'home_forest_pod_' + p[0], label: p[1], recipe: 'pod-home' }; })),
-            rh.addGlbKits(new GLTFLoader(), '/assets/kits/shaddai_desert_homes_v01.glb', [['twin_dome', 'Desert twin dome'], ['tower_wing', 'Desert tower wing'], ['battered_block', 'Desert block home'], ['arch_compound', 'Desert arch compound']].map(function(p){ return { type: 'desert-' + p[0].replace('_', '-'), node: 'home_desert_' + p[0], label: p[1], recipe: 'cave-home', sink: 0.15 }; }))
+            rh.addGlbKits(_hkLoader, '/assets/kits/shaddai_forest_homes_v01.glb?v=20261128b', [['small', 'Forest pod'], ['long', 'Forest long pod'], ['grand', 'Forest grand pod']].map(function(p){ return { type: 'forest-pod-' + p[0], node: 'home_forest_pod_' + p[0], label: p[1], recipe: 'pod-home' }; })),
+            rh.addGlbKits(_hkLoader, '/assets/kits/shaddai_desert_homes_v01.glb?v=20261128b', [['twin_dome', 'Desert twin dome'], ['tower_wing', 'Desert tower wing'], ['battered_block', 'Desert block home'], ['arch_compound', 'Desert arch compound']].map(function(p){ return { type: 'desert-' + p[0].replace('_', '-'), node: 'home_desert_' + p[0], label: p[1], recipe: 'cave-home', sink: 0.15 }; }))
           ]).then(function(r){ return r[0].concat(r[1]); });
           _hk.then(function(added){
             const forest = added.indexOf('forest-pod-small') >= 0, desert = added.indexOf('desert-twin-dome') >= 0;
             stVillages({ suburb: forest ? [['forest-pod-small', 2], ['forest-pod-long', 2], ['forest-pod-grand', 1]] : [['pod-home', 5]],
               harbor: forest ? [['forest-pod-small', 2], ['forest-pod-grand', 1]] : [['pod-home', 3]],
               desert: desert ? [['desert-twin-dome', 2], ['desert-tower-wing', 2], ['desert-battered-block', 2], ['desert-arch-compound', 1]] : null });
-            rh.update(playerPos.x, playerPos.z);
-          }).catch(function(e){ console.warn('[realm-homes] blender kits failed:', e && e.message); stVillages({ suburb: [['pod-home', 5]], harbor: [['pod-home', 3]] }); });
+            rh.update(playerPos.x, playerPos.z); bootVillageNpcs();
+          }).catch(function(e){ console.warn('[realm-homes] blender kits failed:', e && e.message); stVillages({ suburb: [['pod-home', 5]], harbor: [['pod-home', 3]] }); bootVillageNpcs(); });
+          // VILLAGE RESIDENTS (world-village-npcs.js): glow-bot shopkeeper/worker/gardener/villagers living in the
+          // realm villages + stall/paths/lanterns finish dressing; ?villagenpcs=0 = off. Boots once, after all villages placed.
+          function bootVillageNpcs(){ if(window.__villageNpcs || !window.WorldVillageNpcs || /[?&]villagenpcs=0/.test(location.search)) return;
+            window.__villageNpcs = window.WorldVillageNpcs.build(THREE, scene, { homes: rh.homes, heightAt: api.heightAt, getPlayer: function(){ return { pos: playerPos }; } });
+            window.__w3dDebug.villageNpcs = window.__villageNpcs;
+            (function loop(){ requestAnimationFrame(loop); if(window.__villageNpcs) window.__villageNpcs.update(1/60, window.__skyPhase != null ? window.__skyPhase : 0.5); })(); }
           window.__botZone = function(){   // where are we, for the bot rules: city (Grid + realm villages) | interior | fight (Colosseum) | void | wilderness
             if(_interiors && _interiors.isInside()) return (window.__colosseumArena && window.__colosseumArena.group.visible) ? 'fight' : 'interior';
             const b = window.WORLD_LAYOUT && window.WORLD_LAYOUT.biomeAt ? window.WORLD_LAYOUT.biomeAt(playerPos.x, playerPos.z) : null;
@@ -1321,6 +1694,7 @@ window.__worldBuilt = false;
     scene.add = function(){ for(var i=0;i<arguments.length;i++){ var o=arguments[i]; if(o && o.traverse) o.traverse(function(m){ if(m.isMesh) m.userData.noCull = true; }); else if(o && o.isMesh) o.userData.noCull = true; } return _origAdd.apply(scene, arguments); };
     if(L && window.buildWorldBuildings){
       worldBuildings = window.buildWorldBuildings(THREE, scene, L, worldTerrain && worldTerrain.heightAt, agentBodyLoader, function(){ scene.add = _origAdd; if(__onWorldBuildingsDone) __onWorldBuildingsDone(); console.info('[buildings] build complete, scene.add restored'); });
+      try { if (window.buildWorldAgentWings) window.__agentWingsBuilt = window.buildWorldAgentWings({ THREE: THREE, scene: scene, layout: L, heightAt: worldTerrain && worldTerrain.heightAt }); } catch (e) { console.warn('agent wings build failed:', e && e.message); }
       console.info('[buildings] build started');
     } else {
       console.warn('[buildings] SKIPPED — L=' + !!L + ' buildWorldBuildings=' + !!window.buildWorldBuildings);
@@ -2307,6 +2681,19 @@ const _skyGlow = skyMat.uniforms.glow.value;
 const _biomeSky = { grid:0x163a6e, forest:0x1a5a2e, arctic:0x2a5a8e, desert:0x6e4a18, void:0x3a1a6e, ocean:0x0a3a4e, meadow:0x1a4a2e, suburb:0x3a4a6e, volcano:0x4a1a10, darkforest:0x0a1220 };
 // Pre-allocated colors — eliminate 3 `new THREE.Color()` allocations per frame
 const _skyC1 = new THREE.Color(), _skyC2 = new THREE.Color(), _skyFogC = new THREE.Color();
+// PER-REALM NIGHT THEME SYNC (2026-11-30 finish loop): the sky carries per-realm aurora themes
+// (emerald city/forest, teal reef, frost arctic, amber desert/volcano, violet void, rose
+// suburb/meadow) but nothing called setNightTheme as the player crossed realms. Guarded,
+// change-only, ~2 Hz from animate(): biome id in, sky eases its colours toward the new theme.
+let _skyThemeRealm = null;
+function syncNightThemeForBiome(x, z){
+  if(!_v4Sky || !window.WORLD_LAYOUT || !window.WORLD_LAYOUT.biomeAt) return;
+  try {
+    const b = window.WORLD_LAYOUT.biomeAt(x, z);
+    const id = b && b.id;
+    if(id && id !== _skyThemeRealm){ _skyThemeRealm = id; _v4Sky.setNightTheme(id); }
+  } catch(_){}
+}
 function updateSkyForBiome(x, z){
   if(_v4Sky) return;                // MAP v4: fog colour must equal the v4 sky horizon
   if(window._themeLocked) return;   // a global theme owns the sky/fog — don't fight it
@@ -2329,12 +2716,14 @@ if(!window.__SHD_FOG_ON) scene.fog.density = 0;
 if(MAP_V4){
   skyDome.visible = false; starGroup.visible = false;   // replaced by world-sky-v4.js (stars/clouds/moon are in its shader)
   sun2.visible = false; rim.visible = false;            // one directional light only: the sky drives `sun`
-  _ldBegin('sky'); _loadScript('/world-sky-v4.js?v=20261115a', 'high').then(function(){
+  _ldBegin('sky'); _loadScript('/world-sky-v4.js?v=20261201b', 'high').then(function(){
     _v4Sky = window.buildWorldSkyV4({ THREE, scene, renderer, camera, sunLight: sun, hemiLight: hemi, ambientLight: ambient,
       fog: scene.fog, water: _v4Water, dayLengthMin: 24,
       themePalette: window.__skyThemePalette || null,   // WAVE2 (issue #5): if a theme was applied before the sky loaded, it owns the palette from frame one
       shadows: /[?&]shadows\b/.test(location.search) });   // PERF: shadow pass OFF by default (measured ~4,900 casters = a 2nd full scene draw on an HD 620); add ?shadows for it
     window.__w3dDebug.skyV4 = _v4Sky;
+    // LIGHTING DEPTH 2026-11-30: one cycle clock every system can read (presentation only)
+    window.WorldDayClock = { now: function(){ return _v4Sky.clock(); }, phase: function(){ return _v4Sky.phase; }, night: function(){ return _v4Sky.nightFactor; }, lamp: function(){ return _v4Sky.lampFactor; }, hour: function(){ return _v4Sky.getTime() * 24; }, onPhase: function(cb){ return _v4Sky.onPhase(cb); }, setNightTheme: function(r){ _v4Sky.setNightTheme(r); } };
   }).catch(function(e){ console.warn('[map-v4] sky failed:', e && e.message); }).then(function(){ _ldEnd('sky'); });
 }
 
@@ -2365,6 +2754,27 @@ composer.addPass(bloom);
 const _bloomDbSize = new THREE.Vector2();
 function _sizeBloom(){ if(!_BLOOM_HALF) return; renderer.getDrawingBufferSize(_bloomDbSize); bloom.setSize(Math.max(2, Math.round(_bloomDbSize.x / 2)), Math.max(2, Math.round(_bloomDbSize.y / 2))); }
 _sizeBloom();
+// OUTPUT PASS (2026-11-28, white-film fix): three r180 applies tone mapping + sRGB output ONLY when
+// rendering to screen (currentRenderTarget === null). RenderPass renders into the composer's linear
+// HalfFloat target with NoToneMapping, and UnrealBloomPass's composite writes those linear values
+// raw to the sRGB canvas — the whole realm read as a pale white film over sky, terrain and objects.
+// This final ShaderPass is the OutputPass equivalent (vendor addons ship no OutputPass.js): it runs
+// last, to screen, applying ACES + sRGB exactly once. Materials that include tonemapping/colorspace
+// chunks (sky-v4, water) are no-ops into the linear target, so nothing double-converts.
+const _outputPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: [
+    'uniform sampler2D tDiffuse;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  gl_FragColor = texture2D(tDiffuse, vUv);',
+    '  #include <tonemapping_fragment>',
+    '  #include <colorspace_fragment>',
+    '}'
+  ].join('\n')
+});
+composer.addPass(_outputPass);
 // VFX engine: pooled bursts / trails / decals, <= 8 draws, never adds lights (flash hook left empty until it writes into the light pool)
 window.__vfx = _VFX_ON ? window.WorldVFX.create({ THREE, scene, camera, unit: V4_U, getTier: function(){ try{ return _Q.tiers[_Q.tier].name; }catch(_){ return 'MEDIUM'; } },   // _Q is declared later (TDZ): `typeof _Q` THROWS there, so try/catch; _applyQualityTier sets the real tier
   getViewHeight: function(){ return renderer.domElement.height; } }) : null;
@@ -2398,7 +2808,7 @@ function _pcPreload(code){
   if(!code) return;
   code = String(code).toUpperCase();
   if(_pcCache[code]) return _pcCache[code];
-  const url = (window.WorldOperatives && /^FORGE-/.test(code)) ? window.WorldOperatives.glbFor(code) : '/assets/agents/'+encodeURIComponent(code)+'.glb?v=14';  // FORGE-<id> = free base operatives (Forge 3D archetypes)
+  const url = (window.WorldOperatives && /^FORGE-/.test(code)) ? window.WorldOperatives.glbFor(code) : '/assets/agents/'+encodeURIComponent(code)+'.glb?v=16';  // v15 = ZEROX/SHADDAI/TURTLE recompressed meshopt+quantization (2026-11-27); FORGE-<id> = free base operatives (Forge 3D archetypes)
   _pcCache[code] = new Promise(function(res, rej){ _qLoad(agentBodyLoader, url, res, rej, 1, null); });
   return _pcCache[code];
 }
@@ -2425,7 +2835,11 @@ const AGENT_BODY_HEIGHT = 7.0;   // match the billboard standee height
 const PLAYER_BODY_HEIGHT = AGENT_BODY_HEIGHT;         // was an implicit 3.6 — now matches the world's agents
 const _PLAYER_EYE_K = PLAYER_BODY_HEIGHT / 3.6;       // ratio to scale the eye/camera offsets that were tuned at 3.6
 let _bodyQueue = [], _bodyBusy = false;
-function queueAgentBody(entry){ _bodyQueue.push(entry); if(!_bodyBusy) setTimeout(_nextAgentBody, 1500); }
+function queueAgentBody(entry){ _bodyQueue.push(entry); if(!_bodyBusy) setTimeout(_nextAgentBody, 1500);
+  // LOAD 2026-11-28: warm the HTTP cache for this body while earlier bodies parse serially, so the
+  // serial parse (deliberate anti-freeze) never also waits on the network. Download-only; parse order
+  // unchanged. Skipped on mobile-lite until in-world so it never competes with the critical loader.
+  try{ if(!_MOBILE_LITE || document.body.classList.contains('in-world')){ const _mk = (entry.a.isOperative && entry.a.model) ? String(entry.a.model).toUpperCase() : String(entry.a.codename||'').toUpperCase(); if(_mk) fetch('/assets/agents/' + encodeURIComponent(_mk) + '.glb?v=16').then(function(r){ return r.arrayBuffer(); }).catch(function(){}); } }catch(_){ } }
 function _nextAgentBody(){
   if(!window.__loadPlayable && !/[?&]bodies=early/.test(location.search)){ setTimeout(_nextAgentBody, 1000); return; }   // LOADING STAGE 3: council bodies wait for playable on ALL platforms (mobile FIX-B parity) — standees stand in until then; ?bodies=early restores the old desktop timing. Parked branch must NOT set _bodyBusy (the retry timer re-enters on its own).
   // Don't parse body GLBs while the spawn animation is running — the parse blocks the main
@@ -2443,7 +2857,7 @@ function _nextAgentBody(){
   const modelKey = (entry.a.isOperative && entry.a.model) ? String(entry.a.model).toUpperCase() : code;
   const url = (/^FORGE-/.test(modelKey) && window.WorldOperatives && typeof window.WorldOperatives.glbFor === 'function' && !/[?&]forgebodies=0(?:&|$)/.test(location.search))
     ? window.WorldOperatives.glbFor(modelKey)
-    : '/assets/agents/' + encodeURIComponent(modelKey) + '.glb?v=14';  // v12 = SHADDAI rigged; v10 = TURTLE→Neon Valkyrie (dance idle/walk/run/vault); Meshy-rigged bodies
+    : '/assets/agents/' + encodeURIComponent(modelKey) + '.glb?v=16';  // v16 = VILLAIN/PIKADON recompressed (2026-11-28); v15 = ZEROX/SHADDAI/TURTLE recompressed meshopt+quantization (2026-11-27); v12 = SHADDAI rigged; v10 = TURTLE→Neon Valkyrie (dance idle/walk/run/vault); Meshy-rigged bodies
   _qLoad(agentBodyLoader, url, (gltf)=>{
     try{
       const body = gltf.scene;
@@ -2458,7 +2872,7 @@ function _nextAgentBody(){
           // texture map exists, force the map to sRGB, and give the body an IBL envMap response.
           const _acc = new THREE.Color((entry.a && entry.a.color) || '#9fb0e0');
           const mats = Array.isArray(c.material) ? c.material : [c.material];
-          mats.forEach(m=>{ if(!m) return;
+          mats.forEach(m=>{ if(!m || (c.userData && c.userData.shdCharacterDetail)) return;   // character-detail trim keeps its own accent materials
             const hasTex = !!m.map;
             if(hasTex && 'colorSpace' in m.map) m.map.colorSpace = THREE.SRGBColorSpace; // albedo must be sRGB or it renders washed/flat
             if(m.color){
@@ -2467,8 +2881,9 @@ function _nextAgentBody(){
             }
             if('emissiveIntensity' in m) m.emissiveIntensity = Math.min(m.emissiveIntensity ?? 0, 0.3); // trim self-glow, keep a touch (matches chamber viewer)
             if('metalness' in m) m.metalness = Math.min(m.metalness ?? 0.5, 0.15);  // stop mirroring the sky to a white blob
-            if('roughness' in m) m.roughness = Math.max(m.roughness ?? 0.5, 0.6);
-            if('envMapIntensity' in m) m.envMapIntensity = 0.7;                     // IBL gives the body form under the night exposure
+            if('roughness' in m) m.roughness = Math.min(Math.max(m.roughness ?? 0.5, 0.5), 0.62); // pass10 B2: authored 1.0 read flat at play distance; clamp keeps specular detail
+            if('envMapIntensity' in m) m.envMapIntensity = 1.0;                     // IBL gives the body form under the night exposure (pass10 B2)
+            if(m.map) m.map.anisotropy = 8; if(m.emissiveMap) m.emissiveMap.anisotropy = 8; // pass10 B2: texture detail at grazing angles
             m.needsUpdate = true;
           });
         }
@@ -2559,6 +2974,26 @@ function _nextAgentBody(){
         body.userData.__hasMixer = true;
         entry._mixer = mixer; entry._actions = actions; entry._curAction = null;
         entry._poseSnap = _snapshotPose(body);   // rest pose → restore after one-shot clips so flip/attack don't leave the body facing backward
+        // Pass10 character detail: sheathed agent weapon (world-weapons.js) attached at rest pose, before the first mixer update.
+        // Council bodies only (forged operatives keep their Forge look); PIKADON's baked LeftHand hammer wins via the world-weapons guard (no double hammer).
+        entry._weapon = null;
+        entry._loadout = null;
+        // Council loadout auto-equip (2026-12-01): council bodies carry the melee+projectile
+        // pair through this same seam (signature slot active, counterpart sheathed — the
+        // signature presentation _driveAgentWeapon drives is unchanged; PIKADON's baked
+        // hammer still wins via the world-weapons guard). Falls back to the single
+        // signature below when the pair cannot attach.
+        if(!entry.a.isOperative && window.autoEquipCouncilLoadout){ try{ const _lo = window.autoEquipCouncilLoadout({ THREE, code, body, sheathed: true }); if(_lo){ entry._weapon = _lo.hostWeapon; entry._loadout = _lo; } }catch(_){ entry._weapon = null; entry._loadout = null; } }
+        if(!entry._weapon && !entry.a.isOperative && window.buildAgentWeapon && window.attachWeapon && window.WEAPON_AGENTS && window.WEAPON_AGENTS.indexOf(code.toLowerCase()) >= 0){
+          try{ const _w = window.buildAgentWeapon({ THREE, agent: code.toLowerCase() }); const _wp = window.attackProfileFor ? window.attackProfileFor(code.toLowerCase()) : null; if(window.attachWeapon(_w, body, { hand: (_wp && _wp.limb) || 'right', sheathed: true })) entry._weapon = _w; }catch(_){ entry._weapon = null; }   // lane06r7: profile limb (SHADDAI palm on the left jab hand; PIKADON fallback left)
+        }
+        // Archetype auto-equip (2026-12-01): a FORGE-* archetype body carries its PROPOSAL loadout
+        // (unlocked:false — carrying is presentation wiring, not an unlock) through this same seam;
+        // the loadout facade drives _driveAgentWeapon's draw/update/sheathe like a council weapon.
+        if(!entry._weapon && window.autoEquipArchetypeLoadout){ try{ const _lo = window.autoEquipArchetypeLoadout({ THREE, code, body, sheathed: true }); if(_lo){ entry._weapon = _lo.hostWeapon; entry._loadout = _lo; } }catch(_){ entry._weapon = null; entry._loadout = null; } }
+        // Baked-set bodies play their baked clips raw (no library fill → no animator stance clamp), so baked toe-off dips sink feet at realm scale (measured ORACLE run sole −0.49 m at 7 m). Give them the same standalone stance clamp the player hero uses, built at rest pose.
+        entry._clamp = null;
+        if(entry._bakedSet) try{ entry._clamp = window.buildStanceClamp ? window.buildStanceClamp({ THREE, model: body }) : null; }catch(_){ entry._clamp = null; }
         if(!entry._bakedSet) _fillAgentClipsFromLibrary(entry, body);   // shared 75-clip library (idle/walk/run/jump/attacks/block/hit) retargeted onto this rig
         console.log('🕺 '+code+' rig clips:', Object.keys(actions).join(','));
         // UAL2 moves (CC0): a real idle + sword/heavy/flip for agents whose rig ships only walk/run. attachUAL
@@ -2622,12 +3057,12 @@ const RARITY_CONFIG = {
 // clips) retargeted onto ITS skeleton by world-anim.js: canonical idle/walk/run, jumpStart/Loop/Land, roll, hit, death, getUp,
 // block, plus attack1/attack2/heavy/kick. Library clips own these core moves (baked ones kept as baked_<name>; dances/flips
 // untouched). Retarget runs at the rest pose. ?agentlib=0 = off.
-const _AGENT_LIB_ATTACKS = { idle: 'Idle_FoldArms_Loop' /* library default Idle_No_Loop is a head-shake 'no' gesture (TURTLE looked slumped) */, attack1: 'Left_Jab_from_Guard', attack2: 'Lunge_Spin_Kick', heavy: 'Sword_Heavy_Combo', kick: 'Large_step_then_high_kick', combo: 'Double_Combo_Attack' };
+const _AGENT_LIB_ATTACKS = { idle: 'Idle_FoldArms_Loop' /* library default Idle_No_Loop is a head-shake 'no' gesture (TURTLE looked slumped) */, attack1: 'Left_Jab_from_Guard', attack2: 'Lunge_Spin_Kick', heavy: 'Sword_Heavy_Combo', kick: 'Large_step_then_high_kick', combo: 'Double_Combo_Attack', aimfire: 'Aim_Fire' /* NEXUS signature (2026-12-01): same timing as heavy, aim pose instead of sword swing */ };
 let _agentLibP = null;
 function _agentAnimLib(){
   if(_agentLibP) return _agentLibP;
   _agentLibP = Promise.all([
-    new Promise(function(res, rej){ _qLoad(agentBodyLoader, '/assets/anim/agent-clips.glb', function(g){ res(g.animations || []); }, rej, 2, null); }),
+    new Promise(function(res, rej){ _qLoad(agentBodyLoader, '/assets/anim/agent-clips.glb?v=20261128a', function(g){ res(g.animations || []); }, rej, 2, null); }),
     fetch('/assets/anim/agent-clips.json').then(function(r){ return r.json(); })
   ]).then(function(r){ return { clips: r[0], meta: r[1] }; }).catch(function(e){ console.warn('[agent-lib] library failed to load:', e && e.message); return null; });
   return _agentLibP;
@@ -2653,6 +3088,7 @@ function _fillAgentClipsFromLibrary(entry, body){
         if(k === 'idle') entry._idleSlow = false;
       });
       entry._agentLib = { clips: added.length, hit: lib.meta };
+      entry._anim = anim;   // stance clamp owner: _animateAgentBody calls anim.applyStanceClamp after the mixer
       playAgentAction(entry, 'idle', { crossfadeDuration: 0.3, force: true });
       console.log('[agent-lib] ' + (entry.a && entry.a.code || '?') + ' +' + added.length + ' clips:', added.join(','));
     }catch(e){ console.warn('[agent-lib] retarget failed for', entry.a && entry.a.code, e && e.message); }
@@ -2673,14 +3109,120 @@ function playAgentAction(entry, name, opts){
   else { a.setLoop(THREE.LoopRepeat, Infinity); a.clampWhenFinished = false; }
   a.enabled = true; a.setEffectiveTimeScale(opts.timeScale || 1).setEffectiveWeight(1); if(dur > 0) a.fadeIn(dur); a.play();
   if(prev && prev !== a) prev.fadeOut(dur);
-  entry._curAction = a;
+  entry._curAction = a; entry._curClipName = name;   // pass17: the weapon host reads the canonical clip name per frame
   // One-shot moves auto-return to idle (or a caller-chosen clip) when finished.
   if(opts.once && !opts.hold){
     const back = opts.returnTo || 'idle';
-    const onEnd = (e)=>{ if(e.action !== a) return; entry._mixer.removeEventListener('finished', onEnd); _restorePose(entry._poseSnap); playAgentAction(entry, back, {crossfadeDuration:0.25}); };
+    const onEnd = (e)=>{ if(e.action !== a) return; entry._mixer.removeEventListener('finished', onEnd); _restorePose(entry._poseSnap); if(entry._weapon && entry._weapon.drawn && window.sheatheWeapon) window.sheatheWeapon(entry._weapon); playAgentAction(entry, back, {crossfadeDuration:0.25}); };
     entry._mixer.addEventListener('finished', onEnd);
   }
   return a;
+}
+
+// ── Pass17 weapon host: signature weapons follow the attack phase in-realm ────────────────────
+// Pass10 attached sheathed council weapons (entry._weapon); Pass11 landed the measurable phase API.
+// This host closes the loop: while an agent's current clip is an attack, its weapon is drawn to the
+// hand and w.update() is driven by the phase weapon-state (windup→charge, strike→attack,
+// recover→drawn); on return to idle the weapon sheathes (also forced in playAgentAction's onEnd).
+// Library-filled bodies read phase via their animator; baked-set bodies (own mixer, no animator)
+// use the standalone attackPhaseFor against the library meta. Entries without _weapon (PIKADON —
+// baked-hammer guard keeps _weapon null, never a second hammer — and forged operatives) still get
+// their phase computed from the clip so their combat hits land (per-agent verification 2026-11-28).
+const _AGENT_ATTACK_CLIPS = { attack1: 1, attack2: 1, heavy: 1, kick: 1, combo: 1, aimfire: 1 };
+let _weaponMeta = null, _weaponMetaP = null;
+function _weaponPhaseMeta(){
+  if(_weaponMeta) return _weaponMeta;
+  if(!_weaponMetaP) _weaponMetaP = fetch('/assets/anim/agent-clips.json').then(function(r){ return r.json(); }).then(function(m){ _weaponMeta = m; return m; }).catch(function(){ return null; });
+  return null;
+}
+// Attack VFX layer (world-attack-fx.js): cleave arcs + cast circles scheduled around the EXISTING
+// hit frames. Visual only — damage, timing and balance stay with the clips/combat core.
+let _afx = null;
+function _attackFx(){ if(!_afx && window.WorldAttackFx){ try{ _afx = window.WorldAttackFx.create({ THREE, scene, camera, spellBar: true, onSpellSelect: function(k){ window._spellElement = k; }, getSize: () => renderer.getSize(new THREE.Vector2()).multiplyScalar(renderer.getPixelRatio()) }); }catch(_){ _afx = null; } } return _afx; }
+function _spellElement(){ const fx = _attackFx(); return (fx && fx.spellElement && window._spellElement) ? fx.spellElement() : null; }
+function _driveAgentWeapon(s, dt){
+  // Phase is computed from the clip even with NO weapon object: PIKADON (baked-hammer guard keeps
+  // _weapon null) and forged operatives (no council weapon) still need _weaponPhase to reach
+  // 'attack' or their plaza-combat hits never land (per-agent verification 2026-11-28).
+  const w = s._weapon;
+  const name = s._curClipName || '';
+  if(_AGENT_ATTACK_CLIPS[name] && s._curAction){
+    if(w && !w.drawn && window.drawWeapon) window.drawWeapon(w);
+    const lib = _AGENT_LIB_ATTACKS[name];
+    let st = 'drawn';
+    if(lib){
+      if(s._anim && s._anim.weaponStateFor) st = s._anim.weaponStateFor(lib, s._curAction.time);
+      else { const meta = _weaponPhaseMeta(); if(meta && window.attackPhaseFor) st = window.attackPhaseFor(meta, lib, s._curAction.time).weaponState; }
+    }
+    if(w) w.update(dt, st); s._weaponPhase = st;
+    // VFX: one cleave per swing, telegraphed through the clip's own windup (visual only).
+    if(st === 'charge' && s._fxPrevPhase !== 'charge' && s.body){
+      const fx = _attackFx();
+      if(fx){ let wind = 0.3; const meta2 = _weaponPhaseMeta(); if(lib && meta2 && window.attackPhaseFor){ const ph = window.attackPhaseFor(meta2, lib, s._curAction.time); if(ph && ph.phaseDur > 0) wind = Math.max(0.08, ph.phaseDur - ph.phaseT); }
+        const bp2 = s.body.position, yf = _AGENT_YAW_FIX[String(s.a && s.a.codename || '').toUpperCase()] || 0;
+        const agentCode = String(s.a && s.a.codename || '').toLowerCase(), yaw2 = s.body.rotation.y - yf;
+        if(agentCode === 'pikadon' && fx.spawnHammerSmash) fx.spawnHammerSmash({ x: bp2.x + Math.sin(yaw2) * 0.9 * V4_U, y: bp2.y, z: bp2.z + Math.cos(yaw2) * 0.9 * V4_U, yaw: yaw2, agent: agentCode, windup: wind, strike: 0.18, recover: 0.55, scale: 1.5 });
+        else fx.spawnCleave({ x: bp2.x, y: bp2.y, z: bp2.z, yaw: yaw2, agent: agentCode, windup: wind, strike: 0.16, recover: 0.3, scale: name === 'heavy' || name === 'combo' || name === 'aimfire' ? 1.5 : 1.05 }); }
+    }
+    s._fxPrevPhase = st;
+  } else {
+    if(w && w.drawn && window.sheatheWeapon) window.sheatheWeapon(w);
+    if(w) w.update(dt, 'idle'); s._weaponPhase = 'idle';
+  }
+}
+// Attack profile for any host code: council signatures (world-weapons
+// attackProfileFor) first, then Forge archetype profiles (loadout module,
+// derived from the archetype moveset; combo/heavy share heavy's 0.507 s
+// strike onset, so archetype wiring moves no damage timing).
+function _attackProfileForCode(code){
+  const c = String(code || '').toLowerCase();
+  return (window.attackProfileFor && window.attackProfileFor(c)) || (window.archetypeAttackProfileFor && window.archetypeAttackProfileFor(c)) || null;
+}
+// Basic-chain strike side: council presents its signature slot (profile limb);
+// archetype basic chain presents the melee slot, so its melee hand rules.
+function _playerBasicLimb(){
+  const lo = window._playerLoadout;
+  if(lo && lo.kind === 'archetype' && lo.specs && lo.specs.melee) return lo.specs.melee.hand;
+  const p = _attackProfileForCode(window._playerCharacter || '');
+  return p ? p.limb : null;
+}
+// Council attack entry point: plays the agent's signature clip (world-weapons attackProfileFor)
+// once; the host above draws + phases the weapon and sheathes it on return to idle.
+function playAgentAttack(entry){
+  // Forged operatives fight too (owner 2026-11-28: "make sure it works with each agent… and forged
+  // agents"): archetype codenames resolve through the loadout attack profile;
+  // unknown operative codenames still fall back to heavy.
+  if(!entry || !entry.a || !entry._actions) return null;
+  const prof = _attackProfileForCode(entry.a.codename || '');
+  if(prof && prof.slot && entry._weapon && entry._weapon.setMode) entry._weapon.setMode(prof.slot);   // archetype: present the signature slot for the swing (council profiles carry no slot; their auto-equip already rests on it)
+  const clip = (prof && entry._actions[prof.clip]) ? prof.clip : (entry._actions.heavy ? 'heavy' : 'attack1');
+  return playAgentAction(entry, clip, { once: true, crossfadeDuration: 0.08 });
+}
+window.__w3dDebug.agentAttack = function(code){ const e = agentSprites.find(function(s){ return s.a && String(s.a.codename || '').toUpperCase() === String(code || '').toUpperCase(); }); return e ? !!playAgentAttack(e) : false; };
+
+// ── Plaza-agent autonomous combat (r3): council agents fight when a hostile mob is engaged near them.
+// Decision is the pure window.agentCombatPick (world-weapons.js); this tick owns facing, cooldown and
+// the strike-synced melee hit through the existing mob damage path. Mob balance numbers untouched.
+function _agentCombatTick(s, dt){
+  if(!s._actions || !s.a || !s.body || !window.__mobs || !window.agentCombatPick) return;
+  const _yawFix = _AGENT_YAW_FIX[String(s.a.codename || '').toUpperCase()] || 0;   // entries carry a.codename, not .code (the old s.code key never matched)
+  s._atkCd = (s._atkCd || 0) - dt;
+  const bp = s.body.position;
+  if(s._atkHitAt != null){
+    if(s._weaponPhase === 'attack'){   // strike frame reached: land the hit once, aimed at the target's CURRENT position
+      const tg = s._atkTarget && window.__mobs.targets().find(function(t){ return t.id === s._atkTarget.id; });
+      if(tg && tg.alive){ const dx = tg.x - bp.x, dz = tg.z - bp.z, d = Math.hypot(dx, dz) || 1; s.body.rotation.y = Math.atan2(dx, dz) + _yawFix; window.__mobs.meleeHit(bp, { x: dx / d, z: dz / d }, 5 * V4_U, 12); }
+      s._atkHitAt = null; s._atkTarget = null;
+    } else if(clock.elapsedTime > s._atkHitAt + 1.2){ s._atkHitAt = null; s._atkTarget = null; }   // clip never reached strike (interrupted): drop the hit
+    return;
+  }
+  if(s._atkCd > 0) return;
+  const pick = window.agentCombatPick(bp, window.__mobs.targets(), 14 * V4_U, 7 * V4_U);
+  if(!pick) return;
+  const dx = pick.x - bp.x, dz = pick.z - bp.z;
+  s.body.rotation.y = Math.atan2(dx, dz) + _yawFix;   // face the threat (per-model yaw fix kept); swing only inside melee reach
+  if(Math.hypot(dx, dz) > 6 * V4_U) return;
+  if(playAgentAttack(s)){ s._atkCd = 2.2; s._atkTarget = pick; s._atkHitAt = clock.elapsedTime + 2; }
 }
 
 // ── TURTLE: procedural WALK / IDLE for the static single-mesh agent bodies ──────────────────
@@ -2697,7 +3239,7 @@ function playAgentAction(entry, name, opts){
 // all state lives on the agentSprites entry, math uses scalars only.
 function _animateAgentBody(s, t, dt){
   const b = s.body; if(!b) return;
-  if(s._mixer){ s._mixer.update(dt); return; }             // real baked-clip rig → drive the mixer, skip procedural
+  if(s._mixer){ s._mixer.update(dt); if(s._anim) s._anim.applyStanceClamp(dt); else if(s._clamp){ const _cn = s._curAction ? s._curAction.getClip().name : ''; if(!/^(jumpStart|jumpLoop|jumpLand|doubleJump|vault|slideStart|slideLoop|slideExit|death|getUp|sit|roll|climb)$/.test(_cn)) s._clamp.apply(dt); } _driveAgentWeapon(s, dt); _agentCombatTick(s, dt); return; }   // real rig → mixer, then stance clamp (toe-off dip fix; baked-set bodies use the standalone clamp, air/body-down clips stay unclamped), then pass17 weapon host + r3 autonomous combat
   const baseY = s.bodyBaseY || 0;
   if(s._baseYaw === undefined){                            // lazy init once the body has streamed in
     s._baseYaw = b.rotation.y; s._px = b.position.x; s._pz = b.position.z;
@@ -2959,7 +3501,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
     const yaw = Math.atan2(PORTAL_RING.cx - px, PORTAL_RING.cz - pz);
     const arch = _buildPortalArch(px, pz, yaw, col);
     const el=document.createElement('div'); el.className='lbl';
-    el.innerHTML='<div class="nm" style="color:'+p.color+'">'+(p.type==='game'?'🎮 ':'🌀 ')+p.name+'</div><div class="sk">'+(p.type==='claimable'?'unclaimed slot':(p.type==='game'?'arcade · free play':(p.entry_fee_usdc>0?'$'+p.entry_fee_usdc+' USDC':'free entry')))+'</div><div class="tag">▶ PRESS P TO '+(p.type==='game'?'PLAY':'ENTER')+'</div>';
+    el.innerHTML='<div class="nm" style="color:'+p.color+'">'+''+p.name+'</div><div class="sk">'+(p.type==='claimable'?'unclaimed slot':(p.type==='game'?'arcade · free play':(p.entry_fee_usdc>0?'$'+p.entry_fee_usdc+' USDC':'free entry')))+'</div><div class="tag">▶ PRESS P TO '+(p.type==='game'?'PLAY':'ENTER')+'</div>';
     labelLayer.appendChild(el);
     portals.push({ name:p.name, url:p.url, type:p.type, px, pz, ring:arch.ring, inner:arch.inner, group:arch.group, el });
   });
@@ -3121,7 +3663,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
   const el=document.createElement('div'); el.className='lbl'; labelLayer.appendChild(el);
   let venueMode=false;
   function renderLabel(){
-    el.innerHTML='<div class="nm" style="color:#b58cff;text-shadow:0 0 12px #8b5cf6">🏛 PORTAL PLACE</div>'+
+    el.innerHTML='<div class="nm" style="color:#b58cff;text-shadow:0 0 12px #8b5cf6">PORTAL PLACE</div>'+
       '<div class="sk">'+(venueMode?'✦ DANCE FLOOR / VENUE MODE ✦':'warehouse of open portals · apply to claim one')+'</div>'+
       '<div class="tag">press J → APPLY · toggle mode below</div>';
   }
@@ -3132,7 +3674,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
   toggleBtn.id='portalPlaceMode';
   toggleBtn.style.cssText='position:fixed;bottom:64px;right:16px;z-index:56;display:none;font-family:Orbitron,sans-serif;font-size:11px;letter-spacing:2px;background:rgba(20,10,36,.9);border:1px solid #8b5cf6;color:#c9adff;padding:9px 15px;border-radius:8px;cursor:pointer;box-shadow:0 0 22px rgba(139,92,246,.3)';
   document.body.appendChild(toggleBtn);
-  function reflectToggle(){ toggleBtn.textContent = venueMode ? '🏛 → Warehouse mode' : '🪩 → Dance Floor / Venue'; }
+  function reflectToggle(){ toggleBtn.textContent = venueMode ? 'Warehouse mode' : 'Dance Floor / Venue'; }
   function setVenue(on){
     venueMode=on;
     danceGroup.visible=on;
@@ -3152,7 +3694,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
   lsBtn.id='portalPlaceLightShow';
   lsBtn.style.cssText='position:fixed;bottom:104px;right:16px;z-index:56;display:none;font-family:Orbitron,sans-serif;font-size:11px;letter-spacing:2px;background:rgba(20,10,36,.9);border:1px solid #ff3ea5;color:#ffb0dd;padding:9px 15px;border-radius:8px;cursor:pointer;box-shadow:0 0 22px rgba(255,62,165,.3)';
   document.body.appendChild(lsBtn);
-  function reflectLS(){ lsBtn.textContent = lightShow ? '💡 Light Show: ON' : '💡 Light Show'; lsBtn.style.borderColor=lightShow?'#ffcf4a':'#ff3ea5'; }
+  function reflectLS(){ lsBtn.textContent = lightShow ? 'Light Show: ON' : 'Light Show'; lsBtn.style.borderColor=lightShow?'#ffcf4a':'#ff3ea5'; }
   lsBtn.onclick=function(){ lightShow=!lightShow; ensureVenueLights(); if(venueLights) venueLights.forEach(function(l){ l.intensity=lightShow?3.0:(venueMode?2.2:0); }); reflectLS(); };
   reflectLS();
 
@@ -3161,7 +3703,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
   applyOv.style.cssText='position:fixed;inset:0;z-index:100001;display:none;align-items:center;justify-content:center;background:rgba(4,3,12,.82);backdrop-filter:blur(5px);font-family:monospace';
   applyOv.innerHTML='<div style="width:min(520px,92vw);background:linear-gradient(180deg,#140a24,#0a0714);border:1px solid #8b5cf6;border-radius:16px;box-shadow:0 0 60px rgba(139,92,246,.35);padding:26px 28px;color:#e7ddff">'+
     '<div style="display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(139,92,246,.3);padding-bottom:14px;margin-bottom:16px">'+
-      '<div style="font-size:26px">🌀</div>'+
+      '<div style="font-size:13px;letter-spacing:2px">PORTAL</div>'+
       '<div><div style="font-size:18px;font-weight:800;letter-spacing:2px;color:#c9adff">APPLY FOR A PORTAL</div>'+
       '<div style="font-size:11px;color:#9a86c8">Portal Place · a warehouse of open portals kept by NEXUS</div></div>'+
       '<div style="margin-left:auto;font-size:20px;color:#9a86c8;cursor:pointer" id="ppApplyX">✕</div>'+
@@ -3171,7 +3713,7 @@ fetch('/api/grid/portals').then(r=>r.ok?r.json():null).then(d=>{
       '<a href="https://x.com/SHADDAIAI" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;background:rgba(139,92,246,.1);border:1px solid rgba(139,92,246,.5);border-radius:10px;padding:12px 16px;color:#fff">'+
         '<span style="font-size:20px">𝕏</span><div><div style="font-weight:800;letter-spacing:1px">X · @SHADDAIAI</div><div style="font-size:11px;color:#a99cd0">x.com/SHADDAIAI</div></div><span style="margin-left:auto;color:#8b5cf6">▶</span></a>'+
       '<a href="https://t.me/ShaddaiCircle" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;background:rgba(39,180,246,.1);border:1px solid rgba(39,180,246,.5);border-radius:10px;padding:12px 16px;color:#fff">'+
-        '<span style="font-size:20px">✈</span><div><div style="font-weight:800;letter-spacing:1px">Telegram · ShaddaiCircle</div><div style="font-size:11px;color:#8fd0f5">t.me/ShaddaiCircle</div></div><span style="margin-left:auto;color:#27b4f6">▶</span></a>'+
+        '<span data-shd-icon="send"></span><div><div style="font-weight:800;letter-spacing:1px">Telegram · ShaddaiCircle</div><div style="font-size:11px;color:#8fd0f5">t.me/ShaddaiCircle</div></div><span style="margin-left:auto;color:#27b4f6">▶</span></a>'+
     '</div>'+
     '<div style="font-size:11px;color:#9a86c8;margin-top:14px">Approved portals are placed in the NEXUS arch-ring and here in Portal Place.</div>'+
   '</div>';
@@ -3327,7 +3869,7 @@ function buildCandlesPooled(d){
 function refreshMarket(){
   fetch('/api/markets/ohlc?symbol='+MKT.symbol).then(r=>r.ok?r.json():null).then(d=>{ if(!d||!d.ok) return; MKT.last=d; (_CANDLE_POOL_ON ? buildCandlesPooled : buildCandles)(d);
     const up=(d.change24h||0)>=0;
-    mktLabel.innerHTML='<div class="nm" style="color:#00e5a0;font-size:15px;text-shadow:0 0 12px #00e5a0">📈 '+d.symbol+' · MARKETS</div>'+
+    mktLabel.innerHTML='<div class="nm" style="color:#00e5a0;font-size:15px;text-shadow:0 0 12px #00e5a0">'+d.symbol+' · MARKETS</div>'+
       '<div class="sk" style="font-size:13px;color:'+(up?'#00e5a0':'#ff4d6a')+'">$'+Number(d.price).toLocaleString()+'  '+(up?'▲':'▼')+' '+Math.abs(d.change24h)+'%</div>'+
       '<div class="tag" style="opacity:1">press 1·2·3 → BTC · ETH · SOL</div>';
   }).catch(()=>{});
@@ -3345,7 +3887,7 @@ const NEWS = { pos:new THREE.Vector3(-54,0,-74), items:[], idx:0 };
 // So the mesh was pure visual clutter. Data pipeline (fetch/render/label) is left fully intact.
 const newsLabel=document.createElement('div'); newsLabel.className='lbl'; labelLayer.appendChild(newsLabel);
 function renderNewsLabel(){ const it=NEWS.items[NEWS.idx%Math.max(1,NEWS.items.length)]; if(!it){ return; }
-  newsLabel.innerHTML='<div class="nm" style="color:#ff7a18;font-size:14px;text-shadow:0 0 12px #ff7a18">📰 SHADDAI NEWS</div>'+
+  newsLabel.innerHTML='<div class="nm" style="color:#ff7a18;font-size:14px;text-shadow:0 0 12px #ff7a18">SHADDAI NEWS</div>'+
     '<div class="sk" style="font-size:11px;max-width:360px;white-space:normal;line-height:1.4">'+it.title+'</div>'+
     '<div class="tag" style="opacity:1">press N for the full feed</div>'; }
 function refreshNews(){ fetch('/api/news/crypto').then(r=>r.json()).then(d=>{ if(!d||!d.ok) return; NEWS.items=d.news||[]; window._newsData=NEWS.items; renderNewsLabel(); }).catch(()=>{}); }
@@ -3385,7 +3927,7 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
     sg.textAlign='center'; sg.shadowColor='#34e5b0'; sg.shadowBlur=22;
     sg.fillStyle='#7dffd9'; sg.font='700 60px Orbitron, sans-serif'; sg.fillText('◈ ARCADE', 256, 92);
     sg.shadowBlur=8; sg.fillStyle='#bff7e6'; sg.font='700 40px Orbitron, sans-serif';
-    sg.fillText('🏈  🏀  ⚡  ✦', 256, 176);
+    sg.fillText('FOOTBALL · HOOPS · DODGE', 256, 176);
     sg.fillStyle='#9fe8d4'; sg.font='400 26px monospace';
     sg.fillText('GRID GRIDIRON · NEON HOOPS', 256, 236);
     sg.fillText('DODGEBALL · SIGIL STORM', 256, 272);
@@ -3402,7 +3944,7 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
 
   // floating overhead label (same .lbl system as portals/kiosks)
   const el=document.createElement('div'); el.className='lbl';
-  el.innerHTML='<div class="nm" style="color:#34e5b0;text-shadow:0 0 12px #34e5b0">🎮 SHADDAI ARCADE</div>'+
+  el.innerHTML='<div class="nm" style="color:#34e5b0;text-shadow:0 0 12px #34e5b0">SHADDAI ARCADE</div>'+
     '<div class="sk">the updated games · free play</div>'+
     '<div class="tag">▶ PRESS E TO PLAY</div>';
   labelLayer.appendChild(el);
@@ -3410,11 +3952,11 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
   // ── DOM launch panel (the EXPAND / readable menu) ─────────────────────────────
   // Small by default (compact card); EXPAND grows it to a large readable game grid.
   const GAMES=[
-    { id:'football',   name:'GRID GRIDIRON', url:'/games/football.html',   icon:'🏈', note:'just finished · playable' },
-    { id:'basketball', name:'NEON HOOPS',    url:'/games/basketball.html', icon:'🏀', note:'3D hoops' },
-    { id:'dodgeball',  name:'GRID DODGEBALL',url:'/games/dodgeball.html',  icon:'⚡', note:'dodge & throw' },
+    { id:'football',   name:'GRID GRIDIRON', url:'/games/football.html',   icon:'◆', note:'just finished · playable' },
+    { id:'basketball', name:'NEON HOOPS',    url:'/games/basketball.html', icon:'◎', note:'3D hoops' },
+    { id:'dodgeball',  name:'GRID DODGEBALL',url:'/games/dodgeball.html',  icon:'✺', note:'dodge & throw' },
     { id:'sigilstorm', name:'SIGIL STORM',   url:'/games/sigil-storm.html',icon:'✦', note:'roguelite' },
-    { id:'xt',         name:'XT ADVENTURE',  url:'/games/xt-adventure.html',icon:'🗡️', note:'action' },
+    { id:'xt',         name:'XT ADVENTURE',  url:'/games/xt-adventure.html',icon:'▲', note:'action' },
   ];
   const panel=document.createElement('div');
   panel.id='arcadeKioskPanel';
@@ -3435,7 +3977,7 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
     panel.style.width = big ? 'min(680px,94vw)' : 'min(420px,92vw)';
     panel.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(52,229,176,.3);padding-bottom:10px;margin-bottom:10px">'+
-        '<div style="font-size:'+(big?'22px':'18px')+';color:#7dffd9;letter-spacing:2px">🎮 SHADDAI ARCADE</div>'+
+        '<div style="font-size:'+(big?'22px':'18px')+';color:#7dffd9;letter-spacing:2px">SHADDAI ARCADE</div>'+
         '<div>'+
           '<button id="akExpand" style="background:rgba(52,229,176,.12);border:1px solid #34e5b0;color:#7dffd9;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:monospace">'+(big?'▣ SHRINK':'⤢ EXPAND')+'</button> '+
           '<button id="akClose" style="background:rgba(255,90,110,.12);border:1px solid #ff5a6e;color:#ffb3bd;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:monospace">✕</button>'+
@@ -3488,19 +4030,19 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
   });
 })();
 
-// ── THE BAZAAR — a walkable 3D marketplace zone (stalls you walk to; [F] to buy) ──
-const BAZAAR = { pos:new THREE.Vector3(-100,0,100), stalls:[], near:null };   // SOUTH-WEST (−X=west, +Z=south) — matches the UI note "the green ring & arch, south-west". Was (-100,-100) = NW, which rendered "at the top". Floor/ring/arch/stalls all derive from BAZAAR.pos so they move together.
+// ── THE MARKETPLACE — a walkable 3D marketplace zone (stalls you walk to; [F] to buy) ──
+const MARKETPLACE = { pos:new THREE.Vector3(-100,0,100), stalls:[], near:null };   // SOUTH-WEST (−X=west, +Z=south) — matches the UI note "the green ring & arch, south-west". Was (-100,-100) = NW, which rendered "at the top". Floor/ring/arch/stalls all derive from MARKETPLACE.pos so they move together.
 { // zone floor + glow ring + entrance arch
   const floor=new THREE.Mesh(new THREE.CircleGeometry(34,48), new THREE.MeshStandardMaterial({color:0x0a1810,emissive:0x00e5a0,emissiveIntensity:0.09,roughness:0.85}));
-  floor.rotation.x=-Math.PI/2; floor.position.set(BAZAAR.pos.x,0.05,BAZAAR.pos.z); scene.add(floor);
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(34,0.3,8,72), new THREE.MeshBasicMaterial({color:0x00e5a0,toneMapped:false})); ring.rotation.x=Math.PI/2; ring.position.set(BAZAAR.pos.x,0.35,BAZAAR.pos.z); scene.add(ring);
+  floor.rotation.x=-Math.PI/2; floor.position.set(MARKETPLACE.pos.x,0.05,MARKETPLACE.pos.z); scene.add(floor);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(34,0.3,8,72), new THREE.MeshBasicMaterial({color:0x00e5a0,toneMapped:false})); ring.rotation.x=Math.PI/2; ring.position.set(MARKETPLACE.pos.x,0.35,MARKETPLACE.pos.z); scene.add(ring);
   const aMat=new THREE.MeshBasicMaterial({color:0x00e5a0,toneMapped:false});
-  [-11,11].forEach(dx=>{ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,15,8),aMat); post.position.set(BAZAAR.pos.x+dx,7.5,BAZAAR.pos.z+32); scene.add(post); });
-  const top=new THREE.Mesh(new THREE.BoxGeometry(23,1.3,1.3),aMat); top.position.set(BAZAAR.pos.x,15,BAZAAR.pos.z+32); scene.add(top);
+  [-11,11].forEach(dx=>{ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,15,8),aMat); post.position.set(MARKETPLACE.pos.x+dx,7.5,MARKETPLACE.pos.z+32); scene.add(post); });
+  const top=new THREE.Mesh(new THREE.BoxGeometry(23,1.3,1.3),aMat); top.position.set(MARKETPLACE.pos.x,15,MARKETPLACE.pos.z+32); scene.add(top);
 }
 // stalls arranged in a ring inside the zone — each holds one live listing
 for(let i=0;i<8;i++){
-  const a=(i/8)*Math.PI*2, sx=BAZAAR.pos.x+Math.cos(a)*20, sz=BAZAAR.pos.z+Math.sin(a)*20;
+  const a=(i/8)*Math.PI*2, sx=MARKETPLACE.pos.x+Math.cos(a)*20, sz=MARKETPLACE.pos.z+Math.sin(a)*20;
   const col=new THREE.Color().setHSL(i/8,0.7,0.55), g=new THREE.Group(); g.position.set(sx,0,sz); g.rotation.y=-a+Math.PI/2;
   const counter=new THREE.Mesh(new THREE.BoxGeometry(4,1.4,2), new THREE.MeshStandardMaterial({color:0x10141f,emissive:col,emissiveIntensity:0.3,metalness:0.5,roughness:0.5})); counter.position.y=0.7; g.add(counter);
   [[-2,-1],[2,-1],[-2,1],[2,1]].forEach(([px,pz])=>{ const p=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,4,6), new THREE.MeshBasicMaterial({color:col,toneMapped:false})); p.position.set(px,2,pz); g.add(p); });
@@ -3508,19 +4050,19 @@ for(let i=0;i<8;i++){
   const disp=new THREE.Mesh(new THREE.IcosahedronGeometry(0.8,0), new THREE.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:0.6,toneMapped:false})); disp.position.y=2.7; g.add(disp);
   scene.add(g);
   const el=document.createElement('div'); el.className='lbl'; labelLayer.appendChild(el);
-  BAZAAR.stalls.push({ x:sx, z:sz, disp, el, listing:null });
+  MARKETPLACE.stalls.push({ x:sx, z:sz, disp, el, listing:null });
 }
-function fetchBazaar(){ fetch('/api/bazaar/list').then(r=>r.json()).then(d=>{ const L=(d&&d.listings)||[]; BAZAAR.stalls.forEach((s,i)=>{ s.listing=L[i]||null; }); }).catch(()=>{}); }
+function fetchBazaar(){ fetch('/api/bazaar/list').then(r=>r.json()).then(d=>{ const L=(d&&d.listings)||[]; MARKETPLACE.stalls.forEach((s,i)=>{ s.listing=L[i]||null; }); }).catch(()=>{}); }
 fetchBazaar(); setInterval(fetchBazaar, 30000);
 window.fetchBazaarNow = fetchBazaar;
-function buyNearStall(){ const s=BAZAAR.near; if(!s||!s.listing) return;
+function buyNearStall(){ const s=MARKETPLACE.near; if(!s||!s.listing) return;
   fetch('/api/bazaar/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:s.listing.id,buyer:(window.SHADDAI_USER||'owner')})}).then(async r=>{ const d=await r.json().catch(()=>({}));
-    if(r.status===402){ alert('⛔ Not enough SHAD-Credits for '+s.listing.name); return; }
-    if(d.ok){ alert('✅ Bought '+d.bought.name+' for '+d.bought.price+' SHAD (fee '+d.payment.fee+')'); if(window._x402refresh)window._x402refresh(); fetchBazaar(); } }); }
+    if(r.status===402){ alert('Not enough SHAD-Credits for '+s.listing.name); return; }
+    if(d.ok){ alert('Bought '+d.bought.name+' for '+d.bought.price+' SHAD (fee '+d.payment.fee+')'); if(window._x402refresh)window._x402refresh(); fetchBazaar(); } }); }
 addEventListener('keydown',e=>{ if(e.code==='KeyG') buyNearStall(); });  // buy moved F→G (F is now flip/fly in the unified combat scheme)
 
 function enterPortal(p){
-  if(p.type==='claimable' || !p.url){ alert('🌀 '+p.name+' — unclaimed portal. Claim it to link your world here.'); return; }
+  if(p.type==='claimable' || !p.url){ alert(p.name+' — unclaimed portal. Claim it to link your world here.'); return; }
   // games open in an in-world overlay (keeps the bridge alive); other portals navigate.
   if(p.type==='game' || (p.url && p.url.indexOf('/games/')===0)){ if(window.openGame){ window.openGame(p.url, p.name); return; } }
   if(document.exitPointerLock) document.exitPointerLock();
@@ -3562,7 +4104,7 @@ addEventListener('mousemove', function(e){
   if(_look.tPitch < -_LOOK_PLIM) _look.tPitch = -_LOOK_PLIM;
 }, { passive:true });
 function _applyLook(dt){
-  if((!(controls.isLocked || _touchCtrl.on)) || window._uiMode!=='play' || !_look.init) return;
+  if((!(controls.isLocked || _touchCtrl.on || _padCtrl.on)) || window._uiMode!=='play' || !_look.init) return;
   const k = 1 - Math.exp(-_LOOK_DAMP * Math.min(dt, 0.05));   // frame-rate independent; cap dt so a stall can't over-rotate
   _look.yaw   += (_look.tYaw   - _look.yaw)   * k;
   _look.pitch += (_look.tPitch - _look.pitch) * k;
@@ -3652,6 +4194,18 @@ if(_TOUCH_AWARE){
   }, {passive:false});
 }
 
+// ── GAMEPAD (world-gamepad.js): full controller support. The pad drives the same
+// keys/look/attack paths as keyboard+mouse+touch; these seams are its host side.
+// Like touch, pad play needs no real pointer-lock: flag locked so every handler
+// gated on controls.isLocked works, and feed the right stick into _look targets.
+const _padCtrl = { on:false };
+window.__padEnterPlay = function(){ _padCtrl.on = true; if(!_look.init) _seedLook(); controls.isLocked = true; window._uiMode = 'play'; _reflectMode(); };
+window.__padExitPlay = function(){ _padCtrl.on = false; controls.isLocked = false; window._uiMode = 'cursor'; _reflectMode(); };
+if(window.WorldGamepad) window.WorldGamepad.boot({ root: window, document: document,
+  isPlayMode: function(){ return window._uiMode === 'play'; },
+  onEnterPlay: window.__padEnterPlay, onExitPlay: window.__padExitPlay,
+  onLook: function(dx, dy){ if(!_look.init) _seedLook(); _look.tYaw -= dx; _look.tPitch -= dy * _LOOK_INV; if(_look.tPitch > _LOOK_PLIM) _look.tPitch = _LOOK_PLIM; if(_look.tPitch < -_LOOK_PLIM) _look.tPitch = -_LOOK_PLIM; } });
+
 // ── CURSOR ⇄ PLAY (walk) DUAL MODE ───────────────────────────────────────────
 // The world used PointerLockControls with an "any click re-locks" handler, so the
 // only way to touch a menu/tool-panel was ESC-then-click (the mouse kept getting
@@ -3731,14 +4285,25 @@ let targeted = null;
 // ── player avatar + 1st/3rd person (press V) ──
 // BUG FIX (spawn): (0,26) sat INSIDE the SHADDAI temple (~r55) and trapped the player.
 // Spawn on the open plaza between the Source and the front agents: (0,200) is clear of
-// every building — SHADDAI[0,0]r55 (dist 200), bazaar[0,130]r40 (dist 70), NEXUS/QUILL
+// every building — SHADDAI[0,0]r55 (dist 200), marketplace[0,130]r40 (dist 70), NEXUS/QUILL
 // [±130,225]r44 (dist ~132) — with wide margins. Default camera faces -Z → toward center.
 const playerPos = new THREE.Vector3(0, 0, 200);
 window.__w3dDebug.playerPos = playerPos;
 window.__w3dDebug.playerAnim = function(){ return { clips: Object.keys(playerClips || {}), mixer: !!playerMixer, once: function(n){ return playPlayerOnce(n); } }; };   /* probe handle (tools/_agents-probe.cjs) */   // modules (world-transit fast travel) move the player through this handle
 window._playerPos = playerPos;   // expose live player position (near-gate for world-buildings live screens; also read at ~L2656)
+// Safe spawn/teleport landing: grounded, collider-clear, camp-safe, facing (world-spawn-points.js).
+const _safePlayerSpawn = function(cand){
+  const SP = window.WorldSpawnPoints;
+  const r = SP && SP.resolve ? SP.resolve(cand, {
+    heightAt: function(x, z){ const D = window.__w3dDebug, T = D && (D.terrainV4 || D.terrain); try { return T && T.heightAt ? T.heightAt(x, z) : 0; } catch(_){ return 0; } },
+    collides: window.WORLD_COLLIDES,
+    camps: function(){ try { return window.__mobs && window.__mobs.camps ? window.__mobs.camps() : []; } catch(_){ return []; } }
+  }) : cand;
+  playerPos.x = r.x; playerPos.z = r.z; if(r.y != null && isFinite(r.y)) playerPos.y = r.y;
+  return r;
+};
 // NEXUS can teleport you to any sector (called from the NEXUS directory panel)
-window.teleportTo = function(x, z){ playerPos.x = x; playerPos.z = (z||0) + 14; if(window.closeDistrict) window.closeDistrict(); };
+window.teleportTo = function(x, z){ _safePlayerSpawn({ x: x, z: (z||0) + 14, face: { x: x, z: z || 0 } }); if(window.closeDistrict) window.closeDistrict(); };
 let thirdPerson = false;
 
 // ── GTA-style SKY-DIVE SPAWN + per-area portals (world-spawn.js) ──
@@ -3762,7 +4327,7 @@ if (window.buildWorldSpawn && window.WORLD_LAYOUT) {
       try{ if(charCode && window.setPlayerCharacter) window.setPlayerCharacter(charCode); }catch(e){}
       // MAP v4: always put the player down at the Grid centre (atlas origin; -100 z clears the Source spire, same
       // offset world-spawn uses for its centre landing). groundY comes from the v4 heightAt next frame.
-      if(MAP_V4){ try{ playerPos.x = 0; playerPos.z = -100; }catch(e){} }
+      if(MAP_V4){ try{ _safePlayerSpawn({ x: 0, z: -100, face: { x: 0, z: 0 }, kind: 'portal' }); }catch(e){} }
       try{ thirdPerson = true; }catch(e){}   // 3rd-person so you SEE the operative you're walking around as
       // MOUSE FIX: land in CURSOR mode — the player can immediately click the HUD/menus/tool-panels.
       // They opt into walking with the ⇄ PLAY toggle (or Tab). We no longer auto-trap the pointer.
@@ -3841,9 +4406,9 @@ if (window.buildWorldInteriors) {
     //    observatory in ORACLE, etc. Panels post {type:'shaddai-close-panel'} to close. Extensible per room. ──
     (function(){
       var PANELS = {
-        ZEROX:  [ { label:'📈 LIVE CHART',      url:'/zerox-chart.html' },
-                  { label:'🐟 TUFISH · RESEARCH+AI', url:'/tufish.html' } ],
-        ORACLE: [ { label:'🔭 OBSERVATORY',     url:'/oracle-sky.html' } ]
+        ZEROX:  [ { label:'LIVE CHART',      url:'/zerox-chart.html' },
+                  { label:'TUFISH · RESEARCH+AI', url:'/tufish.html' } ],
+        ORACLE: [ { label:'OBSERVATORY',     url:'/oracle-sky.html' } ]
       };
       var ov=document.createElement('div');
       ov.style.cssText='position:fixed;inset:0;z-index:100000;display:none;background:#04060d';
@@ -3957,7 +4522,7 @@ try { if(window.buildWorldChat){ window.__shaddaiChat = window.buildWorldChat();
 // ── 💬 CHAT button: the only way to open chat (name is asked on first open, never on load) ──
 (function(){
   var btn=document.createElement('button');
-  btn.textContent='💬 CHAT'; btn.id='chatBtn';
+  btn.textContent='CHAT'; btn.id='chatBtn';
   btn.title='Open chat';
   btn.style.cssText='position:fixed;top:112px;left:70px;z-index:26;background:rgba(8,12,22,.85);border:1px solid rgba(39,224,255,.4);color:#8fefff;font-family:Orbitron,sans-serif;font-size:11px;letter-spacing:2px;padding:8px 14px;border-radius:8px;cursor:pointer';
   document.body.appendChild(btn);
@@ -4045,7 +4610,7 @@ function _applyPlayerProceduralBones(isMoving, isSprinting, speed) {
 }
 
 // ── rigged WALKING character: swap the capsule figure for the animated soldier (Idle/Walk/Run) ──
-let playerMixer=null; const playerClips={}; let playerAction=null;
+let playerMixer=null; const playerClips={}; let playerAction=null; let _playerClamp=null;   // hero stance clamp (world-anim buildStanceClamp), rebuilt per body in _setupPlayerRig
 // Bind/rest pose snapshot (per bone) so one-shot clips (flip/attack) can't leave the body facing
 // backward: Meshy flip/attack clips rotate the root/hips bone, but the idle clip has NO track for
 // that bone — so after the move that bone keeps the flip's final rotation forever. We snapshot the
@@ -4171,13 +4736,44 @@ function _playerBreath(t, osw){
   _pBreathBone.rotateX(Math.sin(t*1.7)*0.028*w);
   _pBreathBone.updateMatrixWorld(true);
 }
+// Player Aim_Fire finisher prep (2026-12-01 refill-5): default OFF. The switch itself remains
+// Israel's call; until then the player finisher stays heavy. Harness-only enable paths are
+// ?playeraimfire=1 or window.__playerAimFireFinisher set to true before the finisher press.
+let _playerAimFireFillGen = -1;
+function _playerAimFireFinisherOn(){
+  try{ return window.__playerAimFireFinisher === true || /[?&]playeraimfire=1(?:&|$)/.test(location.search); }catch(_){ return false; }
+}
+function _fillPlayerAimFireFromLibrary(body, gen, mixer){
+  if(!_playerAimFireFinisherOn() || !body || !mixer || !window.buildAgentAnimator || playerClips.aimfire || _playerAimFireFillGen === gen) return false;
+  if(/[?&]agentlib=0/.test(location.search)) return false;
+  _playerAimFireFillGen = gen;
+  _agentAnimLib().then(function(lib){
+    if(!lib || gen !== _playerRigGen || mixer !== playerMixer || playerClips.aimfire) return;
+    try{
+      _restorePose(_playerPoseSnap); body.updateMatrixWorld(true);   // retarget measures the REST pose (same contract as the NPC library fill)
+      const anim = window.buildAgentAnimator({ THREE, model: body, clips: lib.clips, meta: lib.meta });
+      const src = _AGENT_LIB_ATTACKS.aimfire; if(!src || !anim.has(src)) return;
+      const clip = anim.clip(src); if(!clip) return;
+      playerClips.aimfire = mixer.clipAction(clip);
+      try{ mixer.update(0.0001); }catch(_){}   // re-apply the current locomotion/one-shot pose after the rest-pose retarget measure
+      console.log('[player-anim] Aim_Fire retargeted for player finisher prep (flag on)');
+    }catch(e){ console.warn('[player-anim] Aim_Fire retarget failed:', e && e.message); }
+  });
+  return true;
+}
+function _ensurePlayerAimFireClip(){
+  if(playerClips.aimfire) return true;
+  const body = playerAvatar && playerAvatar.children && playerAvatar.children[0];
+  _fillPlayerAimFireFromLibrary(body, _playerRigGen, playerMixer);
+  return !!playerClips.aimfire;
+}
 // One place that turns a freshly-loaded body into the player rig (hero + picked operative).
 // Must run BEFORE the first playerMixer.update: attachUAL + the hold-idle sampler read the bind pose.
 function _setupPlayerRig(m, animations, label, gen){
   if(playerMixer){ try{ playerMixer.stopAllAction(); }catch(_){} }
   for(const k in playerClips) delete playerClips[k];
   _pc = { idle:null, walk:null, run:null, hold:null, idleKind:'none', idleName:'', walkName:'', runName:'' };
-  _pw.idle=1; _pw.walk=0; _pw.run=0; _pOneShot=null; _pLocoPhase=0; _pBreathBone=null; playerAction=null;
+  _pw.idle=1; _pw.walk=0; _pw.run=0; _pOneShot=null; _pLocoPhase=0; _pBreathBone=null; playerAction=null; _playerClamp=null; _playerAimFireFillGen=-1;
   let hasBones=false; m.traverse(o=>{ if(o.isBone) hasBones=true; });
   const anims = animations||[];
   playerMixer = (anims.length || hasBones) ? new THREE.AnimationMixer(m) : null;
@@ -4190,14 +4786,16 @@ function _setupPlayerRig(m, animations, label, gen){
   playerAction = _pc.idle || _pc.walk || _pc.run || null;
   _discoverPlayerBones(m);                    // arm/leg/spine for the procedural overlay (non-clip rigs only)
   _playerPoseSnap = _snapshotPose(m); _wasAttacking = false;   // rest pose for post-one-shot facing reset
+  try{ _playerClamp = window.buildStanceClamp ? window.buildStanceClamp({ THREE, model: m }) : null; }catch(_){ _playerClamp = null; }   // hero stance clamp, built at rest pose (toe-off dip fix, same solve as the agent path)
   try{ playerMixer.update(0.001); }catch(_){}   // NEVER T-pose: idle pose lands on the skeleton before the first render
   const mixer = playerMixer;
+  if(hasBones) _fillPlayerAimFireFromLibrary(m, gen, mixer);   // refill-5 prep only: no-ops while the default-off flag is off
   const report = ()=>{ if(gen!==_playerRigGen || mixer!==playerMixer) return;
     console.info('[player-anim] '+label+' · idle='+(_pc.idleName||'NONE')+' ['+_pc.idleKind+'] · walk='+(_pc.walkName||'-')+' · run='+(_pc.runName||'-')+' · clips: '+Object.keys(playerClips).join(',')); };
   if(u && u.ok){
     u.ready.then(function(ok){
       if(gen!==_playerRigGen || mixer!==playerMixer) return;   // body swapped since → never touch the new rig
-      if(ok){ ['Idle_FoldArms_Loop','Sword_Regular_A','Sword_Regular_B','Sword_Heavy_Combo','Sword_Block','NinjaJump_Start','Hit_Knockback','NinjaJump_Idle_Loop','NinjaJump_Land','Slide_Start','Slide_Loop','Slide_Exit','ClimbUp_1m'].forEach(function(n){ try{ u.add(n); }catch(_){} });
+      if(ok){ ['Idle_FoldArms_Loop','Sword_Regular_A','Sword_Regular_B','Sword_Heavy_Combo','Sword_Block','Idle_Shield_Loop','Idle_Shield_Break','Shield_Dash','Shield_OneShot','NinjaJump_Start','Hit_Knockback','Lie_Down','LayToIdle','NinjaJump_Idle_Loop','NinjaJump_Land','Slide_Start','Slide_Loop','Slide_Exit','ClimbUp_1m','Farm_Harvest','Chest_Open','TreeChopping_Loop','Farm_PlantSeed','Farm_Watering','Walk_Carry_Loop','Consume'].forEach(function(n){ try{ u.add(n); }catch(_){} });
         _resolvePlayerCanon(m); try{ mixer.update(0.0001); }catch(_){} }   // upgrades a frozen-frame idle to the UAL idle (+ re-apply the pose: the UAL clip build resets bones to bind)
       report();
     });
@@ -4215,8 +4813,9 @@ function _loadHero(file, gen){
     const b2=_safeBox(m); m.position.y=-b2.min.y;
     m.traverse(c=>{ if(c.isMesh){ c.castShadow=true; c.frustumCulled=false;
       const ms = Array.isArray(c.material) ? c.material : [c.material];   // wave1 fix 3: agentBodyFix forced emissiveIntensity >= 3.0 at parse and this path applied NO material treatment, so the boot hero (an agent GLB via WorldOperatives) rendered blown out. Apply the plaza path's 0.3 clamp.
-      ms.forEach(mm=>{ if(mm && 'emissiveIntensity' in mm) mm.emissiveIntensity = Math.min(mm.emissiveIntensity != null ? mm.emissiveIntensity : 0, 0.3); }); } });
+      ms.forEach(mm=>{ if(!mm || (c.userData && c.userData.shdCharacterDetail)) return; if('emissiveIntensity' in mm) mm.emissiveIntensity = Math.min(mm.emissiveIntensity != null ? mm.emissiveIntensity : 0, 0.3); if('roughness' in mm) mm.roughness = Math.min(Math.max(mm.roughness != null ? mm.roughness : 0.5, 0.5), 0.62); if('envMapIntensity' in mm) mm.envMapIntensity = 1.0; if(mm.map) mm.map.anisotropy = 8; if(mm.emissiveMap) mm.emissiveMap.anisotropy = 8; mm.needsUpdate = true; }); } }); // pass10 B2: hero body matches plaza/operative treatment; character-detail trim exempt
     playerAvatar.add(m);
+    try{ if(window.__equipAgentGear) window.__equipAgentGear(); }catch(_){}   // sheet gear visuals ride the new body
     _setupPlayerRig(m, g.animations, 'hero '+file, gen);
     // PERF: the extra Run/rigged clip GLBs (~9MB each) are only needed for the DEFAULT hero, which is
     // almost always swapped out when the player picks an operative at the spawn picker. Defer them off the
@@ -4257,6 +4856,7 @@ window.setPlayerCharacter = function(code){
     const _pa = AGENTS.find(a=>(a.codename||'').toUpperCase()===code);
     const _pacc = new THREE.Color((_pa && _pa.color) || '#9fb0e0');
     m.traverse(function(c){ if(c.isMesh){ c.castShadow=true; c.frustumCulled=false;
+      if(c.userData && c.userData.shdCharacterDetail) return;   // character-detail trim keeps its own accent materials
       // Clone materials before mutating so the cached original stays clean for future clones
       const rawMats = Array.isArray(c.material) ? c.material : [c.material];
       const clonedMats = rawMats.map(function(mm){ return mm ? mm.clone() : mm; });
@@ -4268,12 +4868,14 @@ window.setPlayerCharacter = function(code){
         if('emissiveIntensity' in mm) mm.emissiveIntensity = Math.min(mm.emissiveIntensity != null ? mm.emissiveIntensity : 0, 0.3);
         if(hasTex && mm.emissive){ mm.emissive.setRGB(1,1,1); if(!mm.emissiveMap) mm.emissiveMap = mm.map; mm.emissiveIntensity = Math.min(mm.emissiveIntensity != null ? mm.emissiveIntensity : 0, 0.3); }   // 2026-11-15 wave1 fix 3: the 2026-10-11 x3 lift (emissiveIntensity = 3.0 + colour x3) is REMOVED — at 3x the texture renders almost unlit and crosses the bloom threshold = the pale glowing "ghost" body (ZEROX_AND_LOAD_DIAGNOSIS #2B). The plaza path's 0.3 clamp governs here too; the lit channel (colour reset to white above) + IBL carry the body, not self-glow.
         if('metalness' in mm) mm.metalness = Math.min(mm.metalness != null ? mm.metalness : 0.5, 0.15);
-        if('roughness' in mm) mm.roughness = Math.max(mm.roughness != null ? mm.roughness : 0.5, 0.6);
-        if('envMapIntensity' in mm) mm.envMapIntensity = 0.7;                           // IBL gives the body form
+        if('roughness' in mm) mm.roughness = Math.min(Math.max(mm.roughness != null ? mm.roughness : 0.5, 0.5), 0.62); // pass10 B2, matches plaza path
+        if('envMapIntensity' in mm) mm.envMapIntensity = 1.0;                           // IBL gives the body form (pass10 B2)
+        if(mm.map) mm.map.anisotropy = 8; if(mm.emissiveMap) mm.emissiveMap.anisotropy = 8; // pass10 B2
         mm.needsUpdate = true;
       });
     }});
     playerAvatar.add(m);
+    try{ if(window.__equipAgentGear) window.__equipAgentGear(); }catch(_){}   // sheet gear visuals ride the picked operative body
     // PRE-WARM the picked operative's freshly-cloned + recolored materials NOW. They are brand-new objects
     // (cloned from the cached GLB and mutated above), so the boot-time renderer.compile never saw them —
     // meaning they'd otherwise compile on the FIRST frame the avatar becomes visible = right when you land,
@@ -4282,6 +4884,21 @@ window.setPlayerCharacter = function(code){
     try { renderer.compile(scene, camera); } catch(_){}
     // mixer + idle/walk/run + UAL2 moves (rest pose captured before the first mixer update)
     _setupPlayerRig(m, g.animations, code, gen);
+    _pGun = null;   // council signature weapon rides the player body in 3rd person (holstered until an attack draws it; lane05: was NEXUS-only)
+    window._playerLoadout = null;
+    // Council loadout auto-equip (2026-12-01): the player council body carries the
+    // melee+projectile pair through the same _pGun seam — signature slot active (beam /
+    // staff-spec / energy seams forward through the facade), counterpart sheathed until
+    // its mode is selected (Q selects projectile below). Falls back to the single
+    // signature when the pair cannot attach.
+    { const _wa = String(code || '').toLowerCase(); if(window.autoEquipCouncilLoadout){ try{ const _lo = window.autoEquipCouncilLoadout({ THREE, code, body: m, sheathed: true }); if(_lo){ _pGun = _lo.hostWeapon; window._playerLoadout = _lo; } }catch(_){ _pGun = null; window._playerLoadout = null; } } if(_pGun && window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.applySaved(_wa, _pGun); }
+    if(!_pGun){ const _wa = String(code || '').toLowerCase(); if(window.WEAPON_AGENTS && window.WEAPON_AGENTS.indexOf(_wa) >= 0 && window.buildAgentWeapon && window.attachWeapon){ try{ const _gw = window.buildAgentWeapon({ THREE, agent: _wa }); const _wp = window.attackProfileFor ? window.attackProfileFor(_wa) : null; if(window.attachWeapon(_gw, m, { hand: (_wp && _wp.limb) || 'right', sheathed: true })) _pGun = _gw; }catch(_){ _pGun = null; } if(_pGun && window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.applySaved(_wa, _pGun); } }   // PIKADON baked-hammer guard inside attachWeapon keeps _pGun null on that body (no double hammer); lane06r7: profile limb; saved weapon look re-applied on rebuild
+    // Archetype auto-equip (2026-12-01): FORGE-* player bodies carry their PROPOSAL loadout
+    // (unlocked:false) through the same _pGun seam — sheathed at rest, drawn on swing by the
+    // existing _pGun tick. window._playerLoadout exposes the loadout (mode/moves) for the
+    // move layer. FP viewmodel mirrors the loadout slots (refill-7, _updateFpArchetype).
+    if(!_pGun && window.autoEquipArchetypeLoadout){ try{ const _lo = window.autoEquipArchetypeLoadout({ THREE, code, body: m, sheathed: true }); if(_lo){ _pGun = _lo.hostWeapon; window._playerLoadout = _lo; } }catch(_){ _pGun = null; window._playerLoadout = null; } if(_pGun && window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.applySaved(String(code || '').toLowerCase(), _pGun); }   // refill-8: saved weapon look rides the archetype 3P loadout too (facade mirrors it onto both slots)
+    _pShieldKey = ''; _syncPlayerShield(m);
     window._playerCharacter = code;
   }).catch(function(e){ console.warn('[setPlayerCharacter] could not load', code, '— falling back to hero body', e && e.message);
     if(gen===_playerRigGen && !playerAvatar.children.length) _loadHero(_defaultHeroFile()); });
@@ -4311,6 +4928,20 @@ addEventListener('keydown', e=>{ if(e.code==='KeyV') thirdPerson=!thirdPerson; }
 // Rigged bodies play real clips; static-body agents (SHADDAI/NEXUS/QUILL) fire VFX + a quick
 // procedural lunge/flip so the move still reads (spec §4 fallback).
 let _pAttackUntil = 0, _pComboFlip = false, _pTween = null;
+let _pWeaponUntil = 0;   // lane06r7: 3P weapon draw window — attack one-shots only (flip/roll/jump/sit must not draw)
+// r3 combo chain + hit-frame damage sync: basic attacks chain attack1 -> attack2 -> heavy finisher
+// while presses land inside the chain window; damage lands at the clip's first hit frame (library
+// meta hitTimes), not at the click. Damage numbers unchanged.
+let _pComboStep = 0, _pComboWindowUntil = 0; const _pendingHits = [];
+let _fpFireAt = -1, _fpFireUntil = -1;   // laser-gun beam window (set by playerBasicAttack, aligned to the hit frame)
+let _beamAimPt = null, _beamAimHit = false;   // lane05r6: beam visual endpoint (world point on the struck surface; full-range point + no impact on a miss)
+function _clipHitDelay(clipKey, timeScale){
+  const lib = _AGENT_LIB_ATTACKS[clipKey]; const meta = lib ? _weaponPhaseMeta() : null;
+  if(meta && window.attackPhaseFor){ const p = window.attackPhaseFor(meta, lib, 0); if(p && p.windup > 0) return (p.windup + Math.min(0.06, p.strike || 0)) / (timeScale || 1); }
+  return 0.18;
+}
+function _scheduleHit(delayS, fn){ _pendingHits.push({ at: clock.elapsedTime + Math.max(0, delayS), fn }); }
+function _processPendingHits(){ const now = clock.elapsedTime; for(let i = _pendingHits.length - 1; i >= 0; i--){ if(now >= _pendingHits[i].at){ const h = _pendingHits.splice(i, 1)[0]; try{ h.fn(); }catch(_){} } } }
 function _typingNow(){ return /input|textarea|select/i.test((document.activeElement||{}).tagName||''); }
 // PLAYER CONTROLLER events -> one-shot clips (resolved by playPlayerOnce; no-op if the rig lacks them)
 function _onPctlEvents(evs){
@@ -4334,8 +4965,19 @@ function playPlayerOnce(clipName, opts){
   a.setEffectiveTimeScale(opts.timeScale||1).setEffectiveWeight(1).fadeIn(0.07).play();
   playerAction = a; _pOneShot = a;
   _pAttackUntil = clock.elapsedTime + dur/(opts.timeScale||1) - 0.07;   // hold off movement-anim until it ends
+  if(/^(attack1|attack2|heavy|kick|combo|aimfire)$/.test(clipName)) _pWeaponUntil = _pAttackUntil;   // lane06r7 + refill-5: draw only for attack clips (aimfire included for the flag-gated player finisher prep)
   return dur;
 }
+// Interaction poses (2026-11-30 animations polish): pickup/storage/forge/work actions use the existing
+// UAL work clips. Visual only — grants, prices, damage and use timing stay with their owning systems.
+const _PLAYER_INTERACTIONS = { pickup: 'ual_Farm_Harvest', harvest: 'ual_Farm_Harvest', storage: 'ual_Chest_Open', storageOpen: 'ual_Chest_Open', chest: 'ual_Chest_Open', forge: 'ual_TreeChopping_Loop', forgeWork: 'ual_TreeChopping_Loop', work: 'ual_TreeChopping_Loop', plant: 'ual_Farm_PlantSeed', water: 'ual_Farm_Watering', carry: 'ual_Walk_Carry_Loop', consume: 'ual_Consume', use: 'ual_Consume' };
+function _playPlayerInteraction(kind, opts){
+  opts = opts || {};
+  const clip = _PLAYER_INTERACTIONS[kind]; if(!clip) return 0;
+  if(opts.requireSlow){ const sp = Math.hypot(_vel.x, _vel.z); if(sp > 14) return 0; }   // sprint-through pickups keep the item fly-to-hand read; slow approaches get the bend/reach
+  return playPlayerOnce(clip, { timeScale: opts.timeScale || (kind === 'pickup' || kind === 'harvest' ? 1.5 : 1.15) });
+}
+window.__playPlayerInteraction = _playPlayerInteraction;
 // ═══ UNIFIED CONTROL SCHEME (2026-07-09) — remap from LMB-combo/R-special/Q-flip ════════════
 // Q = PROJECTILE (fire the agent's signature VFX bolt) · F = FLIP (rigged flip clip; SHADDAI=fly;
 // others no-op) · K = KICK (rigged kick clip; others no-op) · E = building/agent interact
@@ -4358,33 +5000,90 @@ const _SIGNATURE = {
   VILLAIN:{vfx:'orb',clip:'heavy',color:0xff2a4d}, NEXUS:{vfx:'blast',clip:'heavy',color:0x34e5b0,glide:true},
 };
 // Return the active player's signature entry (or a sane default).
-function _playerSig(){ return _SIGNATURE[(window._playerCharacter||'').toUpperCase()] || {vfx:'orb',clip:null,color:0x9fb0e0}; }
+function _playerSig(){ const s = _SIGNATURE[(window._playerCharacter||'').toUpperCase()]; if(s) return s; const d = (window.WorldOperatives && window.WorldOperatives.def) ? window.WorldOperatives.def(window._playerCharacter || '') : null; return {vfx:'orb',clip:null,color:(d && d.color) || 0x9fb0e0}; }   // archetype Q orb carries the operative colour (presentation only)
 window.__playerHP = 100; let _dragonKB = null, _shakeT = 0, _shakeI = 0;
+// Parry wiring (2026-11-30): a combat-core fighter mirrors the equipped shield's block raise and
+// classifies incoming blocked hits. Its 'hit' event with parried:true (hit inside the parry
+// window of a fresh raise) spawns the parry outcome FX + PARRY text. Presentation only: damage
+// resolution stays with WorldGear.absorb exactly as before — no damage/HP/timing numbers change.
+let _parryFighter = null, _parryFxFired = false;
+function _parryRaise(){ const f = _parryFighter; if(!f) return; try{ f.input('release-block'); f.input('block'); }catch(_){} }
+function _parryFighterGet(){
+  if(_parryFighter) return _parryFighter;
+  if(!window.WorldCombatCore || !window.WorldCombatCore.create) return null;
+  try{
+    _parryFighter = window.WorldCombatCore.create({});
+    _parryFighter.on('hit', function(h){
+      if(!h || !h.parried) return;
+      _parryFxFired = true;
+      if(window.__hitfx && window.__hitfx.text){ try{ window.__hitfx.text('PARRY', playerPos); }catch(_){} }
+      const pfx = _attackFx(); if(pfx && pfx.spawnOutcome && playerPos) pfx.spawnOutcome({ outcome: 'parry', x: playerPos.x, y: playerPos.y, z: playerPos.z, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 });
+    });
+    _parryRaise();
+  }catch(_){ _parryFighter = null; }
+  return _parryFighter;
+}
+window.__parryDebug = function(){ const f = _parryFighter; return { wired: !!f, state: f ? f.state() : null }; };
 window.__dragonShake = function(i, d){ _shakeI = Math.max(_shakeI, i || 0.4); _shakeT = Math.max(_shakeT, d || 0.3); };
 window.__onDragonHit = function(dmg, kind, info){
-  if(window.WorldDodge && window.WorldDodge.blocks(kind || 'dragon')){ if(window.__hitfx && window.__hitfx.text) { try{ window.__hitfx.text('DODGE', playerAvatar && playerAvatar.position); }catch(_){} } return; }   // i-frames of the dodge roll
+  if(window.WorldDodge && window.WorldDodge.blocks(kind || 'dragon')){ if(window.__hitfx && window.__hitfx.text) { try{ window.__hitfx.text('DODGE', playerAvatar && playerAvatar.position); }catch(_){} } const _dfx = _attackFx(); if(_dfx && _dfx.spawnOutcome && playerPos) _dfx.spawnOutcome({ outcome: 'dodge', x: playerPos.x, y: playerPos.y, z: playerPos.z, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 }); return; }   // i-frames of the dodge roll
   if(window.__combatCore){   // ORPHANS (?combat=1): the core owns parry / block / hitstun / knockback for combat damage. A dodged or parried hit never reaches the HP below; a blocked hit arrives reduced; a guard break arrives full. Core death forces the existing death path via __playerHP.
     var _cr = window.__combatCore.hit({ dmg: dmg, kind: kind || 'dragon', dir: (info && info.knockback) ? { x: info.knockback.x, z: info.knockback.z } : { x: 0, z: 0 } });
     if(!_cr.applied) return;
     dmg = _cr.dmg; info = { knockback: _cr.knockback };
     if(_cr.state === 'dead') window.__playerHP = 0;
   }
+  const _dmgIn = dmg;
+  _parryFxFired = false;
+  { const _pf = _parryFighterGet(); if(_pf && _pf.state() === 'block'){ try{ _pf.hit({ dmg: _dmgIn, kind: kind || 'melee' }); }catch(_){} } }   // parry classify only; damage below unchanged
   if(window.WorldGear){ try{ dmg = window.WorldGear.absorb(dmg); }catch(_){} }   // ARMORY: shields reduce / the aegis barrier soaks
+  const _blocked = dmg < _dmgIn;
+  if(_blocked){ _shieldBlockUntil = clock.elapsedTime + 0.35; _syncPlayerShield(); if(_pShield) _pShield.update(0, 'block'); _playPlayerCombatReaction('block'); if(!_parryFxFired){ if(window.__hitfx && window.__hitfx.text){ try{ window.__hitfx.text('BLOCK', playerPos); }catch(_){} } const _bfx = _attackFx(); if(_bfx && _bfx.spawnOutcome && playerPos) _bfx.spawnOutcome({ outcome: 'block', x: playerPos.x, y: playerPos.y, z: playerPos.z, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 }); } _parryRaise(); }
+  if(window.WorldGadgets && window.WorldGadgets.absorb){ try{ dmg = window.WorldGadgets.absorb(dmg); }catch(_){} }   // HOLOWALL: sheet-item barrier soaks after the armory shield
   if(!(dmg > 0)) return;
   if(window.__campfire){ try{ window.__campfire.hurt(); }catch(_){} }   // no fire-healing for 3 s after a hit
   if(window.__hitfx){ try{ const kb = info && info.knockback; window.__hitfx.hurt(dmg, kb ? { dx: -kb.x, dz: -kb.z } : null); }catch(_){} }   // red edge + direction arc
   window.__playerHP = Math.max(0, window.__playerHP - dmg);
-  if(info && info.knockback) _dragonKB = { x: info.knockback.x, z: info.knockback.z, t: 0.35 };
+  _playPlayerCombatReaction(window.__playerHP <= 0 ? 'death' : _blocked ? 'block' : 'hit');
+  if(info && info.knockback) { const _kbK = (window.WorldGadgets && window.WorldGadgets.knockbackScale) ? window.WorldGadgets.knockbackScale() : 1; _dragonKB = { x: info.knockback.x * _kbK, z: info.knockback.z * _kbK, t: 0.35 }; }
   window.__dragonShake(kind === 'stagger' ? 0.25 : 0.6, 0.35);
-  if(window.__playerHP <= 0){ if(window.WorldSurvival){ window.WorldSurvival.die('dragon'); } else { window.__playerHP = 100; if(window.__dragons && window.__dragons.clearStatus) window.__dragons.clearStatus(); const c = window.WORLD_LAYOUT.stations[0].pos; playerPos.x = c[0]; playerPos.z = c[1]; playerPos.y = ((worldTerrain && worldTerrain.heightAt) ? worldTerrain.heightAt(c[0], c[1]) : 0) + 0.1; if(window.__toast) window.__toast('💀 Downed — back at Central Station'); } }   // wave1 fix 6: this fallback death path had the same 2D-teleport bug as WorldSurvival.respawn — y now sampled from the terrain at Central Station
+  if(window.__playerHP <= 0){ if(window.WorldSurvival){ window.WorldSurvival.die('dragon'); } else { window.__playerHP = 100; if(window.__dragons && window.__dragons.clearStatus) window.__dragons.clearStatus(); const c = window.WORLD_LAYOUT.stations[0].pos; _safePlayerSpawn({ x: c[0], z: c[1], face: { x: 0, z: 0 }, kind: 'station' }); if(window.__toast) window.__toast('Downed — back at Central Station'); } }   // wave1 fix 6: this fallback death path had the same 2D-teleport bug as WorldSurvival.respawn — y now sampled from the terrain at Central Station
 };
-function playerBasicAttack(){ const which=_pComboFlip?'attack2':'attack1'; _pComboFlip=!_pComboFlip;
+function playerBasicAttack(){
   if(window.__combatCore && !window.__combatCore.input('light')) return;   // ORPHANS (?combat=1): the core gates the swing — hitstun, stamina and buffering live there; a rejected swing plays no clip and lands no hit
   if(window.__weapons) window.__weapons.onAttack();   // ORPHANS (?weapons=1): draw the player's weapon on attack; it sheathes after 3 s idle (weapons boot owns the timer)
-  if(!playPlayerOnce(which,{timeScale:1.15})) _pTween={t:0,dur:0.3,kind:'lunge'};
-  if(window.__combatCore) return;   // ORPHANS (?combat=1): the hit lands from the core 'active' event at the right moment with the core's damage — the plain fan-out below is the no-flag path
-  if(window.__titans) window.__titans.meleeHit(playerAvatar.position, fwd, 6*V4_U, 12);
-  if(window.__dragons) window.__dragons.meleeHit(playerAvatar.position, fwd, 6*V4_U, 12); if(window.__wildlife) window.__wildlife.meleeHit(playerAvatar.position, fwd, 3*V4_U, 12); if(window.__mobs) window.__mobs.meleeHit(playerAvatar.position, fwd, 5*V4_U, 14); if(window.__siege) window.__siege.credit(14); _attackFlash(); }   // VFX POLISH: quick slash-arc + muzzle flash so swings read clearly (cosmetic only) // ORPHANS (?siege=1): a plain-path swing also credits the live siege battle (14 = the mob value)
+  const now = clock.elapsedTime;
+  if(window._playerLoadout && window._playerLoadout.kind === 'council' && _pGun && _pGun.setMode) _pGun.setMode(window._playerLoadout.signatureSlot || 'melee');   // council loadout: basic chain presents the signature slot (presentation only; hit scheduling below unchanged)
+  if(window._playerLoadout && window._playerLoadout.kind === 'archetype' && _pGun && _pGun.setMode) _pGun.setMode('melee');   // archetype loadout: basic chain presents the melee slot (presentation only; hit scheduling below unchanged)
+  if(now > _pComboWindowUntil) _pComboStep = 0;
+  const chain = ['attack1', 'attack2', 'heavy'], ts = _pComboStep === 2 ? 1.05 : 1.15;
+  let which = chain[_pComboStep];
+  if(_pComboStep === 2 && _playerAimFireFinisherOn() && _isNexusPlayer()) which = _ensurePlayerAimFireClip() ? 'aimfire' : 'heavy';   // refill-5 prep: default off; flag-on NEXUS finisher only, heavy fallback keeps timing if the fill has not landed
+  const dur = playPlayerOnce(which, { timeScale: ts });
+  if(!dur){ _pTween = { t: 0, dur: 0.3, kind: 'lunge' }; _pWeaponUntil = now + 0.3; }   // lane06r7: boneless lunge fallback still draws for the swing
+  _pComboStep = (_pComboStep + 1) % 3;
+  _pComboWindowUntil = now + (dur ? dur / ts : 0.3) + 0.25;   // next press inside the window advances the chain
+  _fpFireAt = now + (dur ? _clipHitDelay(which, ts) : 0.12); _fpFireUntil = _fpFireAt + 0.14;   // laser-gun beam window rides the same hit frame
+  if(_hoverCombat && hover && hover.isRiding && hover.isRiding()){ const _hc = _hoverCombatCtx(); _hoverCombat.startStrike({ hitDelay: Math.max(0.05, _fpFireAt - now), comboStep: _pComboStep, airborne: _hc.airborne, speedMS: _hc.speedMS, yawRate: _hc.yawRate, boosting: _hc.boosting, side: _playerBasicLimb() === 'left' ? 'L' : 'R' }); }   // hover combat: swing presentation synced to this same hit frame (damage below unchanged)
+  if(_swimCombat && _swimming){ const _sc = _swimCombatCtx(); _swimCombat.startStrike({ hitDelay: Math.max(0.05, _fpFireAt - now), comboStep: _pComboStep, state: _sc.state, speedMps: _sc.speedMps, side: _playerBasicLimb() === 'left' ? 'L' : 'R' }); }   // swim combat: water strike synced to this same hit frame (damage below unchanged)
+  _beamAimPt = null; _beamAimHit = false;   // lane05r6: endpoint re-aimed by the hit fn below before the beam shows
+  // VFX: cleave arc + cast circle scheduled on the same hit frame (visual only; damage path unchanged).
+  { const fx = _attackFx(); if(fx){ const _pa = _fpAgent() || String(window._playerCharacter || '').toLowerCase(); if(_pa === 'pikadon' && which === 'heavy' && fx.spawnHammerSmash) fx.spawnHammerSmash({ x: playerPos.x + fwd.x * 0.9 * V4_U, y: playerPos.y, z: playerPos.z + fwd.z * 0.9 * V4_U, yaw: Math.atan2(fwd.x, fwd.z), agent: _pa, windup: Math.max(0.08, _fpFireAt - now), strike: 0.18, recover: 0.55, scale: 1.6 }); else fx.spawnCleave({ x: playerPos.x, y: playerPos.y, z: playerPos.z, yaw: Math.atan2(fwd.x, fwd.z), element: _spellElement() || undefined, agent: _pa, windup: Math.max(0.08, _fpFireAt - now), strike: 0.16, recover: 0.3, scale: (which === 'heavy' || which === 'aimfire') ? 1.6 : 1.1, arcDir: window.WorldCombatMoves ? window.WorldCombatMoves.attackMoveFor(_pComboStep, { heavy: which === 'heavy' || which === 'aimfire', airborne: !!(_pctlActive && _pctlOut && (_pctlOut.state === 'airborne' || _pctlOut.state === 'jumpStart')) }).arcDir : 1 }); } }   // combat-moves: combo steps alternate the sacred-geometry sweep; PIKADON heavy reads as hammer smash (visual only)
+  if(window.__combatCore) return;   // ORPHANS (?combat=1): the hit lands from the core 'active' event at the right moment with the core's damage — the scheduled fan-out below is the no-flag path
+  _scheduleHit(dur ? _clipHitDelay(which, ts) : 0.12, function(){
+    const _ho = _hitOrigin();   // playerPos-based: playerAvatar.position is stale in first person (avatar hidden, position only set in 3rd-person)
+    let _bd = null; if(_isNexusPlayer()){ _bd = new THREE.Vector3(); camera.getWorldDirection(_bd); }   // lane05r4: one true camera dir for every beam test below (pitch included)
+    const _oT = {}, _oD = {}, _oW = {}, _oM = {};   // lane05r6: beamHit outs carry each class's visual entry distance (damage/range/radii unchanged)
+    if(window.__titans){ if(_bd && window.__titans.beamHit) window.__titans.beamHit(_beamOrigin(), _bd, 32*V4_U, 12, _oT); else window.__titans.meleeHit(_ho, fwd, 6*V4_U, 12); }   // lane05r4: NEXUS beam hitscan vs titans (dmg 12 unchanged); melee fallback where beamHit is absent
+    if(window.__dragons){ if(_bd && window.__dragons.beamHit) window.__dragons.beamHit(_beamOrigin(), _bd, 32*V4_U, 12, undefined, _oD); else window.__dragons.meleeHit(_ho, fwd, 6*V4_U, 12); } if(window.__wildlife){ if(_bd && window.__wildlife.beamHit) window.__wildlife.beamHit(_beamOrigin(), _bd, 32*V4_U, 12, _oW); else window.__wildlife.meleeHit(_ho, fwd, 3*V4_U, 12); }   // lane05r4: same for dragons; lane05r5: wildlife on the beam too (dmg 12 unchanged), melee fallback where beamHit is absent
+    let _mobHits = 0;
+    if(_isNexusPlayer() && window.__mobs && window.__mobs.beamHit){ _mobHits = window.__mobs.beamHit(_beamOrigin(), _bd, 32*V4_U, 14, _oM); }   // lane05r: the laser beam resolves on its own 3D hitscan line (eye origin, true camera dir), not the melee cone; dmg unchanged
+    else if(window.__mobs) _mobHits = window.__mobs.meleeHit(_ho, fwd, 5*V4_U, 14); _attackFlash();   // flash at contact, synced with the damage moment
+    if(_mobHits > 0) _applyWeaponStatusOnHit(_ho, _bd ? 32 : 6);   // customization status lands on the same contact frame (ice freeze 1s; burn read)
+    if(window.__castleDeep){ if(_bd && window.__castleDeep.beamHit) window.__castleDeep.beamHit(_beamOrigin(), _bd, 32*V4_U, 14, _oM); else window.__castleDeep.meleeHit(_ho, fwd, 5*V4_U, 14); }   /* castle-deep lane: the serpent takes the same hits */
+    if(_bd){ const _bo = _beamOrigin(); let _be = Infinity; [_oT, _oD, _oW, _oM].forEach(function(o){ if(o.entry != null && o.entry < _be) _be = o.entry; }); _beamAimHit = _be !== Infinity; const _dist = _beamAimHit ? _be : 32*V4_U; _beamAimPt = { x: _bo.x + _bd.x*_dist, y: _bo.y + _bd.y*_dist, z: _bo.z + _bd.z*_dist }; }   // lane05r6: visual endpoint = nearest struck surface across classes; a miss runs to full range with no impact glow
+  });
+}
 
 // ── Shift+click = HEAVY (?combat=1 only): the core's heavy attack (30 dmg, 22 stamina) with the
 // rig's 'heavy' clip. The hit itself lands from the core 'active' event, like the light combo. ──
@@ -4392,13 +5091,214 @@ function playerHeavyAttack(){ if(!window.__combatCore || !window.__combatCore.in
   if(window.__weapons) window.__weapons.onAttack();
   if(!playPlayerOnce('heavy',{timeScale:1})) _pTween={t:0,dur:0.35,kind:'lunge'}; }
 
+// ── NEXUS laser gun: first-person viewmodel + 3rd-person player weapon (owner 2026-11-28) ──────────
+// FP: a camera-child viewmodel of the same laser gun (world-weapons buildNexus) at the lower-right of
+// the screen; its beam fires down the view direction on the combo hit frame (_fpFireAt.._fpFireUntil).
+// 3P: the gun attaches to the player body (drawn while attacking, back-holstered otherwise).
+// Combo chain + hit-frame damage are camera-mode independent (playerBasicAttack + _hitOrigin).
+let _fpGun = null, _pGun = null, _fpGunAgent = null;
+let _pShield = null, _pShieldKey = '', _shieldBlockUntil = -1;
+function _syncPlayerShield(body){
+  const m = body || (playerAvatar && playerAvatar.children && playerAvatar.children[0]);
+  const eq = window.WorldGear && window.WorldGear.state ? window.WorldGear.state().equipped : {};
+  const kind = eq && eq.shield ? eq.shield : '';
+  const key = kind + '|' + (m ? 'body' : 'none') + '|' + String(window._playerCharacter || '');
+  if(key === _pShieldKey) return _pShield;
+  _pShieldKey = key;
+  if(_pShield && _pShield.group && _pShield.group.parent) _pShield.group.parent.remove(_pShield.group);
+  _pShield = null;
+  if(kind && m && window.buildShield && window.attachShield){
+    try{ const sh = window.buildShield({ THREE, kind }); if(window.attachShield(sh, m, { hand: 'left' })) _pShield = sh; }catch(_){ _pShield = null; }
+  }
+  if(kind){ _parryFighterGet(); _parryRaise(); }   // fresh shield raise opens the parry window
+  return _pShield;
+}
+function _playPlayerCombatReaction(kind){
+  if(kind === 'block' && _hoverCombat && hover && hover.isRiding && hover.isRiding()) _hoverCombat.startBlock(); if(kind === 'block' && _swimCombat && _swimming) _swimCombat.startBlock();   // swim combat: shield raise in water   // hover combat: shield raise on the board (clip below is overridden by the rider solve while riding)
+  if(!playerMixer) return;
+  if(kind === 'death'){ playPlayerOnce('ual_Lie_Down', { timeScale: 1.1 }); return; }
+  if(clock.elapsedTime < _pAttackUntil) return;   // never steal the strike pose mid-swing
+  if(kind === 'block') playPlayerOnce('ual_Sword_Block', { timeScale: 1.25 });
+  else if(kind === 'hit') playPlayerOnce('ual_Hit_Knockback', { timeScale: 1.3 });
+}
+function _isNexusPlayer(){ return (window._playerCharacter || '').toUpperCase() === 'NEXUS'; }
+function _fpAgent(){ const c = (window._playerCharacter || '').toLowerCase(); return (window.WEAPON_AGENTS && window.WEAPON_AGENTS.indexOf(c) >= 0) ? c : null; }   // lane05: FP viewmodel for every council weapon (was NEXUS-only); FORGE archetypes resolve through _fpArchetype below (refill-7)
+const _FP_POSES = {   // camera-space poses per weapon; nexus pose unchanged from the 2026-11-28 laser-gun pass
+  nexus:   { pos: [0.24, -0.22, -0.5],  rot: [-Math.PI / 2, -0.02, 0],      scale: 0.55 },
+  zerox:   { pos: [0.27, -0.25, -0.45], rot: [-Math.PI / 2 + 0.3, -0.18, 0.12], scale: 0.5 },
+  pikadon: { pos: [0.27, -0.24, -0.45], rot: [-Math.PI / 2 + 0.2, -0.12, 0.08], scale: 0.5 },
+  oracle:  { pos: [0.26, -0.26, -0.45], rot: [-Math.PI / 2 + 0.35, -0.1, 0.05], scale: 0.45 },
+  turtle:  { pos: [0.27, -0.24, -0.45], rot: [-Math.PI / 2 + 0.25, -0.12, 0.08], scale: 0.5 },
+  quill:   { pos: [0.26, -0.24, -0.45], rot: [-Math.PI / 2 + 0.3, -0.15, 0.1],  scale: 0.5 },
+  shaddai: { pos: [0.22, -0.24, -0.5],  rot: [0, -0.08, 0],                  scale: 0.35 }   // palm sigil faces the camera (no blade-forward pitch); lane05 frame read: 0.7 filled the quadrant
+};
+function _fpGunState(){ const t = clock.elapsedTime; return t < _fpFireAt ? (t > _fpFireAt - 0.35 ? 'charge' : 'drawn') : (t <= _fpFireUntil ? 'attack' : 'drawn'); }
+// ── Archetype FP viewmodels (2026-12-01 refill-7) ───────────────────────────────────────────
+// FORGE-* players mirror the council camera-child mechanics exactly: same hit-frame fire
+// window (_fpGunState, set by playerBasicAttack for every character), same cast-pose
+// offsets, same depthTest/renderOrder treatment. The weapons build from the archetype
+// loadout (buildCharacterLoadout) so BOTH slots exist — FP presents the slot the 3P
+// loadout presents (basic chain = melee, Q = projectile). Presentation only: no timing,
+// damage, or cooldown number is read or changed here; loadouts stay PROPOSAL/unlocked:false.
+function _fpArchetype(){ const code = window._playerCharacter || ''; if(!window.loadoutIdForHostCode || !window.archetypeAttackProfileFor) return null; const id = window.loadoutIdForHostCode(code); return (id && window.archetypeAttackProfileFor(code)) ? id : null; }   // FORGE-* -> archetype loadout id; council/unknown -> null (namespaces never merge)
+const _FP_ARCH_POSES = {   // camera-space scale per archetype slot weapon (from measured weapon heights); signature slots are right-hand, counterpart slots left-hand
+  vanguard:       { melee: 0.5,  projectile: 0.45 },
+  ghost:          { melee: 0.58, projectile: 0.45 },
+  artisan:        { melee: 0.5,  projectile: 0.42 },
+  'oracle-forge': { melee: 0.45, projectile: 0.32 },
+  'street-deity': { melee: 0.48, projectile: 0.5 },
+  'gaia-link':    { melee: 0.32, projectile: 0.45 },
+  psionic:        { melee: 0.42, projectile: 0.45 },
+  harvester:      { melee: 0.3,  projectile: 0.45 }
+};
+function _fpArchPose(id, slot, hand){ const s = (_FP_ARCH_POSES[id] && _FP_ARCH_POSES[id][slot]) || 0.45; return hand === 'left' ? { pos: [-0.26, -0.25, -0.48], rot: [-Math.PI / 2 + 0.28, 0.14, -0.08], scale: s } : { pos: [0.26, -0.25, -0.48], rot: [-Math.PI / 2 + 0.28, -0.14, 0.08], scale: s }; }
+let _fpArch = null;   // { id, loadout, slot } — camera-child archetype viewmodels, one per slot
+function _updateFpArchetype(dt, arch, show){
+  if(_fpArch && _fpArch.id !== arch){ try{ camera.remove(_fpArch.loadout.melee.group); camera.remove(_fpArch.loadout.projectile.group); }catch(_){} _fpArch = null; }   // character switch: retire both slot viewmodels
+  if(show && arch && !_fpArch && window.buildCharacterLoadout){
+    try{ const lo = window.buildCharacterLoadout({ THREE, character: arch });
+      ['melee', 'projectile'].forEach(function(slot){ const w = lo[slot], pose = _fpArchPose(arch, slot, lo.specs[slot].hand);
+        w.group.position.set(pose.pos[0], pose.pos[1], pose.pos[2]); w.group.rotation.set(pose.rot[0], pose.rot[1], pose.rot[2]); w.group.scale.setScalar(pose.scale);
+        w.userData = w.userData || {}; w.userData.basePose = { pos: pose.pos.slice(), rot: pose.rot.slice() };   // FP cast-pose offsets ride on this base
+        w.group.traverse(function(o){ if(o.isMesh){ o.frustumCulled = false; o.renderOrder = 999; if(o.material) o.material.depthTest = false; } });
+        w.group.visible = false; camera.add(w.group); });
+      if(window.WorldWeaponCustomizerUI){ const _ca = String(window._playerCharacter || '').toLowerCase(); window.WorldWeaponCustomizerUI.applySaved(_ca, lo.melee); if(lo.projectile !== lo.melee) window.WorldWeaponCustomizerUI.applySaved(_ca, lo.projectile); }   // refill-8: saved weapon look rides both archetype FP slot viewmodels
+      _fpArch = { id: arch, loadout: lo, slot: null };
+    }catch(_){ _fpArch = null; }
+  }
+  if(!_fpArch) return;
+  const slot = (window._playerLoadout && window._playerLoadout.kind === 'archetype' && window._playerLoadout.mode === 'projectile') ? 'projectile' : (window._playerLoadout && window._playerLoadout.kind === 'archetype' ? 'melee' : (window.archetypeSignatureSlotFor ? window.archetypeSignatureSlotFor(_fpArch.id) : 'melee'));   // FP presents the slot the 3P loadout presents (basic=melee, Q=projectile)
+  _fpArch.slot = slot;
+  const w = _fpArch.loadout[slot], other = _fpArch.loadout[slot === 'melee' ? 'projectile' : 'melee'];
+  if(other && other !== w) other.group.visible = false;
+  w.group.visible = show;
+  if(show){ w.update(dt, _fpGunState());   // same hit-frame fire window as the council viewmodel (visual only)
+    if(window.WorldAttackFx && w.userData && w.userData.basePose){ const bp = w.userData.basePose, t = clock.elapsedTime, st = _fpGunState();
+      const t01 = st === 'charge' ? Math.max(0, Math.min(1, 1 - (_fpFireAt - t) / 0.35)) : st === 'attack' ? Math.max(0, Math.min(1, (t - _fpFireAt) / 0.14)) : 1;
+      const cp = window.WorldAttackFx.castPose(st === 'charge' ? 'windup' : st === 'attack' ? 'strike' : 'recover', t01);
+      w.group.position.set(bp.pos[0] + cp.twist * 0.012, bp.pos[1] + cp.raise * 0.03 - cp.dip * 0.008, bp.pos[2] - cp.thrust * 0.055 + cp.raise * 0.015);
+      w.group.rotation.set(bp.rot[0] + cp.dip * 0.14 - cp.thrust * 0.09, bp.rot[1] + cp.twist * 0.06, bp.rot[2]); } }
+}
+function _updateFpViewmodel(dt){
+  const _fa = _fpAgent();
+  const show = !!_fa && !thirdPerson && !_spawnBusy && !veh.mode && !_rideOn() && !(_rodPose && _rodPose.visible);   // fishing rod takes the hand while fishing
+  if(_fpGun && _fpGunAgent !== _fa){ try{ camera.remove(_fpGun.group); }catch(_){} _fpGun = null; _fpGunAgent = null; }   // character switch: retire the old viewmodel
+  if(show && !_fpGun && window.buildAgentWeapon){
+    try{ _fpGun = window.buildAgentWeapon({ THREE, agent: _fa });
+      const _pose = _FP_POSES[_fa] || _FP_POSES.nexus;
+      _fpGun.group.position.set(_pose.pos[0], _pose.pos[1], _pose.pos[2]); _fpGun.group.rotation.set(_pose.rot[0], _pose.rot[1], _pose.rot[2]); _fpGun.group.scale.setScalar(_pose.scale);
+      _fpGun.userData = _fpGun.userData || {}; _fpGun.userData.basePose = { pos: _pose.pos.slice(), rot: _pose.rot.slice() };   // FP cast-pose offsets ride on this base
+      if(_fpGun.beamLength !== undefined) _fpGun.beamLength = 60;   // camera-space metres: beam reaches ~33 world units toward the crosshair (NEXUS only)
+      _fpGun.group.traverse(function(o){ if(o.isMesh){ o.frustumCulled = false; o.renderOrder = 999; if(o.material) o.material.depthTest = false; } });
+      camera.add(_fpGun.group); _fpGunAgent = _fa;
+      if(window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.applySaved(_fa, _fpGun);   // saved weapon look rides the viewmodel too
+    }catch(_){ _fpGun = null; _fpGunAgent = null; }
+  }
+  if(_fpGun){ _fpGun.group.visible = show; if(show){ if(_fpGun.setBeamAim){ if(_beamAimPt) _fpGun.setBeamAim(_beamAimPt, _beamAimHit); else _fpGun.clearBeamAim(); } _fpGun.update(dt, _fpGunState()); if(_fpGun.trail) _fpGun.trail.visible = false;
+    // FP cast feel: procedural windup raise/twist -> strike thrust -> recover settle (visual only).
+    if(window.WorldAttackFx && _fpGun.userData && _fpGun.userData.basePose){ const bp = _fpGun.userData.basePose, t = clock.elapsedTime, st = _fpGunState();
+      const t01 = st === 'charge' ? Math.max(0, Math.min(1, 1 - (_fpFireAt - t) / 0.35)) : st === 'attack' ? Math.max(0, Math.min(1, (t - _fpFireAt) / 0.14)) : 1;
+      const cp = window.WorldAttackFx.castPose(st === 'charge' ? 'windup' : st === 'attack' ? 'strike' : 'recover', t01);
+      _fpGun.group.position.set(bp.pos[0] + cp.twist * 0.012, bp.pos[1] + cp.raise * 0.03 - cp.dip * 0.008, bp.pos[2] - cp.thrust * 0.055 + cp.raise * 0.015);
+      _fpGun.group.rotation.set(bp.rot[0] + cp.dip * 0.14 - cp.thrust * 0.09, bp.rot[1] + cp.twist * 0.06, bp.rot[2]); } } }   // lane05 frame read: QUILL ink trail is a swing-arc effect; the static FP viewmodel has no arc, so the ribbon collapsed into a blue slab
+  const _arch = _fa ? null : _fpArchetype();
+  _updateFpArchetype(dt, _arch, !!_arch && !thirdPerson && !_spawnBusy && !veh.mode && !_rideOn() && !(_rodPose && _rodPose.visible));   // refill-7: archetype FP viewmodels ride the same show gates as the council viewmodel
+  if(_pGun){   // 3rd-person player gun follows the same fire window
+    const t = clock.elapsedTime, firing = t >= _fpFireAt && t <= _fpFireUntil, swinging = t < _pWeaponUntil;
+    if(swinging && !_pGun.drawn && window.drawWeapon) window.drawWeapon(_pGun);
+    if(!swinging && _pGun.drawn && window.sheatheWeapon) window.sheatheWeapon(_pGun);
+    if(_pGun.setBeamAim){ if(_beamAimPt) _pGun.setBeamAim(_beamAimPt, _beamAimHit); else _pGun.clearBeamAim(); }   // lane05r6: 3P beam ends on the same struck surface as the FP beam
+    _pGun.update(dt, firing ? 'attack' : (swinging ? 'charge' : 'idle'));
+  }
+  _syncPlayerShield();
+  if(_parryFighter){ try{ _parryFighter.step(dt); }catch(_){} }   // advance the parry-window timer with the frame
+  if(_pShield) _pShield.update(dt, clock.elapsedTime < _shieldBlockUntil ? 'block' : 'idle');
+}
+window.__fpGunDebug = function(){ return { built: !!_fpGun, agent: _fpGunAgent, visible: !!(_fpGun && _fpGun.group.visible), beam: !!(_fpGun && _fpGun.beam && _fpGun.beam.visible), state: _fpGun ? _fpGun.state : null, thirdPerson, arch: _fpArch ? { id: _fpArch.id, slot: _fpArch.slot, visible: !!(_fpArch.slot && _fpArch.loadout[_fpArch.slot].group.visible), state: _fpArch.slot ? _fpArch.loadout[_fpArch.slot].state : null } : null }; };
+
+// ── FISHING ROD first-person viewmodel (2026-11-30): consumes WorldFishingHost onRodPose poses
+// (world-fishing-rod.js camera-space math) and draws grip->mid->tip segments + reel crank + line
+// to the water point. Presentation only — fight rules/timing live in world-fishing.js.
+let _rodPose = null, _fpRod = null;
+function _rodSeg(mesh, a, b){
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], len = Math.max(0.001, Math.hypot(dx, dy, dz));
+  mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  mesh.scale.set(1, len, 1);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
+}
+function _buildFpRod(){
+  const group = new THREE.Group();
+  const rodMat = new THREE.MeshStandardMaterial({ color: 0x2b3a42, roughness: 0.5, metalness: 0.3 });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0x27e0ff, roughness: 0.4, emissive: 0x0a3a44, emissiveIntensity: 0.8 });
+  const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.016, 1, 6), rodMat);
+  const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.011, 1, 6), tipMat);
+  const reel = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 6, 14), new THREE.MeshStandardMaterial({ color: 0xe8c45c, roughness: 0.35, metalness: 0.6 }));
+  const lineGeo = new THREE.BufferGeometry(); lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85 }));
+  group.add(seg1, seg2, reel, line);
+  group.traverse(function(o){ if(o.isMesh || o.isLine){ o.frustumCulled = false; o.renderOrder = 999; if(o.material) o.material.depthTest = false; } });
+  camera.add(group);
+  return { group, seg1, seg2, reel, line };
+}
+function _updateFpRod(dt){
+  const show = !!(_rodPose && _rodPose.visible) && !thirdPerson && !_spawnBusy && !veh.mode && !_rideOn();
+  if(show && !_fpRod){ try{ _fpRod = _buildFpRod(); }catch(_){ _fpRod = null; } }
+  if(!_fpRod) return;
+  _fpRod.group.visible = show;
+  if(!show) return;
+  const p = _rodPose, g = p.grip, t = p.tip;
+  const mid = [(g[0] + t[0]) / 2, (g[1] + t[1]) / 2 - (p.bend || 0) * 0.05, (g[2] + t[2]) / 2];
+  _rodSeg(_fpRod.seg1, g, mid); _rodSeg(_fpRod.seg2, mid, t);
+  _fpRod.reel.position.set(g[0] + 0.02, g[1] - 0.035, g[2] + 0.03); _fpRod.reel.rotation.z = p.crank || 0;
+  const lp = _fpRod.line.geometry.attributes.position;
+  lp.setXYZ(0, t[0], t[1], t[2]); lp.setXYZ(1, p.lineTo[0], p.lineTo[1], p.lineTo[2]); lp.needsUpdate = true;
+}
+window.__rodDebug = function(){ return { built: !!_fpRod, visible: !!(_fpRod && _fpRod.group.visible), phase: _rodPose ? _rodPose.phase : null, bend: _rodPose ? _rodPose.bend : null, thirdPerson }; };
+
+// Weapon customization status seam (2026-12-01): the held weapon's customization
+// spec (world-weapon-customization.js) is read at the CONTACT frame only — status
+// never applies on input (realm-combat-timing: hits resolve on arrival). Ice
+// freeze = exactly 1s through the mobs freezeNearest seam; burn surfaces its
+// read through the existing hit-FX seam (tick damage stays combat-core-owned).
+function _playerWeaponStatus(){
+  const w = _pGun || _fpGun;
+  if(w && window.WorldWeaponCustomization && window.WorldWeaponCustomization.statusOnHit) return window.WorldWeaponCustomization.statusOnHit(w);
+  return null;
+}
+function _applyWeaponStatusOnHit(origin, rangeM){
+  const spec = _playerWeaponStatus();
+  if(!spec || !window.WorldWeaponCustomization || !window.WorldWeaponCustomization.applyStatusOnHit) return null;
+  const r = window.WorldWeaponCustomization.applyStatusOnHit(window.__mobs || {}, origin, rangeM, spec);
+  if(spec.type === 'burn'){ let bp = origin; try{ const ts = (window.__mobs && window.__mobs.targets) ? window.__mobs.targets() : []; let bd = rangeM * V4_U; ts.forEach(function(t){ if(!t.alive) return; const d = Math.hypot(t.x - origin.x, t.z - origin.z); if(d < bd){ bd = d; bp = { x: t.x, y: t.y, z: t.z }; } }); }catch(_){} const fx = _attackFx(); if(fx && fx.spawnHit) fx.spawnHit({ x: bp.x, y: bp.y, z: bp.z, element: 'fire', agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 }); if(window.__hitfx && window.__hitfx.text){ try{ window.__hitfx.text('BURN', bp); }catch(_){} } }
+  return r;
+}
+// ORACLE staff customization seam: the staff owns style/projectile/colour spec
+// (world-weapons.js); the host only reads it. Ice freeze = 1s (Israel 2026-11-30).
+function _oracleStaffSpec(){
+  if(String(window._playerCharacter || '').toUpperCase() !== 'ORACLE') return null;
+  const w = _pGun || _fpGun;
+  return (w && w.projectileSpec) ? w.projectileSpec() : null;
+}
 // ── Q = PROJECTILE — fire the current agent's signature bolt (+ a cast pose if the rig has one) ──
 function playerProjectile(){
   const sig=_playerSig();
+  if(window._playerLoadout && window._playerLoadout.kind === 'council' && _pGun && _pGun.setMode) _pGun.setMode('projectile');   // council loadout: Q presents the projectile slot for the cast (presentation only; bolt damage below unchanged)
+  let _qClip = sig.clip;
+  if(window._playerLoadout && window._playerLoadout.kind === 'archetype'){
+    if(_pGun && _pGun.setMode) _pGun.setMode('projectile');   // archetype loadout: Q presents the projectile slot for the cast (presentation only; bolt damage below unchanged)
+    const _pm = (window._playerLoadout.moves || []).find(function(m){ return m.slot === 'projectile'; });
+    if(_pm) _qClip = _pm.clip;   // archetype cast punctuates with its projectile move clip (attack1/combo; bolt damage stays immediate below)
+  }
+  const staffSpec=_oracleStaffSpec();
   // rigged bodies punctuate the cast with their 'heavy' clip; boneless bodies get a tiny procedural lunge.
-  if(!(sig.clip && playPlayerOnce(sig.clip))) _pTween={t:0,dur:0.32,kind:'lunge'};
+  if(!(_qClip && playPlayerOnce(_qClip))) _pTween={t:0,dur:0.32,kind:'lunge'};
+  // VFX: elemental cast circle at the muzzle during the cast (visual only).
+  { const fx = _attackFx(); if(fx){ const mz = _muzzle(); fx.spawnCastCircle({ x: mz.x, y: playerPos.y, z: mz.z, element: staffSpec ? staffSpec.element : (_spellElement() || undefined), agent: _fpAgent() || String(window._playerCharacter || '').toLowerCase(), dur: 0.5, radius: 1.6 }); } }
   fireSignatureVFX(sig);
-  if(window.__mobs) window.__mobs.boltHit(playerAvatar.position, fwd, 32*V4_U, 16);   // Q bolt damages the first mob in line
+  const _bh = window.__mobs ? window.__mobs.boltHit(_hitOrigin(), fwd, 32*V4_U, 16) : 0;   // Q bolt damages the first mob in line (playerPos origin — FP-safe)
+  if(_bh > 0 && staffSpec && staffSpec.freezeSeconds > 0 && window.__mobs.freezeNearest) window.__mobs.freezeNearest(_hitOrigin(), 32, staffSpec.freezeSeconds);   // ice orb: freeze the struck mob for exactly the spec seconds (1)
+  else if(_bh > 0) _applyWeaponStatusOnHit(_hitOrigin(), 32);   // non-staff bolts carry the held weapon's customization status on the same contact frame
+  if(window.__castleDeep) window.__castleDeep.boltHit(_hitOrigin(), fwd, 32*V4_U, 16);   /* castle-deep lane */
 }
 // ── E (SHADDAI only) = SECOND projectile — he's the only agent with two attacks and no melee. ──
 function playerProjectile2(){
@@ -4418,20 +5318,26 @@ function playerFlipOrFly(){ if(window.__dragons) window.__dragons.setPlayerInvul
   _pTween={t:0,dur:0.5,kind:'hop'};                        // boneless non-SHADDAI → tiny procedural hop
 }
 // ── K = KICK (rigged kick clip). TURTLE has several kicks (aliased into attack1). Others: no-op. ──
-function playerKick(){ if(window.__dragons) window.__dragons.meleeHit(playerAvatar.position, fwd, 6*V4_U, 10); if(window.__wildlife) window.__wildlife.meleeHit(playerAvatar.position, fwd, 3*V4_U, 14);
+function playerKick(){
   // try common kick clip names first, then the aliased attack slot the loader mapped kicks into.
-  if(playPlayerOnce('kick',{timeScale:1.1})) { _attackFlash(); return; }
-  if(playPlayerOnce('attack1',{timeScale:1.1})) { _attackFlash(); return; }  // TURTLE: roundhouse/high_kick → attack1 alias
-  // no kick clip (boneless / non-kicking rig) → graceful no-op.
+  const kicked = playPlayerOnce('kick',{timeScale:1.1}) || playPlayerOnce('attack1',{timeScale:1.1});  // TURTLE: roundhouse/high_kick → attack1 alias
+  if(!kicked) return;   // no kick clip (boneless / non-kicking rig) → graceful no-op, no damage either
+  _scheduleHit(_clipHitDelay('kick', 1.1), function(){   // damage at the kick's hit frame (r3 sync; numbers unchanged)
+    if(window.__dragons) window.__dragons.meleeHit(_hitOrigin(), fwd, 6*V4_U, 10); if(window.__wildlife) window.__wildlife.meleeHit(_hitOrigin(), fwd, 3*V4_U, 14);
+    if(window.__castleDeep) window.__castleDeep.meleeHit(_hitOrigin(), fwd, 6*V4_U, 10);   /* castle-deep lane */
+    _attackFlash();
+  });
 }
 // ── projectile system (mesh props + procedural orbs/feathers) ──
 const _projectiles=[]; const _propCache={};
 function _loadProp(name){ if(_propCache[name]) return _propCache[name];
-  _propCache[name]=new Promise(res=>_qLoad(agentBodyLoader, '/assets/vfx/'+name+'.glb', g=>res(g.scene), ()=>res(null), 3, null)); return _propCache[name]; }
+  _propCache[name]=new Promise(res=>_qLoad(agentBodyLoader, '/assets/vfx/'+name+'.glb?v=20261128a', g=>res(g.scene), ()=>res(null), 3, null)); return _propCache[name]; }
 // Muzzle/VFX origin. y=3.2 & reach=1.8 were tuned for the OLD 3.6-tall body (≈hand/weapon height).
 // Body is now PLAYER_BODY_HEIGHT (7.0), so scale both by _PLAYER_EYE_K (=7.0/3.6) to keep the emit point
 // at hand/weapon level instead of mid-torso. (3.6→7.0 body change.)
-function _muzzle(){ const o=playerAvatar.position.clone(); o.y+=3.2*_PLAYER_EYE_K; o.addScaledVector(fwd,1.8*_PLAYER_EYE_K); return o; }
+function _hitOrigin(){ return { x: playerPos.x, y: playerPos.y, z: playerPos.z }; }   // combat origin from playerPos — correct in BOTH camera modes (avatar position is only maintained in 3rd person)
+function _beamOrigin(){ return { x: playerPos.x, y: playerPos.y + 3.2*_PLAYER_EYE_K, z: playerPos.z }; }   // lane05r: eye-level origin for the NEXUS beam hitscan (same height _muzzle uses); playerPos-based so it is FP-safe
+function _muzzle(){ const o=new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z); o.y+=3.2*_PLAYER_EYE_K; o.addScaledVector(fwd,1.8*_PLAYER_EYE_K); return o; }
 function _pushProj(o,speed,life,spin,extra){
   // FREEZE FIX (2026-07-09): do NOT add a dynamic PointLight per projectile. Adding/removing a
   // light changes the scene's light count, which forces THREE.js to RECOMPILE every material's
@@ -4541,7 +5447,7 @@ function fireSignatureVFX(sig){
   const _sp=_muzzle();
   _spawnVFX('ring',  _sp, sig.color, {r0:0.6, r1:5.0, life:0.34, opacity:0.85});   // expanding shock ring
   _spawnVFX('flash', _sp, sig.color, {r0:0.6, r1:2.6, life:0.20, opacity:1.0});    // bright cast flash
-  if(sig.vfx==='glow')   _loadProp('oracle-glow').then(s=> s?_spawnMeshProjectile(s,sig.color,42,3.2,5):_spawnOrb(sig.color));
+  if(sig.vfx==='glow'){ const ss=_oracleStaffSpec(); _loadProp('oracle-glow').then(s=> s?_spawnMeshProjectile(s,ss?ss.colorInt:sig.color,42*(ss?ss.speed:1),3.2*(ss?ss.size:1),5):_spawnOrb(ss?ss.colorInt:sig.color)); }   // ORACLE orb bolt visual carries the staff size/speed tradeoff; damage stays playerProjectile boltHit
   else if(sig.vfx==='blast') _loadProp('shaddai-blast').then(s=> s?_spawnMeshProjectile(s,sig.color,46,3.6,4):_spawnOrb(sig.color));
   else if(sig.vfx==='feather') _spawnFeatherFan(sig.color);
   else _spawnOrb(sig.color);
@@ -4566,10 +5472,10 @@ function _updateCombat(dt){
       p.o.traverse(c=>{ if(c.isMesh&&c.geometry&&c.geometry.dispose) c.geometry.dispose(); }); _projectiles.splice(i,1); } }
   // static-body lunge / flip / hop fallback (boneless bodies with no matching clip)
   if(_pTween && playerAvatar){ _pTween.t+=dt; const pr=Math.min(1,_pTween.t/_pTween.dur);
-    if(_pTween.kind==='flip')      playerAvatar.rotation.x = -pr*Math.PI*2;                 // full backflip spin
+    if(_pTween.kind==='flip'){ const _fp = window.WorldCombatMoves ? window.WorldCombatMoves.flipPose(_pTween.dir || 'back', pr) : null; if(_fp){ playerAvatar.rotation.x = _fp.rotX; playerAvatar.rotation.z = _fp.rotZ; playerAvatar.position.y -= _fp.settle * 0.12 * V4_U; } else playerAvatar.rotation.x = -pr*Math.PI*2; }   // combat-moves flip: rotation completes before touchdown, settle dip absorbs the landing, exactly 0 at pr=1
     else if(_pTween.kind==='hop')  playerAvatar.rotation.x = -Math.sin(pr*Math.PI)*0.5;    // tiny crouch-hop cue (no-op stand-in)
     else                           playerAvatar.rotation.x = -Math.sin(pr*Math.PI)*0.32;    // lunge
-    if(pr>=1){ playerAvatar.rotation.x=0; _pTween=null; } }
+    if(pr>=1){ playerAvatar.rotation.x=0; playerAvatar.rotation.z=0; _pTween=null; } }
 }
 addEventListener('mousedown', e=>{ if(e.button===0 && controls.isLocked && !(window.__fishing && window.__fishing.state === 'fighting') && !(worldSpawn && worldSpawn.isAnimating())){ if(e.shiftKey && window.__combatCore) playerHeavyAttack(); else playerBasicAttack(); } });   // ORPHANS (?combat=1): Shift+click = heavy (core-gated); without the flag Shift+click is a normal swing // ORPHANS (?fishing=1): while a fish is on the line, click reels instead of attacking
 // UNIFIED SCHEME: Q = projectile · F = flip (SHADDAI = fly) · K = kick. (E handled in the interact
@@ -4579,7 +5485,9 @@ addEventListener('keydown', e=>{ if(_typingNow()||e.repeat) return;
   if(e.code==='KeyQ') playerProjectile();
   else if(e.code==='KeyF') playerFlipOrFly();
   else if(e.code==='KeyK') playerKick();
-  else if(e.code==='KeyZ' && window.WorldDodge && !(typeof hover!=='undefined' && hover && hover.isRiding && hover.isRiding()) && !(window.__mountRide && window.__mountRide.isRiding()) && !(window.__dragonRide && window.__dragonRide.isRiding())){ if(window.__combatCore ? window.__combatCore.input('roll') : window.WorldDodge.trigger()){ playPlayerOnce('roll',{timeScale:1.35}) || playPlayerOnce('slide',{timeScale:1.3}) || playPlayerOnce('flip',{timeScale:1.3}); } }   // on-foot dodge roll (Z; on a board Z is the barrel roll) // ORPHANS (?combat=1): the roll goes through the core (18 stamina + cooldown) which triggers the dodge itself; without the flag the old direct trigger stands
+  else if(e.code==='KeyZ' && window.WorldDodge && !(typeof hover!=='undefined' && hover && hover.isRiding && hover.isRiding()) && !(window.__mountRide && window.__mountRide.isRiding()) && !(window.__dragonRide && window.__dragonRide.isRiding())){ if((window.__combatCore ? window.__combatCore.input('roll') : window.WorldDodge.trigger())){ const _air = !!(_pctlActive && _pctlOut && (_pctlOut.state === 'airborne' || _pctlOut.state === 'jumpStart')); const _dfx2 = _attackFx(); if(_dfx2 && _dfx2.spawnOutcome && playerPos) _dfx2.spawnOutcome({ outcome: 'dodge', x: playerPos.x, y: playerPos.y, z: playerPos.z, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 });   // combat-moves: i-frame read at the dodge start, not only on a blocked hit
+    if(_air){ const _fd = window.WorldCombatMoves ? window.WorldCombatMoves.flipDirFor({ fwd: !!keys['KeyW'], back: !!keys['KeyS'], left: !!keys['KeyA'], right: !!keys['KeyD'] }) : 'back'; if(!playPlayerOnce('flip',{timeScale:1.3})) _pTween = { t: 0, dur: 0.55, kind: 'flip', dir: _fd }; }   // jumping flip: airborne Z flips toward the held direction, clean landing via flipPose
+    else playPlayerOnce('roll',{timeScale:1.35}) || playPlayerOnce('slide',{timeScale:1.3}) || playPlayerOnce('flip',{timeScale:1.3}); } }   // on-foot dodge roll (Z; on a board Z is the barrel roll)
 });
 
 addEventListener('click', (ev)=>{
@@ -4656,21 +5564,22 @@ function openDossier(a){
   const stat=(l,v)=>'<div class="stat"><div class="l">'+l+'</div><div class="v">'+v+'</div><div class="bar"><i style="width:'+v+'%"></i></div></div>';
   document.getElementById('dStats').innerHTML = stat('PWR',pwr)+stat('INT',intl)+stat('SPD',spd)+stat('DEF',def);
   document.getElementById('dChips').innerHTML = a.skills.map(s=>'<span class="chip">'+s+'</span>').join('');
-  document.getElementById('dSk').textContent = '✦ '+(skn).toLocaleString()+' runnable skills · ⚡ $'+a.price+'/call';
+  document.getElementById('dSk').textContent = '✦ '+(skn).toLocaleString()+' runnable skills · $'+a.price+'/call';
   document.getElementById('dHire').onclick = async ()=>{
     try{ parent && parent.postMessage({type:'shaddai-hire',agent:a.codename},'*'); }catch(e){}
     // x402 pay-per-call: debit SHAD-Credits, 5% marketplace fee → treasury, net → the agent
     try{
-      const r = await fetch('/api/x402/charge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:(window.SHADDAI_USER||'guest'),amount:Number(a.price)||1,reason:'hire '+a.codename,payee:a.codename})});
+      const _ch={'Content-Type':'application/json'}; try{ const _ct=localStorage.getItem('shd_token'); if(_ct) _ch.Authorization='Bearer '+_ct; }catch(_){}
+      const r = await fetch('/api/x402/charge',{method:'POST',headers:_ch,body:JSON.stringify({amount:Number(a.price)||1,reason:'hire '+a.codename,payee:a.codename})});
       const d = await r.json();
-      if(r.status===402){ alert('⚡ '+a.codename+' costs $'+a.price+'/call but your balance is '+d.x402.balance+' SHAD-Credits.\nTop up to hire.'); return; }
-      if(d.ok){ alert('✅ Hired '+a.codename+' — charged '+d.charged+' SHAD-Credits (fee '+d.fee+').\nBalance: '+d.balance); window._x402refresh && window._x402refresh(); }
+      if(r.status===402){ alert(a.codename+' costs $'+a.price+'/call but your balance is '+d.x402.balance+' SHAD-Credits.\nTop up to hire.'); return; }
+      if(d.ok){ alert('Hired '+a.codename+' — charged '+d.charged+' SHAD-Credits (fee '+d.fee+').\nBalance: '+d.balance); window._x402refresh && window._x402refresh(); }
       else alert('x402 hire → '+a.codename+' ($'+a.price+'/call)');
     }catch(e){ alert('x402 hire → '+a.codename+' ($'+a.price+'/call)'); }
   };
   const _dn = window.districtName && window.districtName(a.codename);
   const dEnter = document.getElementById('dDistrict');
-  if(dEnter){ if(_dn){ dEnter.style.display=''; dEnter.textContent='🏛 '+_dn; dEnter.onclick=()=>{ document.getElementById('dossier').classList.remove('open'); window.openDistrict(a.codename, a.color); }; } else dEnter.style.display='none'; }
+  if(dEnter){ if(_dn){ dEnter.style.display=''; dEnter.textContent=_dn; dEnter.onclick=()=>{ document.getElementById('dossier').classList.remove('open'); window.openDistrict(a.codename, a.color); }; } else dEnter.style.display='none'; }
   // REMOVE button — only for forged operatives (the 7 council can't be removed)
   const dRem = document.getElementById('dRemove');
   if(dRem){ if(a.isOperative && a.id){ dRem.style.display=''; dRem.onclick=()=>window.removeAgent(a); } else dRem.style.display='none'; }
@@ -4690,7 +5599,7 @@ window.removeAgent = function(a){
   const user = window.SHADDAI_USER || 'owner';
   fetch('/api/operatives/'+encodeURIComponent(a.id)+'?user='+encodeURIComponent(user)+'&world=shaddai',{method:'DELETE'})
     .then(async r=>{ const d=await r.json().catch(()=>({}));
-      if(r.status===403){ alert('⛔ '+(d.error||'Only the owner or a world admin can remove agents.')); return; }
+      if(r.status===403){ alert((d.error||'Only the owner or a world admin can remove agents.')); return; }
       if(d.ok){ const i=AGENTS.findIndex(x=>x.codename===a.codename); if(i>=0) AGENTS.splice(i,1);
         document.getElementById('dossier').classList.remove('open'); if(world.placeAgents) world.placeAgents(); }
       else alert('Remove failed: '+(d.error||'unknown')); })
@@ -5175,10 +6084,10 @@ window.removeAgent = function(a){
 })();
 
 // ── SOLID BUILDING COLLISION (BUG FIX) ──────────────────────────────────────
-// The shared world-collision.js used radii (SHADDAI 34 / agents 24 / bazaar 22) that are
+// The shared world-collision.js used radii (SHADDAI 34 / agents 24 / marketplace 22) that are
 // far smaller than the real footprints, so the player walked through most of each building.
 // Build correctly-sized circle colliders ONCE from WORLD_LAYOUT: SHADDAI temple r55,
-// each of the 6 agent buildings r44, the bazaar r40.
+// each of the 6 agent buildings r44, the marketplace r40.
 // Collider radii sized to the ACTUAL (now bigger) building walls (footprint * ~0.34), so you can no
 // longer walk through walls. Each collider also stores a DOOR direction (pointing toward world-center,
 // which is the side you approach & spawn from) — the resolver leaves that arc open so you can walk
@@ -5199,7 +6108,7 @@ const _bldgColliders = (function(){
       list.push({ cx:cx, cz:cz, r:(_BLDG_R[s.code]||50), dnx:dnx, dnz:dnz, box:!_CYL_BLDG[s.code] });
     });
   }
-  // (old standalone bazaar collider removed — the bazaar now lives in the central hub; its stalls are
+  // (old standalone marketplace collider removed — the marketplace now lives in the central hub; its stalls are
   //  solid via window.__hubColliders, handled in _resolveBuildingCollision.)
   return list;
 })();
@@ -5256,8 +6165,8 @@ function _resolveBuildingCollision(){
       }
     }
   }
-  // CENTRAL BAZAAR stalls + fountain are solid too — window.__hubColliders = [{cx,cz,r},...] set when the
-  // bazaar center builds. Simple solid circles (you walk the aisles, not through the stalls).
+  // CENTRAL MARKETPLACE stalls + fountain are solid too — window.__hubColliders = [{cx,cz,r},...] set when the
+  // marketplace center builds. Simple solid circles (you walk the aisles, not through the stalls).
   const hc = window.__hubColliders;
   if(hc){ for(let i=0;i<hc.length;i++){ const c=hc[i];
     const dx=playerPos.x-c.cx, dz=playerPos.z-c.cz, d2=dx*dx+dz*dz;
@@ -5313,6 +6222,16 @@ try{
   });
   window.__hover = hover;   /* probe handle (tools/_skate-probe.cjs) */
 }catch(e){ console.warn('world-hoverboard init failed:', e && e.message); }
+// HOVER COMBAT (2026-11-30): fighting while hovering — presentation synced to the existing
+// hit frame; damage path untouched (playerBasicAttack owns every number).
+let _hoverCombat = null;
+try{ if (window.WorldHoverCombat) _hoverCombat = window.__hoverCombat = window.WorldHoverCombat.create(); }catch(e){ console.warn('world-hover-combat init failed:', e && e.message); }
+// SWIM COMBAT (2026-11-30): fighting in water — presentation synced to the existing hit
+// frame; damage path untouched (playerBasicAttack owns every number). Boats stay safer.
+let _swimCombat = null;
+try{ if (window.WorldSwimCombat) _swimCombat = window.__swimCombat = window.WorldSwimCombat.create(); }catch(e){ console.warn('world-swim-combat init failed:', e && e.message); }
+function _swimCombatCtx(){ const sv = window.WorldSurvival && window.WorldSurvival.state; const diving = !!(sv && (sv.diving || sv.underwater)); const spd = Math.hypot(_vel.x, _vel.z) / V4_U; return { swimming: !!_swimming, state: diving ? 'dive' : (spd < 0.35 ? 'tread' : 'surface'), speedMps: spd }; }
+function _hoverCombatCtx(){ const st = (hover && hover.state) ? hover.state() : {}; return { riding: !!(hover && hover.isRiding && hover.isRiding()), airborne: !!(hover && hover.isAirborne && hover.isAirborne()), speedMS: hover && hover.speedMS ? hover.speedMS() : 0, yawRate: st.yawRate || 0, boosting: !!(keys['ShiftLeft'] || keys['ShiftRight']) }; }
 // RIDERS (world-riders.js, docs/RIDERS.md): the player's agent SITS on the Grid Bike and the dragon saddle (IK on its own
 // bones); AI companions ride sky-traffic ships. Hoverboard tricks → toast + 'shaddai:trick' event (SKATE feed).
 let _riders = null;
@@ -5323,7 +6242,7 @@ try{
   }
   if (hover && hover.onTrick) hover.onTrick(function(e){
     try{ window.dispatchEvent(new CustomEvent('shaddai:trick', { detail: e })); }catch(_){}
-    if (e.kind === 'summary' && window.__toast) window.__toast(e.clean ? ('🛹 +' + e.score + (e.combo > 1 ? '  x' + e.combo + ' COMBO' : '')) : '💥 BAIL');
+    if (e.kind === 'summary' && window.__toast) window.__toast(e.clean ? ('Clean +' + e.score + (e.combo > 1 ? '  x' + e.combo + ' COMBO' : '')) : 'BAIL');
   });
 }catch(e){ console.warn('world-riders init failed:', e && e.message); }
 // PLAYER CONTROLLER - real ground, slopes, steps, walls, jump/roll/climb/land compression (docs/PLAYER-CONTROLLER.md)
@@ -5333,7 +6252,7 @@ try{
     _pctl = window.buildPlayerController({
       THREE,
       heightAt: function(x,z){
-        if (window.__groundAtHooks) for (let _k = 0; _k < window.__groundAtHooks.length; _k++) { const _g = window.__groundAtHooks[_k](x, z); if (_g != null && isFinite(_g)) return _g; }   // bazaar floor / building upper floors
+        if (window.__groundAtHooks) for (let _k = 0; _k < window.__groundAtHooks.length; _k++) { const _g = window.__groundAtHooks[_k](x, z); if (_g != null && isFinite(_g)) return _g; }   // marketplace floor / building upper floors
         let h = _terrH(x,z);
         if (_pctlDeckY != null && _pctlDeckY > h && Math.abs(x-playerPos.x) < 4 && Math.abs(z-playerPos.z) < 4) h = _pctlDeckY;
         if (window.WORLD_BRIDGE_GROUNDY) { const b = window.WORLD_BRIDGE_GROUNDY(x, z, playerPos.y, 2.5); if (b !== null && b > h) h = b; }
@@ -5342,7 +6261,8 @@ try{
       colliders: window.buildPlayerController.worldColliders(window),
       skipWalls: function(){ return !!(window.__bazaar && window.__bazaar.isInside()); },   // the surface city's walls do not exist in the cavern
       tune: /[?&]slow=1/.test(location.search) ? {} : { walk: 4.4, run: 9.5, sprint: 17, staminaSeconds: 14 },   // 2026-10-11 owner: "walking is very slow" - the world is ~6 km, so alpha runs 9.5 m/s / sprints 17 (?slow=1 = old 6.5 / 9.5)
-      waterHeightAt: MAP_V4 ? function(x,z){ return _v4Water ? _v4Water.waterHeightAt(x,z) : null; } : function(){ return 0.05; },
+      waterHeightAt: MAP_V4 ? function(x,z){ const cw = window.__castleDeepWaterAt ? window.__castleDeepWaterAt(x,z) : null; if(cw != null) return cw; return _v4Water ? _v4Water.waterHeightAt(x,z) : null; } : function(){ return 0.05; },   /* castle-deep lane: flooded deep counts as water */
+      currentAt: MAP_V4 ? function(x,z,d){ return _v4Water && _v4Water.currentAt ? _v4Water.currentAt(x,z,null,d) : null; } : null,   /* shared wave-field current pushes the swimmer */
     });
   }
 }catch(e){ console.warn('player controller init failed:', e && e.message); _pctl = null; }
@@ -5367,7 +6287,7 @@ const _Q = {
   tiers: [
     { name:'POTATO', pr:0.55, bloomStr:0,    cullR:170,  af:4  },  // weak GPUs settle here — still playable
     { name:'LOW',    pr:0.75, bloomStr:0,    cullR:230,  af:8  },
-    { name:'MEDIUM', pr:1.0,  bloomStr:0.14, cullR:220,  af:8  },
+    { name:'MEDIUM', pr:1.0,  bloomStr:0.14, cullR:260,  af:8  },  // FPS (2026-11-27): was 220, below LOW's 230 — tier-up shrank the animation/model cull radius; monotonic now
     { name:'HIGH',   pr:1.2,  bloomStr:0.22, cullR:360,  af:16 },
     { name:'ULTRA',  pr:1.5,  bloomStr:0.28, cullR:9999, af:16 },
   ],
@@ -5379,6 +6299,8 @@ const _Q = {
 };
 window.__quality = _Q.tiers[_Q.tier].name;
 window.__fpsNow = function(){ return _Q.fps; };
+const _FARCUT_OFF = /[?&]farcut=0\b/.test(location.search);   // ?farcut=0 = no draw-distance cut at any tier (full 48000u far)
+const _edgeFarDir = new THREE.Vector3();   // reused by the per-frame edge far exemption in animate() (no per-frame alloc)
 
 // === C9 AF BEGIN ===
 // C-9 per-tier terrain anisotropy (FPS_RESEARCH_2.md): POTATO 4 (bandwidth-bound phones),
@@ -5422,12 +6344,16 @@ function _applyQualityTier(idx){
   bloom.enabled  = t.bloomStr > 0;   // at POTATO/LOW fully SKIP the multi-pass bloom (was still rendering it at strength 0 = wasted GPU)
   // DRAW DISTANCE (owner 2026-10-16: "there CANT be any lag"): the two lowest tiers stop drawing past 4 km / 6 km (frustum culling drops
   // far terrain tiles, towns and props; the sky follows the camera so it never clips). MEDIUM+ keep the full 12 km view. ?farcut=0 = off.
-  if(!/[?&]farcut=0/.test(location.search)){ const FAR_M = { POTATO: 4000, LOW: 6000 }; window.__qFar = FAR_M[t.name] ? FAR_M[t.name] * 7 / 1.8 : 48000;
-    if(camera.far > 6000 || window.__qFar < camera.far){ camera.far = window.__qFar; camera.updateProjectionMatrix(); } }
+  // EDGE EXEMPTION (2026-11-28, sweep lane C): that base cut clipped the cloud ring (4.8-8.6 km) + east sky cluster (5.1-6.5 km) from the
+  // centre, so POTATO/LOW never saw the outside realms. The base cut stays; per frame (see animate) the far plane extends only as far as
+  // the edge landmarks actually in view require (__edgeRealms.farRequired), so the exemption is scoped to the ring/cluster, not the scene.
+  if(!_FARCUT_OFF){ const FAR_M = { POTATO: 4000, LOW: 6000 }; window.__qFar = FAR_M[t.name] ? FAR_M[t.name] * 7 / 1.8 : 48000;
+    if(camera.far !== window.__qFar){ camera.far = window.__qFar; camera.updateProjectionMatrix(); } window.__qFarEff = camera.far; }
   _Q.tier = idx;
   window.__quality = t.name;
   window.__w3dTierIdx = idx;   // broadcast for the LOD systems (clusters/fill/realmprops tighten their bands on weak GPUs, restore on fast ones)
   if(typeof _v4Sky !== 'undefined' && _v4Sky) _v4Sky.setQuality(t.name);   // shadow map size + cadence
+  if(typeof _v4Water !== 'undefined' && _v4Water && _v4Water.setQuality) _v4Water.setQuality(t.name);   // water detail/caustics/refraction gains (heights unchanged)
   _applyTerrainAF();   // C-9: terrain anisotropy follows the tier (POTATO 4 / LOW+MEDIUM 8 / HIGH+ULTRA 16, ?af=N pins)
   // At the low tiers, hide the agents' additive aura/crown particles — they're pure eye-candy and the
   // heaviest transparent OVERDRAW in the scene. Restored automatically when the governor climbs back up.
@@ -5462,7 +6388,7 @@ function _mergeSkipSet(){   // animated objects (excluded from both dedup and me
   const addSub = function(o){ if(!o || skip.has(o)) return; skip.add(o); if(o.traverse) o.traverse(function(c){ skip.add(c); }); };
   if(typeof portals !== 'undefined') for(const p of portals){ addSub(p.ring); addSub(p.inner); }
   if(typeof visitors !== 'undefined') for(const v of visitors){ addSub(v.mesh); }
-  if(typeof BAZAAR !== 'undefined' && BAZAAR.stalls) for(const s of BAZAAR.stalls){ addSub(s.disp); }
+  if(typeof MARKETPLACE !== 'undefined' && MARKETPLACE.stalls) for(const s of MARKETPLACE.stalls){ addSub(s.disp); }
   if(typeof danceTiles !== 'undefined') for(const tl of danceTiles){ addSub(tl); }
   if(typeof pads !== 'undefined') for(const p of pads){ addSub(p.disc); addSub(p.ring); addSub(p.beam); addSub(p.panel); addSub(p.frame); addSub(p.fruit); }
   if(typeof bridges !== 'undefined') for(const b of bridges){ addSub(b.grp); }
@@ -5736,7 +6662,7 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyU' || e.repeat) retur
   const T = window.__worldTransitApi; if(!T || !T.stations || !T.stations.length){ if(window.Navi && window.Navi.toast) window.Navi.toast('Maglev is still loading'); return; }
   if(_interiors && _interiors.isInside && _interiors.isInside()) return;
   let best = null, bd = 1e18; T.stations.forEach(function(s){ const d = Math.hypot(s.x - playerPos.x, s.z - playerPos.z); if(d < bd){ bd = d; best = s; } });
-  if(!best) return; playerPos.x = best.x; playerPos.z = best.z + 20;   // TELEPORT TO NEAREST STATION (2026-10-03: re-enabled for realm travel)
+  if(!best) return; _safePlayerSpawn({ x: best.x, z: best.z + 20, face: { x: best.x, z: best.z }, kind: 'station' });   // TELEPORT TO NEAREST STATION (2026-10-03: re-enabled for realm travel)
   if(window.Navi && window.Navi.toast) window.Navi.toast('Warped to ' + (best.name || 'station')); });
 // ── FACADE DETAILS (world-facade-details.js): rooftop vents/antennas + ground-floor glow bands in district colours, instanced, near the player only ──
 (function bootFacade(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } const D = window.__w3dDebug, H = D && (D.terrainV4 || D.terrain);
@@ -5755,12 +6681,18 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyU' || e.repeat) retur
   const make = function(allow){ try{ window.__hazards = window.buildWorldHazards({ THREE, scene, U: V4_U, heightAt: _v4T.heightAt, lavaAllow: allow, getPlayer: function(){ return { pos: playerPos, alive: (window.__playerHP == null || window.__playerHP > 0) && !(_interiors && _interiors.isInside() && !(window._currentInterior === 'COLOSSEUM')) }; }, getAvatar: function(){ return playerAvatar; },
       isSwimming: function(){ return !!_swimming; }, getArena: function(){ return window.__colosseumArena; }, survival: window.WorldSurvival, resist: function(){ return window.WorldGear && window.WorldGear.lavaResist ? window.WorldGear.lavaResist() : 0; }, onHurt: function(d){ if(window.__hitfx) window.__hitfx.hurt(d, null); } }); }catch(e){ console.warn('[hazards] failed', e && e.message); } };
   const img = new Image(); img.onload = function(){ try{ const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 256, 256); const m = window.WorldHazards.lavaMask(g.getImageData(0, 0, 256, 256).data, 256, _v4Meta.half_units); console.log('[hazards] lava coverage', (m.coverage*100).toFixed(2) + '%'); make(m.coverage > 0 ? m : null); }catch(e){ make(null); } }; img.onerror = function(){ make(null); }; img.src = '/assets/terrain/color.jpg'; }, 1000); })();
-// ── REALM ZONES (world-realm-zones.js): castle gas / arctic cold / volcano heat vs masks + clothing perks; the Void forces FIGHT mode; Backslash (\) toggles passive (K is Kick) ──
+// ── REALM ZONES (world-realm-zones.js): castle gas / arctic cold / volcano heat / void drain vs masks + clothing perks; the Void also forces FIGHT mode; Backslash (\) toggles passive (K is Kick) ──
 (function bootRealmZones(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } if(!(window.WorldRealmZones && window.WORLD_LAYOUT && window.WORLD_LAYOUT.biomeAt && window.ShdInv)) return; clearInterval(iv);
   try{ window.__realmZones = window.WorldRealmZones.create({ layout: window.WORLD_LAYOUT, getPos: function(){ return playerPos; }, castle: function(){ return window.__voidCastle && window.__voidCastle.anchors; }, getHP: function(){ return window.__playerHP == null ? 100 : window.__playerHP; },
     setHP: function(v){ window.__playerHP = v; }, perk: function(k){ return window.ShdInv.perk(k); }, onHurt: function(d){ if(window.__hitfx) window.__hitfx.hurt(d, null); },
-    toast: function(m){ if(window.Navi && window.Navi.toast) window.Navi.toast(m); } }); }catch(e){ console.warn('[realm-zones] failed', e && e.message); }
+    toast: function(m, o){ if(window.Navi && window.Navi.toast) window.Navi.toast(m, o); } }); }catch(e){ console.warn('[realm-zones] failed', e && e.message); }
   addEventListener('keydown', function(e){ if(e.code !== 'Backslash' || e.shiftKey || e.repeat || !controls.isLocked) return; /* Shift+\ = campfire (was the same key: one press toggled fight mode AND dropped a fire) */ const r = window.WorldCombatMode.toggle(); if(window.Navi && window.Navi.toast) window.Navi.toast(r.locked ? r.reason : (r.passive ? 'Passive mode ON - no one can hurt you, you cannot fight' : 'Fight mode ON')); });
+}, 1500); })();
+// ── TERRAIN STARTING GEAR (world-terrain-items.js, owner 2026-11-29): starting in a terrain grants that
+// terrain's EXISTING item once (desert-wrap / frost-kit / respirator); volcano heat has no existing item (gap toast only) ──
+(function bootTerrainItems(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } if(!(window.WorldTerrainItems && window.__realmZones && window.WorldGadgets)) return; clearInterval(iv);
+  try{ window.__terrainItems = window.WorldTerrainItems.watch({ getRealm: function(){ const s = window.__realmZones.state(); return s && s.realm; },
+    toast: function(m, o){ if(window.Navi && window.Navi.toast) window.Navi.toast(m, o); } }); }catch(e){ console.warn('[terrain-items] failed', e && e.message); }
 }, 1500); })();
 // ── PHONE BUTTONS (world-touch-buttons.js): jump / interact / attack / kick / flip / run / ride + Navi / Map / View / Passive + a tray; drive the normal key handlers. Touch devices only (or ?touch=1) ──
 (function bootTouchButtons(){ if(typeof _TOUCH_AWARE === 'undefined' || !_TOUCH_AWARE) return; let n = 0; const iv = setInterval(function(){ if(++n > 600){ clearInterval(iv); return; } if(!(window.__loadPlayable && window.WorldTouch)) return; clearInterval(iv);
@@ -5778,21 +6710,26 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyU' || e.repeat) retur
       return { pos: playerPos, grounded: !riding, flying: !!riding }; },
     surfaceAt: function(){ const z = window.__realmZones.state(); const r = z && z.realm; return r === 'arctic' ? 'snow' : (r === 'desert' ? 'sand' : null); } }); }catch(e){ console.warn('[footprints] failed', e && e.message); }
 }, 1800); })();
-// ── DISTRICT NAMES (world-districts.js): entering Campus / Commons / Plots / Race inside The Grid shows the district + street once ──
-(function bootDistrictToast(){ let last = null; setInterval(function(){ try{ const WD = window.WorldDistricts; if(!WD || typeof playerPos === 'undefined') return; const k = 7/1.8, x = playerPos.x / k, y = -playerPos.z / k;
-  if(Math.hypot(x, y) < 170 || Math.hypot(x, y) > 1600){ last = null; return; } const d = WD.at(x, y); if(d.id !== last){ last = d.id; if(window.Navi && window.Navi.toast) window.Navi.toast(d.name + ' District - ' + d.blurb + ' (' + WD.streetAt(x, y) + ')'); } }catch(_){} }, 1500); })();
+// ── DISTRICT NAMES: the single source is the WorldDistrictSigns crossing toast (world-district-signs.js, tag 'zone').
+// P1-12 (2026-11-20): bootDistrictToast was DELETED — it polled WorldDistricts quadrants and fired a second
+// district toast ("Campus District - ... (street)") on the same crossing as the signs toast ("ACADEMY - ..."),
+// so fast crossings stacked up to 3 stale district names in Navi.toast's 4 s window. WorldDistricts itself
+// (quadrants, street names, facade tints/roles) is untouched — only its toast is gone. Note: the signs toast
+// covers r 0–1350 m in the Blender-authored wedges; the deleted poll covered r 170–1600 m, so the 1350–1600 m
+// ring and the 260–320 m gap between core and wedges now show no district toast (pylons still stand).
 // ── REAL GRASS (world-grass.js): wind-swayed tufts that bend away from you; grows only where the terrain colour map is green; scales with the quality tier ──
-// DISABLED 2026-10-03: grass shader expensive, causes "not responsive" on load. Re-enable when perf is stable.
-(function bootGrass(){ return; let n = 0; const iv = setInterval(function(){ if(++n > 500){ clearInterval(iv); return; }
+// RE-ENABLED 2026-11-28 (terrain depth pass): boot waits for __loadPlayable (no load-time cost), starts LOW on mobile-lite, tier sync in the frame loop caps it after; ?grass=0 = off. Was disabled 2026-10-03 for load-time cost.
+(function bootGrass(){ if(/[?&]grass=0\b/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 500){ clearInterval(iv); return; }
   if(!window.WorldGrass || !_v4T || !_v4Meta || !_v4Meta.half_units || !window.__loadPlayable) return; clearInterval(iv);
   window.WorldGrass.loadGreenMask('/assets/terrain/color.jpg', _v4Meta.half_units, 256).then(function(allow){
-    window.__grass = window.buildWorldGrass({ THREE, scene, heightAt: _v4T.heightAt, getPlayer: function(){ return { pos: playerPos }; }, allow: allow, waterAt: function(x,z){ return _v4Water ? _v4Water.waterHeightAt(x,z) : null; }, quality: 'MEDIUM' });
+    var _gq = String(window.__quality || 'MEDIUM').toUpperCase(); if(_gq === 'ULTRA') _gq = 'HIGH'; if(_MOBILE_LITE) _gq = 'LOW';
+    window.__grass = window.buildWorldGrass({ THREE, scene, heightAt: _v4T.heightAt, getPlayer: function(){ return { pos: playerPos }; }, allow: allow, waterAt: function(x,z){ return _v4Water ? _v4Water.waterHeightAt(x,z) : null; }, quality: _gq });
     window.__w3dDebug.grass = window.__grass; console.log('[grass] ready, green coverage', Math.round(allow.coverage*100) + '%');
   }).catch(function(e){ console.warn('[grass] off:', e && e.message); }); }, 1000); })();
 // ── NIGHT SKY EXTRAS (world-nightsky-extras.js): shooting stars, a second moon, strange planets ──
 (function bootNightSky(){ let n = 0; const iv = setInterval(function(){ if(++n > 500){ clearInterval(iv); return; }
   if(!window.buildNightSkyExtras || !_v4Sky || !window.__loadPlayable) return; clearInterval(iv);
-  try{ _bootT('nightsky', function(){ window.__skyExtras = window.buildNightSkyExtras({ THREE, scene, camera, getNight: function(){ const nf = _v4Sky.nightFactor; return typeof nf === 'function' ? nf() : (nf || 0); }, getTime: function(){ return _v4Sky.getTime ? _v4Sky.getTime() : 0; } }); }); }catch(e){ console.warn('[skyextras] failed', e && e.message); } }, 1000); })();
+  try{ _bootT('nightsky', function(){ window.__skyExtras = window.buildNightSkyExtras({ THREE, scene, camera, getNight: function(){ const nf = _v4Sky.nightFactor; return typeof nf === 'function' ? nf() : (nf || 0); }, getTime: function(){ return _v4Sky.getTime ? _v4Sky.getTime() : 0; }, getEmphasis: function(){ return _v4Sky.planetEmphasis ? _v4Sky.planetEmphasis() : null; } }); }); }catch(e){ console.warn('[skyextras] failed', e && e.message); } }, 1000); })();
 // ── CAMPFIRE (world-campfire.js): buy a kit, press Backslash to light; kneel, sparks, flame; warmth heals; animals keep away ──
 (function bootCampfire(){ let n = 0; const iv = setInterval(function(){ if(++n > 500){ clearInterval(iv); return; }
   if(!window.WorldCampfire || !_v4T || !window.__loadPlayable) return; clearInterval(iv);
@@ -5802,6 +6739,10 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyU' || e.repeat) retur
       onKneel: function(on){ window.__forceCrouch = !!on; }, onHeal: function(h){ window.__playerHP = Math.min(100, (window.__playerHP == null ? 100 : window.__playerHP) + h); } }); });
     if(window.__mobs && window.__mobs.setSafeFn) window.__mobs.setSafeFn(function(x,z){ return window.__campfire && window.__campfire.isSafe(x,z); });
     addEventListener('keydown', function(e){ if(e.code !== 'Backslash' || !e.shiftKey || e.repeat) return; try{ const r = window.__campfire.place(); if(window.Navi && window.Navi.toast) window.Navi.toast(r.msg); }catch(_){} });
+    // night camp dressing (world-night-camp.js): tents/bedrolls/lanterns around a pre-lit fire, west wilderness
+    if(window.WorldNightCamp){ try{ window.__nightCamp = window.WorldNightCamp.build(THREE, scene, { x: -900, z: 420, heightAt: _v4T.heightAt, campfire: window.__campfire, getNight: function(){ if(!_v4Sky) return 0; const nf = _v4Sky.nightFactor; return typeof nf === 'function' ? nf() : (nf || 0); } }); }catch(e){ console.warn('[night-camp] failed', e && e.message); } }
+    // sub-biomes + NPC mini-villages (world-sub-biomes.js): distinct sub-areas inside existing realms
+    if(window.WorldSubBiomes){ try{ window.__subBiomes = window.WorldSubBiomes.build(THREE, scene, { layout: window.WORLD_LAYOUT, heightAt: _v4T.heightAt, botBodies: window.WorldBotBodies, spawnPoints: window.WorldSpawnPoints }); window.__subBiomeLabels = window.WorldSubBiomes.labels(window.WORLD_LAYOUT); }catch(e){ console.warn('[sub-biomes] failed', e && e.message); } }
   }catch(e){ console.warn('[campfire] failed', e && e.message); } }, 1000); })();
 // ── SKY DOCK (world-skydock.js): launch pads + vendor on the Sky Nexus deck (top of the city) ──
 (function bootSkyDock(){ let n = 0; const iv = setInterval(function(){ if(++n > 400){ clearInterval(iv); return; }
@@ -5815,10 +6756,13 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyU' || e.repeat) retur
 window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for classic-script modules that load Blender kits (colosseum metro K9 hall, water link)
 // ── HOVER LEAGUE (world-hoverleague-core.js + world-colosseum-hoverleague.js): Colosseum hover field mode; opened from I > Fight ──
 (function bootHoverLeague(){ let n = 0; const iv = setInterval(function(){ if(++n > 400){ clearInterval(iv); return; } if(!window.HoverLeague || !window.HoverLeagueCore || typeof hover === 'undefined' || !hover) return; clearInterval(iv);
-  try{ window.__hoverLeague = window.HoverLeague.create({ THREE, GLTFLoader, getArena: function(){ return window.__colosseumArena; }, isInside: function(){ return !!(_interiors && _interiors.isInside() && window.__colosseumArena && window.__colosseumArena.group.visible); }, getHover: function(){ return hover; }, getPlayerPos: function(){ return playerPos; }, enter: function(){ try{ if(window.__travel && window.__travel.colospot) window.__travel.colospot('arena'); }catch(_){} },
+  try{ window.__hoverLeague = window.HoverLeague.create({ THREE, GLTFLoader, getArena: function(){ return window.__colosseumArena; }, isInside: function(){ return !!(_interiors && _interiors.isInside() && window.__colosseumArena && window.__colosseumArena.group.visible); }, getHover: function(){ return hover; }, getPlayerPos: function(){ return playerPos; }, getCamera: function(){ return camera; },
+    // ball-cam look steering (2026-11-28 R2): same damped yaw/tYaw pattern as lock-on/train; presentation computes the want, host owns _look
+    setLookYawPitch: function(yaw, pitch, dt){ if(!_look.init) return; let dd = yaw - _look.yaw; while(dd > Math.PI) dd -= 2*Math.PI; while(dd < -Math.PI) dd += 2*Math.PI; const k = dd * (1 - Math.exp(-5 * Math.min(dt || 0.016, 0.05))); _look.yaw += k; _look.tYaw += k; const p = Math.max(-_LOOK_PLIM, Math.min(_LOOK_PLIM, pitch)); const kp = (p - _look.pitch) * (1 - Math.exp(-5 * Math.min(dt || 0.016, 0.05))); _look.pitch += kp; _look.tPitch += kp; },
+    enter: function(){ try{ if(window.__travel && window.__travel.colospot) window.__travel.colospot('arena'); }catch(_){} },
     // bots = real rigged agents on full board rigs (same rider IK + moves as the player); light GLBs first
     makeBotRider: function(i, team){
-      const codes = ['NEXUS','ORACLE','PIKADON','QUILL','TURTLE','ZEROX'], code = codes[i % codes.length], own = new THREE.Vector3();
+      const codes = ['NEXUS','ORACLE','QUILL','TURTLE','ZEROX','SHADDAI'], code = codes[i % codes.length], own = new THREE.Vector3();   // PIKADON held out of bot riders until his leg deformation is clean (2026-11-28)
       const hb = window.buildWorldHoverboard({ THREE, scene, loader: _acLoader, playerPos: own, colliders: function(){ return []; }, time: function(){ return clock.elapsedTime; },
         heightAt: function(x,z){ const h = window.__hoverLeague ? window.__hoverLeague.heightAtWorld(x,z) : NaN; return isFinite(h) ? h : 0; } });
       return Promise.resolve(_pcPreload(code)).then(function(gl){
@@ -5827,23 +6771,49 @@ window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for clas
         av.traverse(function(c){ if(c.isMesh){ c.castShadow = true; c.frustumCulled = false; } }); scene.add(av); return { hover: hb, avatar: av, code: code };
       }).catch(function(){ return { hover: hb, avatar: null, code: code }; });
     } }); }catch(e){ console.warn('[hoverleague] init failed', e && e.message); } }, 1000); })();
-// ── COMBAT LOCK-ON (?combat=1, off by default): Tab or middle mouse locks the nearest wilderness mob; the look
-// yaw eases onto the target bearing; ENEMY FELLED card + combat stem on kill. Module: world-lockon.js (targeting, DOM).
-(function bootLockOn(){ if(!/[?&]combat=1\b/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 400){ clearInterval(iv); return; }
+// ── AGENT HOVER EXHIBITION (world-agent-hover-exhibition.js): named council riders in K40, decisions from HoverLeagueCore; opt-in ?agenthover=1 ──
+(function bootAgentHoverExhibition(){ let n = 0; const iv = setInterval(function(){ if(++n > 400){ clearInterval(iv); return; } if(!window.WorldAgentHoverExhibition || !window.HoverLeagueCore || !window.WorldHoverCombat || typeof hover === 'undefined' || !hover) return; clearInterval(iv);
+  try{ window.__agentHoverExhibition = window.WorldAgentHoverExhibition.create({ THREE, scene, U: V4_U,
+    toWorld: function(x, y, z){ const pk = window.__parkK40; if(pk && pk.world){ const w = pk.world(x, -z); const gy = pk.heightAt ? pk.heightAt(w.x, w.z) : null; return { x: w.x, y: (gy == null ? 0 : gy) + y * V4_U, z: w.z }; } return { x: x * V4_U, y: y * V4_U, z: z * V4_U }; },
+    makeRider: function(spec){
+      const own = new THREE.Vector3();
+      const hb = window.buildWorldHoverboard({ THREE, scene, loader: _acLoader, playerPos: own, colliders: function(){ return []; }, time: function(){ return clock.elapsedTime; },
+        heightAt: function(x,z){ const pk = window.__parkK40; const h = pk && pk.heightAt ? pk.heightAt(x,z) : null; return h == null ? 0 : h; } });
+      return Promise.resolve(_pcPreload(spec.name)).then(function(gl){
+        const av = cloneSkinned(gl.scene); const box = _safeBox(av), sz = new THREE.Vector3(); box.getSize(sz); av.scale.multiplyScalar(AGENT_BODY_HEIGHT / (sz.y || 1));
+        av.traverse(function(c){ if(c.isMesh){ c.castShadow = true; c.frustumCulled = false; } }); scene.add(av);
+        let weapon = null, shield = null;
+        try{ if(window.buildAgentWeapon){ weapon = window.buildAgentWeapon({ THREE, agent: spec.id }); window.attachWeapon(weapon, av, { hand: 'right' }); if(window.drawWeapon) window.drawWeapon(weapon); } }catch(_){}
+        try{ if(spec.shield && window.buildShield){ shield = window.buildShield({ THREE, kind: spec.shield }); window.attachShield(shield, av, { hand: 'left' }); } }catch(_){}
+        return { hover: hb, avatar: av, weapon: weapon, shield: shield, code: spec.name };
+      }).catch(function(){ return { hover: hb, avatar: null, code: spec.name }; });
+    } });
+    if(/[?&]agenthover=1\b/.test(location.search)){ const iv2 = setInterval(function(){ const pk = window.__parkK40; if(!pk || !pk.state || !pk.state.built) return; clearInterval(iv2); window.__agentHoverExhibition.start({ seed: 115 }).catch(function(e){ console.warn('[agenthover] start failed', e && e.message); }); }, 1000); }
+  }catch(e){ console.warn('[agenthover] init failed', e && e.message); } }, 1000); })();
+// ── COMBAT LOCK-ON (on by default, ?lockon=0 = off): Tab / middle mouse / LOCK button locks the best wilderness
+// mob; Shift+Tab or wheel cycles; the look yaw eases onto the target bearing; ENEMY FELLED card + combat stem
+// on kill. Module: world-lockon.js (targeting, DOM). 2026-11-28: default-on, real look yaw, cycle + mobile button.
+(function bootLockOn(){ if(/[?&]lockon=0\b/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 400){ clearInterval(iv); return; }
   if(!window.__loadPlayable || !window.__mobs || !window.WorldLockOn) return; clearInterval(iv);
   const _lv = new THREE.Vector3();
-  const toM = function(u){ return u / V4_U; };   // lock-on works in metres (its 18 m range); the world works in units
-  window.__lock = window.WorldLockOn.create({ doc: document,
-    getPlayer: function(){ return { x: toM(playerPos.x), z: toM(playerPos.z), yaw: 0 }; },
-    getTargets: function(){ return window.__mobs._mobs().map(function(m){ return { id: m.hx + ',' + m.hz, name: window.__mobs.TYPES[m.kind].name, x: toM(m.x), y: toM(m.g.position.y), z: toM(m.z), hp: m.hp, maxHp: m.max, alive: !m.dead }; }); },
+  const toM = function(u){ return u / V4_U; };   // lock-on works in metres; the world works in units
+  const _touch = ('ontouchstart' in window) || !!window.__isMobile;
+  window.__lock = window.WorldLockOn.create({ doc: document, range: 32, release: 36,
+    getPlayer: function(){ return { x: toM(playerPos.x), y: toM(playerPos.y + 3.2*_PLAYER_EYE_K), z: toM(playerPos.z), yaw: _look.yaw + Math.PI }; },   // lock-on forward = (sin,cos); host look dir = (-sin,-cos); y = eye height (lane05r pitch assist)
+    getTargets: function(){ const out = window.__mobs.targets().map(function(t){ return { id: t.id, name: t.name, x: toM(t.x), y: toM(t.y), z: toM(t.z), hp: t.hp, maxHp: t.maxHp, alive: t.alive, boss: t.boss }; }); if(window.__castleDeep) window.__castleDeep.targets().forEach(function(t){ out.push({ id: t.id, name: t.name, x: toM(t.x), y: toM(t.y), z: toM(t.z), hp: t.hp, maxHp: t.maxHp, alive: t.alive, boss: t.boss }); }); return out; },   /* castle-deep lane: serpent is lock-on targetable */
     project: function(x, y, z){ _lv.set(x * V4_U, y * V4_U, z * V4_U).project(camera); return { x: (_lv.x * 0.5 + 0.5) * innerWidth, y: (-_lv.y * 0.5 + 0.5) * innerHeight, on: _lv.z > -1 && _lv.z < 1 }; },
-    canLock: function(){ return controls.isLocked && !(_interiors && _interiors.isInside()) && (!window.WorldCombatMode || window.WorldCombatMode.mobsTarget()); },
-    onChange: function(t){ if(window.__combatMusic){ if(t) window.__combatMusic.engage(); else window.__combatMusic.release(); } } });
+    canLock: function(){ return (controls.isLocked || _touch) && (!(_interiors && _interiors.isInside()) || (_interiors.code && _interiors.code() === 'CASTLE')) && (!window.WorldCombatMode || window.WorldCombatMode.mobsTarget()); },   /* castle-deep lane: lock-on works inside the keep */
+    onChange: function(t){ if(window.__mobs.setLocked) window.__mobs.setLocked(t ? t.id : null); if(window.__combatMusic){ if(t) window.__combatMusic.engage(); else window.__combatMusic.release(); } } });
   if(window.WorldCombatMusic) window.__combatMusic = window.WorldCombatMusic.create({});
-  addEventListener('keydown', function(e){ if(e.code !== 'Tab' || e.repeat || !controls.isLocked) return; e.preventDefault(); window.__lock.toggle(); });
+  addEventListener('keydown', function(e){ if(e.code !== 'Tab' || e.repeat || (!controls.isLocked && !_touch)) return; e.preventDefault(); if(e.shiftKey) window.__lock.cycle(-1); else window.__lock.toggle(); });
   addEventListener('mousedown', function(e){ if(e.button !== 1 || !controls.isLocked) return; e.preventDefault(); window.__lock.toggle(); });
+  addEventListener('wheel', function(e){ if(window.__lock.isLocked() && controls.isLocked) window.__lock.cycle(e.deltaY < 0 ? -1 : 1); }, { passive: true });
+  if(_touch){ const lb = document.createElement('button'); lb.textContent = 'LOCK'; lb.setAttribute('aria-label', 'Lock on to enemy');
+    lb.style.cssText = 'position:fixed;right:18px;bottom:120px;z-index:61;width:64px;height:64px;border-radius:50%;border:2px solid #ffd24a;background:rgba(8,4,6,.65);color:#ffd24a;font:700 13px sans-serif';
+    lb.addEventListener('click', function(){ if(window.__lock.isLocked()) window.__lock.cycle(); else window.__lock.toggle(); });
+    document.body.appendChild(lb); }
   window.__mobs.on('kill', function(info){ if(window.__lock) window.__lock.felled(info.name || 'enemy', info.hx + ',' + info.hz); if(window.__combatMusic) setTimeout(function(){ window.__combatMusic.release(); }, 2000); });   // stem releases 2 s after ENEMY FELLED
-  console.log('[combat] lock-on on (?combat=1)');
+  console.log('[combat] lock-on on');
 }, 250);
 })();
 // ── AGENT WEAPONS (?weapons=1, off by default): the 7 code-built council weapons (world-weapons.js).
@@ -5920,10 +6890,11 @@ window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for clas
     var f = window.WorldCombatCore.create({ dodge: window.WorldDodge });
     f.on('active', function(ev){ if(!ev.start) return; var af = f.attackFor(ev.move), dmg = (af && af.dmg) || 12;
       try{
-        if(window.__titans) window.__titans.meleeHit(playerAvatar.position, fwd, 6*V4_U, dmg);
-        if(window.__dragons) window.__dragons.meleeHit(playerAvatar.position, fwd, 6*V4_U, dmg);
-        if(window.__wildlife) window.__wildlife.meleeHit(playerAvatar.position, fwd, 3*V4_U, dmg);
-        if(window.__mobs) window.__mobs.meleeHit(playerAvatar.position, fwd, 5*V4_U, dmg);
+        const _ho = _hitOrigin();   // playerPos-based: playerAvatar.position is stale in first person (avatar hidden, position only set in 3rd-person)
+        if(window.__titans) window.__titans.meleeHit(_ho, fwd, 6*V4_U, dmg);
+        if(window.__dragons) window.__dragons.meleeHit(_ho, fwd, 6*V4_U, dmg);
+        if(window.__wildlife) window.__wildlife.meleeHit(_ho, fwd, 3*V4_U, dmg);
+        if(window.__mobs) window.__mobs.meleeHit(_ho, fwd, 5*V4_U, dmg);
         if(window.__siege) window.__siege.credit(dmg);   // ORPHANS (?siege=1): a landed core hit also credits the live siege battle; no-op when the siege is off or not live
       }catch(e){ console.warn('[combat] fan-out failed', e && e.message); }
       _attackFlash();
@@ -6126,15 +7097,36 @@ window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for clas
   try{
     const _pv = new THREE.Vector3();
     window.__hitfx = window.WorldHitFX.create({ getYaw: function(){ return Math.atan2(fwd.x, fwd.z); }, project: function(x,y,z){ _pv.set(x,y,z).project(camera); return { x: (_pv.x*0.5+0.5)*innerWidth, y: (-_pv.y*0.5+0.5)*innerHeight, on: _pv.z > -1 && _pv.z < 1 }; } });
-    window.__mobs.on('hit', function(h){ window.__hitfx.hit(h); });
+    window.__mobs.on('hit', function(h){ window.__hitfx.hit(h); const fx = _attackFx(); if(fx){ const el = _spellElement() || undefined; if(h.killed && fx.spawnKill) fx.spawnKill({ x: h.x, y: h.y - 2.4 * V4_U, z: h.z, element: el, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1.2 }); else if(fx.spawnHit) fx.spawnHit({ x: h.x, y: h.y - 2.4 * V4_U, z: h.z, element: el, agent: String(window._playerCharacter || '').toLowerCase(), scale: 1 }); } });
     window.WorldGadgets.buildUI({ U: V4_U, getPlayer: function(){ return playerPos; }, getYaw: function(){ return Math.atan2(fwd.x, fwd.z); },
       getBlips: function(P, r){ const out = window.__mobs.blips ? window.__mobs.blips(P, r) : []; try{ const sims = window.WorldBots && window.WorldBots._sim ? window.WorldBots._sim() : {}; Object.keys(sims).forEach(function(k){ const s = sims[k]; if(s && s.x != null) out.push({ x: s.x, z: s.z, kind: 'bot' }); }); }catch(_){} return out; } });
   }catch(e){ console.warn('[feedback] init failed', e && e.message); } }, 1000); })();
 // ── ARMORY VISUALS (world-gear.js): shield plate / aegis barrier / halo / aura follow the avatar ──
 (function bootGear(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.WorldGear || !window.__loadPlayable || typeof playerAvatar === 'undefined') return; clearInterval(iv);
-  try{ _bootT('gear', function(){ window.__gearVis = window.WorldGear.buildVisuals({ THREE, scene, U: V4_U, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }); }catch(e){ console.warn('[gear] visuals failed', e && e.message); } }, 1000); })();
+  try{ _bootT('gear', function(){ window.__gearVis = window.WorldGear.buildVisuals({ THREE, scene, U: V4_U, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; }, hasRiggedShield: function(){ return !!_pShield; } }); }); }catch(e){ console.warn('[gear] visuals failed', e && e.message); } }, 1000); })();
   try{ if(window.WorldGearWear) window.__gearWear = window.WorldGearWear.build({ THREE, scene, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }catch(e){ console.warn('[gear-wear] failed', e && e.message); }
+  try{ if(window.WorldSurvivalGear) window.__survGear = window.WorldSurvivalGear.build({ THREE, scene, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }catch(e){ console.warn('[survival-gear] failed', e && e.message); }
+// ── AGENT GEAR (world-agent-gear.js): sheet-item visuals ride the player agent body; re-equips after every body swap ──
+(function bootAgentGear(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
+  if(!window.WorldAgentGear || !window.WorldGadgets || typeof playerAvatar === 'undefined') return; clearInterval(iv);
+  window.__equipAgentGear = function(){ try{ const m = playerAvatar.children && playerAvatar.children[0]; if(m && window.WorldAgentGear.equipOwned) window.WorldAgentGear.equipOwned(m, window.WorldGadgets.owned()); }catch(e){ console.warn('[agent-gear] equip failed', e && e.message); } };
+  try{ window.WorldAgentGear.load(THREE, GLTFLoader).then(function(){ window.__equipAgentGear(); }); }catch(e){ console.warn('[agent-gear] load failed', e && e.message); } }, 1000); })();
+// ── WEAPON CUSTOMIZER (world-weapon-customizer-ui.js): player-facing window; Y toggles, launcher button always reachable ──
+(function bootWeaponCustomizer(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
+  if(!window.WorldWeaponCustomizerUI || !window.WorldWeaponCustomization) return; clearInterval(iv);
+  try{ _bootT('weapon-customizer', function(){ window.WorldWeaponCustomizerUI.mount({ getAgent: function(){ return String(window._playerCharacter || '').toLowerCase(); }, getWeapons: function(){ return [_pGun, _fpGun].concat(_fpArch ? [_fpArch.loadout.melee, _fpArch.loadout.projectile] : []); }, onApply: function(){ if(window.Navi && window.Navi.toast) window.Navi.toast('Weapon look saved'); } }); }); }catch(e){ console.warn('[weapon-customizer] failed', e && e.message); } }, 1000); })();
+addEventListener('keydown', function(e){ if(e.code !== 'KeyY' || e.repeat) return; const tg = e.target && e.target.tagName; if(tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return; if(window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.toggle(); });
+// ── MISSIONS (world-quests.js): visit objectives tick once a second against the mission anchors ──
+(function bootMissions(){ setInterval(function(){ try{ if(window.WorldQuests && window.WorldQuests.tickMissions && typeof playerPos !== 'undefined') window.WorldQuests.tickMissions(playerPos); }catch(_){} }, 1000); })();
+// ── FISHING HOST (world-fishing-host.js): cast in Reef water (R / CAST button), hold to reel; a landed catch notes Reef Catch ──
+(function bootFishing(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } if(!window.WorldFishingHost || !window.WorldFishing || typeof playerPos === 'undefined') return; clearInterval(iv);
+  try{ window.__fishing = window.WorldFishingHost.create({ getPlayer: function(){ return { pos: playerPos }; }, getHour: function(){ return _v4Sky && _v4Sky.getTime ? (_v4Sky.getTime() * 24) % 24 : 12; }, onRodPose: function(p){ _rodPose = p; } }); }catch(e){ console.warn('[fishing] failed', e && e.message); } }, 1000); })();
+// ── COOKING (world-cooking.js): raw fish -> grilled fish at a burning campfire; practice + Atheneum hook seam ──
+(function bootCooking(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } if(!window.WorldCooking || typeof playerPos === 'undefined') return; clearInterval(iv);
+  try{ window.__cooking = window.WorldCooking.create({ getPlayer: function(){ return { pos: playerPos }; }, getCampfire: function(){ return window.__campfire; },
+    onAction: function(kind){ try{ if(window.__playPlayerInteraction) window.__playPlayerInteraction(kind); }catch(_){} },
+    onPractice: function(hook){ window.__cookingLearningHook = hook; } }); }catch(e){ console.warn('[cooking] failed', e && e.message); } }, 1000); })();
 // ── FARM PATCH (world-farm3d.js): six beds in the SW, growth visible, tap-to-tend button when near ──
 (function bootFarm3D(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } const D = window.__w3dDebug, H = D && (D.terrainV4 || D.terrain);
   if(!window.buildFarm3D || !H || !H.heightAt || !window.__loadPlayable) return; clearInterval(iv);
@@ -6150,7 +7142,7 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
 (function bootAcademyExterior(){ if(/[?&]acadext=0\b/.test(location.search)) return; let n = 0;   // 2026-10-17: ON by default at the owner's A district (CLASS_01 moved there)
   const iv = setInterval(function(){ if(++n > 600){ clearInterval(iv); return; }
     if(!window.__loadPlayable || !window.buildAthenaeumExterior || !window.AthenaeumLayout || !window.__w3dDebug || !window.__w3dDebug.terrainV4) return; clearInterval(iv);
-    try{ const mk = (window.__markers || []).find(function(m){ return m && m.name === 'CLASS_01'; }), x = mk ? mk.pos.x : 3958.8, z = mk ? mk.pos.z : -3117.6, T = window.__w3dDebug.terrainV4;
+    try{ const x = 3958.8, z = -3117.6, T = window.__w3dDebug.terrainV4;   /* 2026-11-28: door coords (world-interiors ATHENAEUM door). Dropped the dead window.__markers lookup (never set; markers-v4 rows carry pos_m, not pos.x — a set __markers would have thrown here and killed the exterior). Moving to the CLASS_01 marker metres still waits on the Blender front-door audit. */
       const y = T.heightAt ? T.heightAt(x, z) : 0, ext = window.buildAthenaeumExterior(THREE, { scene, x: x, y: y, z: z, yaw: Math.atan2(-x, -z), scale: 1.3 })   /* owner: district buildings big, colosseum-like; faces the city core */;
       if(ext){ window.__acadExterior = ext; console.info('[academy] exterior placed at', Math.round(x / V4_U), Math.round(-z / V4_U), 'm, span', Math.round(ext.footprintM * 0.55), 'm'); setInterval(function(){ ext.tick(0.25); }, 250); } }catch(e){ console.warn('[academy] exterior failed:', e && e.message); } }, 1000); })();
 // TUNNEL LINES (2026-10-11): J at a station / the Colosseum metro platform / Reef City / the ring-canal lift opens a destination menu; a 4.5 s cutscene moves you (world-cutscene-travel.js).
@@ -6172,7 +7164,14 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
   const iv = setInterval(function(){ if(++n > 600){ clearInterval(iv); return; }
     if(!window.__loadPlayable) return; clearInterval(iv);
     setTimeout(function(){ Promise.all([_loadScript('/world-auto-merge.js?v=20261024a'), import('three/addons/utils/BufferGeometryUtils.js')]).then(function(r){
-      if(!window.WorldAutoMerge) return; return window.WorldAutoMerge.run({ THREE, scene, mergeGeometries: r[1].mergeGeometries, log: function(m){ console.info(m); } }).then(function(rep){ window.__autoMerge = rep; }); })
+      if(!window.WorldAutoMerge) return; return window.WorldAutoMerge.run({ THREE, scene, mergeGeometries: r[1].mergeGeometries, log: function(m){ console.info(m); } }).then(function(rep){ window.__autoMerge = rep;
+        // FPS lane 2026-12-02: streaming steps keep adding static groups after the first
+        // merge pass, so run ONE follow-up pass once the load plan settles to bake those
+        // late groups too. Same eligibility/stability rules as the first pass.
+        let m = 0; const iv2 = setInterval(function(){ if(++m > 600){ clearInterval(iv2); return; }
+          const lp = window.__loadProgress; if(!lp || lp.done < lp.total) return; clearInterval(iv2);
+          setTimeout(function(){ window.WorldAutoMerge.run({ THREE, scene, mergeGeometries: r[1].mergeGeometries, log: function(x){ console.info(x); } }).then(function(rep2){ window.__autoMerge2 = rep2; }).catch(function(){}); }, 5000); }, 1000);
+      }); })
       .catch(function(e){ console.warn('[auto-merge] off:', e && e.message); }); }, 8000); }, 1000); })();
 // STATIC BATCH (default ON, ?batch=0 = off): merge frozen loose meshes that share material values into one mesh each (world-static-batch.js). `?batch=0` / default = off.
 (function bootStaticBatch(){ if(!/[?&]batch=1\b/.test(location.search)) return; let n = 0;   // OFF by default again (2026-10-11): the merge runs on the main thread right after playable and can stall low-end GPUs; opt in with ?batch=1
@@ -6218,33 +7217,32 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
     _v4Water.waterHeightAt = function(x, z, t){ const w = wh(x, z, t); return w != null ? w : R.at(x, z); };
     console.info('[rivers]', R.segments, 'segments'); }).catch(function(e){ console.warn('[rivers]', e && e.message); }); }, 1000); })();
 // CITY LAYOUT ROADS + PLOTS (2026-10-16, ref image 66): the designed district layout's roads and claimable plots (world-city-layout.js; ?citylayout=0 off)
-(function bootCityLayout(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); console.warn('[city-layout] timeout after 300s — __loadPlayable=' + !!window.__loadPlayable + ' _v4T=' + !!_v4T + ' __cityLayout=' + !!window.__cityLayout); return; }
-  if(!window.__loadPlayable){ if(n % 10 === 0) console.info('[city-layout] waiting for __loadPlayable...'); return; }
-  if(!_v4T || !_v4T.heightAt){ if(n % 10 === 0) console.info('[city-layout] waiting for terrain...'); return; }
-  // Fallback: if __cityLayout still missing after 10s, fetch it directly
+(function bootCityLayout(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.__cityLayout && n >= 10){ console.info('[city-layout] __cityLayout missing — fetching directly'); fetch('/assets/world/grid-fabric-districts-v1.json?v=20261023n').then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(plan){ if(plan && plan.roads){ window.__cityLayout = plan; console.info('[city-layout] fetched layout, roads=' + plan.roads.length); } else { console.warn('[city-layout] plan has no roads'); } }).catch(function(e){ console.warn('[city-layout] fetch failed:', e && e.message); }); return; }
-  if(!window.__cityLayout){ if(n % 10 === 0) console.info('[city-layout] waiting for __cityLayout...'); return; }
-  clearInterval(iv);
-  console.info('[city-layout] building with roads=' + (window.__cityLayout.roads ? window.__cityLayout.roads.length : 0));
-  _loadScript('/world-city-layout.js?v=20261115a').then(function(){ if(window.WorldCityLayout){ window.__cityLayoutView = window.WorldCityLayout.build({ THREE, scene, U: V4_U, heightAt: _v4T.heightAt, layout: window.__cityLayout }); console.info('[city-layout] build done'); } else { console.warn('[city-layout] WorldCityLayout not defined'); } })
-    .catch(function(e){ console.warn('[city-layout] build failed:', e && e.message); }); }, 1000); })();
-// GRID CITY BUILDER (WAVE2, issue #6; V2 = C-5): the designed Grid city (grid-city-v4.json — 318 buildings)
-// gets built as geometry, phased in after spawn via the same __loadPlayable gate as the other deferred
-// builders so boot time does not regress. V2 (default): the FULL city in 250 m cells with per-tier
-// instanced sets — per-cell bounding spheres + frustum culling, full/proxy/hidden bands reassigned at
-// ~6.7x/s with hysteresis (world-city-builder.js buildCells; the cells are C-6 PVS-lite's input).
-// ?citycells=0 falls back to the exact v1 spawn-district build (<=700 m of origin, 4 InstancedMeshes).
-// ?citybuilder=0 off entirely. (world-grid-city-v4.js stays unwired — superseded; this is a new consumer.)
+  if(!window.__loadPlayable || !_v4T || !_v4T.heightAt || !window.__cityLayout) return; clearInterval(iv);
+  _loadScript('/world-city-layout.js?v=20261128d').then(function(){ if(window.WorldCityLayout) window.__cityLayoutView = window.WorldCityLayout.build({ THREE, scene, U: V4_U, heightAt: _v4T.heightAt, layout: window.__cityLayout, planMeta: window.__cityPlanMeta || null }); })
+    .catch(function(e){ console.warn('[city-layout]', e && e.message); }); }, 1000); })();
+// GRID CITY BUILDER (WAVE2, issue #6): the designed Grid city (grid-city-v4.json — 318 buildings) finally gets
+// built as geometry: instanced tiers/lamps/plazas/parks/trees, phased in after spawn via the
+// same __loadPlayable gate as the other deferred builders so boot time does not regress. ?citybuilder=0 off.
+// (world-grid-city-v4.js stays unwired — superseded; this is a new consumer.)
+// BUILDINGS-PRESENT fix (2026-11-28): radius 700 m built only 70 of 318 plan buildings — the outer Grid
+// (700–1600 m) read as bare terrain in wide views. Full plan radius (1600 m) builds 316 of 318 (b563/b565
+// held out by the hover-skate-park keep-out in world-city-builder.js); still O(archetypes) instanced draw
+// calls, so the wider district costs no extra draw calls.
+// CLEAN-CITY alignment (2026-11-28, Israel's clean Blender photos + main b6d674d): the full-radius
+// build read as random clutter stacked on the designed districts. Main builds the 700 m spawn
+// district only; the outer band belongs to the designed fabric (roads/plots/seated items). Radius
+// back to main's 700 m; clearance re-seat still applies inside it. ?cityfull=1 restores 1600 m.
 (function bootCityBuilder(){ if(/[?&]citybuilder=0\b/.test(location.search)){ window.__cityBuilderDone = true; return; } let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); window.__cityBuilderDone = true; return; }
   if(!window.__loadPlayable || !worldTerrain || !worldTerrain.heightAt || (MAP_V4 && !_v4T)) return; clearInterval(iv);
-  Promise.all([_loadScript('/world-city-builder.js?v=20261116a').then(function(){ return _loadScript('/world-pvs-lite.js?v=20261116a').catch(function(){ /* C-6 PVS-lite is optional: the city builds without it */ }); }), fetch('/assets/world/grid-city-v4.json').then(function(r){ return r.json(); })]).then(function(r){
-    if(!window.WorldCityBuilder) return; const hAt = function(x, z){ return worldTerrain.heightAt(x, z); };
-    if(/[?&]citycells=0\b/.test(location.search) || !window.WorldCityBuilder.buildCells){ const B0 = window.WorldCityBuilder.build({ THREE, scene, plan: r[1], U: V4_U, heightAt: hAt, radiusM: 700 });
-      if(B0){ window.__gridCity = B0; console.info('[city-builder] spawn district:', B0.stats.buildings, 'buildings,', B0.stats.tiers, 'tiers,', B0.stats.lamps, 'lamps,', B0.stats.drawCalls, 'draw calls'); } window.__cityBuilderDone = true; return; }
-    const B = window.WorldCityBuilder.buildCells({ THREE, scene, plan: r[1], U: V4_U, heightAt: hAt });
-    if(B){ window.__gridCity = B; console.info('[city-builder] celled city:', B.stats.cells, 'cells,', B.stats.tiers, 'tiers,', B.stats.lamps, 'lamps,', B.stats.visibleDrawCalls, 'visible draw calls at spawn (max ' + B.stats.drawCallsMax + ', naive ' + B.stats.naiveDrawCalls + ')');
-      setInterval(function(){ try{ if(playerPos) B.update(playerPos.x, playerPos.z); }catch(e){} }, 150); }
-    window.__cityBuilderDone = true; }).catch(function(e){ console.warn('[city-builder]', e && e.message); window.__cityBuilderDone = true; }); }, 1000); })();
+  Promise.all([_loadScript('/world-city-builder.js?v=20261128c'), fetch('/assets/world/grid-city-v4.json').then(function(r){ return r.json(); }),
+    fetch('/assets/world/grid-fabric-districts-v1.json?v=20261023n').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })]).then(function(r){
+    if(!window.WorldCityBuilder) return; const lay = r[2];
+    const clearance = lay && lay.roads ? { roads: lay.roads, plots: lay.plots || [], obstacles: (lay.items || []).map(function(it){ return { x_m: it.x_m, y_m: it.y_m, hd: (it.len_m || 20) / 2 }; }) } : null;
+    window.__cityPlanMeta = { core_r_m: r[1].core_r_m, rings_m: r[1].rings_m };   // CITY DECLUTTER (2026-11-28): plan ring geometry for the layout's inner subdivisions
+    const B = window.WorldCityBuilder.build({ THREE, scene, plan: r[1], U: V4_U, heightAt: function(x, z){ return worldTerrain.heightAt(x, z); }, radiusM: /[?&]city700=1\b/.test(location.search) ? 700 : 1600, clearance: clearance, planBlocks: /[?&]planblocks=1\b/.test(location.search) });   // 2026-11-29: plan-block tiers deleted from the default city (Israel rejected the blocks); buildings are the GLB designed district items. ?planblocks=1 restores blocks for reference.
+    if(B){ window.__gridCity = B; console.info('[city-builder] spawn district:', B.stats.buildings, 'buildings,', B.stats.tiers, 'tiers,', B.stats.lamps, 'lamps,', B.stats.plazas, 'plazas,', B.stats.parks, 'parks,', B.stats.trees, 'trees,', B.stats.drawCalls, 'draw calls, reseated', B.stats.reseated || 0, 'unresolved', (B.stats.unresolved || []).length); } window.__cityBuilderDone = true; }).catch(function(e){ console.warn('[city-builder]', e && e.message); window.__cityBuilderDone = true; }); }, 1000); })();
 // DISTRICT SIGNS (2026-10-16): holo pylon per Grid district + a toast when you cross into one (world-districts.js, data = Blender-authored districts-v1.json)
 (function bootDistricts(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.__loadPlayable || !_v4T || !_v4T.heightAt) return; clearInterval(iv);
@@ -6266,15 +7264,25 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
   // (time-sliced, yields every ~8 ms), (b) memoised so boot / prebuild / race-start share ONE build, and
   // (c) prebuilt during idle after spawn (below), so a city-race click normally finds it already done.
   let _chP = null;
+  // LANE 14R5: a failed heights load is NOT memoised — the memo is cleared on failure so the next
+  // loadCH() retries the script/fetch/raster instead of reusing a poisoned null for the whole session.
   const loadCH = function(){ if(_chP) return _chP; _chP = _loadScript('/world-city-heights.js?v=20261115a').then(function(){ return fetch('/assets/world/grid-city-v4.json'); })
     .then(function(r){ return r.json(); }).then(function(plan){ return _bootT('city-heights', function(){ return window.WorldCityHeights.buildAsync ? window.WorldCityHeights.buildAsync({ plan: plan, U: V4_U, cell: 2 }) : window.WorldCityHeights.build({ plan: plan, U: V4_U, cell: 2 }); }); })
-    .then(function(CH){ if(CH) window.__cityHeights = CH; return CH; })
-    .catch(function(e){ console.warn('[race-track] city heights off:', e && e.message); return null; }); return _chP; };
+    .then(function(CH){ if(CH) window.__cityHeights = CH; else _chP = null; return CH; })
+    .catch(function(e){ _chP = null; console.warn('[race-track] city heights off:', e && e.message); return null; }); return _chP; };
   const cityH = !needCity ? Promise.resolve(null) : loadCH();
   Promise.all([import('three/addons/utils/BufferGeometryUtils.js'), cityH]).then(function(res){ const BGU = res[0], CH = res[1];
     window.__raceTracks = {}; window.__cityHeights = CH;
-    const buildCircuit = function(cid, CHx){ try{ _bootT('race-track:' + cid, function(){
-      const city = CHx && (cid === 'quarter-loop' || cid === 'grid-ring' || /^(meridian-(8|tri)|grand-course)/.test(cid));
+    const buildCircuit = function(cid, CHx){
+      // LANE 14R5: city decks are only built with obstacle clearance. Without usable heights the deck
+      // runs at ground + 0.7 m through the towers (lane 14R5 probe: meridian-8 clearance-less deck
+      // penetrates buildings on 159/1790 frames, max 150.7 m), so refuse the build: readiness stays
+      // unproven and the start path reports build-failed (retryable once heights load) instead of
+      // starting a clearance-less race. Non-city circuits never needed heights and are unaffected.
+      const cityCid = cid === 'quarter-loop' || cid === 'grid-ring' || /^(meridian-(8|tri)|grand-course)/.test(cid);
+      if(cityCid && !(CHx && typeof CHx.topAt === 'function')){ console.warn('[race-track] ' + cid + ' needs city heights; not building without obstacle clearance'); return; }
+      try{ _bootT('race-track:' + cid, function(){
+      const city = CHx && cityCid;
       const t = window.buildRaceTrack({ THREE, scene, groundAt: H.groundAt, WorldRace: window.WorldRace, circuit: cid, U: V4_U, mergeGeometries: BGU.mergeGeometries,
         obstacleAt: city ? (function(){ const tun = (window.WorldRace.CIRCUITS[cid] || {}).tunnels || []; if(!tun.length) return CHx.topAt;
           return function(x, z){ const e = x / V4_U, nn = -z / V4_U; for(let k = 0; k < tun.length; k++){ const t = tun[k], th = t.rot * Math.PI / 180, dx = e - t.e, dy = nn - t.n, u = dx * Math.cos(th) + dy * Math.sin(th), v = -dx * Math.sin(th) + dy * Math.cos(th); if(Math.abs(u) <= t.w / 2 + 5 && Math.abs(v) <= t.d / 2 + 5) return -Infinity; } return CHx.topAt(x, z); }; })() : undefined,
@@ -6336,6 +7344,34 @@ addEventListener('keydown', function(e){
     onTalk: function(c){ try{ const d = window.WorldCopy.district(c.x, c.z), line = window.WorldCopy.pick('citizens.' + d); if(!line) return; let b = document.getElementById('citizenBubble');
       if(!b){ b = document.createElement('div'); b.id = 'citizenBubble'; b.style.cssText = 'position:fixed;left:50%;bottom:168px;transform:translateX(-50%);z-index:9100;max-width:min(88vw,430px);padding:9px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(12,18,30,.94),rgba(5,8,15,.97));border:1px solid rgba(0,255,156,.45);color:#e9f4ee;font:600 13px "Chakra Petch",Rajdhani,sans-serif;letter-spacing:.04em;text-align:center;box-shadow:0 8px 22px rgba(0,0,0,.5);pointer-events:none;opacity:0;transition:opacity .25s'; document.body.appendChild(b); }
       const names = { commons: 'Commons', campus: 'Campus', race_quarter: 'Race Quarter', plots: 'Plots' }; b.innerHTML = '<div style="color:#00ff9c;font-size:10px;letter-spacing:.2em;margin-bottom:2px">CITIZEN \u00B7 ' + String(names[d] || d).toUpperCase() + '</div>' + line; b.style.opacity = '1'; clearTimeout(b.__t); b.__t = setTimeout(function(){ b.style.opacity = '0'; }, 4200); }catch(_){} } }); D.crowd = window.__crowd; }, 1000); })();
+// ── AMBIENT LIFE (world-ambient-life.js): NPC hover cars on the roads, road walkers, birds, court lanterns; ?ambient=0 = off ──
+(function bootAmbient(){ if(/[?&]ambient=0/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } const D = window.__w3dDebug, H = D && (D.terrainV4 || D.terrain);
+  if(!window.WorldAmbientLife || !H || !H.heightAt || !window.__loadPlayable || !window.WORLD_LAYOUT) return; clearInterval(iv);
+  _bootT('ambient-life', function(){ window.__ambient = window.WorldAmbientLife.build(THREE, scene, { layout: window.WORLD_LAYOUT, heightAt: H.heightAt, getPlayer: function(){ return { pos: playerPos }; }, waterSampleAt: (D.waterV4 && D.waterV4.waterSampleAt) ? function(x,z){ return D.waterV4.waterSampleAt(x,z); } : null });   /* boats ride the shared wave field */
+    window.__w3dDebug.ambient = window.__ambient;
+    (function loop(){ requestAnimationFrame(loop); if(window.__ambient){ const ph = window.__skyPhase != null ? window.__skyPhase : 0.5; window.__ambient.update(1/60, ph); } })(); }); }, 1000); })();
+// ── USER WORLDS (world-user-worlds.js): ?world=<id> grows a player's Shaddai World as an island in open water; ticket-gated via the realm handoff API; ?userworlds=0 = off ──
+(function bootUserWorlds(){ if(/[?&]userworlds=0/.test(location.search)) return; const _wid = new URLSearchParams(location.search).get('world'); if(!_wid) return; let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; } const D = window.__w3dDebug, T = D && D.terrainV4;
+  if(!window.WorldUserWorlds || !T || !T.heightAt || !window.__loadPlayable) return; clearInterval(iv);
+  _bootT('user-worlds', function(){ let _uid = ''; try{ _uid = localStorage.getItem('shd_signed_in') || ''; }catch(_){}
+    window.WorldUserWorlds.fetchRealm(_wid, { userId: _uid }).then(function(out){
+      const toast = function(m){ if(window.Navi && window.Navi.toast) window.Navi.toast(m); };
+      if(!out.ok){ window.__userWorld = { error: out.error, status: out.status, quote: out.quote || null };
+        toast(out.error === 'TICKET_REQUIRED' ? 'This world needs a ticket — buy it in the Worlds tab first.' : 'That world could not be opened.');
+        console.warn('[user-worlds] realm fetch failed', out.status, out.error); return; }
+      const realm = out.realm, plan = window.WorldUserWorlds.planWorld(realm);
+      const islandR = Math.max(plan.widthM, plan.depthM) / 2 * V4_U;
+      const edgeR = (((_v4Meta && +_v4Meta.rim_m) || 4800) * V4_U - 6);
+      const sea = (T.seaLevel != null && isFinite(T.seaLevel)) ? T.seaLevel : 0;
+      const spot = window.WorldUserWorlds.findWaterSpot(function(x, z){ return T.heightAt(x, z); }, sea, edgeR, islandR);
+      if(!spot){ window.__userWorld = { error: 'NO_WATER_SPOT' }; toast('No open water found for that world right now.'); return; }
+      const built = window.WorldUserWorlds.build(THREE, realm, { origin: spot, baseY: sea + 1.0 * V4_U, unitsPerMeter: V4_U });
+      scene.add(built.group);
+      (window.__groundHooks = window.__groundHooks || []).push(function(p){ return built.heightAt(p.x, p.z); });
+      window.__userWorld = built; if(window.__w3dDebug) window.__w3dDebug.userWorld = built;
+      playerPos.x = built.spawn.x; playerPos.z = built.spawn.z; const _sy = built.heightAt(built.spawn.x, built.spawn.z); if(_sy != null) playerPos.y = _sy;
+      toast('Welcome to "' + (realm.name || 'your world') + '".');
+    }); }); }, 1000); })();
 // ── HOVERBOARD RIDE + SKATE JAM: I panel > Boards > Ride mounts the board (style from the catalog); I > Races > Skate Jam starts the trick game ──
 window.__rideBoard = function(styleId){ try{ window.__vehicleActionAt = performance.now(); if(!hover) return false; if(window.__mountRide && window.__mountRide.isRiding()) window.__mountRide.dismount(); if(!hover.isRiding()) hover.toggle(playerAvatar, {}); if(styleId && hover.setStyle){ const ids = (window.HoverboardKit && window.HoverboardKit.STYLES || []).map(function(x){ return x.id; }); hover.setStyle(ids.indexOf(styleId) >= 0 ? styleId : (ids[0] || styleId)); }
     try{ const dye = window.ShdInv && window.ShdInv.perk('dye'); if(dye && hover.setPalette){ const c = parseInt(String(dye).replace('#',''), 16); hover.setPalette({ deck: c, trim: 0xffffff, accent: c, glow: c }); } }catch(_){} return hover.isRiding(); }catch(e){ return false; } };
@@ -6351,7 +7387,7 @@ window.__rideBoard = function(styleId){ try{ window.__vehicleActionAt = performa
 }, 1000); })();
 // ── TRAVEL (M panel > Travel): jump to the maglev / hoverskate park / Colosseum / Grid centre so every area can be tested quickly ──
 window.__travel = {
-  maglev: function(){ const T = window.__worldTransitApi; if(!T || !T.stations) return false; let best = null, bd = 1e18; T.stations.forEach(function(s){ const d = Math.hypot(s.x - playerPos.x, s.z - playerPos.z); if(d < bd){ bd = d; best = s; } }); if(!best) return false; if(_interiors && _interiors.isInside && _interiors.isInside()) _interiors.exit(); playerPos.x = best.x; playerPos.z = best.z + 14; return best.name; },
+  maglev: function(){ const T = window.__worldTransitApi; if(!T || !T.stations) return false; let best = null, bd = 1e18; T.stations.forEach(function(s){ const d = Math.hypot(s.x - playerPos.x, s.z - playerPos.z); if(d < bd){ bd = d; best = s; } }); if(!best) return false; if(_interiors && _interiors.isInside && _interiors.isInside()) _interiors.exit(); _safePlayerSpawn({ x: best.x, z: best.z + 14, face: { x: best.x, z: best.z }, kind: 'station' }); return best.name; },
   park: function(){ const P = window.__hoverPark; if(!P) return false; if(_interiors && _interiors.isInside && _interiors.isInside()) _interiors.exit(); playerPos.x = P.entrance.x; playerPos.z = P.entrance.z; return 'Hoverskate Park'; },
   colosseum: function(){ if(!_interiors) return false; try{ if(!_interiors.isInside()){ _interiors.enter('COLOSSEUM'); window._currentInterior = 'COLOSSEUM'; } }catch(e){ return false; } return 'Colosseum'; },
   // Colosseum spots (local metres -> island world units): 'lobby' = in the grand hall, 'arena' = middle of the arena floor
@@ -6359,7 +7395,7 @@ window.__travel = {
     const lz = where === 'lobby' ? I.lobbyZ0 + 12 : 0, place = function(){ playerPos.x = I.x; playerPos.z = I.z + lz * I.U; }; place(); setTimeout(place, 1500); setTimeout(place, 3500);   // entering sets its own spawn a moment later - re-place after it
     return where === 'lobby' ? 'Colosseum lobby' : 'Colosseum arena floor'; },
   field: function(name){ const A = window.__colosseumArena; if(!A || !A.setField) return false; try{ A.setField(name); }catch(e){ return false; } return 'Arena floor: ' + name; },
-  grid: function(){ if(_interiors && _interiors.isInside && _interiors.isInside()) _interiors.exit(); playerPos.x = 0; playerPos.z = 200; return 'The Grid'; }
+  grid: function(){ if(_interiors && _interiors.isInside && _interiors.isInside()) _interiors.exit(); _safePlayerSpawn({ x: 0, z: 200, face: { x: 0, z: 0 }, kind: 'realm' }); return 'The Grid'; }
 };
 // ── CHARACTER POP (owner: "the character blends into the terrain"): fresnel rim light on the player's body (threejs-game-skills shader-cookbook recipe) + a soft contact shadow under the feet ──
 (function characterPop(){ const rimC = new THREE.Color(0xffd9a0); let shadow = null, lastApply = 0;
@@ -6443,9 +7479,18 @@ window.__travel = {
       if(window.WorldRaceSelect) window.WorldRaceSelect.init({ THREE });
       window.NaviHooks.onRaceEnter = function(cid, ranked){
         if(window.WorldRaceSelect){ window.WorldRaceSelect.open({ cid: cid, ranked: !!ranked, prepaid: true }); return; }   // Navi already charged the entry: pick your ride, then GO
-        const sp = run.startPose(cid); playerPos.x = sp.x; playerPos.z = sp.z; window.__botZone && 0;
-        if(!hover.isRiding() && typeof playerAvatar !== 'undefined') hover.toggle(playerAvatar, {});
-        run.start(cid, { ranked: !!ranked, ais: 5 });
+        // No-select fallback (lane 14R5): start through the host path so lazy city builds, deck raising,
+        // failure cleanup and exactly-once outcome reporting apply as for every other caller. The old
+        // direct run.start teleported the player and raced deckless on unbuilt city circuits, never set
+        // __raceActive (no EXIT RACE button; the deck keeper could reclaim the player mid-race), left the
+        // grand-course deck hidden, and ignored start failure. vehicle:'board' preserves this fallback's
+        // hoverboard ride (the host default would rent a kart; 'kart-<type>' = car, anything else = board).
+        if(typeof window.__raceStart !== 'function'){ if(window.Navi && window.Navi.toast) window.Navi.toast('Race runtime still loading - try again in a moment'); return; }
+        let failReason = null;
+        const okStart = window.__raceStart(cid, { ranked: !!ranked, ais: 5, vehicle: 'board', onResult: function(ok, reason){ if(!ok) failReason = reason; } });
+        // Synchronous start-failed is the one outcome the host leaves to the caller to message (lazy and
+        // builder-unavailable failures already toast host-side); surface it here instead of failing silent.
+        if(!okStart && failReason !== 'builder-unavailable' && window.Navi && window.Navi.toast) window.Navi.toast('Could not start the race');
       };
       // RACE START with a chosen ride (world-race-select.js): kart-<type> = a rented hover car, anything else = hoverboard
       // EXIT RACE / MODE (2026-10-11, owner: "I can't exit the race mode without restarting"): stops the run, drops the kart or board, puts you on foot where you are.
@@ -6461,16 +7506,29 @@ window.__travel = {
           e.addEventListener('click', function(){ window.__raceExit(); }); document.body.appendChild(e); }
         else if(!on && b) b.remove(); }, 500);
         addEventListener('keydown', function(e){ if(e.code === 'Backspace' && window.__raceActive && !/input|textarea/i.test((document.activeElement||{}).tagName||'')){ e.preventDefault(); window.__raceExit(); } }, true); })();
-      window.__raceStart = function(cid, o){ o = o || {}; if(!o.vehicle && !o.free && window.WorldHoverCars && window.WorldHoverCars.TYPES && window.WorldHoverCars.TYPES[0]) o.vehicle = 'kart-' + window.WorldHoverCars.TYPES[0].id;   /* track races: always in a car */ try{ const M = window.__mountRide, sp = run.startPose(cid); window.__raceKart = !!(o.vehicle && /^kart-/.test(o.vehicle)); window.__raceActive = true;
-        if(window.__raceKart){ if(!M) return false; if(hover.isRiding()) hover.dismount(); if(hover.hide) hover.hide(); if(!M.rentRace(o.vehicle, sp.x, sp.z, sp.yaw || 0)) return false; run.setVehicle(M.raceAdapter); run.shipId = String(o.vehicle).replace(/^kart-/, ''); }
-        else { run.shipId = null; if(M){ if(M.isRiding()) M.dismount(); M.setRaceMode(false); } run.setVehicle(null); playerPos.x = sp.x; playerPos.z = sp.z; if(!hover.isRiding() && typeof playerAvatar !== 'undefined') hover.toggle(playerAvatar, { yaw: sp.yaw || 0 }); if(o.style && hover.setStyle) hover.setStyle(o.style);
+      // START FAILURE PROPAGATION (lane 14R3, 2026-11-29): a start attempt reports its outcome exactly once —
+      // synchronously via the return value when it can, otherwise via o.onResult(ok, reason) plus a
+      // 'shaddai:race-start' CustomEvent when the lazy build settles. A failed start leaves no race state
+      // behind (flags cleared, run stopped, decks restored, board-path teleport undone) so the player can
+      // retry. Fee/refund handling stays with the caller (world-race-select / lane 03R10 packet); nothing
+      // here moves Sparks.
+      const _raceStartFail = function(prevPos, moved){ window.__raceActive = false; window.__raceKart = false; window.__freeRide = null; run.shipId = null; try{ run.stop(); }catch(_){} try{ run.setVehicle(null); }catch(_){}
+        const M = window.__mountRide; if(M){ try{ M.setRaceMode(false); }catch(_){} try{ if(M.isRiding()) M.dismount(true); }catch(_){} try{ M.stow(); }catch(_){} }
+        try{ if(hover.isRiding()) hover.dismount(); if(hover.hide) hover.hide(); }catch(_){}
+        if(moved && prevPos){ playerPos.x = prevPos.x; playerPos.z = prevPos.z; }
+        if(window.__raceDeck) window.__raceDeck(null); if(window.__wireEdges) window.__wireEdges(); };
+      const _raceStartDone = function(cid, o, ok, reason){ try{ window.dispatchEvent(new CustomEvent('shaddai:race-start', { detail: { cid: cid, ok: !!ok, reason: reason || null } })); }catch(_){}
+        if(o && typeof o.onResult === 'function'){ try{ o.onResult(!!ok, reason || null); }catch(_){} } return !!ok; };
+      window.__raceStart = function(cid, o){ o = o || {}; if(!o.vehicle && !o.free && window.WorldHoverCars && window.WorldHoverCars.TYPES && window.WorldHoverCars.TYPES[0]) o.vehicle = 'kart-' + window.WorldHoverCars.TYPES[0].id;   /* track races: always in a car */ const prevPos = { x: playerPos.x, z: playerPos.z }; let moved = false; try{ const M = window.__mountRide, sp = run.startPose(cid); window.__raceKart = !!(o.vehicle && /^kart-/.test(o.vehicle)); window.__raceActive = true;
+        if(window.__raceKart){ if(!M){ _raceStartFail(prevPos, moved); return false; } if(hover.isRiding()) hover.dismount(); if(hover.hide) hover.hide(); if(!M.rentRace(o.vehicle, sp.x, sp.z, sp.yaw || 0)){ _raceStartFail(prevPos, moved); return false; } run.setVehicle(M.raceAdapter); run.shipId = String(o.vehicle).replace(/^kart-/, ''); }
+        else { run.shipId = null; if(M){ if(M.isRiding()) M.dismount(); M.setRaceMode(false); } run.setVehicle(null); playerPos.x = sp.x; playerPos.z = sp.z; moved = true; if(!hover.isRiding() && typeof playerAvatar !== 'undefined') hover.toggle(playerAvatar, { yaw: sp.yaw || 0 }); if(o.style && hover.setStyle) hover.setStyle(o.style);
           setTimeout(function(){ try{ if(window.__raceActive && !window.__raceKart && !hover.isRiding()) hover.mount(playerAvatar, { yaw: sp.yaw || 0 }); }catch(_){} }, 500); }
         if(o.free){ window.__freeRide = { cid: cid, t: 0, fallT: 0 }; window.__wireEdges(); if(window.Navi && window.Navi.toast) window.Navi.toast('Free ride: the whole track is yours. Open I > Races any time to start a race.'); return true; }   // no race state: just placed on the start line, mounted
         window.__freeRide = null; window.__wireEdges();
-        run.start(cid, { ranked: !!o.ranked, ais: o.ais == null ? 5 : o.ais, level: o.level });
+        if(!run.start(cid, { ranked: !!o.ranked, ais: o.ais == null ? 5 : o.ais, level: o.level })){ _raceStartFail(prevPos, moved); return false; }
         try{ if(window.__prize){ window.__prize.dispose(); window.__prize = null; run.onCrate = null; }   // PRIZE BOXES on city circuits (park circuits draw their own crates)
           const cr = run.crates ? run.crates() : []; if(cr.length && cr[0].track && window.WorldRacePrizeBox){ window.__prize = window.WorldRacePrizeBox.create({ THREE, scene, U: V4_U, crates: cr }); run.onCrate = function(i, v){ if(window.__prize){ window.__prize.setVisible(i, v); if(!v) window.__prize.pop(i); } }; } }catch(pe){ console.warn('[race] prize boxes off:', pe && pe.message); }
-        return true; }catch(err){ console.warn('[race] start failed', err && err.message); return false; } };
+        return true; }catch(err){ console.warn('[race] start failed', err && err.message); _raceStartFail(prevPos, moved); return false; } };
       // LAZY CITY CIRCUITS (2026-10-11): the Meridian circuits are built the first time you start one (about 3-5 s: the building-height raster), so the default world pays nothing at boot.
       // FULL COURSE BRIDGE (owner 2026-10-16: "a bridge that appears when you select full course"): selecting it raises the full-course deck (both bridges + the
       // Meridian run) out of the ground over 3 s and hides the plain Meridian-8 deck it overlaps; any other race / exit lowers it again.
@@ -6490,18 +7548,28 @@ window.__travel = {
       window.__ensureRaceTracks = function(list){ return new Promise(function(res){ try{ const T = window.__raceTracks || (window.__raceTracks = {}), B = window.__raceBuild; if(!B) return res(false);
         let base = []; list.forEach(function(c){ const b = c.replace(/-lobe-[ns]$/, ''); if(base.indexOf(b) < 0) base.push(b); });
         if(base.indexOf('meridian-8b') >= 0 && base.indexOf('meridian-8') < 0 && !T['meridian-8']) base.unshift('meridian-8');
-        const todo = base.filter(function(c){ return !T[c] && /^(quarter-loop|grid-ring|meridian-(8|tri)|grand-course)/.test(c); }); if(!todo.length) return res(true);
+        const alias = function(){ ['meridian-8', 'meridian-8b'].forEach(function(p){ if(T[p]) ['-lobe-n', '-lobe-s'].forEach(function(sx){ T[p + sx] = T[p]; }); }); };
+        const ready = function(){ alias(); return list.every(function(c){ return !!T[c]; }); };   // buildCircuit swallows build errors, so readiness is proven by the track existing, never assumed
+        const todo = base.filter(function(c){ return !T[c] && /^(quarter-loop|grid-ring|meridian-(8|tri)|grand-course)/.test(c); }); if(!todo.length) return res(ready());
         const pre = window.__cityHeights ? Promise.resolve(window.__cityHeights) : B.loadCH();
         pre.then(function(CHx){ window.__cityHeights = CHx; todo.forEach(function(c){ if(!T[c]) B.build(c, CHx); });
-          ['meridian-8', 'meridian-8b'].forEach(function(p){ if(T[p]) ['-lobe-n', '-lobe-s'].forEach(function(sx){ T[p + sx] = T[p]; }); });
-          const D = window.__w3dDebug; if(D) D.raceTracks = T; res(true); }).catch(function(){ res(false); }); }catch(e){ res(false); } }); };
-      window.__raceStart = function(cid, o){
+          const D = window.__w3dDebug; if(D) D.raceTracks = T; res(ready()); }).catch(function(){ res(false); }); }catch(e){ res(false); } }); };
+      window.__raceStartPending = window.__raceStartPending || {};
+      window.__raceStart = function(cid, o){ o = o || {};
         if(/^(quarter-loop|grid-ring|meridian-(8|tri)|grand-course)/.test(cid) && !(window.__raceTracks && window.__raceTracks[cid])){
+          if(!window.__raceBuild){ if(window.Navi && window.Navi.toast) window.Navi.toast('Race track builder still loading - try again in a moment'); return _raceStartDone(cid, o, false, 'builder-unavailable'); }
+          const pend = window.__raceStartPending[cid]; if(pend){ pend.push(o); return true; }   // one build + one start per circuit; every caller still gets its outcome
+          window.__raceStartPending[cid] = [o];
           if(window.Navi && window.Navi.toast) window.Navi.toast('Building the track...');
-          window.__ensureRaceTracks([cid]).then(function(ok){ if(ok) window.__raceStartNow(cid, o); else if(window.Navi && window.Navi.toast) window.Navi.toast('Track failed to build'); });
+          window.__ensureRaceTracks([cid]).then(function(ok){ const waiters = window.__raceStartPending[cid] || []; delete window.__raceStartPending[cid];
+            if(!ok){ if(window.Navi && window.Navi.toast) window.Navi.toast('Track failed to build'); waiters.forEach(function(w){ _raceStartDone(cid, w, false, 'build-failed'); }); return; }
+            const started = window.__raceStartNow(cid, o);
+            if(!started && window.Navi && window.Navi.toast) window.Navi.toast('Could not start the race');
+            waiters.forEach(function(w){ _raceStartDone(cid, w, started, started ? null : 'start-failed'); }); });
           return true;
         }
-        return window.__raceStartNow(cid, o); };
+        const started = window.__raceStartNow(cid, o);
+        return _raceStartDone(cid, o, started, started ? null : 'start-failed'); };
       addEventListener('keydown', function(e){ if(e.code === 'KeyR' && run.state() && run.state().phase === 'race' && !e.repeat){ run.useItem(); e.stopImmediatePropagation(); } }, true);
       // EDGES: elevated decks have a wall line for karts (race + free ride). Provider picks the deck whose top is nearest the rider's height.
       window.__wireEdges = function(){ try{ const M = window.__mountRide; if(!M || !M.setEdgeProvider) return; const T = window.__raceTracks || {}, uniq = []; Object.keys(T).forEach(function(k){ if(T[k] && uniq.indexOf(T[k]) < 0 && T[k].edgeAt && !(T[k].group && !T[k].group.visible)) uniq.push(T[k]); });
@@ -6620,26 +7688,30 @@ function animate(){
   if(window.__grass){ try{ window.__grass.update(dt); if((_animFrame & 127) === 0){ const q = String(window.__quality || 'MEDIUM').toUpperCase(); window.__grass.setQuality(q === 'ULTRA' ? 'HIGH' : q); } }catch(e){ console.warn('[grass] disabled after error', e && e.message); try{ window.__grass.dispose(); }catch(_){} window.__grass = null; } }
   if(window.__skyExtras){ try{ window.__skyExtras.update(dt); }catch(e){ console.warn('[skyextras] disabled after error', e && e.message); try{ window.__skyExtras.dispose(); }catch(_){} window.__skyExtras = null; } }
   if(window.__campfire){ try{ window.__campfire.update(dt); }catch(e){ console.warn('[campfire] disabled after error', e && e.message); try{ window.__campfire.dispose(); }catch(_){} window.__campfire = null; } }
+  if(window.__nightCamp){ try{ window.__nightCamp.update(dt); }catch(_){ window.__nightCamp = null; } }
+  if(window.__subBiomes){ try{ window.__subBiomes.update(dt, playerPos); }catch(_){ window.__subBiomes = null; } }
   if(window.__skyDock){ try{ window.__skyDock.update(dt); }catch(e){ console.warn('[skydock] disabled after error', e && e.message); try{ window.__skyDock.dispose(); }catch(_){} window.__skyDock = null; } }
   if(window.__hitfx){ try{ window.__hitfx.update(dt); }catch(_){} }
   if(window.WorldGadgets){ try{ window.WorldGadgets.tick(dt); }catch(_){} }
   if(window.__gearWear){ try{ window.__gearWear.update(dt); }catch(e){ console.warn('[gear-wear] disabled after error', e && e.message); try{ window.__gearWear.dispose(); }catch(_){} window.__gearWear = null; } }
+  if(window.__survGear){ try{ window.__survGear.update(dt); }catch(e){ console.warn('[survival-gear] disabled after error', e && e.message); try{ window.__survGear.dispose(); }catch(_){} window.__survGear = null; } }
   if(window.__gearVis){ try{ window.__gearVis.update(dt); }catch(e){ console.warn('[gear] disabled after error', e && e.message); try{ window.__gearVis.dispose(); }catch(_){} window.__gearVis = null; } }
   if(window.__farm3d){ try{ window.__farm3d.update(dt); }catch(e){ console.warn('[farm3d] disabled after error', e && e.message); try{ window.__farm3d.dispose(); }catch(_){} window.__farm3d = null; } }
   if(window.__traffic && !(_interiors && _interiors.isInside())){ try{ window.__traffic.update(dt); }catch(e){ console.warn('[traffic] disabled after error', e && e.message); window.__traffic = null; } }
   if(window.__facade && !(_interiors && _interiors.isInside())){ try{ window.__facade.update(dt); }catch(e){ console.warn('[facade] disabled after error', e && e.message); window.__facade = null; } }
   if(window.__mobs){ try{ window.__mobs.update(dt); }catch(e){ console.warn('[mobs] disabled after error', e && e.message); window.__mobs = null; } }   // wilderness mobs
-  if(window.__lock){ window.__lock.update(dt);   // combat lock-on (?combat=1): look yaw eases onto the locked target (damp 4), same pattern as the train's yaw delta
-    const _lt = window.__lock.target();
-    if(_lt && _look && _look.init){ const _px = playerPos.x / V4_U, _pz = playerPos.z / V4_U, _want = Math.atan2(-(_lt.x - _px), -(_lt.z - _pz));   // look dir = (-sin yaw, -cos yaw)
-      let _d = _want - _look.yaw; while(_d > Math.PI) _d -= 2*Math.PI; while(_d < -Math.PI) _d += 2*Math.PI;
-      const _k = _d * (1 - Math.exp(-4 * Math.min(dt, 0.05))); _look.yaw += _k; _look.tYaw += _k; } }
+  if(window.__dragonFish){ try{ window.__dragonFish.update(dt); }catch(e){ console.warn('[dragonfish] disabled after error', e && e.message); window.__dragonFish = null; } }   // deep-water dragon-fish
+  if(window.__castleDeep){ try{ window.__castleDeep.update(dt); }catch(e){ console.warn('[castle-deep] disabled after error', e && e.message); window.__castleDeep = null; } }   // castle serpent boss
+  if(window.__lock){ window.__lock.update(dt);   // combat lock-on: look yaw eases onto the locked target via the module's tested yawAssist (damp k=4; lane05 dedupe of the inline copy)
+    if(_look && _look.init){ const _aa = window.__lock.aimAssist ? window.__lock.aimAssist(_look.yaw + Math.PI, _look.pitch, Math.min(dt, 0.05)) : null; const _af = ((_hoverCombat && window.WorldHoverCombat) ? window.WorldHoverCombat.aimFactorFor(_hoverCombatCtx()) : 1) * ((_swimCombat && window.WorldSwimCombat) ? window.WorldSwimCombat.aimFactorFor(_swimCombatCtx()) : 1);   // swim combat: lock-on assist in water (presentation only) const _k = (_aa ? _aa.yawDelta : window.__lock.yawAssist(_look.yaw + Math.PI, Math.min(dt, 0.05))) * _af; _look.yaw += _k; _look.tYaw += _k;   // +PI converts host look yaw (dir -sin,-cos) to lock-on yaw (dir sin,cos); the delta is identical in both; hover combat: assist settles faster while riding (presentation only)
+      const _kp = (_aa ? _aa.pitchDelta : window.__lock.pitchAssist(_look.pitch, Math.min(dt, 0.05))) * _af; _look.pitch += _kp; _look.tPitch += _kp;   // combat r3: soft aim assist settles yaw+pitch together inside the cone (host Euler.x: + = up, same convention as the module)
+      if(_look.pitch > _LOOK_PLIM) _look.pitch = _LOOK_PLIM; if(_look.pitch < -_LOOK_PLIM) _look.pitch = -_LOOK_PLIM; if(_look.tPitch > _LOOK_PLIM) _look.tPitch = _LOOK_PLIM; if(_look.tPitch < -_LOOK_PLIM) _look.tPitch = -_LOOK_PLIM; } }
   // UNDERWATER LOOK (water terrain): camera below the water surface -> a deep-teal tint over the view (the fog is rewritten every frame
   // by the sky and themes, so a full-screen tint is the reliable layer). Above the water it is off.
   if(_v4Water){ const _wy = _v4Water.isWater(camera.position.x, camera.position.z) ? _v4Water.waterHeightAt(camera.position.x, camera.position.z) : null;
     const _under = _wy != null && camera.position.y < _wy;
     if(_under !== window.__uwOn){ window.__uwOn = _under; let _o = document.getElementById('uwOverlay');
-      if(!_o){ _o = document.createElement('div'); _o.id = 'uwOverlay'; _o.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;background:rgba(11,76,107,0.32);mix-blend-mode:multiply;display:none;transition:opacity .4s'; document.body.appendChild(_o); }
+      if(!_o){ _o = document.createElement('div'); _o.id = 'uwOverlay'; _o.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;background:linear-gradient(180deg,rgba(24,110,142,0.30),rgba(4,44,78,0.46));mix-blend-mode:multiply;display:none;transition:opacity .4s'; document.body.appendChild(_o); }   // deeper water colour (2026-12-03): bright surface light above, deep teal below
       _o.style.display = _under ? 'block' : 'none'; } }
   if(window.__combatMusic) window.__combatMusic.update(dt);
   if(window.__orphanTicks){ for(var _oi = 0; _oi < window.__orphanTicks.length; _oi++){ try{ window.__orphanTicks[_oi](dt); }catch(e){ console.warn('[orphans] tick failed, dropping it', e && e.message); window.__orphanTicks.splice(_oi, 1); _oi--; } } }   // ORPHANS: per-frame hooks registered by the ?weapons=1 / ?combat=1 / ?fishing=1 boots (one fn per system, dropped on error like the other systems above)
@@ -6651,7 +7723,8 @@ _pctlOn = !!_pctl && !_spawnBusy && !window.__noWalk && !(window.WorldSit && win
 _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY() : null;
   if((controls.isLocked || _touchCtrl.on) && !_uiOpen){
     const _prevX = playerPos.x, _prevZ = playerPos.z;          // capture pre-move position for collision resolver
-    const baseSp = bikeMode?36:(keys['ShiftLeft']||keys['ShiftRight']?26:(_swimming?7:11));
+    const baseSp = bikeMode?36:(keys['ShiftLeft']||keys['ShiftRight']?26:(_swimming?7*(window.WorldPractice?window.WorldPractice.effects('swim').speedMult:1):11));   // practice: swimming gets a little faster the more you swim (modest, bounded)
+    if(_swimming && window.WorldPractice){ window.__swimPracticeAcc=(window.__swimPracticeAcc||0)+Math.hypot(_vel.x,_vel.z)/V4_U*dt; if(window.__swimPracticeAcc>=1){ const _pr=window.WorldPractice.record('swim',Math.floor(window.__swimPracticeAcc)); window.__swimPracticeAcc%=1; if(_pr.notice && window.__hitfx && window.__hitfx.toast) window.__hitfx.toast(_pr.notice); } }
     const _maxSp = veh.speed(baseSp);                          // VEHICLE-HOOK: faster when mounted
     // Build the desired move direction from input, then ease VELOCITY toward it (accel/decel) instead of
     // snapping speed 0↔max every frame — makes walking + start/stop feel smooth, not robotic.
@@ -6676,21 +7749,24 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
         left: !!(keys['KeyA']||keys['ArrowLeft']), right: !!(keys['KeyD']||keys['ArrowRight']),
         boost: !!(keys['ShiftLeft']||keys['ShiftRight']), jump: !!keys['Space'], rollL: !!keys['KeyZ'], rollR: !!keys['KeyC'], manual: !!(keys['KeyG'] && !(keys['ShiftLeft'] || keys['ShiftRight'])), manualNose: !!(keys['KeyG'] && (keys['ShiftLeft'] || keys['ShiftRight'])), grabKind: keys['KeyQ'] ? 'melon' : keys['KeyE'] ? 'nose' : keys['KeyR'] ? 'tail' : keys['KeyF'] ? 'stale' : 'indy' }, _camYaw);   // Z/C = barrel roll (in air)
       const _hv = hover.velocity(); _vel.x = _hv.x; _vel.z = _hv.z;
+      if(_hoverCombat && hover.setCombatPose) hover.setCombatPose(_hoverCombat.step(dt, _hoverCombatCtx()));   // hover combat pose -> rider solve (feet stay planted)
     } else if (_pctlOn) {
       { const _cp = _pctl.getPos();
         if (!_pctlWasOn) _pctl.setPos(playerPos.x, undefined, playerPos.z);
         else if (Math.abs(playerPos.x-_cp.x) + Math.abs(playerPos.z-_cp.z) > 1e-3) _pctl.setPos(playerPos.x, playerPos.y, playerPos.z); }
       _pctl.setFacing(_avatarYaw);
-      _pctlOut = _pctl.step(dt, {
+      _pctlOut = _pctl.step(dt, Object.assign({
         fwd: !!(keys['KeyW']||keys['ArrowUp']), back: !!(keys['KeyS']||keys['ArrowDown']),
         left: !!(keys['KeyA']||keys['ArrowLeft']), right: !!(keys['KeyD']||keys['ArrowRight']),
         sprint: !!(keys['ShiftLeft']||keys['ShiftRight']), jump: !!keys['Space'],
-        roll: !!keys['KeyC'], crouch: !!keys['KeyZ'] || !!window.__forceCrouch, walk: _walkToggle }, _camYaw);
+        roll: !!keys['KeyC'], crouch: !!keys['KeyZ'] || !!window.__forceCrouch, walk: _walkToggle },
+        (window.WorldGamepad && window.WorldGamepad.analog().mag > 0) ? { x: window.WorldGamepad.analog().x, y: window.WorldGamepad.analog().y } : {}), _camYaw);   // gamepad analog: gentle push walks, full push runs (controller analog path); keyboard untouched when the stick is centred
       playerPos.set(_pctlOut.pos.x, _pctlOut.pos.y, _pctlOut.pos.z);   // host keeps ownership of playerPos (y = feet)
       _vel.x = _pctlOut.vel.x; _vel.z = _pctlOut.vel.z;
       _onPctlEvents(_pctlOut.events);
       /* JETPACK (world-gadgets.js): hold Space in the air (after a 0.3 s grace) -> thrust through the controller's own velocity */
       if(window.WorldGadgets && window.WorldGadgets.jetpackOn()){ try{ const _j = window.WorldGadgets.jet(dt, { airborne: _pctlOut.state === 'airborne', hold: !!keys['Space'], vy: _pctlOut.vel.y / V4_U }); if(_j.burning) _pctl.setVel(_pctlOut.vel.x, _j.vy * V4_U, _pctlOut.vel.z); }catch(_){} }
+      if(window.WorldGadgets && window.WorldGadgets.fallStep){ try{ const _f = window.WorldGadgets.fallStep(_pctlOut.vel.y / V4_U, dt, { airborne: _pctlOut.state === 'airborne' }); if(_f.slowed) _pctl.setVel(_pctlOut.vel.x, _f.vy * V4_U, _pctlOut.vel.z); }catch(_){} }   // ZERO-G / GRAVBELT / RAPPEL: sheet movement gear caps hard falls
     } else {
       _moveDir.set(0,0,0);
       if(keys['KeyW']||keys['ArrowUp'])    _moveDir.add(fwd);
@@ -6715,6 +7791,13 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
         const _run = Math.hypot(playerPos.x - _px0, playerPos.z - _pz0), _flying = veh.mode && veh.baseY(_h1) > _h1 + 2;
         if (!_flying && _run > 1e-4 && (_h1 - _h0) / _run > 0.84) { playerPos.x = _px0; playerPos.z = _pz0; _vel.x *= -0.2; _vel.z *= -0.2; }
       } }
+    // CASTLE ACCESS (2026-11-28 tunnels/road lane, Israel: "the road is the only way up"): on foot,
+    // crossing the Darkrealm platform rim inward is allowed only via the winding road + stair
+    // sector (world-realmprops __castleAccess); terrain/platform slopes elsewhere stop at the rim.
+    // Applies after both movement paths (player controller + legacy); flying/riding/interiors skip.
+    if (window.__castleAccess && !_onTrain && !veh.mode && !bikeMode && !(hover && hover.isRiding()) && !_rideOn() && !(_interiors && _interiors.isInside()) && !(_elevators && _elevators.isRiding())) {
+      if (window.__castleAccess.resolve(playerPos, _px0, _pz0) && _pctlOn && _pctl) _pctl.setPos(playerPos.x, playerPos.y, playerPos.z);
+    }
     if(window.__colosseumArena && _interiors && _interiors.isInside() && window.__colosseumArena.contains(playerPos.x, playerPos.z)) window.__colosseumArena.resolve(playerPos, _px0, _pz0);   // arena: 1 m
       if(window.__athenaeumCampus && window.__athenaeumCampus.group.visible && window.__athenaeumCampus.contains(playerPos.x, playerPos.z)) window.__athenaeumCampus.resolve(playerPos, _px0, _pz0);   // Academy campus walls step-up rule (walls/podium solid, tiers + ramps walkable)
     veh.flyControl(veh.speed(11), dt);                          // VEHICLE-HOOK: craft up/down (Space/Shift)
@@ -6768,8 +7851,10 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
     }
   } else {
     if (_pctlOn && _pctlWasOn) { const _cpU = _pctl.getPos();   // 2026-11-15 wave1 fix 5: this unlocked branch never resynced _pctl — its internal pos stays frozen at the mount point for the whole ride (its step is gated off while riding), so the first unlocked step after dismount stamped the mount point back into playerPos = teleport to where you got on. The same stale step hit MAP travel and every external teleport made while unlocked. Mirror the locked branch's divergence guard before stepping.
+      const _ux0 = playerPos.x, _uz0 = playerPos.z;
       if (Math.abs(playerPos.x-_cpU.x) + Math.abs(playerPos.z-_cpU.z) > 1e-3) _pctl.setPos(playerPos.x, playerPos.y, playerPos.z);
-      _pctlOut = _pctl.step(dt, {}, Math.atan2(fwd.x, fwd.z)); playerPos.set(_pctlOut.pos.x, _pctlOut.pos.y, _pctlOut.pos.z); _vel.x = _pctlOut.vel.x; _vel.z = _pctlOut.vel.z; }
+      _pctlOut = _pctl.step(dt, {}, Math.atan2(fwd.x, fwd.z)); playerPos.set(_pctlOut.pos.x, _pctlOut.pos.y, _pctlOut.pos.z); _vel.x = _pctlOut.vel.x; _vel.z = _pctlOut.vel.z;
+      if (window.__castleAccess && window.__castleAccess.resolve(playerPos, _ux0, _uz0)) _pctl.setPos(playerPos.x, playerPos.y, playerPos.z); }   // castle rim gate also holds on the no-input coast path
     _vel.x *= Math.max(0, 1 - dt*12);   // no input / not locked: coast to a stop, don't freeze mid-stride
     _vel.z *= Math.max(0, 1 - dt*12);
   }
@@ -6777,7 +7862,7 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
   // place camera by view mode (1st person = eyes; 3rd person = pulled back behind the avatar)
   // Eye height scales with the (now taller) player body so 1st-person sits at the head, not the waist,
   // and the 3rd-person cam frames the full body. Bike eye is left as-is (you sit low on the bike).
-  const eye = bikeMode ? (1.9 * _PLAYER_EYE_K) : (2.2 * _PLAYER_EYE_K);
+  const eye = bikeMode ? (1.9 * _PLAYER_EYE_K) : (_onTrain ? (3.2 * _PLAYER_EYE_K) : (2.2 * _PLAYER_EYE_K));   // MAGLEV cabin: head-level eye (3.2K = the beam/lock-on eye height) — the 2.2K chest eye put the seated camera inside the seatbacks (seatDrop assumes a 1.62 m standing eye)
   // walk ON the terrain: sample ground height under the player (never let the eye dip below the surface)
   let groundY;
   { const _ey = _elevators ? _elevators.groundY() : null;
@@ -6785,7 +7870,7 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
   if(_onTrain) groundY = playerPos.y;   // MAGLEV: the cabin floor under you (world-transit.js writes playerPos.y)
   if(!isFinite(groundY)) groundY = 0;   // guard: a bad height sample must never drop the player through the floor
   if(_interiors && _interiors.isInside()) groundY = (window.__colosseumArena && window.__colosseumArena.contains(playerPos.x, playerPos.z)) ? Math.min(window.__colosseumArena.heightAt(playerPos.x, playerPos.z), 400) : 0;   // interiors: flat floor, except the real-size colosseum (walkable tiers)
-  // GROUND HOOKS (2026-10-23): building upper floors (world-interior-levels.js), the underground bazaar, the portal stair. Each hook
+  // GROUND HOOKS (2026-10-23): building upper floors (world-interior-levels.js), the underground marketplace, the portal stair. Each hook
   // returns a floor height for the player's spot or null; the last non-null wins.
   if(window.__groundHooks && !_onTrain) for(let _gi = 0; _gi < window.__groundHooks.length; _gi++){ try{ const _g = window.__groundHooks[_gi](playerPos, groundY); if(_g != null && isFinite(_g)) groundY = _g; }catch(_e){} }
   // ── SWIM LAW (five-laws §14.3): if the terrain under us is below the waterline, the player
@@ -6795,8 +7880,9 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
     // v4 swim law: float on the REAL water surface (world-water.js CPU mirror of the shader waves) wherever
     // the ground is more than ~1u under it. No water api (load failed) → just walk the terrain.
     _swimming = false;
-    if (_v4Water && !veh.mode && !_onTrain && !(_elevators && _elevators.isRiding()) && !(_interiors && _interiors.isInside()) && !(_rideOn())) {
-      const _wh = _v4Water.waterHeightAt(playerPos.x, playerPos.z);
+    if (!veh.mode && !_onTrain && !(_elevators && _elevators.isRiding()) && !(_rideOn())) {
+      const _cw = window.__castleDeepWaterAt ? window.__castleDeepWaterAt(playerPos.x, playerPos.z) : null;   /* castle-deep lane: swim the flooded deep inside the keep */
+      const _wh = _cw != null ? _cw : ((_v4Water && !(_interiors && _interiors.isInside())) ? _v4Water.waterHeightAt(playerPos.x, playerPos.z) : null);
       if (_wh != null && isFinite(_wh) && groundY < _wh - 1.0) { groundY = _wh - 1.05; _swimming = true; }
     }
   } else
@@ -6813,12 +7899,14 @@ if (_pctlActive) { groundY = _pctlOut.renderPos.y; _swimming = _pctlOut.swimming
 let _diveY = 0;   // WorldSurvival: X = dive, Space = surface; breath meter + drowning live there
 if (window.WorldSurvival) {
   let _wY = null, _fY = 0;
-  if (_swimming && _v4Water) { _wY = _v4Water.waterHeightAt(playerPos.x, playerPos.z); _fY = (worldTerrain && worldTerrain.heightAt) ? worldTerrain.heightAt(playerPos.x, playerPos.z) : ((_wY || 0) - 30); }
+  if (_swimming) { const _cw2 = window.__castleDeepWaterAt ? window.__castleDeepWaterAt(playerPos.x, playerPos.z) : null; _wY = _cw2 != null ? _cw2 : (_v4Water ? _v4Water.waterHeightAt(playerPos.x, playerPos.z) : null); _fY = _cw2 != null ? -44 : ((worldTerrain && worldTerrain.heightAt) ? worldTerrain.heightAt(playerPos.x, playerPos.z) : ((_wY || 0) - 30)); }   /* castle-deep lane: dive/breath read the deep floor */
   _diveY = window.WorldSurvival.diveOffset(dt, { swimming: _swimming && _wY != null && isFinite(_wY), waterY: _wY || 0, floorY: _fY, U: V4_U, wantDive: !!keys['KeyX'], wantUp: !!keys['Space'] });
 }
 if (window.WorldBots) { window.WorldBots.update(dt, playerPos, window.__botZone ? window.__botZone() : 'wilderness', window._currentInterior);   /* place: no wheel bots in the Athenaeum / Colosseum */ }
+if (window.__agentAutonomyTick) { try { window.__agentAutonomyTick(dt); } catch(_){} }   /* realm-agent autonomy: council roam + Globot errands, receipted */
 if (window.__raceTick) window.__raceTick(dt);   // park crates spin + race runtime (no-op until a heat starts)
 if (window.WorldSit) _diveY += window.WorldSit.update(dt, playerPos, playPlayerOnce, clock.elapsedTime, V4_U);   // seated: pins pos, plays Sit_Chair_Loop, lowers the body onto the seat
+if (_onTrain && window.__worldTransitApi.seatDrop) { _diveY += window.__worldTransitApi.seatDrop(); if (window.__worldTransitApi.seatYaw() !== null && clock.elapsedTime > (window.__trainSitT || 0)) { playPlayerOnce('ual_Sit_Chair_Loop'); window.__trainSitT = clock.elapsedTime + 0.8; } }   // MAGLEV seated: camera drop + sit pose (train seats are transit-owned, not WorldSit)
 const _rawBaseY = (_pctlActive ? _pctlOut.renderPos.y : _onTrain ? playerPos.y : ((_rideOn()) ? playerPos.y : (hover && hover.isRiding()) ? hover.rideBaseY() : veh.baseY(groundY))) - _diveY;
 const _pDip = _pctlActive ? _pctlOut.compression * 0.35 * V4_U : 0;   // landing / crouch camera dip (<= 0.35 m)
 const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             // exact feet for the avatar (never the eased camera height)          // VEHICLE-HOOK: flight altitude when flying the craft, else ground
@@ -6832,16 +7920,19 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
   }
   const baseY = _smoothBaseY;
   if(_animFrame%2===0) updateSkyForBiome(playerPos.x, playerPos.z);   // biome sky lerps at 0.04 — 30Hz is imperceptible, saves a spatial lookup/frame
+  if(_animFrame%30===0) syncNightThemeForBiome(playerPos.x, playerPos.z);   // per-realm aurora theme follows the player (~2 Hz, change-only)
   // PERF: day/night recomputes 7 light intensities + sun arc + bg lerp. Over a 240s cycle this is
   // glacially slow, so running it every frame is wasteful. Accumulate dt and apply every 8th frame
   // (~7.5Hz). Passing the ACCUMULATED dt keeps the cycle advancing at the exact same real-time rate,
   // and the per-step change is so tiny (≈0.03° of sun arc) that it's visually indistinguishable.
   _dnAccum += dt;
   if(_animFrame % 8 === 0){ updateDayNight(_dnAccum); _dnAccum = 0; }
+  _processPendingHits();   // hit-frame damage must land even without a player mixer (boneless bodies, FP) — the in-mixer call below becomes a no-op
   // walking character animation: Walk/Run when moving, Idle otherwise
   if(playerMixer){
     const mv = (controls.isLocked || _touchCtrl.on) && (keys['KeyW']||keys['KeyS']||keys['KeyA']||keys['KeyD']||keys['ArrowUp']||keys['ArrowDown']||keys['ArrowLeft']||keys['ArrowRight']);
     const rn = keys['ShiftLeft']||keys['ShiftRight'];
+    _processPendingHits();   // r3: hit-frame-synced attack damage
     const _attacking = clock.elapsedTime < _pAttackUntil;   // a one-shot attack/flip owns the mixer right now
     if(_wasAttacking && !_attacking) _restorePose(_playerPoseSnap);  // one-shot just ended: clear residual orphan-bone rotation so the body faces forward again (fixes facing-backward after flip/attack)
     _wasAttacking = _attacking;
@@ -6854,7 +7945,11 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     }
     const _osw = _updatePlayerLoco(dt, _pSpdL);
     playerMixer.update(dt);
+    if(_playerClamp && !_swimming && !(hover && hover.isRiding && hover.isRiding()) && !(_pctlActive && _pctlOut && _pctlOut.state==='airborne')) _playerClamp.apply(dt);   // stance clamp: baked toe-off dips plant instead of sinking; airborne/swim frames stay unclamped; while riding the deck is the ground (rider IK plants the feet)
     _playerBreath(clock.elapsedTime, _osw);
+    // SWIM RIG (2026-11-28): procedural stroke/tread/dive pose layered on the mixer for every rigged body
+    if (_swimming && window.WorldSwimRig) { try { const _sv = window.WorldSurvival && window.WorldSurvival.state; window.WorldSwimRig.apply(playerAvatar, window.WorldSwimRig.poseAt({ time: clock.elapsedTime, speedMps: _pSpdL / V4_U, swimming: true, diving: !!(_sv && _sv.diving), underwater: !!(_sv && _sv.underwater) })); } catch (_) {} }
+    if (_swimCombat && window.WorldSwimCombat) { try { const _scp = _swimCombat.step(dt, _swimCombatCtx()); window.__swimCombatPose = _scp; if (_scp.active && window.WorldSwimRig) { const _bn = window.WorldSwimRig.bonesFor(playerAvatar); const _arm = _scp.side === 'L' ? _bn.larm : _bn.rarm; const _ad = window.WorldSwimCombat.armDelta(_scp); if (_arm && _arm.quaternion) { const _q = new THREE.Quaternion().setFromEuler(new THREE.Euler(_ad[0], _ad[1], _ad[2])); _arm.quaternion.multiply(_q); } if (_bn.spine && _bn.spine.quaternion) { const _qs = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, _scp.twist * 0.4, 0)); _bn.spine.quaternion.multiply(_qs); } } } catch (_) {} }   // swim combat: weapon arm strikes over the swim pose; kick + off-arm stroke continue
     if(!_attacking){
       // ── Procedural bone overlay (port of basketball.html applyProceduralBones) ──
       // Advances the walk phase and applies arm/leg/spine rotations layered on the mixer.
@@ -6902,8 +7997,11 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     /* SWIM POSE (owner 2026-10-01): in deep water the avatar pitches face-down toward its heading and rides the surface; eases back upright on land. */
     try{ playerAvatar.rotation.order='YXZ'; const _sw = _swimming && _pctlActive ? 1 : 0, _mvS = Math.min(1, Math.hypot(_vel.x, _vel.z) / (V4_U * 1.2));
       window.__swimK = (window.__swimK || 0) + (_sw - (window.__swimK || 0)) * (1 - Math.exp(-6*dt));
-      playerAvatar.rotation.x = window.__swimK * (0.35 + 0.8 * _mvS);
-      if (window.__swimK > 0.01) playerAvatar.position.y += window.__swimK * (0.55 + 0.45 * _mvS) * V4_U; }catch(_){ }
+      const _sv2 = window.WorldSurvival && window.WorldSurvival.state;
+      const _sp = window.WorldSwimRig ? window.WorldSwimRig.poseAt({ time: clock.elapsedTime, speedMps: Math.hypot(_vel.x, _vel.z) / V4_U, swimming: !!_sw, diving: !!(_sv2 && _sv2.diving), underwater: !!(_sv2 && _sv2.underwater) }) : null;
+      playerAvatar.rotation.x = window.__swimK * (_sp ? _sp.rootPitch : (0.35 + 0.8 * _mvS));
+      playerAvatar.rotation.z = window.__swimK * (_sp ? _sp.rootRoll : 0);
+      if (window.__swimK > 0.01) playerAvatar.position.y += window.__swimK * (0.55 + 0.45 * _mvS) * V4_U + (_sp ? _sp.bobM * V4_U * window.__swimK : 0); }catch(_){ }
     // procedural WALK for characters with no skeletal clips (agent standees) — step bob + sway.
     // GLIDE agents (SHADDAI / NEXUS): skip the |sin| step-bob → smooth hover + slight forward lean,
     // so their locomotion reads as gliding, not stepping. SHADDAI's F = FLY adds a buoyant rise.
@@ -6944,9 +8042,13 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     playerAvatar.visible = true; playerAvatar.position.set(_s.x, _s.y, _s.z); playerAvatar.rotation.set(0, _s.yaw, 0);
   } else if(window.__rideBaseFov != null){ camera.fov = window.__rideBaseFov; camera.updateProjectionMatrix(); window.__rideBaseFov = null; }
   if(window.__hoverLeague && window.__hoverLeague.active()){ try{ window.__hoverLeague.update(dt); }catch(e){ console.warn('[hoverleague] stopped after error', e && e.message); try{ window.__hoverLeague.stop(); }catch(_){} } }
+  if(window.__agentHoverExhibition && window.__agentHoverExhibition.active()){ try{ window.__agentHoverExhibition.update(dt); }catch(e){ console.warn('[agenthover] stopped after error', e && e.message); try{ window.__agentHoverExhibition.stop(); }catch(_){} } }
   if(window.__naval && window.__naval.active()){ try{ window.__naval.update(dt); window.__naval.applyCamera(camera); }catch(e){ console.warn('[naval] stopped after error', e && e.message); try{ window.__naval.stop(); }catch(_){} } }
   if(window.WorldGadgets && !_rideOn()){ try{ window.WorldGadgets.applyFov(camera, dt); }catch(_){} }   // binoculars zoom
   if(_onTrain && playerAvatar.visible){ const _sy = window.__worldTransitApi.seatYaw(); if(_sy !== null){ playerAvatar.rotation.y = _sy; _avatarYaw = _sy; } }   // MAGLEV: seated → face along the seat
+  _updateFpViewmodel(dt);   // NEXUS laser-gun viewmodel (FP) + player gun phase (3P)
+  _updateFpRod(dt);   // fishing rod viewmodel (FP) while fishing at the Reef
+  if(_afx) _afx.update(dt);   // attack VFX layer (cleave arcs / cast circles; visual only)
   camFill.position.copy(camera.position);   // keep the fill light on whatever you're looking at
   skyDome.position.copy(camera.position);   // PERF: sky follows the camera (standard skybox trick) so the r=1400 dome is always centred on the viewer → the tightened far plane (1500) never clips it. Gradient is direction-based so the look is identical.
   starGroup.position.set(camera.position.x, 0, camera.position.z);   // TURTLE SKY POLISH: starfield follows the camera on XZ only (keeps its own overhead Y) so stars stay an infinite dome — never pull in close and read as floating specks near the world edge.
@@ -6993,6 +8095,7 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
   if(MAP_V4 && window.__interiorsV3 && !_spawnBusy) window.__interiorsV3.update(dt);
   if(MAP_V4 && window.__hudV4) window.__hudV4.update(dt);
   if(MAP_V4 && window.__voidCastle) window.__voidCastle.update(t, dt);
+  if(MAP_V4 && window.__voidDungeon) window.__voidDungeon.update(dt);   /* void dungeon doors + Deep Gate (2026-11-30) */
   if(MAP_V4 && window.__skyTraffic) window.__skyTraffic.update(dt);   // outside _spawnBusy: bars stay live during a sky-dive
   if(_dragonKB){ playerPos.x += _dragonKB.x*dt; playerPos.z += _dragonKB.z*dt; if((_dragonKB.t -= dt) <= 0) _dragonKB = null; }
   // ENTRY-LAG FIX: during the sky-dive / descent, the heavy per-frame work (NPC AI, building &
@@ -7017,6 +8120,7 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     // (maglev update moved to the top of the frame, before player movement — see _onTrainNow)
     if(worldLandmarks) worldLandmarks.update(t);
     if(worldRealmProps) worldRealmProps.update(t, camera.position);   // distance-hide far realm GLBs (was never called: 28 full-detail landmarks with zero culling)
+    if(window.__worldBeautyPolish) window.__worldBeautyPolish.update(t, dt, camera.position);   // beauty polish: wind particles + feature distance culling
     if(window.__colosseumExt){ window.__colosseumExt.update(t);
       const _ce = window.COLOSSEUM_WORLD, _cg = window.__colosseumExt.group;   // 2026-10-11 owner: colosseum "janky": its ~50 draws / hundreds of k tris only draw within 1.8 km (+ always while you are inside the island)
       if(_ce && _cg){ const _cd = Math.hypot(_ce.x - playerPos.x, _ce.z - playerPos.z), _show = _cd < 7000; if(_cg.visible !== _show) _cg.visible = _show; } }
@@ -7061,7 +8165,7 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
       const _inNow = _interiors.isInside();
       if(_inNow !== !!window.__outdoorHidden) window.__setOutdoorHidden(_inNow, playerPos.x);
       const _ath = window.__athenaeumCampus;   // ACADEMY CAMPUS: animate + "[E] station" prompt while inside
-      if(_ath && _ath.group.visible){ _ath.tick(dt); const st = _ath.nearestStation(playerPos.x, playerPos.z); if(st !== window.__athStation){ window.__athStation = st; if(st && window.__toast) window.__toast('[E] ' + st.label + (st.locked ? ' 🔒' : '')); } }
+      if(_ath && _ath.group.visible){ _ath.tick(dt); const st = _ath.nearestStation(playerPos.x, playerPos.z); if(st !== window.__athStation){ window.__athStation = st; if(st && window.__toast) window.__toast('[E] ' + st.label + (st.locked ? ' (locked)' : '')); } }
       else if(window.__athStation) window.__athStation = null;
       if(window.__zeroxLoungePoll) window.__zeroxLoungePoll();   // auto-open/close ZEROX lounge on room change
       if(window._doorPrompt){
@@ -7141,6 +8245,10 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     // matrix recompute + skinning) is one of the heavier CPU ops in the loop. Animation resumes the instant
     // you walk back within range — no state is lost (mixer just advances less often when far).
     if(s.body && _sd2 < _cr*_cr) _animateAgentBody(s, t, dt);
+    // FPS (2026-11-27): skinned agent bodies keep frustumCulled=false (stale bounds culled them up close),
+    // so without this they DRAW from anywhere on the 39k-unit map. Hide the body mesh beyond 2.2x the
+    // tier cull radius (a 7-unit body is a few pixels there); sprite/ring/labels stay. ?agentvis=0 = old behaviour.
+    if(s.body && !/[?&]agentvis=0\b/.test(location.search)){ const _vr=_cr*2.2; const _vis=s.body.visible ? _sd2 < (_vr*1.07)*(_vr*1.07) : _sd2 < _vr*_vr; if(s.body.visible!==_vis) s.body.visible=_vis; }   // GLITCH FIX 2026-11-28: 7% hysteresis — strafing at the 2.2x boundary flickered bodies per frame; show radius unchanged
     // Distance-cull aura particles: skip update for agents beyond the tier's cull radius (cheap visibility guard)
     if(s.aura && _sd2 < _cr*_cr) s.aura.update(t, s.auraSpeed);
     if(s.crown){ s.crown.rotation.z += dt*0.6; s.crown.position.y = _yb + 8.4 + Math.sin(t*1.2 + s.bob)*0.2; }
@@ -7195,25 +8303,25 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     if(nd >= 150) _lblOp(newsLabel, 0);
     else { tmp.set(NEWS.pos.x, 22, NEWS.pos.z); tmp.project(camera);
       if(tmp.z>1||tmp.z<-1) _lblOp(newsLabel, 0); else { _lblPos(newsLabel, (tmp.x*0.5+0.5)*innerWidth, (-tmp.y*0.5+0.5)*innerHeight); _lblOp(newsLabel, Math.max(0.2,1-nd/190)); } } }
-  // THE BAZAAR — spin item displays, find nearest stall, project stall labels + [F] buy prompt
-  BAZAAR.near=null; let _nbd=11*11;
-  for(const s of BAZAAR.stalls){
+  // THE MARKETPLACE — spin item displays, find nearest stall, project stall labels + [F] buy prompt
+  MARKETPLACE.near=null; let _nbd=11*11;
+  for(const s of MARKETPLACE.stalls){
     s.disp.rotation.y+=dt*0.8; s.disp.rotation.x+=dt*0.35; s.disp.position.y=2.7+Math.sin(t*1.5+s.x)*0.15;
-    const d2=(playerPos.x-s.x)**2+(playerPos.z-s.z)**2; if(d2<_nbd && s.listing){ _nbd=d2; BAZAAR.near=s; }
+    const d2=(playerPos.x-s.x)**2+(playerPos.z-s.z)**2; if(d2<_nbd && s.listing){ _nbd=d2; MARKETPLACE.near=s; }
   }
-  for(const s of BAZAAR.stalls){
+  for(const s of MARKETPLACE.stalls){
     tmp.set(s.x,4.8,s.z); tmp.project(camera);
     if(tmp.z>1||tmp.z<-1||!s.listing){ s.el.style.opacity='0'; continue; }
     s.el.style.transform='translate(-50%,-100%) translate3d('+((tmp.x*0.5+0.5)*innerWidth)+'px,'+((-tmp.y*0.5+0.5)*innerHeight)+'px,0)';
     const dist=Math.sqrt((playerPos.x-s.x)**2+(playerPos.z-s.z)**2);
     // innerHTML only changes when the [F] BUY prompt toggles — rebuild it then, not every frame (was re-parsing HTML per stall per frame)
-    const _near=(BAZAAR.near===s);
+    const _near=(MARKETPLACE.near===s);
     if(s._elNear!==_near || !s._elBuilt){
-      s.el.innerHTML='<div class="nm" style="color:#00e5a0;font-size:11px">'+s.listing.name+'</div><div class="sk">·'+s.listing.kind+'· ⚡'+s.listing.price+'</div>'+(_near?'<div class="tag" style="opacity:1;color:#ffcf4a">[G] BUY</div>':'');
+      s.el.innerHTML='<div class="nm" style="color:#00e5a0;font-size:11px">'+s.listing.name+'</div><div class="sk">·'+s.listing.kind+'· '+s.listing.price+' SHAD'+'</div>'+(_near?'<div class="tag" style="opacity:1;color:#ffcf4a">[G] BUY</div>':'');
       s._elNear=_near; s._elBuilt=true;
     }
     s.el.style.opacity = dist<70 ? String(Math.max(0.2,1-dist/90)) : '0';
-    s.el.classList.toggle('near', BAZAAR.near===s);
+    s.el.classList.toggle('near', MARKETPLACE.near===s);
   }
 
   // (water is animated inside worldBiomes.update)
@@ -7324,6 +8432,13 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
   if(window.__vfx) window.__vfx.update(dt);   // also keeps the shared soft-point size uniform (viewport height) current
   if(window.WorldLightBudget) window.WorldLightBudget.tick(dt, camera, scene);   // 2026-11-05: only the nearest 8 point + 2 spot lights shade (count constant = no recompiles)
   const _pt1 = _perfOn ? performance.now() : 0;
+  // EDGE FAR EXEMPTION (2026-11-28, sweep lane C): on POTATO/LOW extend the far plane only while edge landmarks are in view.
+  if(!_FARCUT_OFF && window.__qFar && window.__qFar < 48000 && window.__edgeRealms && window.__edgeRealms.farRequired){
+    camera.getWorldDirection(_edgeFarDir);
+    const _efCos = Math.cos(Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.sqrt(1 + camera.aspect * camera.aspect)) + 0.25);
+    const _efReq = window.__edgeRealms.farRequired(camera.position, _edgeFarDir, _efCos, window.__qFar);
+    if(Math.abs(_efReq - camera.far) > 40){ camera.far = _efReq; camera.updateProjectionMatrix(); window.__qFarEff = _efReq; }
+  }
   // NAVI OPEN (2026-11-05, owner: "navi polished"): the world sits behind a 55-82 % dark veil and blurred plates, but was still redrawn every frame
   // (and every redraw re-runs the plates' backdrop blur). Redraw it 1 frame in 4 while Navi is up so the holo menu gets the GPU. ?navithrottle=0 = off.
   const _naviUp = document.body.classList.contains('navi-open') && !_NAVI_NOTHROTTLE;
