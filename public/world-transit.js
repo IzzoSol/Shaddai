@@ -61,9 +61,29 @@
     }
     band(R - DECK_W / 2, R + DECK_W / 2, DECK_Y, DECK_Y, M.concrete);                       // deck top
     band(R - DECK_W / 2, R + DECK_W / 2, DECK_Y - DECK_T, DECK_Y - DECK_T, M.concrete);     // deck underside
-    band(R - DECK_W / 2, R - DECK_W / 2, DECK_Y - DECK_T, DECK_Y + 1.1 * PM, M.white);      // inner parapet
+    // LANE 10 (2026-12-01): the inner parapet ran unbroken along every station platform edge,
+    // rising 1.1 m above the platform top between the platform and the train doors (train floor
+    // sits ~0.75 m over the deck). The inner parapet + its gold trim now gap at each ring
+    // station (platform half-length 20 m + 2 m margin); boarding crosses open deck edge.
+    function bandGapped(r, y0, y1, mat) {
+      var gaps = (L.stations || []).filter(function (s) { return s.id !== 'central'; }).map(function (s) {
+        var a = Math.atan2(s.pos[1], s.pos[0]); if (a < 0) a += Math.PI * 2; return a;
+      }).sort(function (x, y) { return x - y; });
+      var half = 22 * PM / R, segs = [];
+      if (!gaps.length) segs.push([0, Math.PI * 2]);
+      else for (var gi = 0; gi < gaps.length; gi++) {
+        var a0 = gaps[gi] + half, a1 = gaps[(gi + 1) % gaps.length] - half + (gi + 1 === gaps.length ? Math.PI * 2 : 0);
+        if (a1 > a0) segs.push([a0, a1]);
+      }
+      segs.forEach(function (sg) {
+        var len = sg[1] - sg[0], seg = Math.max(8, Math.round(256 * len / (Math.PI * 2)));
+        var g = new THREE.CylinderGeometry(r, r, y1 - y0, seg, 1, true, Math.PI / 2 - sg[1], len);
+        var m = new THREE.Mesh(g, mat); m.position.y = (y0 + y1) / 2; m.material.side = THREE.DoubleSide; m.receiveShadow = true; m.name = 'inner-parapet'; group.add(m);
+      });
+    }
+    bandGapped(R - DECK_W / 2, DECK_Y - DECK_T, DECK_Y + 1.1 * PM, M.white);               // inner parapet (station gaps)
     band(R + DECK_W / 2, R + DECK_W / 2, DECK_Y - DECK_T, DECK_Y + 1.1 * PM, M.white);      // outer parapet
-    band(R - DECK_W / 2 - 0.2, R - DECK_W / 2 - 0.2, DECK_Y + 1.1 * PM - 0.5, DECK_Y + 1.1 * PM, M.gold);
+    bandGapped(R - DECK_W / 2 - 0.2, DECK_Y + 1.1 * PM - 0.5, DECK_Y + 1.1 * PM, M.gold);   // inner gold trim (station gaps)
     band(R + DECK_W / 2 + 0.2, R + DECK_W / 2 + 0.2, DECK_Y + 1.1 * PM - 0.5, DECK_Y + 1.1 * PM, M.gold);
     // two tracks, each a pair of glowing rails
     var TRACKS = [-2.4 * PM, 2.4 * PM];
@@ -108,11 +128,20 @@
       var rim = new THREE.Mesh(new THREE.TorusGeometry(10 * PM, 0.25 * PM, 6, 64), M.gold); rim.rotation.x = Math.PI / 2; rim.position.y = 0.55 * PM; H.add(rim);
       var inner = new THREE.Mesh(new THREE.TorusGeometry(4 * PM, 0.18 * PM, 6, 48), M.rail); inner.rotation.x = Math.PI / 2; inner.position.y = 0.55 * PM; H.add(inner);
       var lift = new THREE.Mesh(new THREE.CylinderGeometry(2.2 * PM, 2.2 * PM, DECK_Y - g, 16, 1, true), M.glass); lift.position.set(0, (DECK_Y - g) / 2, 0); H.add(lift);
-      var crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.4 * PM, 0), M.rail); crystal.position.y = DECK_Y - g + 6 * PM; crystal.scale.y = 1.6; H.add(crystal); beacons.push(crystal);
+      beacons.push({ x: hx, y: DECK_Y + 6 * PM, z: hz, rot: 0, off: 0 });   // lane 18R: hub crystals render as ONE InstancedMesh (built below), animated per-instance in update()
       var board = nameBoard(sp.st.name.replace(/ (Station|Terminal|Halt|Hub)$/i, '') + ' Line'); board.scale.setScalar(0.6); board.position.set(0, 6 * PM, 0); board.rotation.y = -sp.a - Math.PI / 2; H.add(board);
       hubs.push({ id: 'hub-' + sp.id, name: sp.st.name.replace(/ (Station|Terminal|Halt|Hub)$/i, '') + ' Line · Grid Hub', station: sp.id, x: hx, z: hz, group: H });
       if (window.__registerPlaceable) window.__registerPlaceable('transit:hub-' + sp.id, H, { source: 'world-transit.js', id: 'hub-' + sp.id });
     });
+    // hub beacon crystals: one InstancedMesh for all hubs (lane 18R — was one mesh per hub)
+    var beaconMesh = null;
+    if (beacons.length) {
+      beaconMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(2.4 * PM, 0), M.rail, beacons.length);
+      beaconMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(beaconMesh);
+    }
+    var _bq = new THREE.Quaternion(), _bp = new THREE.Vector3(), _bs = new THREE.Vector3(1, 1.6, 1), _bm = new THREE.Matrix4(), _bup = new THREE.Vector3(0, 1, 0);
+    function placeBeacons() { if (!beaconMesh) return; beacons.forEach(function (b, bi) { beaconMesh.setMatrixAt(bi, _bm.compose(_bp.set(b.x, b.y + b.off, b.z), _bq.setFromAxisAngle(_bup, b.rot), _bs)); }); beaconMesh.instanceMatrix.needsUpdate = true; }
+    placeBeacons();
     // ── stations: platform + curved glass canopy with gold ribs + name board, and a ground lift pad ──
     var stations = [];
     function nameBoard(text) {
@@ -120,18 +149,39 @@
       x.fillStyle = '#06080b'; x.fillRect(0, 0, 1024, 160); x.strokeStyle = '#e8c45c'; x.lineWidth = 8; x.strokeRect(6, 6, 1012, 148);
       x.fillStyle = '#e8c45c'; x.font = '700 64px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text.toUpperCase(), 512, 84);
       var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-      return new THREE.Mesh(new THREE.PlaneGeometry(24 * PM, 3.75 * PM), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }));
+      // LANE 10: two back-to-back faces — a single DoubleSide plane reads mirrored from behind
+      // (station names reversed from the track side, frame 08). Both faces atlas as before.
+      var bm = new THREE.Group();
+      [0, Math.PI].forEach(function (ry) {
+        var f = new THREE.Mesh(new THREE.PlaneGeometry(24 * PM, 3.75 * PM), new THREE.MeshBasicMaterial({ map: t, side: THREE.FrontSide }));
+        f.rotation.y = ry; f.position.z = ry ? -0.05 * PM : 0.05 * PM;
+        f.userData.nameBoard = true;   // lane 18R: mergeStatic atlases these into one draw
+        bm.add(f);
+      });
+      return bm;
     }
     (L.stations || []).forEach(function (st) {
       var sx = st.pos[0], sz = st.pos[1], ang = Math.atan2(sz, sx), onRing = st.id !== 'central';
       var S = new THREE.Group(); S.position.set(sx, 0, sz); S.rotation.y = -ang - Math.PI / 2; group.add(S);   // local +x = along the track, +z = toward the city
       var ground = heightAt(sx, sz), top = onRing ? DECK_Y : ground + 9 * PM;
-      var plat = new THREE.Mesh(new THREE.BoxGeometry(40 * PM, 1.2 * PM, 7 * PM), M.white); plat.position.set(0, top - 0.6 * PM, (onRing ? DECK_W / 2 + 3.5 * PM : 0)); S.add(plat);
+      // LANE 10: platform edge at 4.45 m from the ring centreline (0.3 m from the train side,
+      // A=1.75 + track offset 2.4) so the visual edge matches the walkable platform strip
+      // (floorAt starts at A+0.3 m). The old 5 m edge left 0.55 m of walkable strip floating.
+      var plat = new THREE.Mesh(new THREE.BoxGeometry(40 * PM, 1.2 * PM, 7 * PM), M.white); plat.position.set(0, top - 0.6 * PM, (onRing ? 7.95 * PM : 0)); S.add(plat);
       var canopy = new THREE.Mesh(new THREE.CylinderGeometry(9 * PM, 9 * PM, 40 * PM, 32, 1, true, 0, Math.PI), M.glass); canopy.rotation.z = Math.PI / 2; canopy.position.set(0, top + 1 * PM, plat.position.z * 0.5); canopy.userData.codeCanopy = true; plat.userData.codePlatform = true; S.add(canopy);
       for (var ri = -4; ri <= 4; ri++) { var rib = new THREE.Mesh(new THREE.TorusGeometry(9 * PM, 0.25 * PM, 6, 24, Math.PI), M.gold); rib.rotation.y = Math.PI / 2; rib.position.set(ri * 5 * PM, top + 1 * PM, plat.position.z * 0.5); rib.userData.codeCanopy = true; S.add(rib); }
       var board = nameBoard(st.name); board.position.set(0, top + 11 * PM, plat.position.z + 3 * PM); S.add(board);
       var lift = new THREE.Mesh(new THREE.CylinderGeometry(2.2 * PM, 2.2 * PM, top - ground, 16, 1, true), M.glass); lift.position.set(0, ground + (top - ground) / 2, plat.position.z + 6 * PM); S.add(lift);
       var pad = new THREE.Mesh(new THREE.CylinderGeometry(4 * PM, 4 * PM, 0.3 * PM, 32), M.gold); pad.position.set(0, ground + 0.15 * PM, plat.position.z + 6 * PM); S.add(pad);
+      // station polish (visual only): emerald edge line + gold tactile strip on the platform's track edge, beacon crystal over the board, light posts at the lift pad
+      var edgeZ = onRing ? 4.65 * PM : -3.3 * PM;   // LANE 10: edge line follows the shifted platform edge (4.45 m)
+      var edge = new THREE.Mesh(new THREE.BoxGeometry(40 * PM, 0.12 * PM, 0.35 * PM), M.rail); edge.position.set(0, top + 0.06 * PM, edgeZ); edge.userData.codePlatform = true; S.add(edge);
+      var tact = new THREE.Mesh(new THREE.BoxGeometry(40 * PM, 0.08 * PM, 0.5 * PM), M.gold); tact.position.set(0, top + 0.04 * PM, edgeZ + (onRing ? 0.6 : -0.6) * PM); tact.userData.codePlatform = true; S.add(tact);
+      var beacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.6 * PM, 0), M.rail); beacon.scale.y = 1.6; beacon.position.set(0, top + 15.5 * PM, plat.position.z + 3 * PM); S.add(beacon);
+      [-3, 3].forEach(function (lx) {
+        var post = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * PM, 0.12 * PM, 4 * PM, 8), M.white); post.position.set(lx * PM, ground + 2 * PM, plat.position.z + 6 * PM); S.add(post);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.35 * PM, 10, 8), M.rail); head.position.set(lx * PM, ground + 4.2 * PM, plat.position.z + 6 * PM); S.add(head);
+      });
       S.updateMatrixWorld(true); var wp = new THREE.Vector3(); pad.getWorldPosition(wp);
       stations.push({ id: st.id, name: st.name, x: wp.x, z: wp.z, group: S, realm: st.realm, top: top, onRing: onRing });
       if (window.__registerPlaceable) window.__registerPlaceable('transit:' + st.id, S, { source: 'world-transit.js', id: st.id });
@@ -147,7 +197,7 @@
       g.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
       return g;
     }
-    var trains = [0, 1].map(function (k) { var cars = []; for (var c = 0; c < 5; c++) { var m = car(c === 0 || c === 4); group.add(m); cars.push(m); } return { cars: cars, r: R + TRACKS[k], dir: k ? -1 : 1, s: k * Math.PI }; });
+    var trains = [0, 1].map(function (k) { var cars = []; for (var c = 0; c < 5; c++) { var m = car(c === 0 || c === 4); m.userData.live = true;   /* 2026-11-29 lane 18: static mergers (auto-merge/batch) must never bake a train — the ridden train parks indefinitely, so the mergers' motion watch alone cannot protect it; the live mark is the generic subtree exclusion both mergers already honor */ group.add(m); cars.push(m); } return { cars: cars, r: R + TRACKS[k], dir: k ? -1 : 1, s: k * Math.PI }; });
     var SPEED = 30 * PM;   // world units / s (30 m/s)
     function placeTrain(tr) {
       for (var c = 0; c < tr.cars.length; c++) {
@@ -166,7 +216,7 @@
     var WALK = null, occ = [];                                   // walkable layout (model userData) + seat occupancy
     var PR = 0.24, REACH = 1.8, WALK_MS = 2.6, RUN_MS = 4.2;     // player radius (m), E reach (m), walk / run speed inside (m/s)
     var CAR_Y = DECK_Y + 2.2 * PM, PLAT_Y = (DECK_Y - CAR_Y) / PM + 2.0, PLAT_HALF = 19.5;   // platform top in model metres (≈ -0.2)
-    var ab = { x: 0, y: 0, z: 0, seat: -1, yawPrev: 0, yawD: 0 }, _wv = { x: 0, z: 0 }, _t = { x: 0, y: 0, z: 0 };
+    var ab = { x: 0, y: 0, z: 0, seat: -1, yawPrev: 0, yawD: 0, dropM: 0 }, _wv = { x: 0, z: 0 }, _t = { x: 0, y: 0, z: 0 };
     var _info = { phase: null, seat: -1, kind: null, x: 0, y: 0, z: 0, side: 0, doors: 0 };
     function toWorld(tr, mx, my, mz, out) {   // model metres → world (setTrainModel: clone rot PI/2, scale PM, y −2 m)
       var w = tr.cars[0], th = w.rotation.y, c = Math.cos(th), s = Math.sin(th), lx = PM * mz, lz = -PM * mx;
@@ -180,10 +230,10 @@
       var C = WALK.cabin, sd = riding.side, ax = x * sd, D = WALK.doors;
       if (ax > C.A + 0.3 && ax < C.A + 3.2 && z > -PLAT_HALF && z < PLAT_HALF) return PLAT_Y;            // the platform strip
       if (ax > C.halfW - 0.1 && ax <= C.A + 0.4)
-        for (i = 0; i < D.length; i++) if (D[i].side === sd && Math.abs(z - D[i].z) < C.doorW / 2 - 0.1) return C.floorY;   // open doorway
+        for (i = 0; i < D.length; i++) if (D[i].side === sd && Math.abs(z - D[i].z) < C.doorW / 2 - 0.1) return PLAT_Y + (C.floorY - PLAT_Y) * Math.min(1, Math.max(0, (C.A + 0.4 - ax) / (C.A + 0.4 - C.halfW)));   // open doorway: ramp platform -> cabin floor (no 1.14 m pop)
       return NaN;
     }
-    function solid(x, z) { var C = WALK.colliders; for (var i = 0; i < C.length; i++) if (inBox(C[i], x, z, PR)) return true; return false; }
+    function solid(x, z) { var C = WALK.colliders; for (var i = 0; i < C.length; i++) if (inBox(C[i], x, z, PR)) return true; if (WALK.corridorSolid && WALK.corridorSolid(WALK.corridorDoors, x, z, PR)) return true; return false; }   // closed corridor doors block their doorway
     function ok(x, z) { var f = floorAt(x, z); return f === f && !solid(x, z); }
     function me() { return window.__w3dDebug && window.__w3dDebug.playerPos; }
     function placePlayer() { var P = me(); if (P && riding && riding.walk) toWorld(riding.tr, ab.x, ab.y, ab.z, P); }
@@ -194,12 +244,24 @@
       var P = tr.doorPanels || [], sd = riding ? riding.side : 0;
       for (var i = 0; i < P.length; i++) P[i].position.z = P[i].userData.doorZ + (P[i].userData.side === sd ? tr.doorOpen * WALK.cabin.doorW * 0.95 : 0);
     }
+    function corridorDoorsUpdate(dt) {   // corridor doors ease open as the rider approaches, shut behind them
+      if (!WALK || !WALK.corridorDoors) return;
+      var aboard = !!(riding && riding.walk);
+      WALK.corridorDoors.forEach(function (d) {
+        d.target = (aboard && Math.abs(ab.x) < 0.9 && Math.abs(ab.z - d.z) < 1.35) ? 1 : 0;
+        d.open += Math.max(-dt * 1.8, Math.min(dt * 1.8, d.target - d.open));
+      });
+      trains.forEach(function (tr) { (tr.corridorPanels || []).forEach(function (p) { var d = WALK.corridorDoors[p.userData.corridorDoorIdx]; if (d) p.position.x = p.userData.baseX + p.userData.corridorSide * d.open * 0.52; }); });
+    }
     function sitToggle() {   // E aboard: stand up if seated, else take the nearest FREE seat within reach
       if (!riding || !riding.walk) return null;
       var S = WALK.seats, s;
       if (ab.seat >= 0) { s = S[ab.seat]; occ[ab.seat] = false; ab.seat = -1; ab.x = s.ax; ab.z = s.az; ab.y = WALK.cabin.floorY; placePlayer(); return 'stand'; }
       var best = -1, bd = REACH * REACH;
       for (var i = 0; i < S.length; i++) { if (occ[i]) continue; var dx = S[i].x - ab.x, dz = S[i].z - ab.z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = i; } }
+      if (WALK.terminals && WALK.ticker) {   // E at a corridor terminal cycles the ticker mode (in-world toggle point) — but only when the terminal is the closer target: terminal-row aisle spots sit inside both reaches, and terminal-first priority made those seats unsittable (E cycled forever)
+        for (var ti = 0; ti < WALK.terminals.length; ti++) { var tm = WALK.terminals[ti], td2 = (tm.x - ab.x) * (tm.x - ab.x) + (tm.z - ab.z) * (tm.z - ab.z); if (td2 < 1.7 * 1.7 && td2 < bd) { var mode = WALK.ticker.cycleMode(); if (window.__toast) window.__toast('Ticker: ' + mode); return 'ticker'; } }
+      }
       if (best < 0) { if (window.__toast) window.__toast('No free seat in reach — walk closer'); return null; }
       s = S[best]; ab.seat = best; occ[best] = true; ab.x = s.x; ab.z = s.z; ab.y = WALK.cabin.floorY; placePlayer();
       if (window.__toast) window.__toast({ standard: '💺 Seated', lounge: '🛋️ Lounge sofa', bar: '🍸 Window bar', pilot: '🕹️ Pilot seat — view only' }[s.kind] + ' · E to stand');
@@ -207,7 +269,7 @@
     }
     function release(auto) {   // off the train at the destination: the platform lift sets you down at the station pad
       var rd = riding, d = rd.dest, P = me();
-      if (ab.seat >= 0) occ[ab.seat] = false; ab.seat = -1; ab.yawD = 0;
+      if (ab.seat >= 0) occ[ab.seat] = false; ab.seat = -1; ab.yawD = 0; ab.dropM = 0;
       rd.side = 0; doorsTo(rd.tr, 0, 1); rd.tr.doorOpen = 0; doorsTo(rd.tr, 0, 1);
       if (P) { P.x = d.x; P.z = d.z; if (d.y != null) P.y = d.y; }
       riding = null;
@@ -218,12 +280,33 @@
     // ── boarding: E at a station pad → destination menu → ride → arrive ──
     var ui = null, riding = null;
     function near(x, z) { var best = null, bd = 16 * PM; stations.concat(hubs).forEach(function (s) { var d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }); return best; }
+    // ── dragon transit gate (lane 17R7 badge prep; Israel's ruling pending — 17R6 options A/B/C) ──
+    // ONE predicate drives the menu lock badge AND ride()'s enforcement, so the badge can never disagree
+    // with the gate. Defeat state is the existing save, read through __dragons.isOpen (beaten once = open
+    // forever, restored from w3d_dragons_defeated at spawn). The ruling is a one-line flip in gateHard():
+    // B (hard by default) = return !/[?&]dragongates=0\b/.test(location.search); C reads a per-station flag here.
+    function gateOwner() { return window.__shdOwnerAccess === true; }   // owner test access opens every dragon gate (server-confirmed, see owner-access.js)
+    function gateHard() { return /[?&]dragongates=1\b/.test(location.search); }   // strict mode only (?dragongates=1) — flip point, see above
+    function gateGuarded(id) { return !!(window.__dragons && window.__dragons.isOpen && !window.__dragons.isOpen(id)); }
+    function gateDefeated(id) { var D = window.__dragons; if (!D || !D.dragons) return false; for (var i = 0; i < D.dragons.length; i++) if (D.dragons[i].station === id) return !!D.dragons[i].defeated; return false; }
+    function gateLocked(id) { return gateGuarded(id) && gateHard() && !gateOwner(); }   // the ride will actually be refused
+    function gateBadge(s) {   // destination-menu lock badge ('' = open with no dragon history, no badge)
+      if (gateLocked(s.id)) return ' <span data-gate="locked" style="font-size:11px;color:#ffb37a;border:1px solid #7a4a26;border-radius:6px;padding:1px 6px;margin-left:8px;white-space:nowrap">🔒 locked — defeat its dragon first</span>';
+      if (gateGuarded(s.id)) return ' <span data-gate="guarded" style="font-size:11px;color:#e8c45c;border:1px solid #6b5a2a;border-radius:6px;padding:1px 6px;margin-left:8px;white-space:nowrap">🐉 dragon-guarded — ' + (gateOwner() ? 'owner access: rides' : 'Alpha: rides anyway') + '</span>';
+      if (gateDefeated(s.id)) return ' <span data-gate="defeated" style="font-size:11px;color:#8fd8a8;border:1px solid #2e5a3c;border-radius:6px;padding:1px 6px;margin-left:8px;white-space:nowrap">✓ dragon defeated</span>';
+      return '';
+    }
     function menu(from) {
       if (ui) ui.remove();
       ui = document.createElement('div');
       ui.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99998;background:rgba(6,8,11,.94);border:1px solid #e8c45c;border-radius:14px;padding:18px 20px;font:14px Georgia,serif;color:#dfe7ee;min-width:320px';
+      var dests = stations.filter(function (s) { return s !== from && s.id !== from.station; });
+      var anyGuarded = dests.some(function (s) { return gateGuarded(s.id); });
+      var legend = !anyGuarded ? '' : '<div data-gate-legend="' + (gateHard() && !gateOwner() ? 'hard' : gateOwner() ? 'owner' : 'soft') + '" style="color:#7a8794;font-size:12px;margin-top:8px">' +
+        (gateHard() && !gateOwner() ? '🔒 locked stations open forever once their dragon is defeated' : gateOwner() ? '🐉 dragon-guarded — owner access rides anyway' : '🐉 dragon-guarded — Alpha: the train still rides') + '</div>';
       ui.innerHTML = '<div style="color:#e8c45c;letter-spacing:.2em;font-size:12px;margin-bottom:4px">RINGED REALM MAGLEV</div><div style="font-size:18px;margin-bottom:12px">' + from.name + '</div>' +
-        stations.filter(function (s) { return s !== from && s.id !== from.station; }).map(function (s) { return '<button data-to="' + s.id + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;background:#101822;border:1px solid #1d2733;color:#dfe7ee;border-radius:8px;cursor:pointer;font:inherit">→ ' + s.name + (s.underground ? ' ⤓' : '') + '</button>'; }).join('') +
+        dests.map(function (s) { return '<button data-to="' + s.id + '" style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;background:#101822;border:1px solid ' + (gateLocked(s.id) ? '#7a4a26' : '#1d2733') + ';color:#dfe7ee;border-radius:8px;cursor:pointer;font:inherit">→ ' + s.name + (s.underground ? ' ⤓' : '') + gateBadge(s) + '</button>'; }).join('') +
+        legend +
         '<div style="color:#7a8794;font-size:12px;margin-top:8px">Esc to close</div>';
       document.body.appendChild(ui);
       if (document.exitPointerLock) document.exitPointerLock();
@@ -232,16 +315,16 @@
       function pick(to) { var dest = stations.find(function (s) { return s.id === to; }); if (!dest || !ui) return; ui.remove(); ui = null; removeEventListener('keydown', onKey, true); ride(from, dest); if (window.enterPlayMode) try { window.enterPlayMode(); } catch (er) {} }
       ui.addEventListener('pointerdown', function (e) { var b = e.target.closest ? e.target.closest('button[data-to]') : null; e.stopPropagation(); e.preventDefault(); if (b) pick(b.getAttribute('data-to')); }, true);
       ui.addEventListener('click', function (e) { e.stopPropagation(); }, true);
-      var btns = ui.querySelectorAll('button[data-to]'); btns.forEach(function (b, i) { if (i < 9) b.textContent = (i + 1) + '  ' + b.textContent; });
+      var btns = ui.querySelectorAll('button[data-to]'); btns.forEach(function (b, i) { if (i < 9) b.insertBefore(document.createTextNode((i + 1) + '  '), b.firstChild); });   // text node, not textContent: keep the gate badge span intact
       function onKey(e) { if (!ui) { removeEventListener('keydown', onKey, true); return; } var n = parseInt(e.key, 10); if (e.key === 'Escape') { ui.remove(); ui = null; removeEventListener('keydown', onKey, true); return; } if (n >= 1 && n <= btns.length) { e.stopImmediatePropagation(); e.preventDefault(); pick(btns[n - 1].getAttribute('data-to')); } }
       addEventListener('keydown', onKey, true);
     }
     function ride(from, dest) {
-      var _owner = window.__shdOwnerAccess === true;   // owner test access opens every dragon gate (server-confirmed, see owner-access.js)
-      if (!_owner && window.__dragons && window.__dragons.isOpen && !window.__dragons.isOpen(dest.id) && /[?&]dragongates=1\b/.test(location.search)) {   // crossing dragons: beaten once = open forever (strict mode only: ?dragongates=1)
+      if (gateLocked(dest.id)) {   // crossing dragons: beaten once = open forever (strict mode only: ?dragongates=1 — ruling flip lives in gateHard())
         if (window.__toast) window.__toast('A dragon guards ' + dest.name + ' - defeat it at the crossing first'); return;
       }
-      if (!_owner && window.__dragons && window.__dragons.isOpen && !window.__dragons.isOpen(dest.id) && window.__toast) window.__toast('Alpha: the dragon at ' + dest.name + ' is still free, riding anyway');   // 2026-10-11: the gate no longer blocks the train silently
+      if (!gateOwner() && gateGuarded(dest.id) && window.__toast) window.__toast('Alpha: the dragon at ' + dest.name + ' is still free, riding anyway');   // 2026-10-11: the gate no longer blocks the train silently
+      if (from && from.underground) { var _I = window.__w3dDebug && window.__w3dDebug.interiors; if (_I && _I.isInside && _I.isInside() && _I.exit) try { _I.exit(); } catch (e) {} }   // departing an underground stop: leave the interior before the train parks beside you (mirror of onArrive's enter)
       var tr = trains[0], a0 = Math.atan2(from.z, from.x), a1 = Math.atan2(dest.z, dest.x);
       var da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
       var arc = Math.abs(da) * tr.r / SPEED;
@@ -250,7 +333,7 @@
       if (WALK) {   // walkable: park at the platform, open the doors, put the player on the platform beside the nearest door
         placeTrain(tr); riding.phase = 'board'; riding.dur = Math.max(20, Math.min(60, arc)); riding.inT = 0;
         riding.side = innerSide(tr); tr.doorOpen = 0;
-        ab.seat = -1; ab.z = 0; ab.z = nearestDoorZ(riding.side); ab.x = riding.side * (WALK.cabin.A + 1.4); ab.y = PLAT_Y;
+        ab.seat = -1; ab.dropM = 0; ab.z = 0; ab.z = nearestDoorZ(riding.side); ab.x = riding.side * (WALK.cabin.A + 1.4); ab.y = PLAT_Y;
         ab.yawPrev = tr.cars[0].rotation.y; ab.yawD = 0; placePlayer();
         if (window.__toast) window.__toast('🚄 ' + from.name + ' → ' + dest.name + ' · doors open — walk aboard (E = sit)');
         return;
@@ -263,28 +346,106 @@
       if (ui && ui.isConnected === false) ui = null;   // another module tore the menu down: never leave the line dead
       if (riding || ui) return;
       var P = window.__w3dDebug && window.__w3dDebug.playerPos; if (!P) return;
-      var I = window.__w3dDebug.interiors; if (I && I.isInside && I.isInside()) return;
       var s = near(P.x, P.z); if (!s) return;
+      var I = window.__w3dDebug.interiors; if (I && I.isInside && I.isInside() && !s.underground) return;   // underground stops (Colosseum metro) are boarded from inside their interior; surface stations stay blocked through walls
       e.stopImmediatePropagation(); e.preventDefault(); menu(s);
     }, true);
 
     // Bake every static mesh of a model into one mesh per material (door panels + skinned/morph meshes stay live).
     // Plain concat of non-indexed position/normal(/uv) — no addon import needed in this classic script.
+    // 2026-11-29 lane 18R: multi-material skins are split per material group into the same buckets (the v2 trainset
+    // skins were 48 draws across 2 trainsets); ticker bands / terminal screens (static in model space, shared
+    // material) merge into their first mesh so the ticker visibility toggle keeps working; station/hub name
+    // boards merge through a texture atlas (same canvas pixels, UV-remapped) instead of one draw per board.
     function mergeStatic(model, skip) {   // skip: Set of live objects (and their subtrees) to leave alone
       if (model.userData._merged) return; model.userData._merged = true;
       model.updateMatrixWorld(true);
       var inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), m4 = new THREE.Matrix4(), byMat = new Map(), kill = [];
-      model.traverse(function (o) {
-        if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || Array.isArray(o.material)) return;
-        if (o.userData && o.userData.doorIdx != null) return;
-        if (skip) for (var a = o; a && a !== model; a = a.parent) if (skip.has(a)) return;
-        var g = o.geometry; if (!g || !g.attributes.position || (g.morphAttributes && Object.keys(g.morphAttributes).length)) return;
-        g = g.index ? g.toNonIndexed() : g.clone();
+      function bucket(mt) {
+        var k = skip ? (mt.type + '|' + (mt.color ? mt.color.getHex() : '') + '|' + (mt.emissive ? mt.emissive.getHex() + ':' + mt.emissiveIntensity : '') + '|' + mt.transparent + ':' + mt.opacity + ':' + mt.blending + ':' + mt.side + '|' + (mt.map ? mt.map.uuid : '') + '|' + mt.roughness + ':' + mt.metalness) : mt;
+        if (!byMat.has(k)) byMat.set(k, { geos: [], cast: false, recv: false, mat: mt });
+        return byMat.get(k);
+      }
+      function pushGeo(o, g, mt) {
         if (!g.attributes.normal) g.computeVertexNormals();
         g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld));
-        var mt = o.material, k = skip ? (mt.type + '|' + (mt.color ? mt.color.getHex() : '') + '|' + (mt.emissive ? mt.emissive.getHex() + ':' + mt.emissiveIntensity : '') + '|' + mt.transparent + ':' + mt.opacity + ':' + mt.blending + ':' + mt.side + '|' + (mt.map ? mt.map.uuid : '') + '|' + mt.roughness + ':' + mt.metalness) : mt; if (!byMat.has(k)) byMat.set(k, { geos: [], cast: false, recv: false, mat: mt }); var e = byMat.get(k);
-        e.geos.push(g); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow; kill.push(o);
+        var e = bucket(mt); e.geos.push(g); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow;
+      }
+      function splitGroup(o, grp) {   // one material group's triangles as a standalone non-indexed geometry
+        var g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, uvA = g.attributes.uv, idx = g.index ? g.index.array : null;
+        var P = [], N = [], UV = uvA ? [] : null;
+        for (var i = grp.start; i < grp.start + grp.count; i++) {
+          var vi = idx ? idx[i] : i;
+          P.push(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+          if (nor) N.push(nor.getX(vi), nor.getY(vi), nor.getZ(vi));
+          if (UV) UV.push(uvA.getX(vi), uvA.getY(vi));
+        }
+        var ng = new THREE.BufferGeometry();
+        ng.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+        if (nor) ng.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+        if (UV) ng.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+        return ng;
+      }
+      var liveStatic = [], boards = [];
+      model.traverse(function (o) {
+        if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh) return;
+        if (o.userData && (o.userData.doorIdx != null || o.userData.corridorDoorIdx != null)) return;   // door/corridor panels stay separate (they slide)
+        if (skip) for (var a = o; a && a !== model; a = a.parent) if (skip.has(a)) return;
+        var g = o.geometry; if (!g || !g.attributes.position || (g.morphAttributes && Object.keys(g.morphAttributes).length)) return;
+        if (o.userData && o.userData.trainLive) { if (o.userData.tickerBand || o.userData.terminal) liveStatic.push(o); return; }   // bands/screens merge below; other live pieces stay
+        if (o.userData && o.userData.nameBoard) { boards.push(o); return; }
+        if (Array.isArray(o.material)) {
+          if (!g.groups || !g.groups.length) return;
+          g.groups.forEach(function (grp) { var mt = o.material[grp.materialIndex]; if (mt && grp.count) pushGeo(o, splitGroup(o, grp), mt); });
+          kill.push(o); return;
+        }
+        pushGeo(o, g.index ? g.toNonIndexed() : g.clone(), o.material); kill.push(o);
       });
+      // ticker bands / terminal screens: static in model space, one shared material each — bake all into the
+      // first mesh (its name/userData/visibility are what the ticker toggle drives), drop the rest.
+      (function () {
+        var byLiveMat = new Map();
+        liveStatic.forEach(function (o) { if (!byLiveMat.has(o.material)) byLiveMat.set(o.material, []); byLiveMat.get(o.material).push(o); });
+        byLiveMat.forEach(function (list) {
+          if (list.length < 2) return;
+          var first = list[0], geos = [];
+          list.forEach(function (o) { var g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); geos.push(g); });
+          var n = 0, off = 0; geos.forEach(function (g) { n += g.attributes.position.count; });
+          var P = new Float32Array(n * 3), N = new Float32Array(n * 3), UV = new Float32Array(n * 2);
+          geos.forEach(function (g) { P.set(g.attributes.position.array, off * 3); N.set(g.attributes.normal.array, off * 3); UV.set(g.attributes.uv.array, off * 2); off += g.attributes.position.count; g.dispose(); });
+          var mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(N, 3)); mg.setAttribute('uv', new THREE.BufferAttribute(UV, 2)); mg.computeBoundingSphere();
+          first.geometry.dispose(); first.geometry = mg;
+          if (first.parent !== model) model.add(first);
+          first.position.set(0, 0, 0); first.rotation.set(0, 0, 0); first.scale.set(1, 1, 1);
+          list.slice(1).forEach(function (o) { if (o.parent) o.parent.remove(o); });
+        });
+      })();
+      // name boards: one atlas texture, one merged mesh. Each board canvas is drawn inset by PAD and its UVs
+      // remapped to the inset rect, so the sampled pixels are identical to the per-board texture.
+      (function () {
+        if (boards.length < 2) { boards.forEach(function (o) { pushGeo(o, o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(), o.material); kill.push(o); }); return; }
+        try {
+          var PAD = 4, CW = 1024 + PAD * 2, CH = 160 + PAD * 2, COLS = 4, ROWS = Math.ceil(boards.length / COLS);
+          var ac = document.createElement('canvas'); ac.width = CW * COLS; ac.height = CH * ROWS;
+          var ax = ac.getContext('2d'); if (!ax || !ax.drawImage) throw new Error('no 2d canvas');
+          var geos = [];
+          boards.forEach(function (o, bi) {
+            var img = o.material.map && o.material.map.image; if (!img) throw new Error('board without canvas');
+            var cx = (bi % COLS) * CW, cy = Math.floor(bi / COLS) * CH;
+            ax.drawImage(img, cx + PAD, cy + PAD, 1024, 160);
+            var g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+            var uvA = g.attributes.uv, u0 = (cx + PAD) / ac.width, u1 = (cx + PAD + 1024) / ac.width, v1 = 1 - (cy + PAD) / ac.height, v0 = 1 - (cy + PAD + 160) / ac.height;
+            for (var i = 0; i < uvA.count; i++) uvA.setXY(i, u0 + uvA.getX(i) * (u1 - u0), v0 + uvA.getY(i) * (v1 - v0));
+            g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); geos.push(g); kill.push(o);
+          });
+          var tex = new THREE.CanvasTexture(ac); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+          var n = 0, off = 0; geos.forEach(function (g) { n += g.attributes.position.count; });
+          var P = new Float32Array(n * 3), N = new Float32Array(n * 3), UV = new Float32Array(n * 2);
+          geos.forEach(function (g) { P.set(g.attributes.position.array, off * 3); N.set(g.attributes.normal.array, off * 3); UV.set(g.attributes.uv.array, off * 2); off += g.attributes.position.count; g.dispose(); });
+          var mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(N, 3)); mg.setAttribute('uv', new THREE.BufferAttribute(UV, 2)); mg.computeBoundingSphere();
+          var mesh = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })); mesh.name = 'name-boards-atlas'; model.add(mesh);
+        } catch (e) { boards.forEach(function (o) { pushGeo(o, o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(), o.material); kill.push(o); }); }
+      })();
       kill.forEach(function (o) { if (o.parent) o.parent.remove(o); });
       byMat.forEach(function (e, key) { var mat = e.mat;
         var uv = e.geos.every(function (g) { return !!g.attributes.uv; }), n = 0, off = 0;
@@ -301,7 +462,7 @@
     }
 
     // PERF 2026-10-03: stations/viaduct/canopies were ~280 draw calls of static pieces → one mesh per identical material. Trains + beacons stay live.
-    (function () { var live = new Set(); trains.forEach(function (tr) { tr.cars.forEach(function (c) { live.add(c); }); }); beacons.forEach(function (b) { live.add(b); }); mergeStatic(group, live); group.userData._merged = false; })();
+    (function () { var live = new Set(); trains.forEach(function (tr) { tr.cars.forEach(function (c) { live.add(c); }); }); mergeStatic(group, live); group.userData._merged = false; })();   // hub crystals are instanced now (mergeStatic skips InstancedMesh)
 
     var api = {
       // Swap the procedural capsule cars for a real train model (owner download: Superconductor maglev, 60 m, length along
@@ -315,10 +476,11 @@
         occ = WALK ? WALK.seats.map(function () { return false; }) : [];
         trains.forEach(function (tr) {
           tr.cars.forEach(function (m) { group.remove(m); });
-          tr.doorPanels = []; tr.doorOpen = 0;
+          tr.doorPanels = []; tr.doorOpen = 0; tr.corridorPanels = [];
+          if (WALK && WALK.corridorDoors) WALK.corridorDoors.forEach(function (d) { d.open = 0; d.target = 0; });
           tr.cars = Array.from({ length: units || 2 }, function () {
-            var w = new THREE.Group(), c = model.clone(true); c.rotation.y = Math.PI / 2; c.scale.setScalar(PM); c.position.y = -2.0 * PM;   // base 0.2 m over the guideway (placeTrain puts car centres 2.2 m up); model metres → units; length Z → the car's X axis
-            c.traverse(function (o) { if (o.isMesh) { o.castShadow = true; } if (o.userData && o.userData.doorIdx != null) tr.doorPanels.push(o); }); w.add(c); w.position.y = 0; group.add(w); return w;
+            var w = new THREE.Group(), c = model.clone(true); w.userData.live = true;   /* lane 18: parked-train bake guard (see fallback cars) */ c.rotation.y = Math.PI / 2; c.scale.setScalar(PM); c.position.y = -2.0 * PM;   // base 0.2 m over the guideway (placeTrain puts car centres 2.2 m up); model metres → units; length Z → the car's X axis
+            c.traverse(function (o) { if (o.isMesh) { o.castShadow = true; } if (o.userData && o.userData.doorIdx != null) tr.doorPanels.push(o); if (o.userData && o.userData.corridorDoorIdx != null) tr.corridorPanels.push(o); }); w.add(c); w.position.y = 0; group.add(w); return w;
           });
           placeTrain(tr);
         });
@@ -353,6 +515,25 @@
         _wv.x = dx / n * ms * PM; _wv.z = dz / n * ms * PM; return _wv;
       },
       sit: sitToggle,
+      trainTicker: function () { return WALK && WALK.ticker ? WALK.ticker : null; },   // settings surface for hosts (setSettings / cycleMode / snapshot)
+      seatDrop: function () { return riding && riding.walk ? ab.dropM * PM : 0; },   // world units for the host camera/avatar drop while train-seated
+      seatWorld: function (idx, out) {   // world transform of train seat idx (cushion y, facing yaw, cabin floor y) — for agent sitting
+        if (!WALK || !WALK.seats[idx] || !out) return null;
+        var s = WALK.seats[idx], tr = riding ? riding.tr : trains[0];
+        toWorld(tr, s.x, s.y, s.z, out);
+        var th = tr.cars[0].rotation.y, c = Math.cos(th), sn = Math.sin(th), fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+        out.yaw = Math.atan2(fz * c - fx * sn, -fz * sn - fx * c);
+        out.floorY = toWorld(tr, 0, WALK.cabin.floorY, 0, _t).y;
+        return out;
+      },
+      seatFollow: function (idx) { return function (out) { return api.seatWorld(idx, out); }; },   // WorldSit follow hook: re-pins an agent as the train moves
+      agentSeat: function (idx) {   // claim train seat idx for an agent: returns a WorldSit seat (host calls agentSeatRelease when the agent has stood + exited)
+        if (!WALK || !WALK.seats[idx] || occ[idx]) return null;
+        var o = { x: 0, y: 0, z: 0 }; if (!api.seatWorld(idx, o)) return null;
+        occ[idx] = true;   // the player's E-sit skips agent-claimed seats
+        return { id: 'train:' + idx, x: o.x, y: o.y, z: o.z, yaw: o.yaw, floorY: o.floorY, follow: api.seatFollow(idx) };
+      },
+      agentSeatRelease: function (idx) { if (occ[idx]) occ[idx] = false; },
       aboardYawDelta: function () { return riding && riding.walk ? ab.yawD : 0; },   // host adds this to the look yaw so the view turns with the train
       seatYaw: function () {   // world facing of the occupied seat (host convention atan2(fx, fz)), or null
         if (!riding || !riding.walk || ab.seat < 0) return null;
@@ -366,7 +547,9 @@
       },
       update: function (t, dt) {
         api._frames++; dt = Math.min(dt || 0.016, 0.1);
-        for (var bi = 0; bi < beacons.length; bi++) { beacons[bi].rotation.y += dt * 0.9; beacons[bi].position.y += Math.sin(t * 1.6 + bi) * 0.02; }
+        if (WALK && WALK.ticker) WALK.ticker.update(dt);   // smooth scroll + throttled real-data refresh
+        corridorDoorsUpdate(dt);
+        for (var bi = 0; bi < beacons.length; bi++) { beacons[bi].rot += dt * 0.9; beacons[bi].off += Math.sin(t * 1.6 + bi) * 0.02; } placeBeacons();
         for (var ti = 0; ti < trains.length; ti++) { var tr = trains[ti]; if (riding && riding.tr === tr) continue; tr.s += tr.dir * SPEED * dt / tr.r; placeTrain(tr); }
         if (riding && riding.walk) {
           var rw = riding; rw.t += dt;
@@ -390,6 +573,8 @@
           }
           var yw = rw.tr.cars[0].rotation.y, yd = yw - ab.yawPrev; while (yd > Math.PI) yd -= 2 * Math.PI; while (yd < -Math.PI) yd += 2 * Math.PI;
           ab.yawD = yd; ab.yawPrev = yw;
+          var _dtgt = ab.seat >= 0 ? Math.min(0.55, Math.max(0.1, 0.9 - (WALK.seats[ab.seat].y - WALK.cabin.floorY))) : 0;   // seated eye drop (m): cushion + torso vs standing eye
+          ab.dropM += (_dtgt - ab.dropM) * Math.min(1, dt * 8);
           placePlayer();
         } else if (riding) {   // legacy camera-follow ride (downloaded GLB / capsule cars)
           var rd = riding; rd.t += dt; var k = Math.min(1, rd.t / rd.dur), e2 = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
@@ -399,7 +584,7 @@
           if (k >= 1) { var P = window.__w3dDebug.playerPos; P.x = rd.dest.x; P.z = rd.dest.z; if (rd.dest.y != null) P.y = rd.dest.y; window.__probeCam = null; riding = null; if (window.__toast) window.__toast('🚉 Arrived: ' + rd.dest.name); if (typeof rd.dest.onArrive === 'function') try { rd.dest.onArrive(rd.dest); } catch (e) {} }
         }
       },
-      _debug: { trains: trains, ab: ab, occ: function () { return occ; }, ok: function (x, z) { return !!WALK && ok(x, z); }, toWorld: toWorld, walkLayout: function () { return WALK; }, platY: PLAT_Y },
+      _debug: { trains: trains, ab: ab, occ: function () { return occ; }, ok: function (x, z) { return !!WALK && ok(x, z); }, toWorld: toWorld, walkLayout: function () { return WALK; }, platY: PLAT_Y, gateBadge: gateBadge, gateGuarded: gateGuarded, gateLocked: gateLocked, gateHard: gateHard },
     };
     window.__worldTransit = api;
     return api;

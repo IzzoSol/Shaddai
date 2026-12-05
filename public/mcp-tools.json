@@ -1217,13 +1217,13 @@
   {
    "name": "plot_status",
    "category": "Money & Ledger",
-   "description": "HALL — list digital-property plots across Bazaar/Orcale Tower/Nexus Hub/Arena: owners, prices, rents, visits.",
+   "description": "HALL — list digital-property plots across Marketplace/Orcale Tower/Nexus Hub/Arena: owners, prices, rents, visits.",
    "params": [
     {
      "name": "district",
      "type": "string",
      "required": false,
-     "description": "Optional district filter: bazaar | oracle_tower | nexus_hub | arena."
+     "description": "Optional district filter: marketplace | oracle_tower | nexus_hub | arena."
     }
    ]
   },

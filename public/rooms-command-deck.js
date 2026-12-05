@@ -8,7 +8,7 @@
  *   PATCH/api/operatives/:id  {brain|tools}  → change model / equip skills
  *   GET  /api/skills/catalog?limit=5000      → 3.4k-skill library
  *   POST /api/agent/run  + GET /api/agent/task/:id   → OPERATE cockpit
- *   POST /api/collectibles/mint + /list, GET /listings → WORKSHOP → Bazaar
+ *   POST /api/collectibles/mint + /list, GET /listings → WORKSHOP → Marketplace
  * Works for the 7 council agents AND forged operatives ("op:<id>").
  * VIEW-3D toggle reuses window._roomViewer (defined in index.html).
  * NEVER throws; scoped under `.cd-*`; injects its own <style>. index.html gets
@@ -632,7 +632,7 @@
     grid.innerHTML = items.length ? items.map(function(it,i){
       return '<div class="wcard"><div class="wth"><img src="'+esc(it.content)+'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display=\'none\'"></div>'+
         '<div class="wmeta"><div class="wt">'+esc((it.prompt||'Untitled').slice(0,40))+'</div><div class="ws">'+esc(it.type||'image')+'</div>'+
-        '<button class="list" data-gi="'+i+'">'+IC.cart+' LIST TO BAZAAR</button></div></div>';
+        '<button class="list" data-gi="'+i+'">'+IC.cart+' LIST TO MARKETPLACE</button></div></div>';
     }).join('') : '<div class="cap" style="grid-column:1/3">No creations yet — generate an image above.</div>';
     [].forEach.call(grid.querySelectorAll('.list[data-gi]'),function(btn){ btn.onclick=function(){ listItem(items[+btn.dataset.gi], d, btn); }; });
   }
@@ -659,7 +659,7 @@
       var c=r&&r.data&&r.data.collectible; if(!c){ if(btn){btn.textContent='⚠ failed';btn.disabled=false;} return; }
       j('/api/collectibles/list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,priceCredits:50})}).then(function(r2){
         if(btn){ btn.textContent=(r2&&r2.ok)?'✓ listed · 50cr':'⚠ list failed'; }
-        try{window.notify&&window.notify('🛒 Listed "'+name+'" to the Bazaar');}catch(_){}
+        try{window.notify&&window.notify('🛒 Listed "'+name+'" to the Marketplace');}catch(_){}
       });
     });
   }

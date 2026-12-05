@@ -126,13 +126,24 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
         h = h * 2.2 + swell * 0.8;
         break;
       case 'volcano': { // FULL MAP: rocky rises + a broad crater rise around the fortress
-        h = h * 6.0 + swell * 1.2;
-        h += (valueNoise(x * 0.09, z * 0.09) - 0.5) * 2.4; // sharper detail
+        h = h * 7.5 + swell * 1.2;
+        h += (valueNoise(x * 0.09, z * 0.09) - 0.5) * 4.6; // sharper detail
         const vc = biome.center, vr = biome.radius;
         const dv = Math.hypot(x - vc[0], z - vc[1]);
         if (dv < vr * 0.95) {                 // volcanic plateau: fortress sits on a high shelf
           const t = dv <= vr * 0.45 ? 0 : smooth(Math.min(1, (dv - vr * 0.45) / (vr * 0.5)));
           h = Math.max(h, 6.5 - t * 5.5);     // crater floor ~6.5, blending to natural past 0.95r
+        }
+        // CRATER RIM (2026-12-04): Emberfall relief read flat at world
+        // zoom — a rough rim ring peaking at 0.78r gives the mountain
+        // its silhouette while the caldera floor (fortress shelf) and
+        // the outer apron stay at their seated heights. Realm models
+        // seat on heightAt, so they follow the new ground.
+        const rimT = 1 - Math.min(1, Math.abs(dv - vr * 0.78) / (vr * 0.16));
+        if (rimT > 0) {
+          const rough2 = 0.75 + 0.25 * Math.sin(Math.atan2(z - vc[1], x - vc[0]) * 7 + 1.3);
+          const rimH = 6.5 + smooth(rimT) * 42 * rough2 - (dv < vr * 0.78 ? smooth(rimT) * 28 : 0);
+          h = Math.max(h, rimH);
         }
         break;
       }
@@ -205,7 +216,7 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
   }
 
   // ── Building foundation pads ─────────────────────────────────────────────────
-  // Each building (7 agent sectors + bazaar) gets a level clearing carved into the
+  // Each building (7 agent sectors + marketplace) gets a level clearing carved into the
   // terrain. Within PAD_R the ground is forced to the natural height AT the pad
   // center (so the pad follows the landscape "grade" rather than hard-cutting to 0).
   // From PAD_R to PAD_R+PAD_RAMP a smooth (S-curve) ramp blends back to natural
@@ -234,7 +245,7 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
       }
     }
 
-    // Bazaar landmark (pos = [x, z])
+    // Marketplace landmark (pos = [x, z])
     if (layout && typeof layout.landmark === 'function') {
       var baz = layout.landmark('bazaar');
       if (baz && baz.pos) addPad(baz.pos[0], baz.pos[1]);
@@ -274,9 +285,95 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
   const pos = geo.attributes.position;
   const vCount = pos.count;
   const colors = new Float32Array(vCount * 3);
+  // DETAIL PASS (2026-11-30): per-vertex material data for the shader detail layer —
+  // x = biome index, y = slope, z = wetness (swamp/beach), w = snow amount.
+  const detailData = new Float32Array(vCount * 4);
+  const BIOME_IDX = { grid: 0, void: 1, desert: 2, volcano: 3, forest: 4, suburb: 5, meadow: 6, ocean: 7, darkforest: 8, arctic: 9 };
 
   const tmpColor = new THREE.Color();
   const biomeColor = new THREE.Color();
+  // LOOP 2 (2026-11-30): per-vertex Gaussian biome weights. The palette and the
+  // shader detail layer now blend by these weights instead of switching hard on
+  // the nearest sector biome, so transition bands carry no palette seam and no
+  // wrong-realm detail bleed (a categorical index interpolates through the
+  // indices in between — e.g. grid→forest crossed void/sand/volcano detail).
+  const _bw = {};   // biome id -> normalized Gaussian weight, refilled per vertex
+  let _top1 = 'grid', _top2 = 'grid', _tw1 = 0, _tw2 = 0;
+  const w1Data = new Float32Array(vCount * 4);   // sand(desert+ocean), arctic, forest, darkforest
+  const w2Data = new Float32Array(vCount * 4);   // volcano, meadow, void, suburb
+  let _pWet = 0, _pSnow = 0, _px = 0, _pz = 0;
+  function _palette(id, cn1, cn2, cn3, cn4, slope, y) {
+    _pWet = 0; _pSnow = 0;
+    switch (id) {
+      case 'desert': { // Sand Sea: pale-gold crests, rust troughs, ripple banding
+        _mixTo(0.87, 0.62, 0.34, 0.55);
+        const band = Math.sin(_px * 0.055 + _pz * 0.021 + cn2 * 2.4) * 0.5 + 0.5;
+        _mixTo(0.98, 0.82, 0.55, _ss(0.55, 0.95, band) * 0.65);
+        _mixTo(0.66, 0.34, 0.14, _ss(0.45, 0.05, band) * 0.55);
+        _mixTo(0.95, 0.74, 0.46, _ss(0.68, 0.9, cn4) * 0.25);
+        break;
+      }
+      case 'arctic': { // Arctic Vault: snowfield with blue-grey crust + drift shading (LOOP 2: brighter — read beige-grey in context)
+        _mixTo(0.96, 0.98, 1.00, 0.92);
+        _mixTo(0.80, 0.88, 0.97, _ss(0.55, 0.8, cn2) * 0.4);
+        _mixTo(1.00, 1.00, 1.00, _ss(0.6, 0.85, cn3) * 0.35);
+        _pSnow = 0.9;
+        break;
+      }
+      case 'darkforest': { // swamp realm: wet mud, algae pools, mossy rises (LOOP 2: pool floor lifted — pools crushed to black in context)
+        _mixTo(0.19, 0.18, 0.11, 0.62);
+        _mixTo(0.17, 0.34, 0.17, _ss(0.45, 0.72, cn1) * 0.7);          // algae-green pools (LOOP 3: lifted — night ground read crushed)
+        _mixTo(0.24, 0.31, 0.14, _ss(0.6, 0.85, cn3) * 0.4);          // mossy hummocks
+        _pWet = THREE.MathUtils.clamp(1 - slope * 2.4, 0, 1) * _ss(0.3, 0.6, cn2);
+        _mixTo(0.16, 0.24, 0.15, _pWet * 0.65);                        // standing-water algae mud (LOOP 3: lifted)
+        break;
+      }
+      case 'forest': { // Quill Forest floor: leaf litter + moss dips (LOOP 2: litter strengthened — read as plain meadow in context)
+        _mixTo(0.11, 0.28, 0.10, 0.65);
+        _mixTo(0.34, 0.22, 0.10, _ss(0.45, 0.75, cn3) * 0.8);
+        _mixTo(0.27, 0.17, 0.09, _ss(0.65, 0.88, cn4) * 0.45);
+        _mixTo(0.08, 0.22, 0.08, _ss(0.55, 0.3, cn1) * 0.45);
+        break;
+      }
+      case 'meadow': { // Meadowfields: two-tone pasture patchwork + dry patches
+        _mixTo(0.46, 0.63, 0.27, 0.4);
+        _mixTo(0.56, 0.69, 0.31, _ss(0.45, 0.75, cn1) * 0.45);
+        _mixTo(0.63, 0.59, 0.30, _ss(0.66, 0.88, cn2) * 0.4);
+        break;
+      }
+      case 'volcano': { // Emberfall: ash fields, dark basalt, rust bands
+        _mixTo(0.30, 0.16, 0.11, 0.5);
+        _mixTo(0.36, 0.34, 0.32, _ss(0.46, 0.74, cn2) * 0.7);        // ash
+        _mixTo(0.14, 0.11, 0.10, _ss(0.48, 0.2, cn1) * 0.6);          // basalt
+        const band = Math.sin(_px * 0.03 + _pz * 0.05 + cn3 * 1.5) * 0.5 + 0.5;
+        _mixTo(0.55, 0.22, 0.09, _ss(0.6, 0.95, band) * 0.35);
+        break;
+      }
+      case 'ocean': { // Crystal Sea beach: dry crest sand → wet waterline band
+        _mixTo(0.84, 0.70, 0.48, 0.5);
+        _mixTo(0.90, 0.78, 0.56, _ss(1.1, 1.7, y) * 0.4);
+        _pWet = _ss(1.0, 0.15, y);
+        _mixTo(0.55, 0.42, 0.27, _pWet * 0.5);
+        if (y < -0.5) _pWet = 1;
+        break;
+      }
+      case 'void': { // Deep Void: crystalline violet flecks in dark ground
+        _mixTo(0.16, 0.10, 0.26, 0.45);
+        _mixTo(0.56, 0.36, 0.78, _ss(0.76, 0.92, cn4) * 0.5);
+        _mixTo(0.24, 0.16, 0.40, _ss(0.55, 0.8, cn1) * 0.35);
+        break;
+      }
+      case 'suburb': { // Suburbs: lawn / paved-lot patchwork
+        _mixTo(0.40, 0.47, 0.30, 0.35);
+        _mixTo(0.46, 0.49, 0.53, _ss(0.52, 0.75, cn2) * 0.55);
+        break;
+      }
+      default: break;
+    }
+  }
+  // DETAIL PASS helpers: blend tmpColor toward an rgb target; smoothstep for material masks.
+  const _mixTo = function (r, g, b, t) { tmpColor.r += (r - tmpColor.r) * t; tmpColor.g += (g - tmpColor.g) * t; tmpColor.b += (b - tmpColor.b) * t; };
+  const _ss = function (a, b, v) { const t = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const coreColor       = new THREE.Color(0.06, 0.13, 0.18);  // dark digital plaza floor
   const foundationColor = new THREE.Color(0.19, 0.16, 0.12);  // packed-earth / stone clearing
 
@@ -291,104 +388,93 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
     //  keeps each vertex solidly in its biome's hue family while still blending
     //  smoothly at district boundaries.)
     let wr = 0, wg = 0, wb = 0, wsum = 0;
+    // DETAIL PASS: noise-warped distance → organic, non-circular biome edges;
+    // tighter σ (≈177u) so each realm keeps its own hue family up to its border.
+    const warp = (valueNoise(x * 0.004 + 31.7, z * 0.004 - 12.9) - 0.5) * 190;
+    _px = x; _pz = z;
+    for (const k in _bw) _bw[k] = 0;
+    _top1 = 'grid'; _top2 = 'grid'; _tw1 = 0; _tw2 = 0;
     for (const bb of layout.biomes) {
       const dx = x - bb.center[0], dz = z - bb.center[1];
-      const w = Math.exp(-(dx * dx + dz * dz) * 0.0000185); // Gaussian σ≈230u
+      const dEff = Math.max(0, Math.sqrt(dx * dx + dz * dz) + warp);
+      const w = Math.exp(-(dEff * dEff) * 0.000031);
       biomeColor.setHex(bb.color);
       wr += biomeColor.r * w; wg += biomeColor.g * w; wb += biomeColor.b * w; wsum += w;
+      _bw[bb.id] = w;
+      if (w > _tw1) { _top2 = _top1; _tw2 = _tw1; _top1 = bb.id; _tw1 = w; }
+      else if (w > _tw2) { _top2 = bb.id; _tw2 = w; }
     }
-    if (wsum > 0) { wr /= wsum; wg /= wsum; wb /= wsum; }
+    if (wsum > 0) { wr /= wsum; wg /= wsum; wb /= wsum; for (const k in _bw) _bw[k] /= wsum; }
 
     // ── MULTI-SCALE NOISE (shared across several passes, compute once) ────────
     const cn1 = valueNoise(x * 0.007 + 3.1,  z * 0.007 - 8.3);   // large patches
     const cn2 = valueNoise(x * 0.023 + 17.4, z * 0.023 + 2.7);   // medium mottling
     const cn3 = valueNoise(x * 0.057 - 6.8,  z * 0.057 + 11.2);  // fine grain
 
-    // ── BIOME-SPECIFIC HUE DRIFT ─────────────────────────────────────────────
-    // Each biome gets a secondary color push within its hue family so the ground
-    // reads as real material variation (not a solid color fill).
-    const biome = layout.biomeAt(x, z);
-    let dr = 0, dg = 0, db = 0;
-    switch (biome.id) {
-      case 'forest': {
-        // warm leaf-litter patches vs cooler moss shadows
-        const t = cn2 * 0.75 + cn3 * 0.25;
-        dr = (t - 0.5) * 0.12; dg = (t - 0.5) * 0.07; db = -(t - 0.5) * 0.04;
-        break;
-      }
-      case 'arctic': {
-        // frost-blue veins vs bare grey rock
-        const t = valueNoise(x * 0.014 + 99.1, z * 0.009 - 40.2);
-        db = (t - 0.5) * 0.14; dr = -(t - 0.5) * 0.05;
-        break;
-      }
-      case 'desert': {
-        // directional dune bands: rust-orange crest vs pale-sand trough
-        const band = Math.sin(x * 0.04 + z * 0.015) * 0.5 + 0.5;
-        dr = (band - 0.5) * 0.14; dg = (band - 0.5) * 0.05; db = -(band - 0.5) * 0.08;
-        break;
-      }
-      case 'void': {
-        // deep-purple flicker vs muted-blue swells
-        const t = cn1 * 0.6 + cn3 * 0.4;
-        dr = (t - 0.5) * 0.08; db = (t - 0.5) * 0.14;
-        break;
-      }
-      case 'ocean': {
-        // wet-sand ripple banding around the cove (reads as tide lines on the beach)
-        const band = Math.sin(x * 0.11 + z * 0.07) * 0.5 + 0.5;
-        dr = (band - 0.5) * 0.10; dg = (band - 0.5) * 0.05; db = -(band - 0.5) * 0.06;
-        break;
-      }
-      case 'meadow': {
-        // warm sunlit pasture patches
-        const t = cn2 * 0.6 + cn3 * 0.4;
-        dg = (t - 0.5) * 0.10; dr = (t - 0.5) * 0.06;
-        break;
-      }
-      case 'suburb': {
-        // cool paved lots vs soft lawns
-        const t = cn2;
-        db = (t - 0.5) * 0.08; dg = (t - 0.5) * 0.05;
-        break;
-      }
-      case 'volcano': {
-        // dark rust banding / ash
-        const band = Math.sin(x * 0.03 + z * 0.05) * 0.5 + 0.5;
-        dr = (band - 0.5) * 0.16; dg = -(band - 0.5) * 0.08; db = -(band - 0.5) * 0.05;
-        break;
-      }
-      case 'darkforest': {
-        // deep blue-green mottle
-        const t = cn1 * 0.5 + cn3 * 0.5;
-        db = (t - 0.5) * 0.10; dg = -(t - 0.5) * 0.05;
-        break;
-      }
-      default: break;
-    }
-
-    // ── ELEVATION SHADE: valleys darken, ridge crests lighten ────────────────
-    const elevShade = THREE.MathUtils.clamp(0.68 + (y / SHADE_H) * 0.38, 0.40, 1.12);
-
-    // ── LARGE-SCALE BLOTCH: soil-patch color variation (stronger than before) ─
-    // Range ±0.425 → multiplier 1 ± 0.119  (was ±0.85 → mult 1 ± 0.153 but
-    // at original 0.18 scale = 1 ± 0.027 — extremely subtle). New: ±0.28 scale.
-    const blotch = (cn1 - 0.5) * 0.60 + (cn2 - 0.5) * 0.25; // ≈ ±0.425
-
-    // ── SLOPE DARKENING: cliff/steep faces read darker (build-time only) ──────
-    // 4 extra elevation() samples per vertex — cheap at build time, zero cost in update().
+    // ── DETAIL PASS (2026-11-30): per-realm material palettes + slope rock + snowline ──
+    // Slope first (build-time only): steep faces expose rock, high ground takes snow,
+    // low wet ground (swamp pools, beach waterline) darkens and later shines via shader.
     const SP = 3.8;
     const sL = elevation(x - SP, z), sR = elevation(x + SP, z);
     const sD = elevation(x, z - SP), sU = elevation(x, z + SP);
     const slope = Math.hypot(sR - sL, sU - sD) / (2 * SP);
-    const slopeDarken = THREE.MathUtils.clamp(1 - slope * 0.16, 0.54, 1.0);
+    const cn4 = valueNoise(x * 0.13 + 5.5, z * 0.13 - 3.3);   // fine speckle field
 
+    const biome = layout.biomeAt(x, z);
     tmpColor.setRGB(
-      THREE.MathUtils.clamp(wr + dr, 0, 1),
-      THREE.MathUtils.clamp(wg + dg, 0, 1),
-      THREE.MathUtils.clamp(wb + db, 0, 1)
+      THREE.MathUtils.clamp(wr, 0, 1),
+      THREE.MathUtils.clamp(wg, 0, 1),
+      THREE.MathUtils.clamp(wb, 0, 1)
     );
-    tmpColor.multiplyScalar(elevShade * (1 + blotch * 0.28) * slopeDarken);
+    // LOOP 2: sector-anchored palette blend — the sector biome (biomeAt, which
+    // also drives elevation + scatter territory) stays primary. Gaussian
+    // weights saturate ~270u before the sector edge (centres ≠ sector lines),
+    // so the blend band is measured by probing biomeAt at ±110u: palette
+    // territory stays on the sector, seams soften across ~one vertex cell.
+    var _dWet = 0, _dSnow = 0;
+    var _secId = biome.id, _othId = null, _blendF = 0;
+    {
+      const _br = tmpColor.r, _bg = tmpColor.g, _bb = tmpColor.b;
+      const _sec = biome.id;
+      let _oth = null, _cnt = 0;
+      const _probe = function (px2, pz2) { const _id = layout.biomeAt(px2, pz2).id; if (_id !== _sec) { _oth = _id; _cnt++; } };
+      _probe(x - 110, z); _probe(x + 110, z); _probe(x, z - 110); _probe(x, z + 110);
+      const _f = _oth ? Math.min(0.5, _cnt * 0.16) : 0;
+      _othId = _oth; _blendF = _f;
+      _palette(_sec, cn1, cn2, cn3, cn4, slope, y);
+      const _r1 = tmpColor.r, _g1 = tmpColor.g, _b1 = tmpColor.b, _w1 = _pWet, _s1 = _pSnow;
+      if (_f > 0.01) {
+        tmpColor.setRGB(_br, _bg, _bb);
+        _palette(_oth, cn1, cn2, cn3, cn4, slope, y);
+        tmpColor.r = _r1 + (tmpColor.r - _r1) * _f;
+        tmpColor.g = _g1 + (tmpColor.g - _g1) * _f;
+        tmpColor.b = _b1 + (tmpColor.b - _b1) * _f;
+        _dWet = _w1 + (_pWet - _w1) * _f;
+        _dSnow = _s1 + (_pSnow - _s1) * _f;
+      } else { _dWet = _w1; _dSnow = _s1; }
+    }
+
+    // ── SLOPE ROCK + SNOWLINE (all realms): cliffs expose rock; high ground caps with snow ──
+    const rockAmt = _ss(0.5, 1.15, slope);
+    if (rockAmt > 0) {
+      if (_top1 === 'volcano') _mixTo(0.22, 0.19, 0.18, rockAmt * 0.85);
+      else if (_top1 === 'arctic') _mixTo(0.44, 0.48, 0.52, rockAmt * 0.8);
+      else if (_top1 === 'desert') _mixTo(0.55, 0.38, 0.24, rockAmt * 0.7);
+      else _mixTo(0.38, 0.34, 0.30, rockAmt * 0.8);
+    }
+    const snowAmt = Math.max(_dSnow, _ss(26, 44, y) * (1 - rockAmt * 0.65));
+    if (snowAmt > 0 && _top1 !== 'volcano') _mixTo(0.94, 0.97, 1.0, snowAmt * 0.85);
+    _dSnow = snowAmt;
+
+    // ── ELEVATION SHADE + BLOTCH + SLOPE SHADE (softened: material detail now carries variation) ──
+    const elevShade = THREE.MathUtils.clamp(0.72 + (y / SHADE_H) * 0.34, 0.45, 1.10);
+    const blotch = (cn1 - 0.5) * 0.60 + (cn2 - 0.5) * 0.25;
+    const slopeDarken = THREE.MathUtils.clamp(1 - slope * 0.10, 0.62, 1.0);
+    // LOOP 2: snow keeps its brightness — blotch/elevation darkening crushed
+    // snowfields to beige-grey in context frames.
+    let _shade = elevShade * (1 + blotch * 0.20 * (1 - _dSnow * 0.7));
+    _shade = THREE.MathUtils.lerp(_shade, Math.max(_shade, 0.92), _dSnow * 0.6);
+    tmpColor.multiplyScalar(_shade * slopeDarken);
 
     // ── GRID PLAZA CORE: clean dark digital floor (smooth eased blend) ────────
     const dCore = Math.hypot(x, z);
@@ -446,14 +532,44 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
         tmpColor.g += (0.09 - tmpColor.g) * _lift;
         tmpColor.b += (0.13 - tmpColor.b) * _lift;
       }
+      // LOOP 3: wet ground (swamp pools / waterline) keeps a teal floor so the
+      // aurora night read separates pools from mud instead of crushing to black.
+      if (_dWet > 0.05 && _lum < 0.22) {
+        var _wl = _dWet * 0.30 * (0.22 - _lum) / 0.22;
+        tmpColor.r += (0.07 - tmpColor.r) * _wl;
+        tmpColor.g += (0.16 - tmpColor.g) * _wl;
+        tmpColor.b += (0.12 - tmpColor.b) * _wl;
+      }
     }
 
     colors[i * 3 + 0] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
+    detailData[i * 4 + 0] = BIOME_IDX[biome.id] !== undefined ? BIOME_IDX[biome.id] : 0;
+    detailData[i * 4 + 1] = slope;
+    detailData[i * 4 + 2] = _dWet;
+    detailData[i * 4 + 3] = _dSnow;
+    // sector-anchored shader weights (same probe blend as the palette)
+    w1Data[i * 4 + 0] = w1Data[i * 4 + 1] = w1Data[i * 4 + 2] = w1Data[i * 4 + 3] = 0;
+    w2Data[i * 4 + 0] = w2Data[i * 4 + 1] = w2Data[i * 4 + 2] = w2Data[i * 4 + 3] = 0;
+    const _slot = function (id, w) {
+      if (id === 'desert' || id === 'ocean') w1Data[i * 4 + 0] += w;
+      else if (id === 'arctic') w1Data[i * 4 + 1] += w;
+      else if (id === 'forest') w1Data[i * 4 + 2] += w;
+      else if (id === 'darkforest') w1Data[i * 4 + 3] += w;
+      else if (id === 'volcano') w2Data[i * 4 + 0] += w;
+      else if (id === 'meadow') w2Data[i * 4 + 1] += w;
+      else if (id === 'void') w2Data[i * 4 + 2] += w;
+      else if (id === 'suburb') w2Data[i * 4 + 3] += w;
+    };
+    _slot(_secId, 1 - _blendF);
+    if (_othId) _slot(_othId, _blendF);
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aDetail', new THREE.BufferAttribute(detailData, 4));
+  geo.setAttribute('aDetailW1', new THREE.BufferAttribute(w1Data, 4));
+  geo.setAttribute('aDetailW2', new THREE.BufferAttribute(w2Data, 4));
   geo.computeVertexNormals();
 
   // ── tiled surface-detail texture (procedural, so the ground reads as a real surface) ──
@@ -462,24 +578,33 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
   // Shared seamless height field for BOTH the detail (albedo) and normal map, so
   // the lit relief lines up with the visible grain. Built once, tileable on S.
   const TAU = Math.PI * 2;
+  // DETAIL PASS: tileable value-noise fbm (wrapped integer lattice) replaces the old
+  // sine-wave field, whose regular waves read as artificial patterning up close.
+  function _latHash(ix, iy, per) {
+    ix = ((ix % per) + per) % per; iy = ((iy % per) + per) % per;
+    let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  }
+  function _tileNoise(u, v, per) {
+    const x = u * per, y = v * per;
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const a = _latHash(xi, yi, per), b = _latHash(xi + 1, yi, per);
+    const c = _latHash(xi, yi + 1, per), d = _latHash(xi + 1, yi + 1, per);
+    const su = smooth(xf), sv = smooth(yf);
+    return (a * (1 - su) + b * su) * (1 - sv) + (c * (1 - su) + d * su) * sv;
+  }
   function detailField(u, v) {
-    // integer wave numbers => perfectly wrap at the tile edge (no visible seam)
-    let n =
-      Math.sin(u * TAU * 2) * 0.50 +
-      Math.cos(v * TAU * 3) * 0.35 +
-      Math.sin((u + v) * TAU * 5) * 0.20 +
-      Math.cos((u * 2 - v) * TAU * 7) * 0.12 +
-      Math.sin((u * 3 + v * 2) * TAU * 11) * 0.07 + // higher octave = finer grit
-      Math.cos((u - v * 3) * TAU * 13) * 0.05;
-    return (n / 1.29) * 0.5 + 0.5;        // -> 0..1
+    return _tileNoise(u, v, 4) * 0.42 + _tileNoise(u, v, 8) * 0.27 +
+           _tileNoise(u, v, 16) * 0.18 + _tileNoise(u, v, 32) * 0.13; // 0..1, seamless
   }
 
   function makeDetailTex() {
-    // PERF: S 512→256. This tex tiles 60× across the world (each tile <14px on
-    // screen) and is usually replaced async by ground-stone.png, so a 256²
-    // procedural fallback is visually indistinguishable while cutting the build
-    // pixel loop 4× (262k→65k px). Speckle counts scaled to keep the same density.
-    const S = 256;
+    // DETAIL PASS: back to 512² — this is now the permanent ground detail map
+    // (the ground-stone override that used to replace it is gone), and the
+    // integer-hash field keeps the build loop fast.
+    const S = 512;
     const c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d');
 
@@ -500,7 +625,7 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
         // Wider range than before (163–221) for more surface contrast.
         // Slight warm-R / cool-B split gives the detail map subtle color temperature
         // variation so the ground surface reads as real material (not a grey wash).
-        const base = 192 + (n - 0.5) * 58 + stainN * 14;
+        const base = 214 + (n - 0.5) * 72 + stainN * 14;
         const i = (y * S + x) * 4;
         // Color temperature drifts with the stain: warmer in lit patches, cooler in
         // shadowed patches → gives the tiled ground gentle natural mottling.
@@ -514,20 +639,19 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
     g.putImageData(img, 0, 0);
 
     // two-scale speckle for material micro-grain — bright grit + dark pits
-    // (counts scaled to the 256² canvas to preserve the original grain density)
-    for (let i = 0; i < 3500; i++) {
-      const v = 180 + (Math.random() * 60 | 0);
-      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.5)';
+    for (let i = 0; i < 9000; i++) {
+      const v = 200 + (Math.random() * 50 | 0);
+      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.22)';
       g.fillRect((Math.random() * S) | 0, (Math.random() * S) | 0, 1, 1);
     }
-    for (let i = 0; i < 650; i++) {
-      g.fillStyle = 'rgba(60,60,60,0.28)';
-      g.fillRect((Math.random() * S) | 0, (Math.random() * S) | 0, 2, 2);
+    for (let i = 0; i < 1600; i++) {
+      g.fillStyle = 'rgba(90,90,90,0.13)';
+      g.fillRect((Math.random() * S) | 0, (Math.random() * S) | 0, 1, 1);
     }
 
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(60, 60);
+    t.repeat.set(72, 72);
     t.anisotropy = 8;
     if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -536,11 +660,9 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
   // Procedural tangent-space normal map derived from the SAME field, giving the
   // flat ground subtle surface relief under the scene lights (no extra geometry).
   function makeNormalTex() {
-    // PERF: S 256→128. Each pixel evaluates the 6-term detailField 4× (central
-    // differences), so this is the priciest build texture. 128² cuts it 4×
-    // (65k→16k px × 24 trig terms). Tiled 60× and used only for subtle micro-
-    // relief under light → the look is unchanged.
-    const S = 128;
+    // DETAIL PASS: 256² — the integer-hash field is cheap, and finer normals
+    // carry the close-range relief the detail pass depends on.
+    const S = 256;
     const c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d');
     const img = g.createImageData(S, S);
@@ -570,7 +692,7 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
     g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(60, 60);
+    t.repeat.set(72, 72);
     t.anisotropy = 8;
     return t; // normal maps stay in linear space (no colorSpace set)
   }
@@ -647,32 +769,88 @@ window.buildWorldTerrain = function (THREE, scene, layout) {
   var _origDetailTex  = mat.map;
   var _origNormalTex  = mat.normalMap;
 
-  // ── FLUX-baked GROUND STONE albedo (weathered plaza paving) ─────────────────
-  // Loaded ONCE, async, shared. Replaces the procedural detail map as the main
-  // ground albedo. vertexColors stay ON so the per-biome ground colours still
-  // multiply through the stone → the paving reads cohesive with each district
-  // (subtle tint toward the existing ground colour) instead of a flat photo.
-  // Fine tiling (repeat 64) keeps the stone grain crisp across the 820u world.
-  // On error the procedural detail texture is kept, so the ground never blanks.
-  (function loadGroundStone() {
-    new THREE.TextureLoader().load(
-      '/assets/textures/ground-stone.jpg',
-      function (tex) {
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(64, 64);                 // fine tile across the world
-        tex.anisotropy = 8;
-        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-        mat.map = tex;
-        _origDetailTex = tex;                   // keep stone through 'grid' revert
-        // gentle warm-neutral tint so vertex-colour biome hues still lead and the
-        // paving never reads as a flat pasted image (cohesion with existing ground)
-        mat.color.setRGB(0.92, 0.90, 0.86);
-        mat.needsUpdate = true;
-      },
-      undefined,
-      function (/* err */) { /* keep procedural detail map on failure */ }
+  // ── DETAIL PASS (2026-11-30): the FLUX ground-stone override is REMOVED. It replaced
+  // the detail map across the whole world, so every realm read as cracked stone paving
+  // in a biome tint (desert = orange slabs, snow = grey slabs). Paving belongs to the
+  // plaza foundation discs below, which carry their own stone mesh. In its place, a
+  // shader detail layer (same onBeforeCompile technique as world-terrain-v4.js's splat
+  // patch) adds close-range material detail per realm: sand ripples + grain, snow
+  // glint + crust, rock strata on slopes, wet sheen on swamp/beach, and futuristic
+  // panel seams in the grid core. Detail fades with distance to avoid shimmer.
+  mat.customProgramCacheKey = function () { return 'world-terrain-detail-v2'; };
+  mat.onBeforeCompile = function (sh) {
+    sh.vertexShader = 'attribute vec4 aDetail;\nattribute vec4 aDetailW1;\nattribute vec4 aDetailW2;\nvarying vec4 vDetail;\nvarying vec4 vW1;\nvarying vec4 vW2;\nvarying vec3 vWPos;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  vDetail = aDetail;\n  vW1 = aDetailW1;\n  vW2 = aDetailW2;\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;'
     );
-  }());
+    sh.fragmentShader = [
+      'varying vec4 vDetail;',
+      'varying vec4 vW1;',
+      'varying vec4 vW2;',
+      'varying vec3 vWPos;',
+      'float tdHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float tdNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+      '  return mix(mix(tdHash(i), tdHash(i + vec2(1.0, 0.0)), f.x), mix(tdHash(i + vec2(0.0, 1.0)), tdHash(i + vec2(1.0, 1.0)), f.x), f.y); }',
+      'float tdFbm(vec2 p){ return tdNoise(p) * 0.55 + tdNoise(p * 2.13) * 0.28 + tdNoise(p * 4.41) * 0.17; }',
+      ''
+    ].join('\n') + sh.fragmentShader
+      .replace('#include <map_fragment>', [
+        '#include <map_fragment>',
+        '{',
+        '  float tdDist = length(vViewPosition);',
+        '  float tdFade = clamp(1.15 - tdDist / 300.0, 0.0, 1.0);',
+        '  float tdFadeFar = clamp(1.2 - tdDist / 900.0, 0.0, 1.0);',
+        '  vec2 tdP = vWPos.xz;',
+        '  diffuseColor.rgb *= 1.0 + (tdFbm(tdP * 0.55) - 0.5) * 0.18 * tdFadeFar + (tdFbm(tdP * 2.2) - 0.5) * 0.09 * tdFade;',
+        '  float tdSand = vW1.x;',
+        '  if (tdSand > 0.02) {',
+        '    float tdRip = sin(dot(tdP, vec2(1.9, 0.75)) + tdNoise(tdP * 0.16) * 11.0);',
+        '    diffuseColor.rgb *= 1.0 + (tdRip * 0.07 * tdFade + (tdFbm(tdP * 4.6) - 0.5) * 0.06 * tdFade) * tdSand;',
+        '  }',
+        '  float tdSnow = max(vW1.y, vDetail.w);',
+        '  if (tdSnow > 0.02) {',
+        '    diffuseColor.rgb += step(0.985, tdHash(floor(tdP * 3.1))) * 0.10 * tdSnow * tdFade;',
+        '    diffuseColor.rgb *= 1.0 + (tdNoise(tdP * 0.9) - 0.5) * 0.05 * tdSnow * tdFadeFar;',
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 1.0), tdSnow * 0.34 * tdFadeFar);',
+        '    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.95, 0.99, 1.07), tdSnow * tdFadeFar);', // counter the detail map warm split on snow
+        '  }',
+        '  float tdRock = smoothstep(0.45, 1.05, vDetail.y);',
+        '  if (tdRock > 0.02) diffuseColor.rgb *= 1.0 + sin(vWPos.y * 1.35 + tdNoise(tdP * 0.22) * 3.0) * 0.05 * tdRock * tdFadeFar;',
+        '  diffuseColor.rgb *= 1.0 - vDetail.z * 0.18;',
+        '  if (vW1.z > 0.02) {', // forest floor litter + moss speckle
+        '    float tdLit = smoothstep(0.52, 0.8, tdFbm(tdP * 0.85));',
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.76, 0.46) + vec3(0.045, 0.022, 0.0), tdLit * 0.72 * tdFadeFar * vW1.z);',
+        '    diffuseColor.rgb *= 1.0 + (tdFbm(tdP * 3.4) - 0.5) * 0.17 * tdFade * vW1.z;',
+        '  }',
+        '  if (vW1.w > 0.02) {', // swamp pools + algae + mud speckle
+        '    float tdPool = smoothstep(0.5, 0.72, tdNoise(tdP * 0.11 + 7.0));',
+        '    diffuseColor.rgb *= 1.0 - tdPool * 0.22 * tdFadeFar * vW1.w;', // LOOP 3: less pool crush (night read)
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.38, 0.28), tdPool * 0.45 * tdFadeFar * vW1.w);',
+        '    diffuseColor.rgb *= 1.0 + (tdFbm(tdP * 2.8) - 0.5) * 0.14 * tdFade * vW1.w;',
+        '  }',
+        '  if (vW2.x > 0.02) {', // volcano ash fields + basalt crackle
+        '    float tdAsh = smoothstep(0.48, 0.76, tdFbm(tdP * 0.7));',
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.35 + vec3(0.05, 0.05, 0.05), tdAsh * 0.5 * tdFadeFar * vW2.x);',
+        '    diffuseColor.rgb *= 1.0 - smoothstep(0.62, 0.82, tdNoise(tdP * 0.55)) * 0.3 * tdFade * vW2.x;',
+        '    diffuseColor.rgb += vec3(0.42, 0.13, 0.02) * smoothstep(0.74, 0.88, tdNoise(tdP * 0.55)) * tdFade * vW2.x;', // ember glow in the crack network (atlas Emberfall identity)
+        '  }',
+        '  if (vW2.y > 0.02) {', // meadow grass speckle + dry patches
+        '    diffuseColor.rgb *= 1.0 + ((tdFbm(tdP * 3.0) - 0.5) * 0.18 * tdFade + step(0.94, tdHash(floor(tdP * 2.6))) * 0.05 * tdFade) * vW2.y;',
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.05, 0.72), smoothstep(0.58, 0.82, tdNoise(tdP * 0.13 + 3.0)) * 0.4 * tdFadeFar * vW2.y);',
+        '  }',
+        '  if (vW2.z > 0.02) diffuseColor.rgb += vec3(0.10, 0.05, 0.16) * step(0.93, tdHash(floor(tdP * 1.7))) * tdFade * vW2.z;', // void crystal flecks
+        '  float tdCore = smoothstep(150.0, 105.0, length(tdP));',
+        '  if (tdCore > 0.02) {',
+        '    vec2 tdCell = abs(fract(tdP / 13.0) - 0.5);',
+        '    float tdSeam = smoothstep(0.46, 0.5, max(tdCell.x, tdCell.y));',
+        '    diffuseColor.rgb *= 1.0 - tdSeam * 0.35 * tdCore * tdFadeFar;',
+        '    diffuseColor.rgb += vec3(0.02, 0.10, 0.12) * tdSeam * tdCore * tdFade;',
+        '  }',
+        '}'
+      ].join('\n'))
+      .replace('#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * (1.0 - vDetail.z * 0.55) * (1.0 - vDetail.w * 0.25), 0.08, 1.0);');
+  };
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
