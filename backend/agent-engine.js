@@ -9,7 +9,7 @@
 const axios   = require('axios');
 const vm      = require('vm');
 const { runSandboxedJs } = require('./lib/sandbox');
-let ssrfGuard; try { ssrfGuard = require('./lib/ssrf-guard'); } catch (e) { ssrfGuard = { assertPublicUrl: async (u) => u }; }  // SSRF protection for user-URL tools
+const ssrfGuard = require('./lib/ssrf-guard-loader').loadSsrfGuard();  // SSRF protection for user-URL tools (fail-closed if the guard cannot load)
 const fs      = require('fs');
 const path    = require('path');
 const crypto  = require('crypto');
@@ -118,6 +118,10 @@ const OLLAMA_MODEL = process.env.DEFAULT_OLLAMA_MODEL || 'llama3.2:1b';
 const OLLAMA_NUM_CTX     = parseInt(process.env.OLLAMA_NUM_CTX || '8192', 10);
 const OLLAMA_NUM_PREDICT = parseInt(process.env.OLLAMA_NUM_PREDICT || '512', 10);
 const OLLAMA_TIMEOUT_MS  = parseInt(process.env.OLLAMA_TIMEOUT_MS || '120000', 10);
+// Ollama health gate (Lane 1, 2026-11-27): probe /api/tags (1.5s, 30s cache)
+// before burning the 120s chat timeout on a dead local model; a connection
+// failure mid-chat trips the same circuit. Mirrors llm-client semantics.
+const _ollamaGate = require('./lib/ollama-gate').createOllamaGate({ baseUrl: () => OLLAMA_URL });
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_KEY || '';
 const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
 // FREE OpenRouter models — a rotation pool. All are ':free' slugs (usable at $0 with any
@@ -985,9 +989,28 @@ const TOOLS = {
       const item = items.find(c => String(c.id) === String(collectible_id));
       if (!item) return `Collectible ${collectible_id} not found`;
       if (!item.listing) return `Collectible ${collectible_id} is not listed for sale`;
+      if (!buyer) return 'buyer required';
       const price = Number(item.listing.priceCredits);
+      if (!Number.isFinite(price) || price <= 0) return `Invalid listing price: ${item.listing.priceCredits}`;
       const paid = Number(buyer_credits);
       if (paid < price) return `Insufficient credits: need ${price}, got ${paid}`;
+      // G1 TRADE-SETTLEMENT FIX 2026-11-24: the trade settles against the
+      // billing-service credits ledger. buyer_credits from the caller is only
+      // the client's STATED payment — before this fix it was the whole payment
+      // check, so any signed-in caller could take any listed collectible for
+      // free by asserting a big number and no wallet was ever debited.
+      // Rules (same as credit-meter.js): missing buyer -> free-tier record
+      // first (500 monthly credits); balance < price -> BLOCK, no debit,
+      // no transfer, never go negative. Seller gets the 90% proceeds
+      // credited; the 10% platform fee stays recorded in the trade record
+      // (no platform billing account exists yet — residual, not invented).
+      const billing = require('./billing-service');
+      billing._ensureUserRecord(buyer, { tier: 'free' });
+      const buyerCust = billing.getCustomer(buyer);
+      const buyerBal = buyerCust ? buyerCust.creditsRemaining : 0;
+      if (buyerBal < price) return `Insufficient balance: need ${price} credits, balance is ${buyerBal}`;
+      const settled = billing.debit(buyer, price, 'collectible-trade:' + item.id);
+      if (!settled.ok) return `Insufficient balance: need ${price} credits, balance is ${settled.balance}`;
       const fee = Math.round(price * 0.10);
       const sellerProceeds = price - fee;
       const oldOwner = item.owner;
@@ -1004,12 +1027,28 @@ const TOOLS = {
       item.owner = buyer;
       delete item.listing;
       item.tradedAt = trade.executedAt;
-      let trades = [];
-      try { trades = JSON.parse(fs.readFileSync(tradesFp, 'utf8')); } catch {}
-      trades.push(trade);
-      try { fs.writeFileSync(tradesFp, JSON.stringify(trades, null, 2)); } catch {}
-      fs.writeFileSync(fp, JSON.stringify(items, null, 2));
-      return `Trade executed: ${item.name} transferred from ${oldOwner} → ${buyer} for ${price} credits (${sellerProceeds} to seller, ${fee} platform fee). Trade ID: ${trade.id}`;
+      try {
+        let trades = [];
+        try { trades = JSON.parse(fs.readFileSync(tradesFp, 'utf8')); } catch {}
+        trades.push(trade);
+        try { fs.writeFileSync(tradesFp, JSON.stringify(trades, null, 2)); } catch {}
+        fs.writeFileSync(fp, JSON.stringify(items, null, 2));
+      } catch (e) {
+        // Transfer did not persist — refund the debit so the buyer never
+        // pays for a trade that did not happen.
+        try { billing.credit(buyer, price, 'collectible-trade-refund:' + item.id); } catch (_) {}
+        throw e;
+      }
+      // Credit the seller their proceeds. Legacy / non-customer sellers get
+      // a free-tier record first (same ghost-record precedent as debit()).
+      // Unowned legacy items have no seller to pay.
+      if (oldOwner) {
+        try {
+          billing._ensureUserRecord(oldOwner, { tier: 'free' });
+          billing.credit(oldOwner, sellerProceeds, 'collectible-trade-sale:' + item.id);
+        } catch (_) { /* proceeds stay recorded in the trade record only */ }
+      }
+      return `Trade executed: ${item.name} transferred from ${oldOwner} → ${buyer} for ${price} credits (${sellerProceeds} to seller, ${fee} platform fee). Trade ID: ${trade.id} (debited ${price} credits, balance ${settled.balance})`;
     }
   },
 
@@ -1069,6 +1108,107 @@ const TOOLS = {
       const url = '/api/forge/image/' + file;
       const dataUri = 'data:image/png;base64,' + out.buffer.toString('base64');
       return JSON.stringify({ success: true, ok: true, provider: out.provider, url, dataUri, prompt: p, note: 'Image saved server-side. Access via ' + url });
+    }
+  },
+
+  clip_video: {
+    name: 'clip_video',
+    description: 'Turn a video into a captioned vertical short with the hosted SHADDAI clipper (ffmpeg + Whisper): downloads the source, transcribes it, picks the strongest highlight (or the moment overlapping startSec), renders a vertical clip with burned-in captions. Returns the finished clip URL. SLOW — usually 1-5 minutes. Pro feature of the platform (the Media tab gates it to Pro; this tool is the agent path).',
+    schema: {
+      url: 'string — video to clip. Best: a DIRECT video file URL (mp4/mov/webm). Page URLs (YouTube/TikTok/…) are attempted through the engine downloader, which the big platforms often block from datacenter IPs.',
+      startSec: 'number (optional) — preferred moment in seconds; the highlight candidate overlapping it is rendered',
+      platform: "string (optional) — tiktok (default) | reels | shorts",
+      burnCaptions: 'boolean (optional, default true) — burn the transcript captions into the video'
+    },
+    agents: ['TURTLE', 'QUILL', 'SHADDAI'],
+    async execute({ url, startSec, platform = 'tiktok', burnCaptions = true }) {
+      const BASE = 'https://shaddai-clipper.onrender.com/api/clips/v1';
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const jf = async (method, path, body, ms = 30000) => {
+        const r = await fetch(BASE + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms) });
+        const t = await r.text();
+        let d; try { d = JSON.parse(t); } catch (_) { d = { raw: t.slice(0, 300) }; }
+        return { status: r.status, ok: r.ok, data: d };
+      };
+      const fail = (error, extra = {}) => JSON.stringify({ success: false, ok: false, tool: 'clip_video', error, ...extra });
+      if (!url || typeof url !== 'string') return fail('A video url is required.');
+      try {
+        // ── 1) Get the source into the engine ──────────────────────────────
+        // The engine's own URL downloader (yt-dlp) is blocked by YouTube and
+        // by direct hosts from its datacenter (verified 2026-11-21), so for
+        // direct media files WE download the bytes and use the upload API —
+        // the path that works. Page URLs still go through from-url.
+        let sourceId = null;
+        const isFile = /\.(mp4|mov|webm|mkv|m4v)(\?|#|$)/i.test(url);
+        if (isFile) {
+          const dl = await fetch(url, { signal: AbortSignal.timeout(120000) });
+          if (!dl.ok) return fail('Could not download the source video (HTTP ' + dl.status + ').');
+          const buf = Buffer.from(await dl.arrayBuffer());
+          if (buf.length > 200 * 1024 * 1024) return fail('Source is larger than 200 MB — too big for the clipper.');
+          const fd = new FormData();
+          fd.append('file', new Blob([buf], { type: 'video/mp4' }), 'agent-source.mp4');
+          const up = await fetch(BASE + '/sources', { method: 'POST', body: fd, signal: AbortSignal.timeout(120000) });
+          const upd = await up.json().catch(() => ({}));
+          if (!up.ok) return fail('Clipper upload failed (HTTP ' + up.status + ').', { detail: upd });
+          sourceId = upd.sourceId || (upd.source && upd.source.sourceId) || upd.id;
+        } else {
+          const imp = await jf('POST', '/sources/from-url', { url }, 60000);
+          if (!imp.ok) return fail('Clipper URL import failed (HTTP ' + imp.status + '). The engine downloader is often blocked by the source platform; a direct video file URL works best.', { detail: imp.data });
+          sourceId = imp.data.sourceId || (imp.data.source && imp.data.source.sourceId) || imp.data.id;
+        }
+        if (!sourceId) return fail('Clipper did not return a source id.');
+
+        // ── 2) Wait for ingest + transcription ─────────────────────────────
+        let detail = null;
+        for (let i = 0; i < 40; i++) {
+          await sleep(5000);
+          const d = await jf('GET', '/sources/' + sourceId, null, 30000);
+          if (d.status === 404) return fail('The clipper engine lost this job mid-processing — its free-tier storage resets when the service restarts. Retry with a shorter clip.', { sourceId });
+          detail = d.data;
+          const st = detail && detail.source && detail.source.status;
+          if (st === 'failed') return fail('Clipper ingest failed: ' + ((detail.source && detail.source.errorMessage) || 'unknown engine error').slice(0, 300), { sourceId });
+          if (st === 'ingested' || st === 'ready') break;
+          if (i === 39) return JSON.stringify({ success: false, ok: false, tool: 'clip_video', status: 'processing', sourceId, error: 'Still transcribing after ~200s. The job continues on the engine; ask again in a bit or retry with a shorter source.' });
+        }
+        const cands = (detail && detail.candidates) || [];
+        if (!cands.length) return fail('The clipper found no highlight candidates (the source may have no detectable speech).', { sourceId });
+
+        // ── 3) Pick the candidate ──────────────────────────────────────────
+        let cand = null;
+        if (typeof startSec === 'number') cand = cands.find(c => startSec >= (c.startSec || 0) && startSec <= (c.endSec || 0));
+        if (!cand) cand = cands.slice().sort((a, b) => ((b.score || b.viralScore || b.rating || 0) - (a.score || a.viralScore || a.rating || 0)))[0];
+        const candidateId = cand.candidateId || cand.id;
+        if (!candidateId) return fail('Candidate had no id — engine response shape changed.', { sourceId });
+
+        // ── 4) Render ──────────────────────────────────────────────────────
+        const gen = await jf('POST', '/generate', { sourceId, candidateIds: [candidateId], platforms: [platform], burnCaptions: !!burnCaptions }, 60000);
+        if (!gen.ok || !gen.data.batchId) return fail('Clipper render request failed (HTTP ' + gen.status + ').', { sourceId, detail: gen.data });
+        const batchId = gen.data.batchId;
+        let batch = null;
+        for (let i = 0; i < 48; i++) {
+          await sleep(5000);
+          const b = await jf('GET', '/batches/' + batchId, null, 30000);
+          if (b.status === 404) return fail('The clipper engine lost this render mid-batch (free-tier storage reset). Retry with a shorter clip.', { sourceId, batchId });
+          batch = b.data && b.data.batch;
+          if (batch && batch.status === 'failed') return fail('Clipper render failed.', { sourceId, batchId });
+          if (batch && batch.status === 'completed') break;
+          if (i === 47) return JSON.stringify({ success: false, ok: false, tool: 'clip_video', status: 'processing', sourceId, batchId, error: 'Still rendering after ~240s. The job continues on the engine.' });
+        }
+        const clips = (batch && batch.clips) || [];
+        const out = clips.map(c => {
+          let u = '';
+          const assets = c.platformAssets || {};
+          const keys = Object.keys(assets);
+          if (keys.length) { const a = assets[keys[0]]; u = (typeof a === 'string') ? a : (a && a.videoUrl) || ''; }
+          if (!u && c.videoUrl) u = c.videoUrl;
+          if (u && u.charAt(0) === '/') u = 'https://shaddai-clipper.onrender.com' + u;
+          return { clipId: c.clipId || c.id || null, title: c.title || '', clipUrl: u };
+        }).filter(c => c.clipUrl);
+        if (!out.length) return fail('Render completed but returned no clip URL.', { sourceId, batchId });
+        return JSON.stringify({ success: true, ok: true, tool: 'clip_video', clipUrl: out[0].clipUrl, clips: out, sourceId, batchId, platform, note: 'Clip rendered by the hosted SHADDAI clipper. Save it to the Media library with the Gallery action on this result — it lands labelled "clip_video · <agent>".' });
+      } catch (e) {
+        return fail('clip_video error: ' + (e && e.message ? e.message : String(e)).slice(0, 300));
+      }
     }
   },
 
@@ -2340,8 +2480,12 @@ const TOOLS = {
       const messages = [];
       if (params.system) messages.push({ role: 'system', content: params.system });
       messages.push({ role: 'user', content: params.prompt || params.message || '' });
+      if (!(await _ollamaGate.probe())) {
+        const h = _ollamaGate.getHealth();
+        return `Ollama unavailable: health probe failed${h.lastError ? ': ' + h.lastError : ''}. Start Ollama with: ollama serve`;
+      }
       try {
-        const r = await fetch('http://localhost:11434/api/chat', {
+        const r = await fetch(OLLAMA_URL + '/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model, messages, stream: false }),
@@ -2350,6 +2494,7 @@ const TOOLS = {
         const d = await r.json();
         return d.message?.content || 'No response from Ollama';
       } catch (e) {
+        _ollamaGate.tripIfConnError(e);
         return `Ollama unavailable: ${e.message}. Start Ollama with: ollama serve`;
       }
     }
@@ -3162,7 +3307,8 @@ async function callLLM(messages, agentName, options = {}) {
     const { semanticFindSkills } = require('./skill-embeddings');
     const userGoal = messages.filter(m => m.role === 'user').slice(-1)[0]?.content || '';
     const matched = semanticFindSkills(userGoal, 1, agentName);
-    if (matched.length && matched[0].score > 0.15) {
+    const exactSkillAllowed = !customTools || customTools.includes(matched[0] && matched[0].id);
+    if (matched.length && matched[0].score > 0.15 && exactSkillAllowed) {
       const sk = skillIndex.getBakedSkill(matched[0].id);
       if (sk && sk.methodology) {
         skillContext = `\n\nSKILL KNOWLEDGE — ${matched[0].name}:\n${sk.methodology.slice(0, 1200)}`;
@@ -3253,7 +3399,8 @@ ${toolBlock}`
       if (memCtx) system.content += '\n\n' + memCtx;
     }
   } catch (_) {}
-  const allMsgs = trimMessages([system, ...messages], 8000);
+  let providerMessages = messages;
+  let allMsgs = trimMessages([system, ...providerMessages], 8000);
 
   // ── PROVIDER CHAIN ──────────────────────────────────────────────────────────
   // Try providers in order until one returns content. An agent's optional
@@ -3261,7 +3408,20 @@ ${toolBlock}`
   // providers concurrently — no single provider's rate limit bottlenecks all 7.
   // Default order is Ollama (free/local) → Groq → OpenRouter. In the cloud
   // (no Ollama) it auto-skips to the cloud providers.
+  // RUN-METER (2026-12-03): every provider helper records the usage object
+  // of the call that actually served; the dispatch loop settles it through
+  // lib/run-meter (debit only on success, receipt per run).
+  let _usage = { inputTokens: 0, outputTokens: 0, byok: false };
+  const _byokUsed = {
+    groq: !!getBYOKKey('groq'), openrouter: !!getBYOKKey('openrouter'),
+    openai: !!getBYOKKey('openai'), anthropic: !!getBYOKKey('claude'),
+    gemini: !!getBYOKKey('gemini'), xai: !!getBYOKKey('xai'),
+  };
   async function pOllama() {
+    if (!(await _ollamaGate.probe())) {
+      const h = _ollamaGate.getHealth();
+      throw new Error(`ollama offline — local model unreachable at ${OLLAMA_URL} (health probe failed${h.lastError ? ': ' + h.lastError : ''})`);
+    }
     // LEAN prompt for the small local model. The full schema-laden tool block (25+ tools × JSON
     // schema) makes a 1–3B model's prompt-eval crawl → it blows the timeout and the run "fails".
     // Here we give Ollama a compact prompt: persona + a capped list of tool NAMES (no schemas) +
@@ -3273,12 +3433,19 @@ ${toolBlock}`
 To call a tool, output [TOOL:name:{"param":"value"}] on its own line, then stop. Available tools:
 ${leanTools}
 Use tools for real data, then give a concise final answer.` };
-    const ollamaMsgs = trimMessages([leanSystem, ...messages], 4000);
-    const r = await fetch(OLLAMA_URL + '/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: OLLAMA_MODEL, messages: ollamaMsgs, stream: false, options: { num_ctx: OLLAMA_NUM_CTX, num_predict: OLLAMA_NUM_PREDICT } }),
-      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS)
-    });
+    const ollamaMsgs = trimMessages([leanSystem, ...providerMessages], 4000);
+    let r;
+    try {
+      r = await fetch(OLLAMA_URL + '/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: OLLAMA_MODEL, messages: ollamaMsgs, stream: false, options: { num_ctx: OLLAMA_NUM_CTX, num_predict: OLLAMA_NUM_PREDICT } }),
+        signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS)
+      });
+    } catch (e) {
+      _ollamaGate.tripIfConnError(e); // dead local model -> next call skips fast
+      throw e;
+    }
+    _ollamaGate.markOnline(); // Ollama answered (even an HTTP error means reachable)
     if (!r.ok) throw new Error('ollama HTTP ' + r.status);
     const d = await r.json();
     const c = d.message?.content;
@@ -3287,6 +3454,7 @@ Use tools for real data, then give a concise final answer.` };
       inputTokens: d.prompt_eval_count ?? Math.ceil(JSON.stringify(ollamaMsgs).length / 4),
       outputTokens: d.eval_count ?? Math.ceil(c.length / 4),
       durationMs: Date.now() - t0, success: true, exact: d.eval_count != null });
+    _usage = { inputTokens: d.prompt_eval_count ?? Math.ceil(JSON.stringify(ollamaMsgs).length / 4), outputTokens: d.eval_count ?? Math.ceil(c.length / 4), byok: false };
     return c;
   }
   // OpenAI-compatible providers (Groq, OpenRouter both use this shape)
@@ -3302,6 +3470,7 @@ Use tools for real data, then give a concise final answer.` };
           llmTracer.trace({ provider: name, model, agentName,
             inputTokens: r.data.usage?.prompt_tokens || 0, outputTokens: r.data.usage?.completion_tokens || 0,
             durationMs: Date.now() - t0, success: true });
+          _usage = { inputTokens: r.data.usage?.prompt_tokens || 0, outputTokens: r.data.usage?.completion_tokens || 0, byok: !!_byokUsed[name] };
           return r.data.choices[0].message.content;
         } catch (e) {
           lastErr = e;
@@ -3342,6 +3511,7 @@ Use tools for real data, then give a concise final answer.` };
     const c = (r.data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
     if (!c) throw new Error('anthropic empty');
     llmTracer.trace({ provider: 'anthropic', model, agentName, inputTokens: r.data.usage?.input_tokens || 0, outputTokens: r.data.usage?.output_tokens || 0, durationMs: Date.now() - t0, success: true });
+    _usage = { inputTokens: r.data.usage?.input_tokens || 0, outputTokens: r.data.usage?.output_tokens || 0, byok: !!_byokUsed.anthropic };
     return c;
   }
   // Gemini (free, generous, SEPARATE quota from groq/openrouter — different API shape).
@@ -3356,6 +3526,7 @@ Use tools for real data, then give a concise final answer.` };
     const c = (r.data.candidates?.[0]?.content?.parts || []).map(p => p.text).join('');
     if (!c) throw new Error('gemini empty');
     llmTracer.trace({ provider: 'gemini', model, agentName, inputTokens: 0, outputTokens: Math.ceil(c.length / 4), durationMs: Date.now() - t0, success: true });
+    _usage = { inputTokens: 0, outputTokens: Math.ceil(c.length / 4), byok: !!_byokUsed.gemini };
     return c;
   }
   // xAI / Grok (OpenAI-compatible shape — Bearer auth, paid tier alongside anthropic/openai).
@@ -3403,6 +3574,7 @@ Use tools for real data, then give a concise final answer.` };
       llmTracer.trace({ provider: 'router:' + out.provider, model: out.model, agentName,
         inputTokens: 0, outputTokens: Math.ceil((out.text || '').length / 4),
         durationMs: Date.now() - t0, success: true });
+      _usage = { inputTokens: 0, outputTokens: Math.ceil((out.text || '').length / 4), byok: false };
       return out.text;
     },
   };
@@ -3433,13 +3605,34 @@ Use tools for real data, then give a concise final answer.` };
   });
   if (_fc.hit) {
     console.log(`[AURA] forCall hit — ~${_fc.saved.total} tokens saved — skipping LLM`);
+    // Cache hit = no provider call = no charge; receipt says so.
+    callLLM._lastReceipt = { kind: 'llm-run', agent: agentName, provider: 'aura-cache', model: 'cache', action: 'fast_chat', inputTokens: 0, outputTokens: 0, tokens: 0, byok: false, ok: true, estimatedCredits: 0, chargedCredits: 0, metered: user !== 'guest', remaining: null, blocked: false, reason: 'cache hit — no provider call', at: new Date().toISOString() };
     return _fc.answer;
   }
-  console.log(`[AURA] forCall miss — saved ${_fc.saved.total} tokens (compress=${_fc.saved.compress} tools=${_fc.saved.tools} history=${_fc.saved.history})`);
+  // Miss path: put the safe compression slice on the wire (prompt/system
+  // whitespace only, word-sequence gated). History compaction stays off the
+  // wire — its 40-char-prefix summary can drop facts — and is not counted.
+  const _wire = _aura.applyMissCompression({ system: system.content || '', messages, fc: _fc });
+  system.content = _wire.system;
+  providerMessages = _wire.messages;
+  allMsgs = trimMessages([{ ...system }, ...providerMessages], 8000);
+  console.log(`[AURA] forCall miss — wire-applied compress=${_wire.applied.promptSaved + _wire.applied.systemSaved} tokens (prompt=${_wire.applied.promptSaved} system=${_wire.applied.systemSaved}); tools=${_fc.saved.tools} (selector, already on wire); historyDiagnostic=${_fc.saved.historyDiagnostic || 0} (not applied, not counted)`);
   // ────────────────────────────────────────────────────────────────────────────
 
+  // RUN-METER preflight: estimate shown before charging; kill switch or an
+  // insufficient balance restricts a billable run to the free local lane
+  // (fail closed — paid lanes never serve on credit the user does not have).
+  const _runMeter = require('./lib/run-meter');
+  const _auth = await _runMeter.authorizeRun({ userId: user, provider: 'strong', byok: false }).catch(() => null);
+  let _order = order;
+  if (_auth && _auth.metered && !_auth.allowed) {
+    _order = order.filter(p => p === 'ollama');
+    console.warn(`[RUN-METER] ${user} restricted to local lane: ${_auth.reason} (estimate ${_auth.estimatedCredits}cr)`);
+  }
+  callLLM._lastEstimate = _auth;
+
   let lastError;
-  for (const pname of order) {
+  for (const pname of _order) {
     const fn = PROVIDERS[pname];
     if (!fn) continue;
     try {
@@ -3447,6 +3640,14 @@ Use tools for real data, then give a concise final answer.` };
       if (out) {
         const provider = pname, model = (options.provider === pname && options.model) || MODEL_OF[pname];
         console.log('[LLM] provider=' + provider + ' model=' + model);
+        // Settle the usage object of the serving call: debit only on
+        // success, BYOK charges 0, receipt kept for the task record.
+        callLLM._lastReceipt = await _runMeter.settleRun({
+          userId: user, agent: agentName, provider, model,
+          usage: _usage, byok: _usage.byok === true, ok: true,
+          estimatedCredits: _auth ? _auth.estimatedCredits : null,
+          reservationId: _auth ? _auth.reservationId : null,
+        }).catch(() => null);
         // Record in AURA cache for future reuse — on EVERY provider (incl. Ollama). Even when the
         // local model is "free", caching makes the repeat instant (vs 40s) AND, if the user later
         // binds a paid BYOK key, the same prompt is served free from cache. This is the savings loop.
@@ -3458,7 +3659,14 @@ Use tools for real data, then give a concise final answer.` };
     }
     catch (e) { lastError = e; console.warn(`[ENGINE] provider ${pname} unavailable: ${String(e.message || '').slice(0, 100)}`); }
   }
-  throw new Error(`All LLM providers failed (tried ${order.join(', ')}). Last: ${lastError?.message || 'unknown'}. Set GROQ_API_KEY or OPENROUTER_API_KEY, or run Ollama locally.`);
+  // Failed run: receipt written, zero charged.
+  callLLM._lastReceipt = await _runMeter.settleRun({
+    userId: user, agent: agentName, provider: 'none', model: 'none',
+    usage: _usage, byok: false, ok: false,
+    estimatedCredits: _auth ? _auth.estimatedCredits : null,
+    reservationId: _auth ? _auth.reservationId : null,
+  }).catch(() => null);
+  throw new Error(`All LLM providers failed (tried ${_order.join(', ')}). Last: ${lastError?.message || 'unknown'}. Set GROQ_API_KEY or OPENROUTER_API_KEY, or run Ollama locally.`);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -3477,7 +3685,39 @@ const _taintedTasks = new Map();   // taskId -> first-taint time
 function _taintGuardOn() { return process.env.AGENT_TAINT_GUARD !== '0'; }
 function _markTainted(taskId) { if (!taskId) return; _taintedTasks.set(taskId, Date.now()); if (_taintedTasks.size > 5000) { const cut = Date.now() - 3600e3; for (const [k, t] of _taintedTasks) if (t < cut) _taintedTasks.delete(k); } }
 
-async function extractAndRunTools(text, agentName, taskId = null, allowed = null) {
+function exactConnectedSkills(allowed) {
+  if (!Array.isArray(allowed)) return [];
+  return allowed.filter((name) => {
+    if (!name || TOOLS[name]) return false;
+    try {
+      if (skillIndex.getRecipe && skillIndex.getRecipe(name)) return true;
+      return !!(skillIndex.loadSkillContent && skillIndex.loadSkillContent(name));
+    } catch (_) { return false; }
+  });
+}
+
+function skillGateBlock(toolName, params, allowed) {
+  if (!Array.isArray(allowed) || !allowed.length) return null;
+  const connected = exactConnectedSkills(allowed);
+  if (toolName === 'run_skill') {
+    const requested = String((params && (params.skill || params.skill_id || params.id || params.name)) || '');
+    if (!connected.includes(requested)) {
+      return `Skill "${requested || '(missing)'}" is not connected to this agent. Connected skills: ${connected.join(', ') || 'none'}. Learn more in Atheneum or buy an audited Bazaar listing.`;
+    }
+  }
+  if (toolName === 'read_obsidian_skill') {
+    const requested = String((params && (params.skill_id || params.id || params.name || params.skill)) || '');
+    if (!connected.includes(requested)) {
+      return `Skill "${requested || '(missing)'}" is not connected to this agent. Connected skills: ${connected.join(', ') || 'none'}.`;
+    }
+  }
+  if (toolName === 'search_skills') {
+    return `Skill search is limited to this agent's connected skills: ${connected.join(', ') || 'none'}. Learn more in Atheneum or buy an audited Bazaar listing.`;
+  }
+  return null;
+}
+
+async function extractAndRunTools(text, agentName, taskId = null, allowed = null, userId = null) {
   let _taintedLocal = !!(taskId && _taintedTasks.has(taskId));
   // Match [TOOL:name:{...}] — allow MCP-prefixed names (mcp__server__tool), digits, hyphens.
   // The `TOOL:` prefix is optional: smaller local models (phi4-mini) sometimes emit [name:{...}]
@@ -3506,6 +3746,11 @@ async function extractAndRunTools(text, agentName, taskId = null, allowed = null
       results.push({ tool: toolName, result: `${agentName} does not have access to ${toolName}` });
       continue;
     }
+    const skillBlock = skillGateBlock(toolName, params, allowed);
+    if (skillBlock) {
+      results.push({ tool: toolName, params, result: skillBlock });
+      continue;
+    }
     const t0 = Date.now();
     if (taskId) agentEventBus.toolStart(taskId, toolName, params);
 
@@ -3518,6 +3763,9 @@ async function extractAndRunTools(text, agentName, taskId = null, allowed = null
       continue;
     }
 
+    // RUN-METER identity: injected server-side (overwrites any model-supplied
+    // value) so LLM-backed tools settle to the task's real user.
+    params.__userId = userId || undefined;
     try {
       // Per-tool timeout so a hung tool can't stall the whole autonomous loop.
       const result = await Promise.race([
@@ -3583,7 +3831,7 @@ async function runAgentLoop(taskId) {
     // so a weak model never gets the chance to invent data it was supposed to fetch.
     if (grounding.needsRealData(task.goal) && process.env.RECIPE_FASTPATH !== 'off') {
       try {
-        const fp = await tryRecipeFastPath(task.goal, task.agentName);
+        const fp = await tryRecipeFastPath(task.goal, task.agentName, task.options?.tools || null);
         if (fp && fp.result) {
           task.result = fp.result;
           task.tools_used.push(...(fp.tools || []));
@@ -3615,8 +3863,11 @@ async function runAgentLoop(taskId) {
 
       const response = await callLLM(messages, task.agentName, { user: task.options?.user || task.user, provider: task.options?.provider, model: task.options?.model, tools: task.options?.tools });
       step.llm_response = response.slice(0, 600) + (response.length > 600 ? '…' : '');
+      // Per-run metering receipt (estimate, tokens, charged credits) rides
+      // the task record — every run leaves proof of what it cost.
+      if (callLLM._lastReceipt) { step.receipt = callLLM._lastReceipt; (task.receipts = task.receipts || []).push(callLLM._lastReceipt); }
 
-      const toolResults = await extractAndRunTools(response, task.agentName, task.id, task.options?.tools);
+      const toolResults = await extractAndRunTools(response, task.agentName, task.id, task.options?.tools, task.options?.user || task.user || null);
 
       if (toolResults.length === 0) {
         // ── GUARD: ANTI-LARP ──────────────────────────────────────────────────────
@@ -3625,7 +3876,7 @@ async function runAgentLoop(taskId) {
         // Refuse to ship fake numbers: rescue with a real recipe, else say so honestly.
         if (grounding.looksFabricated(response, task.tools_used.length, task.goal)) {
           let rescued = null;
-          try { const fp = await tryRecipeFastPath(task.goal, task.agentName); if (fp && fp.result) rescued = fp; } catch (_) {}
+          try { const fp = await tryRecipeFastPath(task.goal, task.agentName, task.options?.tools || null); if (fp && fp.result) rescued = fp; } catch (_) {}
           if (rescued) { task.result = rescued.result; task.tools_used.push(...(rescued.tools || [])); step.grounded = true; }
           else { task.result = grounding.honestUnverified(task.goal); step.fabrication_blocked = true; }
         } else {
@@ -3720,7 +3971,7 @@ function _extractRecipeParams(recipe, goal) {
   return out;
 }
 
-async function tryRecipeFastPath(goal, agentName) {
+async function tryRecipeFastPath(goal, agentName, allowedSkills = null) {
   try {
     if (process.env.RECIPE_FASTPATH === 'off') return null;
     const ag = (agentName && AGENTS[String(agentName).toUpperCase()]) ? String(agentName).toUpperCase() : undefined;
@@ -3728,6 +3979,7 @@ async function tryRecipeFastPath(goal, agentName) {
     if (!matches.length || matches[0].type !== 'recipe' || (matches[0].score || 0) < 1.6) return null;
     const r = skillIndex.getRecipe(matches[0].id);
     if (!r) return null;
+    if (Array.isArray(allowedSkills) && allowedSkills.length && !allowedSkills.includes(matches[0].id)) return null;
     const input = _extractRecipeParams(r, goal);        // {} for param-less; null if inputs can't be extracted
     if (input === null) return null;                    // → fall back to the LLM loop (safe)
     const done = await runSkill(matches[0].id, input, ag || r.agent);  // deterministic — no orchestration LLM
@@ -3876,7 +4128,7 @@ Available specialists:
 // MD/Obsidian skills load full methodology + run via agent engine.
 // ═══════════════════════════════════════════════════════════════════
 
-async function runSkill(skillId, input = {}, agentOverride) {
+async function runSkill(skillId, input = {}, agentOverride, opts = {}) {
   const taskId = crypto.randomUUID();
   const task = {
     id: taskId, goal: `Execute skill: ${skillId}`, status: 'running',
@@ -3889,6 +4141,7 @@ async function runSkill(skillId, input = {}, agentOverride) {
   try {
     // Look up the skill — recipe first, then MD, then Obsidian
     let skill = skillIndex.loadSkillContent(skillId);
+    if (!skill && opts.exact) throw new Error(`Skill not found: ${skillId}`);
     if (!skill) {
       // Try fuzzy lookup
       const matches = skillIndex.findSkills(skillId, { limit: 1 });
@@ -4094,4 +4347,4 @@ try {
   console.log(`[tool-cache] wrapped ${wrapped} tools with TTL result cache`);
 } catch (e) { console.warn('[tool-cache] not loaded:', e.message); }
 
-module.exports = { _taint: { isSensitive: (n) => _SENSITIVE_TOOLS.has(n), isUntrusted: (n) => _UNTRUSTED_TOOL.test(n) }, TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey };
+module.exports = { _taint: { isSensitive: (n) => _SENSITIVE_TOOLS.has(n), isUntrusted: (n) => _UNTRUSTED_TOOL.test(n) }, TOOLS, AGENTS, routeTask, resolveAgent, createTask, runAgentLoop, runWorkflow, tryRecipeFastPath, runAutonomousCommander, runSkill, getTask, getAllTasks, selfTest, skillIndex, callLLM, modelChat, setInboxOwner, getBYOKKey, ollamaGate: _ollamaGate, _exactConnectedSkills: exactConnectedSkills, _skillGateBlock: skillGateBlock, _extractAndRunTools: extractAndRunTools };
