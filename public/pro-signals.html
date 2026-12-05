@@ -6,7 +6,7 @@
 
    This terminal is 2,800 lines of desktop-first layout with three media
    queries — it was never built for a phone, and making it responsive properly
-   is a real job rather than a patch. /signals.html already IS that job: the
+   is a real job rather than a patch. /simple-signals.html already IS that job: the
    same feed, built thumb-first, with list, bubbles, heatmap and ranked.
 
    So rather than one compromised page, this is one DOOR: arrive here on a
@@ -23,7 +23,7 @@
     var forced = /[?&]full=1/.test(location.search);
     if (forced) { try { sessionStorage.setItem('shd_sig_full', '1'); } catch (e) {} return; }
     if (sessionStorage.getItem('shd_sig_full') === '1') return;
-    if (window.innerWidth < 820) location.replace('/signals.html');
+    if (window.innerWidth < 820) location.replace('/simple-signals.html');
   } catch (e) {}
 })();
 </script>
@@ -831,6 +831,11 @@ body::after{content:'';position:fixed;inset:0;background:var(--scan);pointer-eve
 
   .rtab{ min-height:40px; white-space:nowrap; }
 }
+
+/* ProSignals media-tile upgrade: real terminal, dashboard standard */
+.window,.sc,.wi-wcard,.gst-c,.di,.net-row,.pc{background:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.018) 55%,rgba(0,229,160,.03))!important;border:1.5px solid rgba(0,229,160,.55)!important;border-radius:16px!important;box-shadow:0 0 0 1px rgba(0,229,160,.12),0 18px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)!important;}
+.window-header{border-bottom:1px solid rgba(0,229,160,.35)!important;}
+button,input,select{border-radius:10px!important;}
 </style>
 <script src="/sw-heal.js"></script>
 </head>
@@ -854,7 +859,7 @@ body::after{content:'';position:fixed;inset:0;background:var(--scan);pointer-eve
   <div class="tb-sep">//</div>
   <div class="tb-title">ZEROX TERMINAL</div>
   <div class="tb-pill tb-pro">PRO</div>
-  <div class="tb-pill tb-live">● LIVE</div>
+  <div class="tb-pill" id="tbLivePill" style="color:var(--muted)">○ FEED</div>
   <div class="tb-sp"></div>
   <canvas class="tb-osc" id="osc"></canvas>
   <div class="tb-stat" id="tbhr">rate <em>—</em></div>
@@ -964,16 +969,16 @@ body::after{content:'';position:fixed;inset:0;background:var(--scan);pointer-eve
       <div id="fs-sentiment" style="width:280px;border-left:1px solid var(--border);padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
         <div style="font-weight:700;color:var(--P);font-size:10px;letter-spacing:1px">💭 SENTIMENT</div>
         <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--S);font-weight:700">🟢 BULLISH 68%</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">1,240 mentions</div>
+          <div style="color:var(--muted);font-weight:700">○ NO FEED LOADED</div>
+          <div style="color:var(--text2);font-size:8px;margin-top:4px">No sentiment numbers shown until a real feed loads</div>
         </div>
         <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--P);font-weight:700">⚡ VOLUME +340%</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">Last 1 hour spike</div>
+          <div style="color:var(--muted);font-weight:700">⚡ VOLUME —</div>
+          <div style="color:var(--text2);font-size:8px;margin-top:4px">Awaiting feed</div>
         </div>
         <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--C);font-weight:700">🔗 SOCIAL ACTIVE</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">Twitter: 2.1K mentions</div>
+          <div style="color:var(--muted);font-weight:700">🔗 SOCIAL —</div>
+          <div style="color:var(--text2);font-size:8px;margin-top:4px">Awaiting feed</div>
         </div>
         <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
           <div style="color:var(--P2);font-weight:700">📰 NEWS</div>
@@ -1464,7 +1469,7 @@ function feedDown(e){
     +'<button class="eret" onclick="fetchCalls()">RETRY</button></div>';
   const tb=document.getElementById('tbcalls'); if(tb)tb.innerHTML='calls <em>—</em>';
 }
-function dot(on){const d=document.getElementById('wsdot');d.className='tb-dot'+(on?' on':'');}
+function dot(on){const d=document.getElementById('wsdot');if(d)d.className='tb-dot'+(on?' on':'');const p=document.getElementById('tbLivePill');if(p){p.textContent=on?'● LIVE':'○ FEED';p.className='tb-pill'+(on?' tb-live':'');p.style.color=on?'':'var(--muted)';}}
 
 /* DEXSCREENER IMAGES */
 async function fetchImgs(mints){
@@ -2733,11 +2738,11 @@ async function loadQuality(){
     const wrC = (Number(win)||0)>=25?'var(--S)':(Number(win)||0)>=10?'var(--P)':'var(--A)';
     s.innerHTML=
       `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">`+
-        `<div>2× rate: <b style="color:${wrC}">${win}%</b></div>`+
-        `<div>5× rate: <b style="color:var(--C)">${win5}%</b></div>`+
+        `<div>2× rate: <b style="color:${wrC}">${win==='—'?'—':win+'%'}</b></div>`+
+        `<div>5× rate: <b style="color:var(--C)">${win5==='—'?'—':win5+'%'}</b></div>`+
         `<div>Wins: <b style="color:var(--S)">${wins}</b></div>`+
         `<div>Dead: <b style="color:var(--A)">${dead}</b></div>`+
-        `<div>Win%: <b style="color:var(--P)">${wr}%</b></div>`+
+        `<div>Win%: <b style="color:var(--P)">${wr==='—'?'—':wr+'%'}</b></div>`+
         `<div>Recent: <b>${tot}</b> calls</div>`+
       `</div>`;
   }
@@ -3579,16 +3584,16 @@ function loadWindowContent(id) {
   } else if(id==='sentiment') {
     body.innerHTML=`<div style="display:flex;flex-direction:column;gap:6px">
       <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--S)">
-        <div style="font-weight:700;color:var(--S)">🟢 BULLISH</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Sentiment: 68% positive (1,240 mentions)</div>
+        <div style="font-weight:700;color:var(--muted)">○ NO FEED LOADED</div>
+        <div style="font-size:9px;color:var(--text2);margin-top:2px">No sentiment numbers shown until a real feed loads</div>
       </div>
       <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--P)">
         <div style="font-weight:700;color:var(--P)">⚡ TRENDING</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Volume spike: +340% last hour</div>
+        <div style="font-size:9px;color:var(--text2);margin-top:2px">Volume: awaiting feed</div>
       </div>
       <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--C)">
         <div style="font-weight:700;color:var(--C)">🔗 SOCIAL</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Twitter mentions: 2.1K | Discord: Active</div>
+        <div style="font-size:9px;color:var(--text2);margin-top:2px">Social: awaiting feed</div>
       </div>
     </div>`;
   }
@@ -3598,23 +3603,8 @@ function initDexChart() {
   const canvas=document.getElementById('dex-chart-canvas');
   if(!canvas)return;
 
-  // Use canvas for chart or fallback to SVG
-  if(window.LightweightCharts) {
-    try {
-      const chart=LightweightCharts.createChart(canvas.parentElement,{width:580,height:350,layout:{background:{color:'#030201'},textColor:'var(--text)'},timeScale:{timeVisible:true}});
-      const lineSeries=chart.addLineSeries({color:'var(--P)',lineWidth:2});
-      lineSeries.setData([
-        {time:'2026-01-01',value:0.0001},{time:'2026-01-02',value:0.00015},{time:'2026-01-03',value:0.0002},
-        {time:'2026-01-04',value:0.00035},{time:'2026-01-05',value:0.0005},{time:'2026-01-06',value:0.00045}
-      ]);
-      chart.timeScale().fitContent();
-    }catch(e){
-      canvas.parentElement.innerHTML='<div style="padding:20px;color:#9ca3af">Chart unavailable</div>';
-    }
-  } else {
-    // Fallback: simple SVG chart
-    canvas.parentElement.innerHTML=`<svg width="100%" height="350" style="background:#030201"><polyline points="0,300 50,250 100,200 150,100 200,50 250,75" stroke="var(--P)" stroke-width="2" fill="none"/><text x="10" y="330" fill="var(--text)" font-size="10">Price Chart (Sample)</text></svg>`;
-  }
+  // No fabricated series: this window has no live chart feed wired yet.
+  canvas.parentElement.innerHTML='<div style="padding:20px;color:#9ca3af">No chart data loaded — open a coin card for its DEX chart.</div>';
 }
 // ── ANALYTICS LOADER ────────────────────────────────────────────
 async function loadAnalytics(){
@@ -3633,9 +3623,9 @@ async function loadAnalytics(){
     html+=`<div style="padding:10px;background:var(--bg3);border:1px solid var(--border);border-radius:4px">
       <div style="color:var(--P);font-weight:700;margin-bottom:4px">📊 RECENT WIN RATE</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;color:var(--text2)">
-        <div>2x Hits: <span style="color:var(--S)">${metrics.recent2xRate}%</span></div>
-        <div>5x Hits: <span style="color:var(--C)">${metrics.recent5xRate}%</span></div>
-        <div style="grid-column:1/-1">Total: ${metrics.recentCalls} calls</div>
+        <div>2x Hits: <span style="color:var(--S)">${metrics.recent2xRate!=null?metrics.recent2xRate+'%':'—'}</span></div>
+        <div>5x Hits: <span style="color:var(--C)">${metrics.recent5xRate!=null?metrics.recent5xRate+'%':'—'}</span></div>
+        <div style="grid-column:1/-1">Total: ${metrics.recentCalls!=null?metrics.recentCalls:'—'} calls</div>
       </div>
     </div>`;
 
@@ -3646,7 +3636,7 @@ async function loadAnalytics(){
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;color:var(--text2)">
           <div>Dead: <span style="color:var(--A)">${analysis.deadCount||0}</span></div>
           <div>Winners: <span style="color:var(--S)">${analysis.winCount||0}</span></div>
-          <div style="grid-column:1/-1">Win Rate: ${analysis.winRate||'0'}%</div>
+          <div style="grid-column:1/-1">Win Rate: ${analysis.winRate!=null?analysis.winRate+'%':'—'}</div>
         </div>
       </div>`;
     }

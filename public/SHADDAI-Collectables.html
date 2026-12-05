@@ -1166,7 +1166,11 @@ function mintOnBackend(it){
   if(!_backendLive)return;
   var tr=RO.indexOf(it.rarity)+1;
   var body={name:it.name,rarity:'T'+tr,owner:getOwner()};
-  fetch(BACKEND_URL+'/api/collectibles/mint',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  // G1 2026-11-24: /api/collectibles/mint is signed-in only — attach the
+  // session token (same-origin shd_token) so the server sees a real session.
+  var _mh={'Content-Type':'application/json'};
+  try{ var _tok=localStorage.getItem('shd_token')||''; if(_tok) _mh['Authorization']='Bearer '+_tok; }catch(e){}
+  fetch(BACKEND_URL+'/api/collectibles/mint',{method:'POST',headers:_mh,body:JSON.stringify(body)})
     .then(function(r){return r.json()})
     .then(function(j){
       if(j&&j.ok&&j.data&&j.data.collectible){
@@ -1189,7 +1193,11 @@ window.listForSale=function(id){
   var backendId=null;
   for(var i=0;i<_backendMints.length;i++){if(_backendMints[i].signature===sig){backendId=_backendMints[i].id;break}}
   if(!backendId){notify('⚠ Item not yet minted on backend — try again');mintOnBackend(it);return}
-  fetch(BACKEND_URL+'/api/collectibles/list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:backendId,priceCredits:p})})
+  // G1 SAME-SHAPE FOLLOW-UP 2026-11-24: /api/collectibles/list is signed-in
+  // + owner-only — attach the session token like mintOnBackend does.
+  var _lh={'Content-Type':'application/json'};
+  try{ var _ltok=localStorage.getItem('shd_token')||''; if(_ltok) _lh['Authorization']='Bearer '+_ltok; }catch(e){}
+  fetch(BACKEND_URL+'/api/collectibles/list',{method:'POST',headers:_lh,body:JSON.stringify({id:backendId,priceCredits:p})})
     .then(function(r){return r.json()})
     .then(function(j){
       if(j&&j.ok){notify('🏷️ Listed "'+it.name+'" for '+p+' cr');pingBackend()}
@@ -1236,7 +1244,11 @@ window.buyListing=function(id){
     var have=parseInt(localStorage.getItem('shd_credits')||'0',10);
     if(have<price){notify('Need '+price+' credits, have '+have);return;}
     if(!confirm('Buy '+item.name+' for '+price+' credits?\nSeller gets '+(price-Math.round(price*0.10))+' • Platform fee '+Math.round(price*0.10)))return;
-    fetch('/api/collectibles/trade',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({collectible_id:id,buyer:buyer,buyer_credits:price})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(o){
+    // G1 SAME-SHAPE FOLLOW-UP 2026-11-24: /api/collectibles/trade is
+    // signed-in only — attach the session token like mintOnBackend does.
+    var _th={'Content-Type':'application/json'};
+    try{ var _ttok=localStorage.getItem('shd_token')||''; if(_ttok) _th['Authorization']='Bearer '+_ttok; }catch(e){}
+    fetch('/api/collectibles/trade',{method:'POST',headers:_th,body:JSON.stringify({collectible_id:id,buyer:buyer,buyer_credits:price})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(o){
       if(!o.ok||!o.j.ok){notify('Trade failed: '+((o.j&&o.j.error)||(o.j&&o.j.data&&o.j.data.message)||'unknown'));return;}
       localStorage.setItem('shd_credits',String(have-price));
       var coll=JSON.parse(localStorage.getItem('shd_collection')||'[]');
