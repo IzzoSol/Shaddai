@@ -2,7 +2,8 @@
 //   GET   /api/agent-rooms?owner=   — owner's agents as canonical {agent,room,worldPresence}
 //   GET   /api/agent-rooms/:id      — one canonical agent room
 //   PATCH /api/agent-rooms/:id      — update room config (owner only)
-// Reads are open (the town square + public showrooms need them); writes are owner-guarded.
+// Public reads honor room visibility (private rooms/offices are owner-only;
+// public showrooms stay open for the town square); writes are owner-guarded.
 'use strict';
 const express = require('express');
 const router = express.Router();
@@ -10,33 +11,60 @@ const json = express.json();
 const svc = require('./agent-room-service');
 const office = require('./office-service');
 const { softAuth } = require('./auth-guard');
+const { resolveOfficeRoomActor, resolveRoomEditActor, resolveWorldSaveActor } = require('./lib/office-room-owner-binding');
+const { canViewRoom, filterVisibleRooms, canViewOffice, visibleOfficeSummary, listOwnerFor } = require('./lib/room-visibility-binding');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { createFailedAttemptLimiter, createWindowLimiter, ipKey } = require('./lib/player-code-guard');
+// A Player Code is a credential: cap failed redeem/link attempts per IP
+// (10 per 10 min) and code issuance per IP (10 per hour). Success clears
+// the failure window. See lib/player-code-guard.js.
+const redeemLimiter = createFailedAttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });
+const issueLimiter = createWindowLimiter({ max: 10, windowMs: 60 * 60 * 1000 });
+function tooMany(res, gate) {
+  return res.status(429).json({ ok: false, error: 'too many attempts — try again later', retryAfterMs: gate.retryAfterMs });
+}
+
+// The verified viewer for visibility decisions: the session identity
+// only, never the 'local' sentinel, a guest, or a caller-named owner.
+function viewerIdFor(req) {
+  const actor = resolveOfficeRoomActor(req);
+  return actor.ok ? actor.userId : null;
+}
 
 router.get('/api/agent-rooms', softAuth, (req, res) => {
-  const owner = req.query.owner ? String(req.query.owner) : (req.userId || null);
-  res.json({ ok: true, region: 'shaddai-city', district: 'capital-square', rooms: svc.listForOwner(owner) });
+  const viewerId = viewerIdFor(req);
+  const owner = listOwnerFor(req.query.owner, viewerId);
+  const rooms = owner ? filterVisibleRooms(svc.listForOwner(owner), viewerId) : [];
+  res.json({ ok: true, region: 'shaddai-city', district: 'capital-square', rooms });
 });
 
-router.get('/api/agent-rooms/:id', (req, res) => {
+router.get('/api/agent-rooms/:id', softAuth, (req, res) => {
   const r = svc.enrich(svc.findOperative(req.params.id));
-  if (!r) return res.status(404).json({ error: 'agent not found' });
+  const viewerId = viewerIdFor(req);
+  // Private rooms answer the same 404 as missing ones — no existence oracle.
+  if (!r || !canViewRoom(r, viewerId)) return res.status(404).json({ error: 'agent not found' });
   res.json({ ok: true, ...r });
 });
 
 router.patch('/api/agent-rooms/:id', softAuth, json, (req, res) => {
   const op = svc.findOperative(req.params.id);
   if (!op) return res.status(404).json({ error: 'agent not found' });
-  if (!req.userId) return res.status(401).json({ error: 'sign in to edit your room' });
-  if (op.owner && req.userId !== op.owner) return res.status(403).json({ error: 'not your agent' });
+  // Verified session owner only: softAuth's 'local' sentinel and guest
+  // identities never edit a room, and ownerless/sentinel-owned legacy
+  // records fail closed (see lib/office-room-owner-binding.js).
+  const actor = resolveRoomEditActor(req, op);
+  if (!actor.ok) return res.status(actor.status).json(actor.status === 401 ? { error: 'sign in to edit your room', needSignIn: true } : { error: actor.message });
   res.json({ ok: true, ...svc.updateRoom(req.params.id, req.body || {}) });
 });
 
 // ── OFFICE ownership (World → OFFICE → Rooms). One office per user, sign-in-gated. ──
 // Your office (the caller's) + the rooms it owns. Guests get a sign-in prompt.
 router.get('/api/office', softAuth, (req, res) => {
-  if (!req.userId) return res.json({ ok: true, office: null, needSignIn: true });
-  const o = office.officeWithRooms(req.userId);
+  const actor = resolveOfficeRoomActor(req);
+  if (!actor.ok) return res.json({ ok: true, office: null, needSignIn: true });
+  const o = office.officeWithRooms(actor.userId);
   res.json({ ok: true, office: o ? o.office : null, rooms: o ? o.rooms : [], summary: o ? o.summary : null, canClaim: !o });
 });
 
@@ -48,44 +76,54 @@ router.get('/api/office/presets', (req, res) => {
 
 // Founders' Row lot map (open vs taken) for the lot picker.
 router.get('/api/office/lots', softAuth, (req, res) => {
-  res.json({ ok: true, total: office.TOTAL_LOTS, lots: office.lotMap(req.userId) });
+  const actor = resolveOfficeRoomActor(req);
+  res.json({ ok: true, total: office.TOTAL_LOTS, lots: office.lotMap(actor.ok ? actor.userId : null) });
 });
 
 // Update your office look/identity (name · preset · visibility).
 router.patch('/api/office', softAuth, json, (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'sign in first', needSignIn: true });
-  const o = office.updateOffice(req.userId, req.body || {});
+  const actor = resolveOfficeRoomActor(req);
+  if (!actor.ok) return res.status(401).json({ error: 'sign in first', needSignIn: true });
+  const o = office.updateOffice(actor.userId, req.body || {});
   if (!o) return res.status(404).json({ error: 'no office — claim one first' });
   res.json({ ok: true, office: o });
 });
 
 // Set up at / switch to a different Founders' Row lot (rejects taken lots).
 router.post('/api/office/switch-lot', softAuth, json, (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'sign in first', needSignIn: true });
-  const r = office.switchLot(req.userId, req.body && req.body.slot);
+  const actor = resolveOfficeRoomActor(req);
+  if (!actor.ok) return res.status(401).json({ error: 'sign in first', needSignIn: true });
+  const r = office.switchLot(actor.userId, req.body && req.body.slot);
   if (r.error) return res.status(400).json({ error: r.error });
   res.json({ ok: true, office: r.office });
 });
 
 // A specific user's office (public exterior + rooms honoring visibility).
-router.get('/api/office/:userId', (req, res) => {
+// A private office answers the same 404 as a missing one; a public
+// office exposes only its public rooms, with counts over those rooms.
+router.get('/api/office/:userId', softAuth, (req, res) => {
   const o = office.officeWithRooms(req.params.userId);
-  if (!o) return res.status(404).json({ error: 'no office' });
-  res.json({ ok: true, ...o });
+  const viewerId = viewerIdFor(req);
+  if (!o || !canViewOffice(o.office, viewerId)) return res.status(404).json({ error: 'no office' });
+  const rooms = filterVisibleRooms(o.rooms, viewerId);
+  res.json({ ok: true, office: o.office, rooms, summary: visibleOfficeSummary(rooms) });
 });
 
 // Claim your one office — SIGN-IN REQUIRED (signed-in is enough for now; verify later).
 router.post('/api/office/claim', softAuth, json, (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'sign in to claim your office', needSignIn: true });
+  const actor = resolveOfficeRoomActor(req);
+  if (!actor.ok) return res.status(401).json({ error: 'sign in to claim your office', needSignIn: true });
   // slot: the specific Founders' Row lot clicked in the world (game.html's FLOT(i)
   // index) — honored if open, otherwise office-service falls back to auto-assign.
-  const o = office.claimOffice(req.userId, { name: (req.body && req.body.name), slot: (req.body && req.body.slot), verified: true });
+  const o = office.claimOffice(actor.userId, { name: (req.body && req.body.name), slot: (req.body && req.body.slot), verified: true });
   res.json({ ok: true, office: o, claimed: true });
 });
 
 // All offices as city map markers (exteriors) — for placing office buildings in the world.
-router.get('/api/city/offices', (req, res) => {
-  res.json({ ok: true, region: 'shaddai-city', offices: office.cityOffices() });
+// Private offices appear only for their owner; everyone else sees public ones.
+router.get('/api/city/offices', softAuth, (req, res) => {
+  const viewerId = viewerIdFor(req);
+  res.json({ ok: true, region: 'shaddai-city', offices: office.cityOffices().filter(o => canViewOffice(o, viewerId)) });
 });
 
 // ── IDENTITY: Player Code (your save) · fixed beta code (tester entry) · email ──
@@ -113,6 +151,9 @@ function genCode() {
 
 // Issue a new Player Code (your save + identity). No account needed.
 router.post('/api/player/new', json, (req, res) => {
+  const gate = issueLimiter.check(ipKey(req));
+  if (!gate.ok) return tooMany(res, gate);
+  issueLimiter.record(ipKey(req));
   const db = readPlayers(); let code;
   do { code = genCode(); } while (db.codes[code]);
   db.codes[code] = { createdAt: Date.now(), email: null };
@@ -125,8 +166,12 @@ router.post('/api/player/link-email', json, (req, res) => {
   const code = String((req.body && req.body.code) || '').trim().toUpperCase();
   const email = String((req.body && req.body.email) || '').trim().toLowerCase();
   if (!code || !email) return res.status(400).json({ ok: false, error: 'code and email required' });
+  // Unknown-code answers are an existence oracle: count them as failed
+  // credential attempts against the same per-IP window as redeem.
+  const gate = redeemLimiter.check(ipKey(req));
+  if (!gate.ok) return tooMany(res, gate);
   const db = readPlayers();
-  if (!db.codes[code]) return res.status(404).json({ ok: false, error: 'unknown code' });
+  if (!db.codes[code]) { redeemLimiter.recordFail(ipKey(req)); return res.status(404).json({ ok: false, error: 'unknown code' }); }
   db.codes[code].email = email; writePlayers(db);
   res.json({ ok: true });
 });
@@ -135,9 +180,12 @@ router.post('/api/player/link-email', json, (req, res) => {
 router.post('/api/world/redeem', json, (req, res) => {
   const code = String((req.body && req.body.code) || '').trim().toUpperCase();
   if (!code) return res.status(400).json({ ok: false, error: 'code required' });
+  const gate = redeemLimiter.check(ipKey(req));
+  if (!gate.ok) return tooMany(res, gate);
   const db = readPlayers();
-  if (db.codes[code]) return res.json({ ok: true, pass: code, userId: code });  // player code → identity
-  if (betaCodes().includes(code)) return res.json({ ok: true, pass: code });     // tester entry (no identity)
+  if (db.codes[code]) { redeemLimiter.recordSuccess(ipKey(req)); return res.json({ ok: true, pass: code, userId: code }); }  // player code → identity
+  if (betaCodes().includes(code)) { redeemLimiter.recordSuccess(ipKey(req)); return res.json({ ok: true, pass: code }); }     // tester entry (no identity)
+  redeemLimiter.recordFail(ipKey(req));
   return res.status(403).json({ ok: false, error: 'invalid code' });
 });
 
@@ -150,18 +198,17 @@ router.post('/api/world/redeem', json, (req, res) => {
 // [A-Za-z0-9_@.-] with a length cap, so the file path can never escape
 // data/world-saves/ via traversal (dots alone cannot climb a directory).
 const WORLD_SAVES_DIR = path.join(__dirname, 'data', 'world-saves');
-function saveUid(uid) {
-  // softAuth's off-production dev default is the 'local' sentinel — that is a
-  // shared anonymous identity, never an account. Reject it so guests cannot
-  // read or overwrite the (per-account) cloud save.
-  if (!uid || String(uid) === 'local') return null;
-  const clean = String(uid).replace(/[^a-zA-Z0-9_@.\-]/g, '').trim();
-  return clean && clean.length <= 120 ? clean : null;
+// Verified session only (see lib/office-room-owner-binding.js): the
+// 'local' sentinel and guest identities never read or overwrite a
+// per-account cloud save.
+function saveUid(req) {
+  const actor = resolveWorldSaveActor(req);
+  return actor.ok ? actor.uid : null;
 }
 const worldSaveJson = express.json({ limit: '2mb' });
 
 router.get('/api/world/saves', softAuth, (req, res) => {
-  const uid = saveUid(req.userId);
+  const uid = saveUid(req);
   if (!uid) return res.status(401).json({ ok: false, error: 'sign in to sync saves', needSignIn: true });
   try {
     const f = path.join(WORLD_SAVES_DIR, uid + '.json');
@@ -175,7 +222,7 @@ router.get('/api/world/saves', softAuth, (req, res) => {
 });
 
 router.put('/api/world/saves', softAuth, worldSaveJson, (req, res) => {
-  const uid = saveUid(req.userId);
+  const uid = saveUid(req);
   if (!uid) return res.status(401).json({ ok: false, error: 'sign in to sync saves', needSignIn: true });
   const save = (req.body && typeof req.body.save === 'object' && req.body.save) ? req.body.save : null;
   if (!save) return res.status(400).json({ ok: false, error: 'save object required' });

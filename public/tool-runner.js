@@ -22,6 +22,7 @@
     s.textContent = [
       '#toolRunnerOverlay{position:fixed;inset:0;z-index:100050;display:none;align-items:center;justify-content:center;background:rgba(3,6,12,.82);backdrop-filter:blur(8px)}',
       '#toolRunnerOverlay .tr-shell{width:min(1040px,96vw);height:min(88vh,760px);display:grid;grid-template-columns:320px 1fr;background:linear-gradient(180deg,#080c14,#04060c);border:1.5px solid rgba(0,229,160,.4);border-radius:14px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.7),0 0 60px rgba(0,229,160,.12)}',
+      '@media(max-width:640px){#toolRunnerOverlay .tr-shell{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) 1fr;width:96vw;height:92vh}#toolRunnerOverlay .tr-left{border-right:none;border-bottom:1px solid rgba(0,229,160,.18)}}',
       '#toolRunnerOverlay .tr-left{display:flex;flex-direction:column;border-right:1px solid rgba(0,229,160,.18);min-height:0}',
       '#toolRunnerOverlay .tr-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px}',
       '#toolRunnerOverlay .tr-title{font-family:"Press Start 2P",monospace;font-size:11px;color:#00e5a0;text-shadow:0 0 12px rgba(0,229,160,.6)}',

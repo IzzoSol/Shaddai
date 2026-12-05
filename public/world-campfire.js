@@ -54,7 +54,7 @@
       for (var i = 0; i < 3; i++) { var l = new THREE.Mesh(logGeo, logMat); l.rotation.z = Math.PI / 2 - 0.25; l.rotation.y = i * Math.PI / 3; l.position.y = 0.3 * U; g.add(l); }
       for (var k = 0; k < 9; k++) { var a = k / 9 * Math.PI * 2, s = new THREE.Mesh(stoneGeo, stoneMat); s.position.set(Math.cos(a) * 1.25 * U, 0.15 * U, Math.sin(a) * 1.25 * U); s.rotation.y = a; g.add(s); }
       var fl = new THREE.Group(); var c1 = flameCone(st.out, 2.4, 0.75), c2 = flameCone(st.mid, 1.9, 0.5), c3 = flameCone(st.core, 1.3, 0.28); fl.add(c1); fl.add(c2); fl.add(c3); fl.position.y = 0.35 * U; g.add(fl);
-      var glow = new THREE.Mesh(new THREE.CircleGeometry(5 * U, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: st.light, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.position.y = 0.08 * U; g.add(glow);
+      var glow = new THREE.Mesh(new THREE.CircleGeometry(5 * U, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: st.light, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); glow.position.y = 0.08 * U; g.add(glow);
       var pg = new THREE.BufferGeometry(), N = 24, pp = new Float32Array(N * 3); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); var em = new THREE.Points(pg, (typeof WorldVFX !== 'undefined' && WorldVFX.softPointsMaterial ? WorldVFX.softPointsMaterial(THREE, { color: st.core, size: 0.22 * U, additive: true }) : new THREE.PointsMaterial({ color: st.core, size: 0.22 * U, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))); em.frustumCulled = false; g.add(em);
       var smoke = []; for (var q = 0; q < 4; q++) { var sm = new THREE.Mesh(new THREE.SphereGeometry(0.7 * U, 8, 6), new THREE.MeshBasicMaterial({ color: 0x555a60, transparent: true, opacity: 0, depthWrite: false, fog: false })); sm.visible = false; g.add(sm); smoke.push(sm); }
       return { group: g, flames: [c1, c2, c3], fl: fl, glow: glow, em: em, pp: pp, N: N, smoke: smoke, style: st };
@@ -74,9 +74,16 @@
       for (var i = list.length - 1; i >= 0; i--) {
         var f = list[i]; f.age += dt; var ph = phaseOf(f), s = flameScale(f), v = f.v;
         if (f.kneeling && ph !== 'kneel') { f.kneeling = false; if (o.onKneel && !list.some(function (x) { return x.kneeling; })) o.onKneel(false); }
-        v.fl.visible = s > 0.01; v.fl.scale.set(0.5 + 0.5 * s, s * (1 + 0.1 * Math.sin(t * 13 + f.seed)), 0.5 + 0.5 * s); v.flames.forEach(function (c, k) { c.rotation.y = t * (2 + k) + f.seed; c.scale.y = 0.9 + 0.2 * Math.sin(t * (9 + k * 4) + f.seed + k); c.material.opacity = 0.5 + 0.35 * s; });
+        v.fl.visible = s > 0.01; v.fl.scale.set(0.5 + 0.5 * s, s * (1 + 0.1 * Math.sin(t * 13 + f.seed)), 0.5 + 0.5 * s);
         v.glow.material.opacity = 0.22 * s * (0.3 + 0.7 * Math.max(0, Math.min(1, night)));
-        for (var p = 0; p < v.N; p++) { var life = ((t * 0.7 + p / v.N + f.seed) % 1), a = p * 2.4 + f.seed; v.pp[p * 3] = Math.sin(a) * 0.5 * U * (0.4 + life); v.pp[p * 3 + 1] = (0.4 + life * 3.6) * U; v.pp[p * 3 + 2] = Math.cos(a) * 0.5 * U * (0.4 + life); } v.em.geometry.attributes.position.needsUpdate = true; v.em.visible = (ph === 'spark' || ph === 'catch' || ph === 'burning' || ph === 'dying' || ph === 'coals'); v.em.material.size = (ph === 'spark' ? 0.34 : 0.2) * U * (ph === 'coals' ? 0.5 : 1);
+        v.em.visible = (ph === 'spark' || ph === 'catch' || ph === 'burning' || ph === 'dying' || ph === 'coals'); v.em.material.size = (ph === 'spark' ? 0.34 : 0.2) * U * (ph === 'coals' ? 0.5 : 1);
+        // FPS 2026-11-28: ember positions + flame rotations are f(t), so skip the per-frame buffer
+        // upload + flame loop while the player is far (no jump on return).
+        var nearF = !pl || !pl.pos || Math.hypot(f.x - pl.pos.x, f.z - pl.pos.z) < 80 * U;
+        if (nearF) {
+          v.flames.forEach(function (c, k) { c.rotation.y = t * (2 + k) + f.seed; c.scale.y = 0.9 + 0.2 * Math.sin(t * (9 + k * 4) + f.seed + k); c.material.opacity = 0.5 + 0.35 * s; });
+          for (var p = 0; p < v.N; p++) { var life = ((t * 0.7 + p / v.N + f.seed) % 1), a = p * 2.4 + f.seed; v.pp[p * 3] = Math.sin(a) * 0.5 * U * (0.4 + life); v.pp[p * 3 + 1] = (0.4 + life * 3.6) * U; v.pp[p * 3 + 2] = Math.cos(a) * 0.5 * U * (0.4 + life); } v.em.geometry.attributes.position.needsUpdate = true;
+        }
         v.smoke.forEach(function (sm, k) { var on = ph === 'dying' || ph === 'coals'; sm.visible = on; if (on) { var u = ((t * 0.25 + k / 4) % 1); sm.position.set(Math.sin(u * 3 + k) * 0.5 * U, (1.5 + u * 4) * U, Math.cos(u * 2 + k) * 0.5 * U); sm.scale.setScalar(0.6 + u * 1.4); sm.material.opacity = (ph === 'coals' ? 0.12 : 0.22) * (1 - u); } });
         if (ph === 'out') { o.scene.remove(v.group); list.splice(i, 1); continue; }
         if (pl && pl.pos) { var ll = lightLevel(f, night, t), d = Math.hypot(f.x - pl.pos.x, f.z - pl.pos.z); if (burning(f) && ll > 0 && (!best || d < best.d)) { best = { f: f, d: d }; bl = ll; } }
@@ -84,7 +91,9 @@
       if (best) { light.color.setHex(best.f.v.style.light); light.position.set(best.f.x, best.f.y + 2.2 * U, best.f.z); light.intensity = bl * 10 * U * U;   /* physical units like the interior lights (40*U*U for a lamp) */ } else light.intensity = 0;
       if (pl && pl.pos && o.onHeal) { var hps = healPerSecond(list, pl.pos.x, pl.pos.z, sinceHit); if (hps > 0) o.onHeal(hps * dt); }
     }
-    return { place: place, addLog: addLog, update: update, fires: function () { return list; }, isSafe: function (x, z) { return isSafe(list, x, z); }, warmAt: function (x, z) { return healPerSecond(list, x, z, 99); }, hurt: function () { sinceHit = 0; }, light: light, dispose: function () { list.forEach(function (f) { o.scene.remove(f.v.group); }); list.length = 0; o.scene.remove(light); } };
+    // world dressing: a pre-lit fire at a fixed spot (night camps) — no kit, no player flow; same burn/warm/safe rules
+    function placeAt(x, z, style) { var y = o.heightAt(x, z); var v = buildFire(x, z, y, style || S.style); o.scene.add(v.group); var f = { x: x, z: z, y: y, U: U, age: T.kneel + T.spark + T.catchS + 1, burnS: T.maxBurn, seed: (x * 0.37 + z * 0.73) % 100, v: v, kneeling: false, dressing: true }; list.push(f); return f; }
+    return { place: place, placeAt: placeAt, addLog: addLog, update: update, fires: function () { return list; }, isSafe: function (x, z) { return isSafe(list, x, z); }, warmAt: function (x, z) { return healPerSecond(list, x, z, 99); }, hurt: function () { sinceHit = 0; }, light: light, dispose: function () { list.forEach(function (f) { o.scene.remove(f.v.group); }); list.length = 0; o.scene.remove(light); } };
   }
   root.WorldCampfire = { T: T, PRICES: PRICES, STYLES: STYLES, create: create, buyKit: buyKit, buyLog: buyLog, buyStyle: buyStyle, equipStyle: equipStyle, state: function () { return { kits: S.kits, logs: S.logs, owned: Object.keys(S.owned), style: S.style }; }, phaseOf: phaseOf, flameScale: flameScale, lightLevel: lightLevel, healPerSecond: healPerSecond, isSafe: isSafe, _reset: function () { S = { kits: 0, logs: 0, owned: { classic: 1 }, style: 'classic' }; save(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

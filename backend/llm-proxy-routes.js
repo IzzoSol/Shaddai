@@ -15,6 +15,7 @@
 const express = require('express');
 const router  = express.Router();
 const json    = express.json();
+const { buildChatReceipt } = require('./lib/chat-receipt');
 
 // Rate-limit all routes on this router: 60 req/min per IP.
 const { rateLimit } = require('./auth-guard');
@@ -40,6 +41,16 @@ function getBrains() {
     _agentLLM = require('./brains').agentLLM;
   }
   return _agentLLM;
+}
+
+// Verified-session identity for provider spend. Body fields are never an
+// identity; sentinel ids never count as a signed-in user.
+function verifiedUserId(req) {
+  const rawId = req && req.userId ? String(req.userId).trim() : '';
+  const verified = !!(req && (req.tokenVerified || req.isAuthenticated));
+  const usable = rawId && rawId !== 'local' && rawId !== 'anon' && rawId !== 'guest'
+    && !rawId.startsWith('guest:') && !rawId.startsWith('guest-');
+  return verified && usable ? rawId : '';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -88,12 +99,20 @@ router.post('/chat', json, softAuth, llmMeter, async (req, res) => {
 
     let result;
 
+    // Identity: softAuth-verified session only (never body fields). Money:
+    // the llmMeter middleware owns reserve→settle on this route (PR #4
+    // micro-Sparks ledger); brains runs with _metered:true so it does not
+    // debit a second time. The direct lane is metered by the same
+    // middleware via res.locals.llmUsage below.
+    const uid = verifiedUserId(req);
+
     if (agent) {
       const agentLLM = getBrains();
       result = await agentLLM({
         agent:     String(agent).slice(0, 64),
         messages:  safeMessages,
         taskTier:  taskTier ? String(taskTier).slice(0, 32) : 'standard',
+        user:      uid ? { id: uid } : {},
         options:   safeOptions(options),
         _metered:  true
       });
@@ -110,20 +129,30 @@ router.post('/chat', json, softAuth, llmMeter, async (req, res) => {
       const u = result.usage || {};
       const inT = Number(result.inputTokens != null ? result.inputTokens : u.prompt_tokens) || 0;
       const outT = Number(result.outputTokens != null ? result.outputTokens : u.completion_tokens) || 0;
+      const tokIn = Number(result.tokens && result.tokens.input) || 0;
+      const tokOut = Number(result.tokens && result.tokens.output) || 0;
       if (inT + outT > 0) res.locals.llmUsage = { provider: result.provider, model: result.model, inputTokens: inT, outputTokens: outT };
+      else if (tokIn + tokOut > 0) res.locals.llmUsage = { provider: result.provider, model: result.model, inputTokens: tokIn, outputTokens: tokOut };
       else if (typeof result.costUSD === 'number') { res.locals.llmCostUsd = result.costUSD; res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
       else if (Number(u.total_tokens) > 0) { res.locals.llmTokens = Number(u.total_tokens); res.locals.llmProvider = result.provider; res.locals.llmModel = result.model; }
     }
-    // Return only safe fields — never echo keys or internal state
+    // Return only safe fields — never echo keys or internal state. The
+    // receipt (agent lane) carries tokens/latency/keySource; the charge
+    // itself settles in the meter middleware on response finish.
     return res.json({
       ok:       true,
       content:  result.content,
       provider: result.provider,
-      model:    result.model
+      model:    result.model,
+      ...(result.brainId ? { brain: result.brainId } : {}),
+      ...(result.agent ? { agent: result.agent } : {}),
+      ...(result.receipt ? { receipt: result.receipt } : {})
     });
 
   } catch (err) {
     console.error('[llm-proxy] /chat error:', err.message);
+    const status = (err && err.status) || 502;
+    if (err && err.code) return res.status(status).json({ ok: false, error: String(err.message || 'LLM call failed'), code: err.code, ...((err.needed != null) ? { needed: err.needed, remaining: err.remaining } : {}) });
     return res.status(502).json({ ok: false, error: 'LLM call failed' });
   }
 });

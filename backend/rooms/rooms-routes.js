@@ -5,10 +5,22 @@
 //   - browse files they bought + collectables they earned (read-only here).
 //
 // Endpoints:
-//   GET  /:owner            → that owner's room record (creates a default if none).
-//   POST /scene  {owner,theme}   → FLUX scene background (server-side token), persist + return URL.
-//   POST /wearable {owner,slot,value} → update operative look-build, validated vs forge-core ASSETS.
+//   GET  /:owner            → room record. The verified owner gets the full
+//                             record (a default is created on first visit);
+//                             anyone else gets a read-only showcase view of an
+//                             existing room (no purchase/earned lists, and a
+//                             GET never creates or mutates a record).
+//   POST /scene  {theme}    → FLUX scene background (server-side token), persist + return URL.
+//   POST /wearable {slot,value} → update operative look-build, validated vs forge-core ASSETS.
 //   GET  /image/:file       → serve a generated scene PNG (path-safe).
+//
+// Identity (G1(iii), 2026-11-26): writes bind to the VERIFIED session via
+// lib/office-room-owner-binding — anonymous/guest callers get 401 before any
+// store write or image-gen spend, and a caller-named foreign owner gets 403.
+// The old resolveUserId() returned softAuth's 'local' sentinel as if it were
+// an identity, so anonymous callers edited the shared 'local' room and burned
+// the server image budget, and GET /:owner persisted a fresh record (and
+// backfilled defaults into partial records) for any name asked about.
 //
 // HARD RULES: HF token is SERVER-SIDE ONLY (never returned to client). No mock images.
 // The existing data/agent-rooms.json shape is PRESERVED — we only add keys, never clobber.
@@ -21,19 +33,18 @@ const path = require('path');
 // forge-core is required READ-ONLY — rooms reuse its SLOTS/ASSETS for "change clothes".
 const forge = require('../forge/forge-core');
 const { softAuth } = require('../auth-guard');
+const { resolveOfficeRoomActor } = require('../lib/office-room-owner-binding');
 
 const router = express.Router();
 
-// Trust the server-verified identity (req.userId, set by softAuth) over any
-// client-supplied value. Matches the resolveUserId(req, provided) shape used
-// by economy-routes.js / work-sessions.js / skill-market-routes.js. Without
-// this, `body.owner` alone decided whose room build got overwritten or whose
-// name burned the shared image-gen budget on a scene render.
-function resolveUserId(req, provided) {
-  if (req.user && typeof req.user.id === 'string' && req.user.id) return req.user.id;
-  if (typeof req.userId === 'string' && req.userId) return req.userId;
-  if (typeof provided === 'string' && provided) return provided;
-  return null;
+// Visitor view of a room: the showcase surface (look, theme, scene) without
+// the owner's bought/earned lists. Pure; never mutates the stored record.
+function showcaseView(room) {
+  const view = Object.assign({}, room);
+  delete view.files;
+  delete view.collectables;
+  delete view.items;
+  return view;
 }
 
 const hf = require('../lib/hf-keys'); // HF key pool + auto-rotation (shared with forge)
@@ -138,23 +149,35 @@ router.get('/image/:file', (req, res) => {
   res.type('png').send(fs.readFileSync(fp));
 });
 
-// GET /api/rooms/:owner  → that owner's room record (creates default if none).
-router.get('/:owner', (req, res) => {
+// GET /api/rooms/:owner  → room record. Verified owner: full record, with a
+// default created on first visit. Anyone else: read-only showcase of an
+// existing room — a visitor GET never creates a record and never backfills
+// defaults into someone else's partial record.
+router.get('/:owner', softAuth, (req, res) => {
   try {
-    const owner = String(req.params.owner || 'anon');
-    const room = ensureRoom(owner);
-    const rarity = (room.build && !forge.validateBuild(room.build).length) ? forge.rarityOf(room.build) : 'common';
-    res.json({ ok: true, owner, room, rarity });
+    const owner = String(req.params.owner || '');
+    const actor = resolveOfficeRoomActor(req);
+    if (actor.ok && actor.userId === owner) {
+      const room = ensureRoom(owner);
+      const rarity = (room.build && !forge.validateBuild(room.build).length) ? forge.rarityOf(room.build) : 'common';
+      return res.json({ ok: true, owner, room, rarity });
+    }
+    const existing = loadRooms()[owner];
+    if (!existing) return res.status(404).json({ ok: false, error: 'room not found' });
+    const rarity = (existing.build && !forge.validateBuild(existing.build).length) ? forge.rarityOf(existing.build) : 'common';
+    res.json({ ok: true, owner, room: showcaseView(existing), rarity });
   } catch (e) {
     res.status(500).json({ ok: false, error: String(e && e.message || e) });
   }
 });
 
-// POST /api/rooms/wearable  { owner, slot, value }  → change clothes / look slot.
+// POST /api/rooms/wearable  { slot, value }  → change clothes / look slot.
 router.post('/wearable', softAuth, express.json({ limit: '64kb' }), (req, res) => {
   try {
     const body = req.body || {};
-    const owner = resolveUserId(req, body.owner) || 'anon';
+    const actor = resolveOfficeRoomActor(req, body.owner);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+    const owner = actor.userId;
     const { slot, value } = body;
     if (!forge.SLOTS.includes(slot)) {
       return res.status(400).json({ ok: false, error: `invalid slot: ${slot}` });
@@ -178,10 +201,12 @@ router.post('/wearable', softAuth, express.json({ limit: '64kb' }), (req, res) =
   }
 });
 
-// POST /api/rooms/scene  { owner, theme }  → generate + persist a FLUX scene.
+// POST /api/rooms/scene  { theme }  → generate + persist a FLUX scene.
 router.post('/scene', softAuth, express.json({ limit: '64kb' }), async (req, res) => {
   try {
-    const owner = resolveUserId(req, req.body && req.body.owner) || 'anon';
+    const actor = resolveOfficeRoomActor(req, req.body && req.body.owner);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+    const owner = actor.userId;
     const theme = (req.body && req.body.theme) || 'neon-loft';
     const prompt = buildScenePrompt(theme);
 
@@ -236,5 +261,6 @@ router.post('/scene', softAuth, express.json({ limit: '64kb' }), async (req, res
 // expose pure helpers for tests/harness
 router.buildScenePrompt = buildScenePrompt;
 router.THEMES = THEMES;
+router._test = { showcaseView };
 
 module.exports = router;

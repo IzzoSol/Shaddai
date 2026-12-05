@@ -73,20 +73,31 @@ test('directory groups skills by track, shows tier, price, teacher and prerequis
   const html = await c.render({ id: 'directory', kind: 'directory', label: 'Skill Directory', room: 'arcade-concourse' });
   for (const t of ['tools', 'trading', 'writing']) assert.ok(html.includes('data-track="' + t + '"'), t);
   assert.ok(html.includes('20 Sparks') && html.includes('60 Sparks'));
-  assert.ok(html.includes('NEXUS') && /requires[^<]*tool-protocol/i.test(html));
+  assert.ok(html.includes('NEXUS') && /Needs first:<\/b> SHADDAI Tool Protocol/.test(html));
   assert.ok(html.includes('data-act="learn"') && html.includes('data-skill="paper-risk-basics"'));          // teachable for the selected agent (ASTER)
-  assert.ok(!html.includes('data-skill="tool-protocol"') && /installed/.test(html));                          // ASTER already has tool-protocol
+  assert.ok(!html.includes('data-act="learn" data-skill="tool-protocol"') && /on your agent/.test(html));       // ASTER already has tool-protocol
+});
+
+test('plain cost words and the four-step learning path match the dashboard Atheneum', async () => {
+  assert.strictEqual(Client.plainTuition({ price_sparks: 20 }), '20 Sparks (agent tuition)');
+  assert.strictEqual(Client.plainTuition({ price_sparks: 0 }), 'Free to read · no tuition price set');
+  assert.strictEqual(Client.plainTuition(null), 'Free to read · no tuition price set');
+  assert.deepStrictEqual(Client.JOURNEY, ['Pick a skill', 'Finish the parts', 'Get the receipt', 'Connect it to your agent']);
+  const { c } = make();
+  const html = await c.render({ id: 'directory', kind: 'directory', label: 'Skill Directory', room: 'arcade-concourse' });
+  for (const step of Client.JOURNEY) assert.ok(html.includes(step), step);
+  assert.ok(!html.includes('No Sparks price shown'));
 });
 
 test('a skill whose prerequisites the chosen agent lacks is shown locked, not teachable', async () => {
   const { c } = make();
   const first = await c.render({ id: 'dais', kind: 'dais', label: 'Skill Tree', room: 'arcade-concourse' });
-  assert.ok(/✓ installed/.test(first) && /available/.test(first));                           // op1 has tool-protocol, so error-recovery is open to it
+  assert.ok(/✓ on your agent/.test(first) && /available/.test(first));                        // op1 has tool-protocol, so error-recovery is open to it
   c.state.agentId = 'op2';                                                                   // BOLT has nothing yet
   const second = await c.render({ id: 'dais', kind: 'dais', label: 'Skill Tree', room: 'arcade-concourse' });
-  assert.ok(/locked, requires tool-protocol/.test(second));
+  assert.ok(/locked, needs SHADDAI Tool Protocol first/.test(second));
   const dir = await c.render({ id: 'directory', kind: 'directory', label: 'Skill Directory', room: 'arcade-concourse' });
-  assert.ok(/locked/.test(dir) && !dir.includes('data-skill="tool-error-recovery"'));        // and it cannot be taught yet
+  assert.ok(/locked/.test(dir) && !dir.includes('data-act="learn" data-skill="tool-error-recovery"'));        // parts stay readable; it cannot be taught yet
 });
 
 test('learn flow posts to the agent route and reports lift, install and receipt', async () => {

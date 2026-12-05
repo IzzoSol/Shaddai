@@ -11,10 +11,13 @@ const path = require('path');
 const router = express.Router();
 const json = express.json();
 const { requireAdmin, softAuth } = require('./auth-guard');
+const { resolveChargeActor } = require('./lib/x402-money-binding');
 const X = require('./x402-security');   // Phase 0 #2: kill-switch / replay / budgets / PII-safe log
 let sparksBridge = null; try { sparksBridge = require('./lib/economy-x402-bridge'); } catch (e) { /* bridge unavailable — additive only */ }
 
 const LEDGER = path.join(__dirname, 'data', 'x402-ledger.json');
+// Env-overridable ledger path so tests/tooling can use a scratch ledger.
+const ledgerPath = () => process.env.X402_LEDGER_FILE || LEDGER;
 // Demo credits for new ids: 100 in dev/tests, 0 in production unless X402_DEMO_CREDITS is set (no free money from nothing).
 const START_CREDITS = Math.max(0, Math.floor(Number(process.env.X402_DEMO_CREDITS ?? (process.env.NODE_ENV === 'production' ? 0 : 100)) || 0));        // every new wallet starts with demo credits
 const FEE_RATE = 0.05;            // 5% marketplace fee
@@ -35,16 +38,32 @@ const TREASURY = 'SHADDAI_TREASURY';
 let _cache = null, _persisted = null;
 const read = () => {
   if (_cache && process.env.SHADDAI_X402_CACHE !== '0') return _cache;
-  try { _cache = JSON.parse(fs.readFileSync(LEDGER, 'utf8')); _persisted = JSON.stringify(_cache, null, 2); } catch (e) { if (!_cache) _cache = { balances: {}, txns: [] }; }
+  try { _cache = JSON.parse(fs.readFileSync(ledgerPath(), 'utf8')); _persisted = JSON.stringify(_cache, null, 2); } catch (e) { if (!_cache) _cache = { balances: {}, txns: [] }; }
   return _cache;
 };
 const write = (d) => {
   _cache = d;
   const s = JSON.stringify(d, null, 2);
   if (process.env.SHADDAI_X402_CACHE !== '0' && s === _persisted) return; // unchanged — skip the rewrite
-  try { fs.writeFileSync(LEDGER, s); _persisted = s; } catch (e) {}
+  try { fs.writeFileSync(ledgerPath(), s); _persisted = s; } catch (e) {}
 };
-const bal = (db, u) => (u in db.balances ? db.balances[u] : (db.balances[u] = START_CREDITS));
+const bal = (db, u) => {
+  const id = String(u || '');
+  // Never auto-fund the anonymous shared identity ('local'/empty read as 0).
+  if (!id || id === 'local') return 0;
+  return (id in db.balances ? db.balances[id] : (db.balances[id] = START_CREDITS));
+};
+
+// Credit units for the SAP fee-routing split: 1 SHAD-Credit = 100 units.
+const CREDIT_UNIT_SCALE = 100;
+
+/**
+ * SAP fee-routing gate — the x402 marketplace fee is split 40/40/20 into the
+ * SAP treasury ONLY when explicitly enabled. Default OFF: with the flag
+ * unset the legacy behaviour is untouched and the treasury sees nothing.
+ * Only the literal values '1' / 'true' (case-insensitive) turn it on.
+ */
+
 
 router.get('/api/x402/balance', (req, res) => {
   const user = String(req.query.user || 'guest');
@@ -86,6 +105,29 @@ async function chargeCredits({ user, amount, reason, payee, nonce }) {
   db.balances[TREASURY] = Math.round((bal(db, TREASURY) + fee) * 100) / 100;       // treasury takes the fee
   const tx = { id: Date.now().toString(36), user, payee: payee || null, amount: amt, fee, net, reason: reason || 'agent call', at: Date.now() };
   db.txns.unshift(tx); db.txns = db.txns.slice(0, 1000); write(db);
+  // SAP fee routing (flag-gated, additive): split the fee 40/40/20 into the
+  // treasury as a SHAD-Credits allocation and mirror it in the credits
+  // ledger. A malformed policy (or any routing failure) is swallowed — the
+  // charge above already succeeded and must still be reported as such.
+  let feeRouting;
+  if (sapFeeRoutingEnabled(process.env)) {
+    try {
+      const { randomUUID } = require('crypto');
+      feeRouting = await routeFeeToSapTreasury({ fee, allocationId: `x402_fee:${randomUUID()}` });
+      if (feeRouting) {
+        if (!Array.isArray(db.feeAllocations)) db.feeAllocations = [];
+        db.feeAllocations.unshift({
+          ...feeRouting,
+          allocationCreditUnits: { ...feeRouting.allocation },
+          txId: tx.id,
+          user,
+          payee: payee || null,
+          at: tx.at,
+        });
+        write(db);
+      }
+    } catch (e) { feeRouting = undefined; /* additive only — never break the charge */ }
+  }
   X.recordSpend(user, amt);   // count against the daily budget
   // Phase 2: ADDITIVELY settle into the canonical Sparks economy. Off by default
   // (X402_SPARKS_BRIDGE). A failure here is logged and non-fatal — the legacy
@@ -109,7 +151,9 @@ async function chargeCredits({ user, amount, reason, payee, nonce }) {
       sparksInsufficient = b != null && b < amt;
     } catch (e) { /* non-fatal — never break the charge */ }
   }
-  return { status: 200, body: { ok: true, charged: amt, fee, net, balance: db.balances[user], tx, settledInSparks, sparkBalance, sparksInsufficient } };
+  const body = { ok: true, charged: amt, fee, net, balance: db.balances[user], tx, settledInSparks, sparkBalance, sparksInsufficient };
+  if (feeRouting) body.feeRouting = feeRouting;
+  return { status: 200, body };
 }
 
 function grantCredits({ user, amount, reason }) {
@@ -120,10 +164,39 @@ function grantCredits({ user, amount, reason }) {
   return { status: 200, body: { ok: true, user, balance: db.balances[user], granted: amt } };
 }
 
+// refundCredits (2026-11-23, hire charge-on-failure fix; transplanted
+// 2026-11-27 with hire settlement durability): the exact inverse of
+// chargeCredits — buyer +amount, payee -net, TREASURY -fee, with the same
+// rounding — recorded on the ledger as a reversal (refund: true). This is
+// NOT grantCredits: a grant MINTS new credits and leaves the
+// operative/treasury shares of the original charge in place, so the books
+// would not balance. Deliberately NOT gated on the payments pause or the
+// daily budget: those exist to stop NEW charges draining users, and
+// blocking a refund would trap a customer's money behind the very failure
+// the refund exists to repair.
+function refundCredits({ user, amount, reason, payee }) {
+  const amt = Number(amount);
+  if (!(amt > 0)) return { status: 400, body: { error: 'amount must be a positive number' } };
+  const fee = Math.round(amt * FEE_RATE * 100) / 100;
+  const net = Math.round((amt - fee) * 100) / 100;
+  const db = read();
+  db.balances[user] = Math.round((bal(db, user) + amt) * 100) / 100;
+  if (payee) db.balances[payee] = Math.round((bal(db, payee) - net) * 100) / 100;
+  db.balances[TREASURY] = Math.round((bal(db, TREASURY) - fee) * 100) / 100;
+  const tx = { id: Date.now().toString(36), user, payee: payee || null, amount: amt, fee, net, reason: reason || 'refund', refund: true, at: Date.now() };
+  db.txns.unshift(tx); db.txns = db.txns.slice(0, 1000); write(db);
+  return { status: 200, body: { ok: true, refunded: amt, fee, net, balance: db.balances[user], tx } };
+}
+
 router.post('/api/x402/charge', softAuth, json, async (req, res) => {
-  // Anti-drain: a signed-in caller can ONLY charge their OWN account — never name a
-  // victim in the body. body.user is a fallback for the unauthenticated demo world.
-  const user = req.userId ? String(req.userId) : String((req.body && req.body.user) || 'guest');
+  // Money-write binding (2026-11-26 democlean; transplanted 2026-11-27): the
+  // payer is the VERIFIED session only — anon/guest sessions (auto-funded
+  // demo credits) are 401 before any ledger work, and a body.user naming
+  // someone else is 403, never a fallback. Trusted in-process callers use
+  // chargeCredits directly.
+  const actor = resolveChargeActor(req, req.body && req.body.user);
+  if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+  const user = actor.userId;
   const { amount, reason, payee, nonce } = req.body || {};
   const result = await chargeCredits({ user, amount, reason, payee, nonce });
   if (result.status === 200) {
@@ -152,5 +225,8 @@ router.post('/api/x402/grant', requireAdmin, json, (req, res) => {
 // chargeCredits for why that matters.
 router.chargeCredits = chargeCredits;
 router.grantCredits = grantCredits;
+router.refundCredits = refundCredits;
+router.sapFeeRoutingEnabled = sapFeeRoutingEnabled;
+router.routeFeeToSapTreasury = routeFeeToSapTreasury;
 
 module.exports = router;

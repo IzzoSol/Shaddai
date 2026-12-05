@@ -94,7 +94,7 @@
       else { if (clock < rollReady) return false; rollReady = clock + C.roll.cooldown; }
       spend(C.cost.roll); rollT0 = clock; enter('roll'); return true;
     }
-    function rollWin() { var d = dodge && dodge.CFG ? dodge.CFG : C.roll; return { dur: d.dur || C.roll.dur, iFrom: d.iFrom, iTo: d.iTo }; }
+    function rollWin() { var d = dodge && dodge.CFG ? dodge.CFG : C.roll; return { dur: isFinite(d.dur) && d.dur > 0 ? d.dur : C.roll.dur, iFrom: d.iFrom, iTo: d.iTo }; }   // attacks/movesets 2026-12-03: an Infinity roll duration never ended the roll
     function invulnerable() {
       if (state !== 'roll') return false;
       if (dodge && !dodge.CFG) { var f = dodge.isInvulnerable || dodge.invulnerable; if (f) return !!f.call(dodge); }
@@ -145,7 +145,7 @@
     }
 
     function step(dt) {
-      if (!(dt > 0)) return;
+      if (!(dt > 0) || !isFinite(dt)) return;   // attacks/movesets 2026-12-03: step(Infinity) left t/clock at Infinity forever
       clock += dt; t += dt;
       if (buf && clock - buf.at > C.bufferWindow) buf = null;
       // stamina regen
@@ -177,9 +177,10 @@
 
     function hit(info) {
       info = info || {};
-      var dmg = Math.max(0, +info.dmg || 0), dir = info.dir || { x: 0, z: 0 }, kind = info.kind || 'melee', poise = clamp(+info.poise || 0, 0, 1);
+      var dmgRaw = +info.dmg, dmg = Math.max(0, dmgRaw || 0), dir = info.dir || { x: 0, z: 0 }, kind = info.kind || 'melee', poise = clamp(+info.poise || 0, 0, 1);
       var zero = { x: 0, z: 0 };
       if (state === 'dead') return { applied: false, dmg: 0, stopMs: 0, knockback: zero, state: state };
+      if (dmgRaw === Infinity) return { applied: false, dmg: 0, stopMs: 0, knockback: zero, state: state };   // attacks/movesets 2026-12-03: Infinity dmg reported Infinity and knocked back {x:Infinity,z:NaN}
       if (invulnerable() && !C.undodgeable.test(String(kind)))
         return { applied: false, dodged: true, dmg: 0, stopMs: 0, knockback: zero, state: state };
       if (state === 'block' && !C.undodgeable.test(String(kind))) {
@@ -199,8 +200,9 @@
         // guard break: falls through as an unblocked hit
       }
       hp = Math.max(0, hp - dmg);
-      var n = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1, kbm = (C.knockback.base + dmg * C.knockback.perDmg) * (1 - poise * 0.5);
-      var kb = { x: dir.x / n * kbm, z: dir.z / n * kbm };
+      var dx = +dir.x, dz = +dir.z, kbm = (C.knockback.base + dmg * C.knockback.perDmg) * (1 - poise * 0.5);
+      var kb = { x: 0, z: 0 };
+      if (isFinite(dx) && isFinite(dz)) { var n = Math.sqrt(dx * dx + dz * dz) || 1; kb = { x: dx / n * kbm, z: dz / n * kbm }; }   // attacks/movesets 2026-12-03: a NaN/Infinity dir NaNed the knockback the host applies to the player
       var stop = stopFor(dmg);
       emit('hit', { dmg: dmg, kind: kind, knockback: kb, stopMs: stop });
       if (hp <= 0) { die(); return { applied: true, dmg: dmg, stopMs: stop, knockback: kb, state: state }; }

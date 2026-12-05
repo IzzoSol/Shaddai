@@ -11,6 +11,9 @@
 
     var PANEL_ID = 'shdResults';
     var LIST_ID = 'shdResults-list';
+    var STATUS_ID = 'shdResults-status';
+    var NOTICE_ID = 'shdResults-notice';
+    var armedDeleteId = null;
 
     var AG = {
       ORACLE:'🔮', ZEROX:'💰', NEXUS:'🛠', TURTLE:'🎨',
@@ -43,6 +46,17 @@
       return esc(a || '');
     }
 
+    function authHeaders(extra){
+      var headers = {};
+      var key;
+      if (extra) for (key in extra) headers[key] = extra[key];
+      try {
+        var token = (window.SHD_AUTH && window.SHD_AUTH.token) || localStorage.getItem('shd_token') || '';
+        if (token) headers.Authorization = 'Bearer ' + token;
+      } catch(e){}
+      return headers;
+    }
+
     // ── build modal shell once ──
     function buildPanel(){
       if (document.getElementById(PANEL_ID)) return;
@@ -58,7 +72,10 @@
             '<button class="shdR-refresh" id="shdResults-refresh" type="button" title="Refresh">⟳</button>' +
             '<button class="shdR-x" id="shdResults-close" type="button" title="Close">✕</button>' +
           '</div>' +
-          '<div class="shdR-body"><div class="shdR-list" id="' + LIST_ID + '">' +
+          '<div class="shdR-body">' +
+            '<div class="shdR-status" id="' + STATUS_ID + '"></div>' +
+            '<div class="shdR-notice" id="' + NOTICE_ID + '" aria-live="polite"></div>' +
+            '<div class="shdR-list" id="' + LIST_ID + '">' +
             '<div class="shdR-empty">Loading…</div></div></div>' +
         '</div>';
       document.body.appendChild(ov);
@@ -80,19 +97,59 @@
       var list = document.getElementById(LIST_ID);
       if (list) list.addEventListener('click', function(e){
         var del = e.target.closest('.shdR-del');
-        if (del) { e.stopPropagation(); removeResult(del.getAttribute('data-id')); return; }
+        if (del) { e.stopPropagation(); armOrRemove(del); return; }
         var card = e.target.closest('.shdR-card');
-        if (card) card.classList.toggle('open');
+        if (card) toggleCard(card);
       });
+      if (list) list.addEventListener('keydown', function(e){
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var card = e.target.closest ? e.target.closest('.shdR-card') : null;
+        if (card && e.target === card) { e.preventDefault(); toggleCard(card); }
+      });
+    }
+
+    function toggleCard(card){
+      var openNow = card.classList.toggle('open');
+      card.setAttribute('aria-expanded', openNow ? 'true' : 'false');
+    }
+
+    function setStatus(text){
+      var el = document.getElementById(STATUS_ID);
+      if (el) el.textContent = text || '';
+    }
+
+    function setNotice(text, kind){
+      var el = document.getElementById(NOTICE_ID);
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'shdR-notice' + (kind ? ' shdR-notice-' + kind : '');
+    }
+
+    function chipsHtml(r){
+      var rc = (r && r.receipt) || {};
+      var steps = typeof rc.steps === 'number' ? rc.steps
+        : (Array.isArray(r.steps) ? r.steps.length : 0);
+      var savedAt = rc.savedAt || r.at;
+      var chips = '<span class="shdR-chip shdR-chip-owner">Owner-bound</span>';
+      var wf = rc.workflowId || r.workflowId;
+      if (wf) chips += '<span class="shdR-chip">' + esc(wf) + '</span>';
+      chips += '<span class="shdR-chip">' + steps + (steps === 1 ? ' step' : ' steps') + '</span>';
+      if (savedAt) {
+        try { chips += '<span class="shdR-chip">' + esc(new Date(Number(savedAt)).toLocaleString()) + '</span>'; } catch(e){}
+      }
+      return '<div class="shdR-chips">' + chips + '</div>';
     }
 
     function renderList(results){
       var list = document.getElementById(LIST_ID);
       if (!list) return;
+      armedDeleteId = null;
       if (!results || !results.length) {
+        setStatus('0 saved results · owner-bound');
         list.innerHTML = '<div class="shdR-empty">No saved results yet. Run a workflow and it will appear here.</div>';
         return;
       }
+      setStatus(results.length + (results.length === 1 ? ' saved result' : ' saved results') + ' · owner-bound');
       list.innerHTML = results.map(function(r){
         r = r || {};
         var stepsHtml = '';
@@ -104,14 +161,15 @@
               '<div class="shdR-step-out">' + esc(s.output) + '</div></div>';
           }).join('');
         }
-        return '<div class="shdR-card" data-id="' + esc(r.id) + '">' +
+        return '<div class="shdR-card" data-id="' + esc(r.id) + '" tabindex="0" aria-expanded="false">' +
           '<div class="shdR-card-hd">' +
             '<div class="shdR-card-main">' +
               '<div class="shdR-card-title">' + esc(r.title || 'Untitled') + '</div>' +
               '<div class="shdR-card-meta">' + agentsStr(r.agents) +
                 '<span class="shdR-time">' + esc(timeAgo(r.at)) + '</span></div>' +
+              chipsHtml(r) +
             '</div>' +
-            '<button class="shdR-del" type="button" data-id="' + esc(r.id) + '" title="Delete">✕</button>' +
+            '<button class="shdR-del" type="button" data-id="' + esc(r.id) + '" title="Delete" aria-label="Delete result">✕</button>' +
           '</div>' +
           '<div class="shdR-card-body">' +
             (r.input ? '<div class="shdR-lbl">Input</div><div class="shdR-input">' + esc(r.input) + '</div>' : '') +
@@ -123,25 +181,76 @@
       }).join('');
     }
 
+    function showSignIn(){
+      var l = document.getElementById(LIST_ID);
+      if (l) l.innerHTML = '<div class="shdR-empty">Sign in to see your saved results.</div>';
+      setStatus('Signed out · results are owner-bound');
+    }
+
+    function showLoadError(){
+      var l = document.getElementById(LIST_ID);
+      if (l) l.innerHTML = '<div class="shdR-empty shdR-error">Could not load results. Your saved results were not changed — try Refresh.</div>';
+      setStatus('Load failed · owner-bound');
+    }
+
     function refresh(){
       var list = document.getElementById(LIST_ID);
       if (list && !list.querySelector('.shdR-card')) list.innerHTML = '<div class="shdR-empty">Loading…</div>';
-      return fetch('/api/results')
-        .then(function(r){ return r.json(); })
-        .then(function(d){ renderList(d && d.results ? d.results : []); })
-        .catch(function(){
-          var l = document.getElementById(LIST_ID);
-          if (l) l.innerHTML = '<div class="shdR-empty">Could not load results.</div>';
-        });
+      return fetch('/api/results', { headers: authHeaders() })
+        .then(function(r){
+          if (r.status === 401) { showSignIn(); return null; }
+          return r.json().then(
+            function(d){ return { ok: r.ok, d: d }; },
+            function(){ return { ok: false, d: null }; }
+          );
+        })
+        .then(function(x){
+          if (!x) return;
+          // A failed read is an error state, never an empty inbox.
+          if (!x.ok || !x.d || x.d.ok === false) { showLoadError(); return; }
+          renderList(x.d.results ? x.d.results : []);
+        })
+        .catch(function(){ showLoadError(); });
+    }
+
+    // Two-step delete: first tap arms the button, second tap deletes.
+    function armOrRemove(btn){
+      var id = btn.getAttribute('data-id');
+      if (!id) return;
+      if (armedDeleteId !== id) {
+        armedDeleteId = id;
+        btn.classList.add('armed');
+        btn.textContent = 'Delete?';
+        btn.setAttribute('aria-label', 'Confirm delete result');
+        setNotice('Tap Delete? again to remove this result.', 'warn');
+        return;
+      }
+      armedDeleteId = null;
+      removeResult(id);
     }
 
     function removeResult(id){
       if (!id) return;
       var card = document.querySelector('.shdR-card[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
       if (card) card.style.opacity = '.4';
-      fetch('/api/results/' + encodeURIComponent(id), { method: 'DELETE' })
-        .then(function(){ refresh(); })
-        .catch(function(){ if (card) card.style.opacity = ''; });
+      fetch('/api/results/' + encodeURIComponent(id), { method: 'DELETE', headers: authHeaders() })
+        .then(function(r){
+          if (r.status === 401) { showSignIn(); return; }
+          if (r.status === 404) {
+            refresh().then(function(){ setNotice('That result is already gone.', 'warn'); });
+            return;
+          }
+          if (!r.ok) {
+            if (card) card.style.opacity = '';
+            setNotice('Delete failed — result kept.', 'error');
+            return;
+          }
+          refresh().then(function(){ setNotice('Result deleted.', 'ok'); });
+        })
+        .catch(function(){
+          if (card) card.style.opacity = '';
+          setNotice('Delete failed — result kept.', 'error');
+        });
     }
 
     function open(){

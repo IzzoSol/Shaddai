@@ -205,11 +205,11 @@
       title: 'Founders',
       lede: 'First 25, next 25, last 50.',
       blocks: [
-        { k: 'big', v: '$100 · 20 SEATS' },
-        { k: 'p', v: 'One payment, once. Twenty seats, then the door closes and it is never sold again.' },
+        { k: 'big', v: '$100 · 100 SEATS' },
+        { k: 'p', v: 'One payment, once. One hundred seats, then the door closes and it is never sold again.' },
         { k: 'grid', v: [
           ['PRO, PERMANENTLY', 'The $30 plan, for as long as SHADDAI runs. No renewal, no price rise.'],
-          ['A FOUNDER MARK', 'On your agent and beside your name. Twenty exist, never minted again.'],
+          ['A FOUNDER MARK', 'On your agent and beside your name. One hundred exist, never minted again.'],
           ['FIRST CLAIM ON LAND', 'When plots open in the 2D world, founders choose before anyone else.'],
           ['A DIRECT LINE', 'You say what to fix and it gets fixed. Worth more than any perk here.'],
         ] },

@@ -11,7 +11,7 @@
  *
  *   window.buildWorldWildlifeV4({ THREE, scene, loader, cloneSkinned, heightAt (units), terrainMeta, getPlayer():{pos},
  *                                 nightFactor():0..1, onHitPlayer(dmg, kind, info), isWater(x,z)? })
- *     → { update(dt), meleeHit(pos, fwd, range, dmg), hitTest(pos, r) → id|null, damage(id, dmg), stats(), dispose() }
+ *     → { update(dt), meleeHit(pos, fwd, range, dmg), beamHit(pos, fwd, range, dmg), hitTest(pos, r) → id|null, damage(id, dmg), stats(), dispose() }
  */
 (function () {
   var U = 7 / 1.8;
@@ -132,7 +132,7 @@
       st.packs = packs.length; st.wolves = wolves.length;
     }
     function damage(id, dmg) {
-      var w = wolves.find(function (x) { return x.id === id; }); if (!w || w.dead) return false;
+      var w = wolves.find(function (x) { return x.id === id; }); if (!w || w.dead || !isFinite(dmg) || !(dmg > 0)) return false;   // attacks/movesets 2026-12-03: NaN damage poisoned hp, negative damage healed
       w.hp -= dmg; if (w.hp <= 0) { w.dead = 0.001; st.kills++; w.mixer.stopAllAction(); }
       else { w.pack.members.forEach(function (m) { if (!m.dead) m.pack.retarget = 0; }); }
       return true;
@@ -141,10 +141,26 @@
       group: group, update: update, damage: damage, get ready() { return !!model; }, _wolves: function () { return wolves; },
       hitTest: function (pos, r) { var rr = (r || 1.5) * U; for (var i = 0; i < wolves.length; i++) { var w = wolves[i]; if (!w.dead && Math.hypot(w.x - pos.x, w.z - pos.z) < rr + 0.6 * U && Math.abs((pos.y || 0) - heightAt(w.x, w.z)) < 3 * U) return w.id; } return null; },
       meleeHit: function (pos, fwd, range, dmg) {
+        if (!pos || !fwd || !isFinite(range) || !(range > 0)) return 0;   // attacks/movesets 2026-12-03: Infinity range hit at any distance
         var hits = 0;
-        wolves.forEach(function (w) { if (w.dead) return; var dx = w.x - pos.x, dz = w.z - pos.z, d = Math.hypot(dx, dz); if (d > range || d < 1e-3) return;
-          if ((dx * fwd.x + dz * fwd.z) / d > 0.35) { damage(w.id, dmg); hits++; } });
+        wolves.forEach(function (w) { if (w.dead) return; var dx = w.x - pos.x, dz = w.z - pos.z, d = Math.hypot(dx, dz); if (!(d <= range) || d < 1e-3) return;
+          if ((dx * fwd.x + dz * fwd.z) / d > 0.35) { if (damage(w.id, dmg)) hits++; } });   // attacks/movesets 2026-12-03: a refused damage no longer reports a hit
         return hits;
+      },
+      /* lane05r5: NEXUS laser beam vs wildlife — its own 3D hitscan test (was resolving through the melee cone
+         while the beam visual fired). Segment vs the body sphere hitTest already defines: centre (w.x,
+         heightAt(w.x, w.z), w.z), radius 0.6*U (hitTest's body allowance); nearest along the ray wins, single
+         target; damage through damage() (kill count / pack retarget unchanged). fwd may carry y (camera
+         direction). Returns 1 if a wolf was damaged, else 0 (meleeHit count semantics, max 1). */
+      beamHit: function (pos, fwd, range, dmg, out) {
+        var best = null, bd = 1e9, be = 0, fy0 = fwd.y || 0, fl = Math.sqrt(fwd.x * fwd.x + fy0 * fy0 + fwd.z * fwd.z) || 1, fx = fwd.x / fl, fy = fy0 / fl, fz = fwd.z / fl; range = isFinite(range) && range > 0 ? range : 32 * U;   // attacks/movesets 2026-12-03: Infinity beam range keeps the default
+        for (var i = 0; i < wolves.length; i++) { var w = wolves[i]; if (w.dead) continue;
+          var dx = w.x - pos.x, dy = heightAt(w.x, w.z) - (pos.y || 0), dz = w.z - pos.z, along = dx * fx + dy * fy + dz * fz;
+          if (along < 0 || along > range) continue;
+          var px = dx - fx * along, py = dy - fy * along, pz = dz - fz * along, rr = 0.6 * U, p2 = px * px + py * py + pz * pz;
+          if (p2 < rr * rr && along < bd) { bd = along; best = w; be = along - Math.sqrt(rr * rr - p2); } }
+        if (best && out) out.entry = Math.max(0, be);   // lane05r6: sphere entry distance for the beam visual endpoint
+        return (best && damage(best.id, dmg || 12)) ? 1 : 0;
       },
       isWild: isWild,
       stats: function () { return st; },

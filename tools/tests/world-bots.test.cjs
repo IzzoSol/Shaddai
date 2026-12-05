@@ -1,6 +1,7 @@
 // node tools/tests/world-bots.test.cjs — bot roster rules from the owner's design (2026-09-29)
 const assert = require('assert'), store = {};
 global.localStorage = { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } };
+require('../../public/world-swim-combat.js');
 require('../../public/world-bots.js'); const B = global.WorldBots;
 let pass = 0; const t = (n, f) => { try { B._reset(); f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 t('roster = 10 bots: 5 humanoid + 5 wheeled; exactly 2 starters', () => {
@@ -46,5 +47,75 @@ t('humanoid swims in deep water (pitched, at the surface) and walks on land', ()
   const p = { x: 0, z: 0 }; for (let i = 0; i < 120; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
   const m = Object.values(B._sim())[0]; assert.ok(m.swimK > 0.9, 'swimK ' + m.swimK);
   wy = null; for (let i = 0; i < 120; i++) B.update(1 / 60, p, 'wilderness'); assert.ok(B._sim()['scrap'].swimK < 0.1, 'back on land');
+});
+t('companion bot water strike wiring: guarded, presentation only, kick invariant', () => {
+  const THREE = { Group: class { constructor() { this.position = { set() { }, x: 0, y: 0, z: 0 }; this.rotation = { y: 0 }; this.scale = { setScalar() { } }; this.userData = {}; } add() { } }, MeshLambertMaterial: class { }, Mesh: class { constructor() { this.position = { set() { } }; this.rotation = { set() { } }; } }, BoxGeometry: class { }, CylinderGeometry: class { }, SphereGeometry: class { } };
+  const scene = { add() { }, remove() { } }; B.grant('scrap'); B.call('scrap', 'wilderness');
+  B.spawnBodies(THREE, scene, () => 0, { water: () => 5 * 3.889 });
+  const p = { x: 0, z: 0 };
+  for (let i = 0; i < 30; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
+  assert.strictEqual(B.botStrike('unicycle', { hitDelay: 0.05 }).ok, false, 'wheeled bots never water-strike');
+  const st = B.botStrike('scrap', { hitDelay: 0.05, state: 'surface', side: 'R' });
+  assert.strictEqual(st.ok, true); assert.strictEqual(st.move, 'surface-strike');
+  let pose = null;
+  for (let i = 0; i < 12; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); pose = B.botStrikePose('scrap'); assert.strictEqual(pose.kickK, 1, 'kick never stops'); }
+  assert.ok(B._sim().scrap.waterStrikeDeltas.arm.some(v => Math.abs(v) > 0.1), 'strike deltas reach the bot');
+  assert.strictEqual(pose.damage, undefined, 'presentation only: no damage field');
+  // player-strike mirroring: a new player swim strike starts the companion presentation strike
+  global.__swimCombat = { state: () => ({ strikes: 1, windup: 0.05, side: 'R' }) };
+  B.update(1 / 60, p, 'wilderness');
+  global.__swimCombat = { state: () => ({ strikes: 2, windup: 0.05, side: 'R' }) };
+  for (let i = 0; i < 8; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
+  assert.ok(B._sim().scrap.waterStrikeDeltas.arm.some(v => v !== 0), 'mirrored strike deltas present');
+  delete global.__swimCombat;
+});
+t('counter/head host wiring: bone path plays the full pose, mirrored by side', () => {
+  const mkBone = () => ({ quaternion: { seen: [], multiply(q) { this.seen.push(q.euler.slice()); } } });
+  const bones = { larm: mkBone(), rarm: mkBone(), lforearm: mkBone(), rforearm: mkBone(), spine: mkBone(), head: mkBone() };
+  global.WorldSwimRig = { bonesFor: () => bones };
+  const THREE = { Group: class { constructor() { this.position = { set() { }, x: 0, y: 0, z: 0 }; this.rotation = { y: 0 }; this.scale = { setScalar() { } }; this.userData = {}; } add() { } }, MeshLambertMaterial: class { }, Mesh: class { constructor() { this.position = { set() { } }; this.rotation = { set() { } }; } }, BoxGeometry: class { }, CylinderGeometry: class { }, SphereGeometry: class { },
+    Quaternion: class { setFromEuler(e) { this.euler = [e.x, e.y, e.z]; } }, Euler: class { set(x, y, z) { this.x = x; this.y = y; this.z = z; } } };
+  const scene = { add() { }, remove() { } }; B.grant('scrap'); B.call('scrap', 'wilderness');
+  B.spawnBodies(THREE, scene, () => 0, { water: () => 5 * 3.889 });
+  const p = { x: 0, z: 0 };
+  for (let i = 0; i < 30; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
+  const last = b => b.quaternion.seen[b.quaternion.seen.length - 1];
+  const eq3 = (a, b, msg) => assert.ok(a && a.every((v, i) => Math.abs(v - b[i]) < 1e-9), msg + ' got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b));
+  assert.strictEqual(B.botStrike('scrap', { hitDelay: 0.05, state: 'surface', side: 'R' }).ok, true);
+  for (let i = 0; i < 12; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
+  const dR = B._sim().scrap.waterStrikeDeltas;
+  assert.ok(dR.counter[0] > 0.3 && dR.head[1] < 0, 'strike pose carries counter + head drives');
+  eq3(last(bones.rarm), dR.arm, 'weapon arm receives arm'); eq3(last(bones.rforearm), dR.fore, 'weapon forearm receives fore');
+  eq3(last(bones.larm), dR.counter, 'off arm receives counter'); eq3(last(bones.lforearm), dR.counterFore, 'off forearm receives counterFore');
+  eq3(last(bones.spine), dR.spine, 'spine receives spine'); eq3(last(bones.head), dR.head, 'head receives head');
+  assert.ok(Math.abs(last(bones.head)[1]) <= 0.3 && last(bones.larm).every(v => Math.abs(v) <= 1.2), 'host passes swim caps through untouched');
+  for (let i = 0; i < 40; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }   // let the R strike settle out
+  Object.values(bones).forEach(b => { b.quaternion.seen.length = 0; });
+  assert.strictEqual(B.botStrike('scrap', { hitDelay: 0.05, state: 'surface', side: 'L' }).ok, true);
+  for (let i = 0; i < 12; i++) { p.x += 3 * 3.889 / 60; B.update(1 / 60, p, 'wilderness'); }
+  const dL = B._sim().scrap.waterStrikeDeltas;
+  eq3(last(bones.larm), dL.arm, 'left strike: left arm is the weapon'); eq3(last(bones.rarm), dL.counter, 'left strike: right arm counters');
+  assert.ok(dL.head[1] > 0, 'head counter-rotation mirrors with the twist');
+  delete global.WorldSwimRig;
+});
+t('counter/head host wiring: parts fallback sculls the off arm and holds the head, then resets', () => {
+  delete global.WorldSwimRig;
+  const THREE = { Group: class { constructor() { this.position = { set() { }, x: 0, y: 0, z: 0 }; this.rotation = { y: 0 }; this.scale = { setScalar() { } }; this.userData = {}; } add() { } }, MeshLambertMaterial: class { }, Mesh: class { constructor() { this.position = { set() { } }; this.rotation = { set() { } }; } }, BoxGeometry: class { }, CylinderGeometry: class { }, SphereGeometry: class { } };
+  let body = null; const scene = { add(m) { body = m; }, remove() { } }; B.grant('scrap');
+  B.spawnBodies(THREE, scene, () => 0, { water: () => 5 * 3.889 });   // stowed grant clears any stale body from the prior test
+  B.call('scrap', 'wilderness'); B.update(1 / 60, { x: 0, z: 0 }, 'wilderness');   // sync creates the fresh body through scene.add
+  const p = { x: 0, z: 0 };   // stationary player: bot treads in place, swim parts pose is frame-stable
+  for (let i = 0; i < 30; i++) B.update(1 / 60, p, 'wilderness');
+  const P = body.userData.parts, baseL = P.armL.rotation.x, baseR = P.armR.rotation.x;
+  assert.strictEqual(B.botStrike('scrap', { hitDelay: 0.05, state: 'tread', side: 'R' }).ok, true);
+  for (let i = 0; i < 12; i++) B.update(1 / 60, p, 'wilderness');
+  const d = B._sim().scrap.waterStrikeDeltas;
+  assert.ok(Math.abs((P.armL.rotation.x - baseL) - d.counter[0]) < 1e-9, 'off arm scull = counter pitch over the swim pose');
+  assert.ok(Math.abs((P.armR.rotation.x - baseR) - d.arm[0]) < 1e-9, 'weapon arm pitch unchanged from prior wiring');
+  assert.strictEqual(P.head.rotation.y, d.head[1], 'head holds target (absolute, no accumulation)');
+  assert.strictEqual(P.head.rotation.x, d.head[0]);
+  for (let i = 0; i < 60; i++) B.update(1 / 60, p, 'wilderness');   // strike fully settles
+  assert.strictEqual(P.head.rotation.y, 0, 'head handed back at rest when the strike ends');
+  assert.ok(Math.abs(P.armL.rotation.x - baseL) < 1e-9, 'off arm back to the plain swim pose');
 });
 console.log(pass + ' passed');

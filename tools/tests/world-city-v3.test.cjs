@@ -152,6 +152,23 @@ const near = (a, b, eps) => Math.abs(a - b) < (eps || 1e-9);
     assert.strictEqual(s.claimed, 1); assert.strictEqual(s.listed, 1); assert.strictEqual(s.empty, api.stats().plots - 2);
   });
 
+  await test('applyDeeds: catalog records light beacons and carry owner/record data', () => {
+    const idx = id => Number(id.slice(-4)) - 1, col = new THREE.Color(), b = api._beacons();
+    const n = api.applyDeeds([
+      { plotId: 'PLOT-SW-0004', source: 'city-sw', state: 'claimed', owner_ref: 'owner:abc', record_ref: 'rec:xyz', deed_kind: 'deed' },
+      { plotId: 'PLOT-SW-0005', source: 'city-sw', state: 'open' },
+      { plotId: 'PLOT-NOPE', state: 'claimed' },
+    ]);
+    assert.strictEqual(n, 2);
+    b.getColorAt(idx('PLOT-SW-0004'), col); assert.strictEqual(col.getHex(), 0x00ff9c);
+    const p = api.plot('PLOT-SW-0004');
+    assert.strictEqual(p.owner_ref, 'owner:abc'); assert.strictEqual(p.record_ref, 'rec:xyz'); assert.strictEqual(p.deed_kind, 'deed');
+    assert.strictEqual(api.plot('PLOT-SW-0005').state, 'empty');
+    const n2 = api.applyDeeds({ 'PLOT-SW-0006': { owner_ref: 'owner:def', record_ref: 'rec:q' } });
+    assert.strictEqual(n2, 1);
+    assert.strictEqual(api.plot('PLOT-SW-0006').state, 'claimed');
+  });
+
   await test('placeArt: lazy mesh at pos/yaw sized w×h with emissive map; replace; remove', () => {
     pings.length = 0;
     const id = 'SLOT_FACADE_00001', s = api.slot(id), tex = new THREE.Texture();

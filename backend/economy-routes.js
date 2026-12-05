@@ -105,6 +105,20 @@ function createRouter(serviceOverride) {
     }
   });
 
+  // --- GET /wallet --------------------------------------------------------
+  // Two pockets, one wallet: dashboard and in-game ("World Sparks") read
+  // the same ledger. Payout stays PROPOSAL (no real money moves here).
+  router.get('/wallet', async (req, res) => {
+    try {
+      const userId = resolveScopedUserId(req, req.query.userId);
+      if (!userId) return res.status(401).json({ ok: false, error: 'authentication required', code: 'UNAUTHORIZED' });
+      const wallet = await svc.wallet(userId);
+      return res.json({ ok: true, userId, wallet });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
   // --- GET /inventory -----------------------------------------------------
   router.get('/inventory', async (req, res) => {
     try {
