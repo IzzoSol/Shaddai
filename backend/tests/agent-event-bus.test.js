@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const bus = require('../agent-event-bus');
 
 describe('AgentEventBus ring buffer', () => {

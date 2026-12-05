@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const { generateAvatar, getAvatar, buildAvatarUrl, DEFAULT_PROMPTS } = require('../lib/agent-avatars');
 
 describe('agent-avatars (additive portrait layer)', () => {

@@ -1,0 +1,13 @@
+{
+ "dirs": 16,
+ "frameW": 135,
+ "frameH": 258,
+ "anchorX": 67,
+ "anchorY": 199,
+ "sliceCount": 48,
+ "sliceW": 34,
+ "sliceH": 18,
+ "squash": 0.85,
+ "scale": 3,
+ "note": "dir 0 = facing viewer (front); indices increase clockwise from above; anchor = ground contact centre of the z=0 footprint"
+}

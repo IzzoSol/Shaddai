@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const { vttToMarkedText, fmtMarker } = require('../scripts/vtt-parse');
 const ragIndex = require('../rag-index');
 

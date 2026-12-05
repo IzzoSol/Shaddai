@@ -1,29 +1,39 @@
+// backend/lounge-routes.js — Lounge track list (adapter over the radio catalogue)
+//
+// Mounted at /api/lounge by server-production.js:
+//   app.use('/api/lounge', require('./lounge-routes').makeRouter());
+//
+// Read-only view of the Shaddai Radio rotation (backend/data/radio.json),
+// shaped for lounge surfaces. Writes stay on /api/radio.
+
 'use strict';
-/**
- * lounge-routes.js — GET /api/lounge/tracks -> [{title, artist, url}]
- * Thin adapter over the radio catalogue (backend/data/radio.json, owned by
- * lib/radio-routes.js): the Lounge client (world-lounge.js) is specified against a
- * bare array of exactly {title, artist, url}; the radio store carries more fields.
- * Read-only: submissions keep going through POST /api/radio/tracks.
- */
+
+const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const express = require('express');
 
-const FILE = path.join(__dirname, 'data', 'radio.json');
+const DATA_FILE = path.join(__dirname, 'data', 'radio.json');
+
+function loadTracks() {
+  try {
+    if (!fs.existsSync(DATA_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    return Array.isArray(parsed.tracks) ? parsed.tracks : [];
+  } catch (_) {
+    return [];
+  }
+}
 
 function makeRouter() {
-  const r = express.Router();
-  r.get('/tracks', (_req, res) => {
-    let tracks = [];
-    try {
-      const j = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-      tracks = (Array.isArray(j.tracks) ? j.tracks : [])
-        .filter(t => t && t.title && t.url)
-        .map(t => ({ title: String(t.title), artist: String(t.artist || ''), url: String(t.url) }));
-    } catch (e) { tracks = []; }
-    res.json(tracks);
+  const router = express.Router();
+
+  // GET /api/lounge/tracks — current rotation, newest first
+  router.get('/tracks', (req, res) => {
+    const tracks = loadTracks().slice().reverse();
+    res.json({ ok: true, tracks });
   });
-  return r;
+
+  return router;
 }
+
 module.exports = { makeRouter };

@@ -15,12 +15,20 @@ function make(opts) {
   router.get('/', (req, res) => {
     let balances = {};
     try { balances = (JSON.parse(fs.readFileSync(path.join(dir, 'x402-ledger.json'), 'utf8')) || {}).balances || {}; } catch (e) { balances = {}; }
-    // forged agents can be asked for by codename (?agents=Bolt,Zed); the ledger keys sellers in upper case
-    const extra = String(req.query.agents || '').split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9 _-]{1,24}$/.test(s)).map((s) => s.toUpperCase());
+    // forged agents can be asked for by codename (?agents=Bolt,Zed); the ledger keys sellers in upper case.
+    // Length cap matches the Forge name limit (32 chars, agent-forge.js) so a
+    // validly forged agent's PayBox wallet is never silently dropped here.
+    const extra = String(req.query.agents || '').split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9 _-]{1,32}$/.test(s)).map((s) => s.toUpperCase());
     const names = COUNCIL.concat(Array.from(new Set(extra)).filter((n) => COUNCIL.indexOf(n) < 0).slice(0, 20));
     res.json({
-      ok: true, unit: 'credits', chains: { paybox: 'live', solana: 'coming_soon', hyperliquid: 'coming_soon' },
-      agents: names.map((n) => ({ agent: n, kind: COUNCIL.indexOf(n) > -1 ? 'council' : 'forged', balance: r2(Number(balances[n]) || 0), unit: 'credits' }))
+      ok: true, unit: 'credits', label: 'SIM', chains: { paybox: 'sim', solana: 'coming_soon', hyperliquid: 'coming_soon' },
+      agents: names.map((n) => ({
+        agent: n,
+        kind: COUNCIL.indexOf(n) > -1 ? 'council' : 'forged',
+        balance: r2(Number(balances[n]) || 0),
+        unit: 'credits',
+        spendWallet: { opensEmpty: true, balanceCredits: 0, capsAreLimitsNotCharges: true, permissionRequired: true, agentSeesKeys: false },
+      }))
     });
   });
   return router;

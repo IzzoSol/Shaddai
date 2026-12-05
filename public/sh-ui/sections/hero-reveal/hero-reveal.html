@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hero-reveal — section demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="hero-reveal.css">
+<style>body{margin:0;background:#06080d}</style>
+</head>
+<body>
+
+<section class="shr shui-hero-reveal">
+  <div class="shr-bg" data-shui-bg="gradient-mesh"></div>
+  <div class="shr-veil"></div>
+  <div class="shr-glow"></div>
+  <div class="shr-inner">
+    <span class="shr-kicker">Live build</span>
+    <h1>
+      <span class="shr-line" style="--i:0"><span>Build the thing</span></span>
+      <span class="shr-line" style="--i:1"><span class="gold">in your head.</span></span>
+    </h1>
+    <p class="shr-sub">Start from a direction instead of a blank page. Pick a piece,
+    drop it in, and keep talking to it until it is yours — layout, motion and
+    colour already decided, nothing locked.</p>
+    <div class="shr-cta">
+      <a class="shui-btn" href="#">Browse the library</a>
+      <a class="shui-btn gold" href="#">See it in the dashboard</a>
+    </div>
+  </div>
+  <div class="shr-cue">Scroll</div>
+</section>
+
+<section style="max-width:1060px;margin:0 auto;padding:60px 24px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>The band below the hero is plain page content — the hero hands off cleanly,
+  with the background fading into the page base colour.</p>
+</section>
+
+<script src="../../backgrounds/gradient-mesh/gradient-mesh.js"></script>
+<script src="hero-reveal.js"></script>
+</body>
+</html>

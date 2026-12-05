@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>lane08 harness</title>
+<style>html,body{margin:0;background:#0a0f16}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script src="/world-sit.js"></script>
+<script src="/world-hoverpark.js"></script>
+<script src="/world-hoverpark-v2.js"></script>
+<script src="/world-hoverpark-k40.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const U = 7 / 1.8;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(1200, 750); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87a8c8); scene.fog = new THREE.Fog(0x87a8c8, 900, 2600);
+scene.add(new THREE.HemisphereLight(0xfff1d6, 0x33404d, 1.6));
+const sun = new THREE.DirectionalLight(0xffe2b0, 2.4); sun.position.set(-300, 500, -200); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(55, 1200 / 750, 0.5, 5000);
+const A = { x: 0, z: 0 };
+const park = window.WorldHoverPark.build({ THREE, scene, anchor: A, heightAt: () => 0, yaw: 0, U });
+const api = window.WorldHoverParkK40.attach({ THREE, GLTFLoader, meshopt: MeshoptDecoder, scene, park, T: { heightAt: () => 0, setHeightExtra() {} }, hover: { wallride: { setWalls() {} }, moves: { setRails() {} } }, U, anchor: A });
+window.__lane08 = { park, api, scene, cam, renderer, THREE, U };
+window.__shot = (px, py, pz, tx, ty, tz) => { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); };
+window.__ready = () => !!(api.state && api.state.built);
+renderer.render(scene, cam);
+</script>
