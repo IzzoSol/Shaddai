@@ -1163,6 +1163,8 @@ async function _pollOnce() {
     }
     if (core.wasAlerted(addr)) { _seen.add(addr); continue; }   // GLOBAL de-dupe — already called on another feed
     if (_badMint(addr)) { _seen.add(addr); continue; }          // persisted rug/scam reject cache
+    const _tSym2 = pair.baseToken && pair.baseToken.symbol;
+    const _tFdv2 = Number(pair.fdv || pair.marketCap || 0);
     if (!_passesAgeGate(pair.pairCreatedAt)) { _logReject('too_fresh', _tSym2, _tFdv2, { age: Date.now() - pair.pairCreatedAt }); _seen.add(addr); continue; }
     // TIME-QUALITY GATE: dead hours require 2x vol momentum; cap maxPer to 1 during dead windows
     const _qm = _qualityMult();
@@ -1190,8 +1192,6 @@ async function _pollOnce() {
     if (cfg.rugFilter && chain === 'solana') rs = await _rugScore(addr);
     // STRICT rug bar for trending: no half-off bonus. Trending often has worse fundamentals.
     const _trendRugMin = Math.max(50, cfg.rugMinScore);
-    const _tSym2 = pair.baseToken && pair.baseToken.symbol;
-    const _tFdv2 = Number(pair.fdv || pair.marketCap || 0);
     if (rs && rs.checked && rs.score < _trendRugMin) { _logReject('rug_score', _tSym2, _tFdv2, { score: rs.score, min: _trendRugMin }, addr); _seen.add(addr); continue; }
     if (!_holdersOk(cfg, rs)) { _logReject('min_holders', _tSym2, _tFdv2, { holders: rs && rs.holders }); _seen.add(addr); continue; }
       // 2026-10-14 LP-DEFER: unvetted (rugcheck not indexed yet) must not
@@ -2338,7 +2338,7 @@ async function _pollBoosts() {
   } catch (e) { console.warn('[tg-boosts] poll error:', e.message); }
 }
 
-let _timer = null, _bondTimer = null, _geckoTimer = null, _pipelineTimer = null, _boostTimer = null;
+let _timer = null, _bondTimer = null, _geckoTimer = null, _pipelineTimer = null, _boostTimer = null, _heliusTimer = null;
 function startTelegramSignals() {
   // 6-hour rotating FLUX brand background (feeds the SHADDAI Labs signal card)
   try { brandBg.start(); } catch (e) {}

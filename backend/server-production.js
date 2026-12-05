@@ -38,7 +38,19 @@ const DatabaseReal = require('./database-real');
 const SkillOrchestrator = require('./skill-orchestrator');
 const SkillExecutorReal = require('./skill-executor-real');
 const AuthService = require('./auth-service');
-const { softAuth } = require('./auth-guard');
+const { softAuth, requireAdmin } = require('./auth-guard');
+// Production boot assertion (Release Gate G1, 2026-11-27): production must
+// prove its auth posture before paid/vault routes serve. Required
+// unguarded like softAuth — a missing gate must fail boot loudly, never
+// serve money/secret routes under a dev-permissive posture.
+const prodBoot = require('./lib/prod-boot-assertion');
+// G1 SEV-5(b) (iii) — transplanted 2026-11-24: shared signed-in gate for the
+// app-level routes below (same predicate as the Forge: verified session,
+// never anon 'local').
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 const BillingService = require('./billing-service');
 const SecurityHardening = require('./security-hardening');
 
@@ -485,6 +497,18 @@ app.use(require('./lib/security/safe-errors').safeErrors());   // sweep M8: no e
 // CSRF: cookie-carrying unsafe requests must come from our own origin.
 app.use('/api', require('./lib/security/origin-guard').originGuard);
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
+// Production boot assertion gate: under an incomplete production posture
+// (e.g. render.yaml's REQUIRE_AUTH="false"), paid/vault prefixes refuse
+// with 503 naming the missing variables (names only); health/public keep
+// serving. Inert outside production. Mounted after the raw-body webhooks
+// above, which verify their own signatures.
+{
+  const _posture = prodBoot.evaluateProductionPosture(process.env);
+  if (_posture.production && !_posture.ok) {
+    console.error('[prod-boot] production posture incomplete — paid/vault routes refused (503). Missing: ' + _posture.missing.join(', '));
+  }
+  app.use(prodBoot.makeProdGate());
+}
 // Phase 0 · DID identity — attach req.did/req.didDocument when a did:key is presented
 // (X-DID header / Authorization: DID <did> / ?did= / body.did). Never blocks a request.
 try { app.use(require('./middleware/did-resolver').didResolverMiddleware); } catch (e) { console.warn('[did] resolver not mounted:', e.message); }
@@ -798,8 +822,14 @@ const wsConnections = new Map();
 //    {action,...}. We route by that and tag game clients on 'hello', relaying player state
 //    only among game clients so the pixel-world multiplayer works on this single service. ──
 const mpPlayers = new Map(); let mpNextId = 1;
+function mpSend(c, s){ if (c.bufferedAmount > 1048576) return; try { c.send(s); } catch(e){} } // slow-client guard: never queue unbounded state
 function mpBcast(obj, exceptWs){ const s = JSON.stringify(obj);
-  for (const c of wss.clients){ if (c !== exceptWs && c.readyState === WebSocket.OPEN && c.__isGame){ try { c.send(s); } catch(e){} } } }
+  for (const c of wss.clients){ if (c !== exceptWs && c.readyState === WebSocket.OPEN && c.__isGame){ mpSend(c, s); } } }
+// FPS/scale lane 2026-12-02: move state only matters to players in the same region
+// (the client renders/counts same-region remotes only), so scope move broadcasts by
+// region instead of fanning every 12.5 Hz move out to every connected player.
+function mpBcastRegion(obj, region, exceptWs){ const s = JSON.stringify(obj);
+  for (const c of wss.clients){ if (c !== exceptWs && c.readyState === WebSocket.OPEN && c.__isGame){ const p = mpPlayers.get(c.__mpid); if (p && p.region === region) mpSend(c, s); } } }
 
 wss.on('connection', (ws, req) => {
   const clientId = crypto.randomBytes(8).toString('hex');
@@ -816,7 +846,7 @@ wss.on('connection', (ws, req) => {
     if (data && data.t) {   // ── game (pixel-world) relay message ──
       const t = data.t;
       if (t === 'hello') { ws.__isGame = true; mpPlayers.set(mpid, { id:mpid, name:String(data.name||'Traveler').slice(0,16), region:data.region||null, col:(data.col|0)||30, row:(data.row|0)||30, anim:'idle', rig:data.rig||null }); mpBcast({ t:'state', ...mpPlayers.get(mpid) }, ws); }
-      else if (t === 'move') { const pl = mpPlayers.get(mpid); if (pl) { pl.col=data.col; pl.row=data.row; pl.anim=data.anim; if (data.region) pl.region=data.region; mpBcast({ t:'state', ...pl }, ws); } }
+      else if (t === 'move') { const pl = mpPlayers.get(mpid); if (pl) { const regionChanged = data.region && data.region !== pl.region; const unchanged = !regionChanged && pl.col === data.col && pl.row === data.row && pl.anim === data.anim; pl.col=data.col; pl.row=data.row; pl.anim=data.anim; if (data.region) pl.region=data.region; if (!unchanged) { if (regionChanged) mpBcast({ t:'state', ...pl }, ws); else mpBcastRegion({ t:'state', ...pl }, pl.region, ws); } } }
       else if (t === 'region') { const pl = mpPlayers.get(mpid); if (pl) { pl.region=data.region; mpBcast({ t:'state', ...pl }, ws); } }
       else if (t === 'chat') { const pl = mpPlayers.get(mpid); const text=String(data.text||'').slice(0,200); if (pl && text) mpBcast({ t:'chat', id:mpid, name:pl.name, region:pl.region, text }); }
       return;
@@ -1226,7 +1256,8 @@ app.get('/api/providers/status', (req, res) => {
 app.get('/api/providers/health', (req, res) => {
   try {
     const providers = require('./providers');
-    res.json({ providers: providers.status(), cache: providers.cacheStats() });
+    const rows = providers.status();
+    res.json({ providers: rows, chips: require('./lib/provider-health-chips').buildHealthChips(rows), cache: providers.cacheStats() });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -1268,7 +1299,7 @@ app.get('/api/providers/overlap', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.post('/api/providers/reset-circuit', (req, res) => {
+app.post('/api/providers/reset-circuit', requireAdmin, (req, res) => {
   try {
     const { name } = req.body;
     const providers = require('./providers');
@@ -1277,8 +1308,11 @@ app.post('/api/providers/reset-circuit', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.post('/api/ollama/generate', async (req, res) => {
+app.post('/api/ollama/generate', softAuth, async (req, res) => {
   try {
+    if (!req.userId || req.userId === 'local' || req.userId === 'anon' || req.userId === 'guest' || !(req.isAuthenticated || req.tokenVerified)) {
+      return res.status(401).json({ error: 'Sign in to use ollama generate.' });
+    }
     const { prompt, model } = req.body;
     if (!prompt) return res.status(400).json({ error: 'prompt required' });
     const response = await externalAPIs.callOllama(prompt, model);
@@ -1638,7 +1672,7 @@ async function _dexTokenImages(mints) {
   return out;
 }
 
-app.get('/api/signals/calls', async (req, res) => {
+app.get('/api/signals/calls', softAuth, _requireSignedIn, async (req, res) => {
   try {
     const pnl = require('./telegram-pnl');
     const limit = req.query.all === '1' ? 2000 : Math.min(200, parseInt(req.query.limit, 10) || 100);
@@ -1910,7 +1944,7 @@ try {
     // + per-IP backstop, so it isn't double-limited (which would cause NAT/CGNAT users
     // to hit a shared 150/min bucket and get confusing 429s). Anchor the match on a
     // path boundary (strip query) so lookalikes like /api/v1beta are NOT exempted.
-    skip: (req) => { const p = String(req.originalUrl || req.url || '').split('?')[0]; return p === '/api/v1' || p.startsWith('/api/v1/'); },
+    skip: (req) => { const p = String(req.originalUrl || req.url || '').split('?')[0]; if (p === '/api/v1' || p.startsWith('/api/v1/')) return true; /* Cheap dashboard reads must not eat the write/abuse bucket: one page load fires 150+ GETs (proxy-image alone ~38), which 429ed the World Feed. Writes stay limited. */ if (req.method === 'GET' && (p.startsWith('/api/worlds/') || p === '/api/page-gate/status' || p === '/api/proxy-image')) return true; return false; },
     handler: (req, res) => {
       res.status(429).json({ ok: false, error: 'rate limit exceeded — slow down' });
     }
@@ -1926,7 +1960,7 @@ app.use('/api', apiProxyRoutes);
 // /crosstalk, /books, /booksearch, /gallery, /rooms/bulk, /rooms/generate.
 // Mounted before rooms-routes + gallery-routes so brain's /rooms/bulk and
 // /gallery win those exact paths (the ONLY page calling them is brain.html).
-try { app.use('/api', require('./brain-server')); console.log('[prod] RAG brain mounted (/api overview|search|summary|council|ask|synthesize|crosstalk|books|gallery|rooms)'); }
+try { app.use('/api', softAuth, require('./brain-server')); console.log('[prod] RAG brain mounted (/api overview|search|summary|council|ask|synthesize|crosstalk|books|gallery|rooms)'); }
 catch (e) { console.warn('[startup] RAG brain not mounted:', e.message); }
 // AURA BRAIN — boxed knowledge (COMPARTMENT architecture). Ingest public URLs
 // (Jina → Firecrawl → bundled scraper) into labeled boxes; per-box TF-IDF search.
@@ -2140,14 +2174,16 @@ try {
 // HELIUS LISTENER — on-chain watchers + webhook (adds read-only event dispatch).
 try {
   const helius = require('./lib/helius-listener');
+  const { heliusWebhookAuth, heliusWebhookHandler } = require('./helius-webhook');
   const gen = express.Router();
   gen.get('/api/helius/watchers', (req, res) => res.json({ ok: true, watchers: helius.list() }));
   gen.post('/api/helius/watch', express.json(), (req, res) => { const b = req.body || {}; res.json(helius.watch(b.wallet, b)); });
   gen.post('/api/helius/unwatch', express.json(), (req, res) => { const b = req.body || {}; res.json(helius.unwatch(b.wallet)); });
-  gen.post('/api/helius/webhook', express.json(), async (req, res) => {
-    res.sendStatus(200);
-    setImmediate(() => helius.handle(req.body).catch(() => {}));
-  });
+  // G1 SEV-4 band (S5): pre-fix this accepted ANY anon POST with no auth at
+  // all. Helius authenticates deliveries via the authHeader value echoed as
+  // the Authorization header (see backend/helius-webhook.js) — verified
+  // against Helius's own docs, not HMAC. 503 when HELIUS_AUTH_HEADER unset.
+  gen.post('/api/helius/webhook', express.json(), heliusWebhookAuth, heliusWebhookHandler(helius));
   app.use(gen);
   console.log('[prod] Helius listener mounted (/api/helius/watch,webhook)');
 
@@ -2218,7 +2254,7 @@ try {
 } catch (e) { console.warn('[mmo-agents] not mounted:', e && e.message); }
 app.use('/api/radio', require('./lib/radio-routes'));                 // Shaddai Radio: community tracks + city bulletin
 app.use('/api/lounge', require('./lounge-routes').makeRouter());                // Lounge track list (adapter over the radio catalogue)
-app.use('/api/portal-plots', require('./lib/portal-plots-routes'));   // rentable/buyable portal-world plots
+app.use('/api/portal-plots', softAuth, require('./lib/portal-plots-routes')); // rentable portal-world plots; softAuth so rent/buy stamp the verified session owner, not a caller-named body field
 app.use('/api/security', require('./lib/security-routes'));           // PIKADON security scan engine + review queue
 app.use('/api/tufish', require('./lib/tufish-routes'));               // TuFish / MiroFish — free-API market data proxy (Polymarket + CoinGecko)
 app.use('/api/terminal', require('./lib/terminal-bridge'));           // Terminal TG bridge — /code sandboxed runner + journal
@@ -2234,13 +2270,13 @@ catch (e) { console.warn('[prod] world agents NOT mounted:', e && e.message); }
 try { app.use('/api/colosseum', require('./arena-routes')); console.log('[prod] arena mounted (/api/colosseum)'); }
 catch (e) { console.warn('[prod] arena NOT mounted:', e && e.message); }
 app.use('/api', require('./dashboard-patches'));                      // P0 patch: auction/pricing/city-boost/news-analyze (dashboard wired calls)
-app.use('/api/leaderboard', require('./lib/leaderboard-routes'));     // SHADDAI games leaderboards
+app.use('/api/leaderboard', softAuth, require('./lib/leaderboard-routes'));     // SHADDAI games leaderboards; softAuth so scores stamp the verified session owner (guest tier preserved, labelled unverified)
 app.use('/api/chat', require('./lib/chat-routes'));                   // realm + per-room chat (PIKADON-scanned)
 app.use('/api/mp', require('./multiplayer'));                         // multiplayer presence + chat relay (poll-based, in-memory)
 app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
-app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
+app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeCityDeedRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
 app.use('/api/worlds', (() => { const r = require('./routes/worlds-routes')(); require('./routes/worlds-routes').startHousekeeping(r); return r; })());   // user-made worlds: create, publish, feed, free/paid join (Spark ledger; payouts disabled)
 app.use('/api/credits', require('./routes/credits-routes')());   // paid Sparks (integer micro-Sparks) for model usage — separate from the in-game economy
 // Paid-ledger housekeeping: one-time legacy-credit migration + expiring stale holds.
@@ -2251,9 +2287,14 @@ setTimeout(() => {
     setInterval(() => { L.expireStale().catch(() => {}); }, 60 * 1000).unref();
   } catch (e) { console.error('[credits] ledger housekeeping unavailable:', e && e.message); }
 }, 5000).unref();
+app.use('/api/worlds-tab', softAuth, require('./worlds-tab-routes').makeWorldsTabRouter());   // Worlds tab: user-created worlds + Sparks tickets
+app.use('/api/offline-play', softAuth, require('./offline-agent-play-routes').makeOfflinePlayRouter({ economy: require('./economy-service').getDefault() }));   // offline agent play (budget-capped, receipted)
+app.use('/api/agent-proof', softAuth, require('./agent-proof-routes').makeAgentProofRouter());   // Agent Proof Passport (2026-11-30)
+app.use('/api/consultancy', require('./consultancy-routes').makeRouter());   // B2B consultancy intake (no price quoted)
+app.use('/api/worldgen', softAuth, require('./worldgen-routes').makeRouter());   // World Forge (SIM until WORLDLABS_API_KEY is set)
 app.use('/api/economy', softAuth, require('./economy-routes')());     // Sparks ledger (append-only, idempotent; Postgres or atomic dev store) — economy-routes exports a factory; must be CALLED; softAuth sets req.userId so resolveUserId() stops trusting caller-supplied body/query userId once authenticated
 // /sparks is the SAME ledger (economy-service) behind the MMO routes' API shape, so the game client reads the same balance as the dashboard header and City panel. NOT a mount of server/sparksRoutes.js — that file is the standalone MMO server's route, pinned by server/tests/* to characters.json + sparksCore; mounting it here would create a second live balance store. See backend/sparks-adapter-routes.js.
-try { app.use('/sparks', require('./sparks-adapter-routes')()); console.log('[prod] sparks adapter mounted (/sparks -> economy-service)'); }
+try { app.use('/sparks', softAuth, require('./sparks-adapter-routes')()); console.log('[prod] sparks adapter mounted (/sparks -> economy-service)'); }
 catch (e) { console.warn('[prod] sparks adapter NOT mounted:', e && e.message); }
 // Seed the shop catalog once (idempotent; only if empty) so /api/economy/catalog has items.
 try { require('./catalog-seed').seedCatalog(require('./economy-service').getDefault(), { onlyIfEmpty: true }).catch(e => console.error('[catalog-seed]', e.message)); } catch (e) { console.error('[catalog-seed]', e.message); }
@@ -2289,7 +2330,7 @@ app.use('/api/paybox', require('./paybox-routes'));
 app.use('/api/mcp-sentiment', require('./mcp-routes')); // MCP sentiment + tool counts
 app.use('/api/lesson-plan', require('./lesson-plan')); // grok-style lesson plans for agents
 const _academyRoutes = require('./academy-routes'); // Agent Academy / Grok Training — pay agents to teach via MCP
-app.use('/api/academy', _academyRoutes);
+app.use('/api/academy', softAuth, _academyRoutes); // softAuth so tab ownership stamps the verified session (guest sandbox tabs preserved)
 app.use('/x402/academy', _academyRoutes.paylabRouter); // merchant: sell the pay-lab lesson via x402
 // SHADDAI School / Athenaeum - classes, skills, enrollment, exams, receipts (human side; verified session only).
 // The bot-side /xagent surface stays OFF until an agentAuth is passed in (Grok Bot bridge - see docs/V119-WORKLIST.md WP7).
@@ -2303,6 +2344,15 @@ try {
   }));
   console.log('[prod] school mounted (/api/school)');
 } catch (e) { console.warn('[prod] school NOT mounted:', e && e.message); }
+// SHADDAI Athenaeum — the dashboard's human learning layer: the school's
+// class catalogue for people (not agents), readable without the 3D realm,
+// with per-user reading progress keyed to the verified session only.
+try {
+  const _athInst = require('./lib/academy/academy-instance');
+  app.use('/api/athenaeum', softAuth, require('./athenaeum-routes').createAthenaeumRouter({ academy: _athInst.getAcademy() }));
+  console.log('[prod] athenaeum mounted (/api/athenaeum)');
+} catch (e) { console.warn('[prod] athenaeum NOT mounted:', e && e.message); }
+
 // ZEROX live market data scan (GET /api/zerox/scan?symbol=<mint_or_symbol>). The
 // underlying module exports a bare helper function, so wire it as a real route
 // instead of an app.use mount (mounting the object crashed startup with
@@ -2331,8 +2381,8 @@ app.use('/api/billing', require('./billing-routes').router);
 // User profiles — "who you are" account data, persisted free via Firestore (survives redeploys)
 try { app.use('/api/profile', require('./profile-routes')); } catch (e) { console.warn('[startup] profile-routes not mounted:', e.message); }
 // Agent Battle Arena — skill loadouts -> sim match -> data learner (which skills win)
-try { app.use('/api/battle', require('./battle-routes')); } catch (e) { console.warn('[startup] battle-routes not mounted:', e.message); }
-try { app.use('/api/football', require('./sports/football/football-routes')); } catch (e) { console.warn('[startup] football-routes not mounted:', e.message); }
+try { app.use('/api/battle', softAuth, require('./battle-routes')); } catch (e) { console.warn('[startup] battle-routes not mounted:', e.message); }
+try { app.use('/api/football', softAuth, require('./sports/football/football-routes')); } catch (e) { console.warn('[startup] football-routes not mounted:', e.message); } // softAuth so lab persistence + run caps bind to the verified session, not anonymous callers
 // Cross-game SKILLPLAY: agent real-skills -> per-game abilities (scalable to forged agents)
 try { app.use('/api/skillplay', require('./skillplay-routes')); } catch (e) { console.warn('[startup] skillplay-routes not mounted:', e.message); }
 // SHADDAI 3D marketplace secure download: return GLB only after purchase proof (paybox-receipts.json)
@@ -2349,12 +2399,20 @@ app.get('/api/market/file', async (req, res) => {
   const buyer = req.session?.shd_userid || 'guest';
   const purchased = receipts.some(r => r.user === buyer && r.txId === tx && r.itemId.startsWith('3d:') && r.itemId.endsWith(arch));
   if (!purchased) return res.status(403).end();
-  const glbPath = path.join(__dirname, '..', 'public', 'assets', 'forge-models', arch + '.glb');
+  // Serve the -final body (full 23-clip set) when one exists: the manifest and
+  // every Forge loader point at <arch>-final.glb, so a purchased download must
+  // not hand back the 1-clip <arch>.glb. Uploaded custom models have no -final
+  // variant and fall through to their own file.
+  const modelsDir = path.join(__dirname, '..', 'public', 'assets', 'forge-models');
+  const finalPath = path.join(modelsDir, arch + '-final.glb');
+  const glbPath = fs.existsSync(finalPath) ? finalPath : path.join(modelsDir, arch + '.glb');
   if (!fs.existsSync(glbPath)) return res.status(404).end();
   res.sendFile(glbPath);
 });
-// POST /api/forge/upload — save a GLB model file (open for now; gating can be added later)
-app.post('/api/forge/upload', express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res) => {
+// POST /api/forge/upload — save a GLB model file. Gated 2026-11-24 (SEV-4
+// band-external fix #4): was "open for now" with no gate — any anonymous
+// caller could write GLBs + manifest entries into public/. Admin-only now.
+app.post('/api/forge/upload', requireAdmin, express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res) => {
   const buf = req.body;
   if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'no data' });
   const safeName = path.basename(Date.now().toString(36) + '.glb');
@@ -2387,7 +2445,7 @@ catch (e) { console.warn('[prod] media-gen failed:', e.message); }
 try { app.use('/api/achievements', require('./achievements').router); console.log('[prod] achievements + levels (/api/achievements) mounted'); }
 catch (e) { console.warn('[prod] achievements failed:', e.message); }
 // Server-side LLM proxy — browser calls this so provider keys never ship to the client
-app.use('/api/llm', require('./llm-proxy-routes'));
+app.use('/api/llm', softAuth, require('./llm-proxy-routes'));
 app.post('/api/agentic/run', global.__pikadonPremiumGate || ((req, res, next) => next()), express.json(), require('./lib/agent-tool-run').handler);  // function-calling agent runner — agents actually EXECUTE tools (PIKADON premium gate: free unless X402_ENABLED)
 app.post('/api/orchestrate', express.json(), require('./lib/orchestrate').handler);      // SHADDAI orchestrator — decompose a task & route to the right specialists
 // Mastery card RAG search — used by the MCP server, dashboards, and external clients.
@@ -2450,7 +2508,7 @@ app.post('/api/research/learn', express.json({ limit: '64kb' }), (req, res) => {
   rl.handler(req, res);
 });
 // GRIDIRON PROSPECT — Game character saves, loads, and exports
-app.use('/api/gridiron', require('./routes/gridiron-routes'));
+app.use('/api/gridiron', softAuth, require('./routes/gridiron-routes'));
 // CRYPTO DATA API — keyless, read-only façade over existing market proxies (/api/data/v1/*)
 try { app.use(require('./crypto-data-routes')); console.log('[prod] crypto data API (/api/data/v1) mounted'); }
 catch (e) { console.warn('[startup] crypto-data-routes not mounted:', e.message); }
@@ -3042,7 +3100,7 @@ app.get('/api/executions/:id', (req, res) => {
 // GENERATED FILES
 // ============================================
 
-app.get('/api/generated-files', (req, res) => {
+app.get('/api/generated-files', softAuth, _requireSignedIn, (req, res) => {
   const dir = path.join(__dirname, '../generated-output');
   const files = [];
 
@@ -3063,7 +3121,7 @@ app.get('/api/generated-files', (req, res) => {
   res.json({ files, total: files.length });
 });
 
-app.get('/api/generated-files/:name', (req, res) => {
+app.get('/api/generated-files/:name', softAuth, _requireSignedIn, (req, res) => {
   const genDir = path.resolve(__dirname, '../generated-output');
   const filePath = path.resolve(genDir, req.params.name);
 
@@ -3399,7 +3457,7 @@ try { app.use(softAuth, require('./district-routes')); console.log('[prod] distr
 catch (e) { console.warn('[prod] districts failed:', e.message); }
 try { app.use(require('./portal-admin-routes')); console.log('[prod] portal-admin mounted'); }
 catch (e) { console.warn('[prod] portal-admin failed:', e.message); }
-try { app.use(require('./museum-routes')); console.log('[prod] museum mounted'); }
+try { app.use(softAuth, require('./museum-routes')); console.log('[prod] museum mounted'); }
 catch (e) { console.warn('[prod] museum failed:', e.message); }
 try { app.use(require('./x402-routes')); console.log('[prod] x402 ledger mounted'); }
 catch (e) { console.warn('[prod] x402 failed:', e.message); }
@@ -3454,9 +3512,9 @@ try { app.use('/api/realms', require('./realms-routes')); console.log('[prod] sh
 catch (e) { console.warn('[prod] realms failed:', e.message); }
 try { app.use(softAuth, require('./bazaar-routes')); console.log('[prod] bazaar marketplace mounted'); }
 catch (e) { console.warn('[prod] bazaar failed:', e.message); }
-try { app.use(require('./results-routes')); console.log('[prod] results inbox mounted'); }
+try { app.use(softAuth, require('./results-routes')); console.log('[prod] results inbox mounted'); }
 catch (e) { console.warn('[prod] results-routes failed:', e.message); }
-try { app.use(require('./gallery-routes')); console.log('[prod] creator gallery mounted'); }
+try { app.use(softAuth, require('./gallery-routes')); console.log('[prod] creator gallery mounted'); }
 catch (e) { console.warn('[prod] gallery failed:', e.message); }
 // softAuth so /run and /receipts use the verified session (req.userId), never a
 // caller-supplied body/query field -- see the SECURITY comments inside the file.
@@ -3474,9 +3532,9 @@ try { app.use(require('./hire-routes')); console.log('[prod] agent hire mounted'
 catch (e) { console.warn('[prod] hire failed:', e.message); }
 try { app.use(require('./analytics-routes')); console.log('[prod] analytics mounted'); }
 catch (e) { console.warn('[prod] analytics failed:', e.message); }
-try { app.use('/api/coin-launch', require('./coin-launch-routes')); console.log('[prod] coin launch kit mounted'); }
+try { app.use('/api/coin-launch', softAuth, require('./coin-launch-routes')); console.log('[prod] coin launch kit mounted'); }
 catch (e) { console.warn('[prod] coin-launch failed:', e.message); }
-try { app.use('/api/thread-pack', require('./thread-pack-routes')); console.log('[prod] thread pack mounted'); }
+try { app.use('/api/thread-pack', softAuth, require('./thread-pack-routes')); console.log('[prod] thread pack mounted'); }
 catch (e) { console.warn('[prod] thread-pack failed:', e.message); }
 try { app.use(require('./quickstart-routes')); console.log('[prod] quickstart wizard mounted'); }
 catch (e) { console.warn('[prod] quickstart failed:', e.message); }

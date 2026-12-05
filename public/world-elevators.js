@@ -84,11 +84,13 @@
     // An elevator/deck/pod must sit OUTSIDE (half + BLDG_CLEAR + footprint) of every one.
     var BLDG_HALF = {
       SHADDAI: 76, NEXUS: 63, QUILL: 78, PIKADON: 65,
-      TURTLE: 63, ZEROX: 65, ORACLE: 62, BAZAAR: 42,
+      TURTLE: 63, ZEROX: 65, ORACLE: 62, MARKETPLACE: 42,
     };
     function bldgHalf(code) {
       return (BLDG_HALF[code] != null) ? BLDG_HALF[code] : 60;
     }
+
+    var ACCENTS_ON = !/[?&]accents=0\b/.test((window.location && window.location.search) || '');
 
     // ── SHARED GEOMETRIES ──────────────────────────────────────────────────
     var GEO = {
@@ -110,6 +112,7 @@
       deckRail:   new THREE.TorusGeometry(8.7, 0.14, 8, 44),        // outer safety rail
       deckRailIn: new THREE.TorusGeometry(4.7, 0.10, 8, 36),        // decorative inner ring
       deckPost:   new THREE.CylinderGeometry(0.06, 0.06, 1.1, 6, 1),
+      callGlow:   new THREE.TorusGeometry(4.45, 0.07, 6, 48),
     };
 
     // ── SHARED MATERIALS ───────────────────────────────────────────────────
@@ -122,6 +125,12 @@
         color: 0x040c1a, metalness: 0.88, roughness: 0.22,
         emissive: new THREE.Color(0x001e40), emissiveIntensity: 0.45,
         transparent: true, opacity: 0.72,
+      }),
+      // Chrome shaft rail (owner ref 2026-11-28): bright polished metal so the lift shafts read as chrome
+      // columns against sky and building; the per-lift coloured core inside carries the glow.
+      chromeRail: new THREE.MeshStandardMaterial({
+        color: 0xc9d2dc, metalness: 1.0, roughness: 0.16,
+        emissive: new THREE.Color(0x1a2028), emissiveIntensity: 0.25,
       }),
     };
 
@@ -197,7 +206,9 @@
     // "one smooth step" — anything longer is capped so it can't lurch.
     var MOVE_DT_CAP = 1 / 24;   // ≈0.0417s — max motion step per frame (anti-hitch)
     function moveDt(dt) {
-      return (dt > MOVE_DT_CAP) ? MOVE_DT_CAP : dt;
+      /* finite seam (2026-12-04 buildings slice): NaN dt slipped past the cap
+         compare and NaNed yNorm/segNorm forever; bad dt now freezes motion. */
+      return (isFinite(dt) && dt > 0) ? ((dt > MOVE_DT_CAP) ? MOVE_DT_CAP : dt) : 0;
     }
 
     // ── PRE-ALLOCATED WORKING VECTORS (ZERO per-frame alloc) ───────────────
@@ -231,6 +242,15 @@
     var _deckHitY = null;
     function _checkDeck() {
       var px = playerPos.x, pz = playerPos.z, py = playerPos.y;
+      // continuous bridge corridors FIRST (registered via world-collision.js
+      // addWorldBridge): they interpolate the real floor height along the span.
+      // Flat landing corridors return PLAZA_Y (identical to their patches), and
+      // the sloped temple corridor must win over the big deck patch or the ramp
+      // start reads flat and feet sink into the visual ramp (2026-12-03).
+      if (window.WORLD_BRIDGE_GROUNDY) {
+        var _by = window.WORLD_BRIDGE_GROUNDY(px, pz, py, DECK_STAND_TOL);
+        if (_by !== null) { _deckHitY = _by; return true; }
+      }
       for (var i = 0; i < deckList.length; i++) {
         var d  = deckList[i];
         var dx = px - d.x, dz = pz - d.z;
@@ -238,12 +258,6 @@
           _deckHitY = d.y;
           return true;
         }
-      }
-      // continuous mini-bridge corridors (registered via world-collision.js addWorldBridge) —
-      // gives a real floor height the whole span so the anti-fall clamp doesn't wall the bridge.
-      if (window.WORLD_BRIDGE_GROUNDY) {
-        var _by = window.WORLD_BRIDGE_GROUNDY(px, pz, py, DECK_STAND_TOL);
-        if (_by !== null) { _deckHitY = _by; return true; }
       }
       _deckHitY = null;
       return false;
@@ -276,7 +290,7 @@
 
     // ── PAD MESH BUILDER ──────────────────────────────────────────────────
     // Returns { group, rim, halo } — all meshes parented to group.
-    function _makePad(type, colorHex, wx, gy, wz) {
+    function _makePad(type, colorHex, wx, gy, wz, stopCount) {
       var isElev = (type === 'elev');
       var group  = new THREE.Group();
 
@@ -301,34 +315,103 @@
       cap.position.y = 0.28;
       group.add(cap);
 
-      if (isElev) group.add(_capsuleShell());   // glass capsule cab (owner ref 2026-10-03: chrome + glass pods, warm gold light)
+      var cabin = null;
+      if (isElev) {
+        var shell = _capsuleShell(stopCount || 2);   // glass capsule cab (owner ref 2026-10-03: chrome + glass pods, warm gold light)
+        group.add(shell);
+        cabin = shell.userData;
+      }
 
       group.position.set(wx, gy, wz);
       scene.add(group);
-      return { group: group, rim: rim, halo: halo };
+      return { group: group, rim: rim, halo: halo, cabin: cabin };
     }
 
-    // Glass capsule cab: one lathe (wall + dome) in glass, a chrome base collar and a gold crown band — 3 draws, shared
-    // geometry/materials across every lift, no extra lights (the gold band is emissive).
+    // Glass capsule cab (owner ref 2026-11-28: glass pods on chrome shafts, warm gold interior, riders visible):
+    // one lathe (rounded base + wall + dome) in glass, chrome collar + vertical chrome mullions, a gold crown band,
+    // a warm lit floor disc and an interior crown light band — shared geometry/materials across every lift, no extra
+    // lights (all warmth is emissive). Glass stays at 0.16 opacity so riders read clearly from outside.
     var _capGeo = null;
-    function _capsuleShell() {
+    function _capsuleShell(stopCount) {
       if (!_capGeo) {
         var R = 4.05, H = 8.6, pts = [], i;
-        for (i = 0; i <= 1; i++) pts.push(new THREE.Vector2(R, 0.3 + i * (H - 0.3)));
+        // Rounded base: the pod swells from a narrower foot up to full radius (capsule, not a plain cylinder).
+        for (i = 0; i <= 4; i++) { var b = i / 4 * Math.PI / 2; pts.push(new THREE.Vector2(R * (0.62 + 0.38 * Math.sin(b)), 0.15 + 1.05 * (1 - Math.cos(b)))); }
+        pts.push(new THREE.Vector2(R, H));
         for (i = 1; i <= 10; i++) { var a = i / 10 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.01, R * Math.cos(a)), H + R * 0.55 * Math.sin(a))); }
         _capGeo = {
           glass: new THREE.LatheGeometry(pts, 40),
           collar: new THREE.TorusGeometry(R + 0.12, 0.28, 10, 48),
           crown: new THREE.TorusGeometry(R + 0.05, 0.16, 8, 48),
+          mullion: new THREE.BoxGeometry(0.16, H - 0.6, 0.10),
+          floorDisc: new THREE.CylinderGeometry(R - 0.35, R - 0.35, 0.10, 32, 1),
+          innerBand: new THREE.TorusGeometry(R - 0.30, 0.09, 6, 40),
+          handrail: new THREE.TorusGeometry(R - 0.48, 0.07, 6, 44),
+          floorPlate: new THREE.CylinderGeometry(R - 0.42, R - 0.42, 0.07, 32, 1),
+          floorRing: new THREE.TorusGeometry(2.65, 0.05, 6, 40),
+          ceilingLight: new THREE.CylinderGeometry(1.45, 1.45, 0.08, 24, 1),
+          threshold: new THREE.BoxGeometry(2.7, 0.12, 0.52),
+          doorL: new THREE.CylinderGeometry(R + 0.03, R + 0.03, 7.15, 10, 1, true, -0.64, 0.64),
+          doorR: new THREE.CylinderGeometry(R + 0.03, R + 0.03, 7.15, 10, 1, true, 0, 0.64),
+          doorEdge: new THREE.BoxGeometry(0.09, 7.15, 0.08),
+          indicatorPanel: new THREE.BoxGeometry(1.9, 0.58, 0.08),
+          indicatorTick: new THREE.BoxGeometry(0.24, 0.32, 0.05),
+          chevron: new THREE.ConeGeometry(0.17, 0.32, 4),
+          arrivalHalo: new THREE.TorusGeometry(R + 0.18, 0.055, 6, 48),
           mGlass: new THREE.MeshStandardMaterial({ color: 0xcfe9ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
+          mDoor: new THREE.MeshStandardMaterial({ color: 0xbfe3ff, metalness: 0.12, roughness: 0.08, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide }),
+          mFloor: new THREE.MeshStandardMaterial({ color: 0x1c2733, metalness: 0.55, roughness: 0.32 }),
           mChrome: new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 1.0, roughness: 0.18 }),
-          mGold: new THREE.MeshStandardMaterial({ color: 0x2a1e08, emissive: 0xe8c45c, emissiveIntensity: 1.6 })
+          mGold: new THREE.MeshStandardMaterial({ color: 0x2a1e08, emissive: 0xe8c45c, emissiveIntensity: 1.6 }),
+          mWarm: new THREE.MeshStandardMaterial({ color: 0x2a1a05, emissive: 0xffc46a, emissiveIntensity: 1.15, metalness: 0.4, roughness: 0.4 })
         };
       }
       var g = new THREE.Group(); g.name = 'lift-capsule';
       var glass = new THREE.Mesh(_capGeo.glass, _capGeo.mGlass); glass.renderOrder = 2; g.add(glass);
       var collar = new THREE.Mesh(_capGeo.collar, _capGeo.mChrome); collar.rotation.x = Math.PI / 2; collar.position.y = 0.32; g.add(collar);
       var crown = new THREE.Mesh(_capGeo.crown, _capGeo.mGold); crown.rotation.x = Math.PI / 2; crown.position.y = 8.6; g.add(crown);
+      // Six vertical chrome mullions — the pod's chrome frame, reads against sky and building alike.
+      for (var mi = 0; mi < 6; mi++) {
+        var ma = (mi / 6) * Math.PI * 2 + Math.PI / 6;
+        var mull = new THREE.Mesh(_capGeo.mullion, _capGeo.mChrome);
+        mull.position.set(Math.cos(ma) * 4.08, 4.55, Math.sin(ma) * 4.08);
+        mull.rotation.y = -ma;
+        g.add(mull);
+      }
+      // Warm lit floor + interior crown band: the golden interior glow of the reference, emissive-only.
+      var flr = new THREE.Mesh(_capGeo.floorDisc, _capGeo.mWarm); flr.position.y = 0.34; g.add(flr);
+      var band = new THREE.Mesh(_capGeo.innerBand, _capGeo.mWarm); band.rotation.x = Math.PI / 2; band.position.y = 8.15; g.add(band);
+      g.userData = { doors: [], ticks: [], chevron: null, indicatorMat: null, arrivalMat: null };
+      if (ACCENTS_ON) {
+        var indicatorMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.82, depthWrite: false });
+        var arrivalMat = new THREE.MeshStandardMaterial({ color: 0x2a1e08, emissive: 0xe8c45c, emissiveIntensity: 1.1, metalness: 0.35, roughness: 0.35 });
+        var rail = new THREE.Mesh(_capGeo.handrail, _capGeo.mChrome); rail.rotation.x = Math.PI / 2; rail.position.y = 3.05; g.add(rail);
+        var plate = new THREE.Mesh(_capGeo.floorPlate, _capGeo.mFloor); plate.position.y = 0.43; g.add(plate);
+        var floorRing = new THREE.Mesh(_capGeo.floorRing, _capGeo.mGold); floorRing.rotation.x = Math.PI / 2; floorRing.position.y = 0.50; g.add(floorRing);
+        var ceiling = new THREE.Mesh(_capGeo.ceilingLight, _capGeo.mWarm); ceiling.position.y = 8.28; g.add(ceiling);
+        var threshold = new THREE.Mesh(_capGeo.threshold, _capGeo.mChrome); threshold.position.set(0, 0.43, 3.88); g.add(threshold);
+        var doorGeos = [_capGeo.doorL, _capGeo.doorR];
+        for (var di = 0; di < 2; di++) {
+          var door = new THREE.Group();
+          var panel = new THREE.Mesh(doorGeos[di], _capGeo.mDoor); panel.position.y = 4.35; panel.renderOrder = 3; door.add(panel);
+          var edge = new THREE.Mesh(_capGeo.doorEdge, _capGeo.mChrome); edge.position.set(0, 4.35, 4.10); door.add(edge);
+          g.add(door);
+          g.userData.doors.push(door);
+        }
+        var panelBack = new THREE.Mesh(_capGeo.indicatorPanel, _capGeo.mFloor); panelBack.position.set(0, 7.48, 3.94); g.add(panelBack);
+        var ticks = Math.max(2, Math.min(4, stopCount || 2));
+        for (var ti = 0; ti < ticks; ti++) {
+          var tick = new THREE.Mesh(_capGeo.indicatorTick, indicatorMat);
+          tick.position.set((ti - (ticks - 1) / 2) * 0.48, 7.48, 4.01);
+          g.add(tick);
+          g.userData.ticks.push(tick);
+        }
+        var chevron = new THREE.Mesh(_capGeo.chevron, indicatorMat); chevron.position.set(0, 8.02, 3.98); chevron.rotation.y = Math.PI / 4; g.add(chevron);
+        var arrival = new THREE.Mesh(_capGeo.arrivalHalo, arrivalMat); arrival.rotation.x = Math.PI / 2; arrival.position.y = 8.78; g.add(arrival);
+        g.userData.chevron = chevron;
+        g.userData.indicatorMat = indicatorMat;
+        g.userData.arrivalMat = arrivalMat;
+      }
       return g;
     }
 
@@ -337,10 +420,10 @@
     function _makeRailColumn(wx, wz, gy, height, colorHex) {
       var g = new THREE.Group();
 
-      // Outer rail tube (opaque dark metal)
+      // Outer rail tube — chrome shaft (owner ref 2026-11-28)
       var rail = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.10, 0.12, height, 10, 1),
-        MAT.column
+        new THREE.CylinderGeometry(0.15, 0.17, height, 12, 1),
+        MAT.chromeRail
       );
       rail.position.y = height / 2;
       g.add(rail);
@@ -420,7 +503,7 @@
     // around the pad; the pad itself travels between lowY and highY.
     function buildVerticalElevator(code, wx, wz, colorHex) {
       // Find an open pad location that clears EVERY building footprint (temple,
-      // all agent buildings, bazaar) by BLDG_CLEAR + the deck's radius. This puts
+      // all agent buildings, marketplace) by BLDG_CLEAR + the deck's radius. This puts
       // the shaft + pad + arrival deck out in the plaza, never inside a building.
       var safe  = findSafePad(wx, wz);
       var padX  = safe.x;
@@ -431,11 +514,13 @@
       var highY = gy + ELEV_HIGH;
 
       // 3 rail columns arranged in equilateral triangle around the pad
+      // Rail radius 4.75 keeps the chrome shafts OUTSIDE the glass capsule (R 4.05 + mullions) and the pad
+      // disc (R 4.0) — at the old 3.6 the columns pierced the cab and pad on every ride (fix 2026-11-28).
       var columnData = [];
       for (var i = 0; i < 3; i++) {
         var ang = (i / 3) * Math.PI * 2 + Math.PI / 6;
-        var cx  = padX + Math.cos(ang) * 3.6;
-        var cz  = padZ + Math.sin(ang) * 3.6;
+        var cx  = padX + Math.cos(ang) * 4.75;
+        var cz  = padZ + Math.sin(ang) * 4.75;
         var col = _makeRailColumn(cx, cz, gy, ELEV_HIGH + 2.2, colorHex);
         columnData.push(col);
       }
@@ -449,7 +534,7 @@
       // so they stand on it instead of falling through to terrain.
       deckList.push({ x: padX, z: padZ, y: highY, r2: DECK_STAND_R2 });
 
-      var padObj = _makePad('elev', colorHex, padX, lowY, padZ);
+      var padObj = _makePad('elev', colorHex, padX, lowY, padZ, 2);
 
       // Pre-allocated vectors per platform
       var curPos  = new THREE.Vector3(padX, lowY, padZ);
@@ -462,6 +547,9 @@
         group:     padObj.group,
         rim:       padObj.rim,
         halo:      padObj.halo,
+        cabin:     padObj.cabin,
+        doorOpen:  1,
+        arrivalT:  0,
         columns:   columnData,      // for animation
         curPos:    curPos,
         prevPos:   prevPos,
@@ -561,8 +649,89 @@
       buildingList.push({ x: s.pos[0], z: s.pos[1], half: bldgHalf(s.code) });
     });
     if (bazaarLmk) {
-      buildingList.push({ x: bazaarLmk.pos[0], z: bazaarLmk.pos[1], half: bldgHalf('BAZAAR') });
+      buildingList.push({ x: bazaarLmk.pos[0], z: bazaarLmk.pos[1], half: bldgHalf('MARKETPLACE') });
     }
+
+    // MAIN FLOOR ABOVE THE MARKETPLACE (2026-11-28, owner: "above the marketplace is the main floor
+    // with the agent buildings"): the plaza floor over the cavern carries the seven fixed
+    // agent buildings. ROADS (2026-11-28, owner: "Fix the roads on the platform to the
+    // buildings"): each spoke is a proper surfaced road — dark slab with gold kerb edges,
+    // a centre glow seam, cross-joint bands, and a door apron — running continuously from
+    // the centre ring (r=38) to the building door. Visual only; buildings unmoved, no
+    // colliders, doors and lift landings unblocked (slab sits 0.06 above the floor).
+    // COBBLESTONE (2026-11-29, owner: "road and entry way cobblestone ... perfect entry ways and
+    // accents"): procedural sett texture (in-code canvas, no external asset) on the road slabs —
+    // same slab/kerb/seam/joint language, finished stone read instead of flat metal.
+    function _mfCobbleTex() {
+      if (typeof document === 'undefined' || !document.createElement) return null;
+      var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+      var cx = cv.getContext('2d'); if (!cx) return null;
+      cx.fillStyle = '#14181f'; cx.fillRect(0, 0, 256, 256);
+      var tones = ['#232a36', '#2a323f', '#1f2631', '#303947', '#28303d'];
+      for (var r2 = 0; r2 < 8; r2++) {
+        var off = (r2 % 2) * 21;
+        for (var c2 = -1; c2 < 7; c2++) {
+          var x = c2 * 42 + off + 3, y = r2 * 32 + 3, w = 36, h = 26;
+          cx.fillStyle = tones[(r2 * 7 + c2 + 7) % tones.length];
+          cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, 7); else cx.rect(x, y, w, h); cx.fill();
+          cx.fillStyle = 'rgba(255,255,255,0.08)'; cx.fillRect(x + 3, y + 2, w - 6, 3);
+        }
+      }
+      var tx = new THREE.CanvasTexture(cv);
+      tx.wrapS = THREE.RepeatWrapping; tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(10, 2);
+      tx.anisotropy = 4; tx.colorSpace = THREE.SRGBColorSpace || tx.colorSpace;
+      return tx;
+    }
+    var _mfCobble = _mfCobbleTex();
+    var _mfRoadMat = _mfCobble
+      ? new THREE.MeshStandardMaterial({ map: _mfCobble, metalness: 0.25, roughness: 0.62, emissive: new THREE.Color(0x0a0d12), emissiveIntensity: 0.25 })
+      : new THREE.MeshStandardMaterial({ color: 0x14181f, metalness: 0.55, roughness: 0.42, emissive: new THREE.Color(0x0a0d12), emissiveIntensity: 0.4 });
+    var _mfKerbMat = new THREE.MeshStandardMaterial({ color: 0x2a2205, metalness: 0.82, roughness: 0.30, emissive: new THREE.Color(0xffcf4a), emissiveIntensity: 0.35 });
+    var _mfGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x27e0ff), transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    sectors.forEach(function (s) {
+      var bx2 = s.pos[0], bz2 = s.pos[1], dist = Math.hypot(bx2, bz2);
+      if (dist < 60) return;
+      var ang = Math.atan2(bz2, bx2), half = bldgHalf(s.code);
+      var r0 = 38, r1 = dist - half - 2, len = r1 - r0;
+      if (len < 10) return;
+      var mid = (r0 + r1) / 2, mx = Math.cos(ang) * mid, mz = Math.sin(ang) * mid;
+      var gy2 = (getGroundY(mx, mz) || 0);
+      var road = new THREE.Group(); road.name = 'mainfloor-road-' + s.code;
+      road.position.set(mx, gy2, mz); road.rotation.y = -ang; scene.add(road);
+      var slab = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 10), _mfRoadMat);
+      slab.position.y = 0.06; slab.name = 'mainfloor-road-slab-' + s.code; road.add(slab);
+      [-5.15, 5.15].forEach(function (kz) {
+        var kerb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.5), _mfKerbMat);
+        kerb.position.set(0, 0.11, kz); kerb.name = 'mainfloor-road-kerb-' + s.code; road.add(kerb);
+      });
+      var seam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.5), _mfGlowMat);
+      seam.position.y = 0.14; seam.name = 'mainfloor-road-seam-' + s.code; road.add(seam);
+      var joints = Math.max(2, Math.floor(len / 36));
+      for (var ji = 1; ji < joints; ji++) {
+        var joint = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 10), _mfKerbMat);
+        joint.position.set(-len / 2 + (len / joints) * ji, 0.13, 0); joint.name = 'mainfloor-road-joint-' + s.code; road.add(joint);
+      }
+      var apron = new THREE.Mesh(new THREE.CylinderGeometry(9, 9.6, 0.14, 36), _mfRoadMat);
+      apron.position.set(Math.cos(ang) * r1, gy2 + 0.07, Math.sin(ang) * r1);
+      apron.name = 'mainfloor-door-apron-' + s.code; scene.add(apron);
+      var door = new THREE.Mesh(new THREE.TorusGeometry(7, 0.3, 6, 40), _mfGlowMat);
+      door.rotation.x = Math.PI / 2;
+      door.position.set(Math.cos(ang) * r1, gy2 + 0.16, Math.sin(ang) * r1);
+      door.name = 'mainfloor-door-ring-' + s.code; scene.add(door);
+      // ENTRY FINISH (2026-11-29): threshold step across the road end + gold accent posts flanking
+      // the apron, so the road → apron → door sequence reads finished. Visual only; the threshold
+      // sits on the slab (0.09 high) and the posts stand beside the apron — doors/landings clear.
+      var thresh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 10), _mfKerbMat);
+      thresh.position.set(len / 2 - 0.6, 0.15, 0); thresh.name = 'mainfloor-entry-threshold-' + s.code; road.add(thresh);
+      [-1, 1].forEach(function (ps) {
+        var post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 3.2, 8), _mfKerbMat);
+        post.position.set(Math.cos(ang) * r1 - Math.sin(ang) * 6.4 * ps, gy2 + 1.6, Math.sin(ang) * r1 + Math.cos(ang) * 6.4 * ps);
+        post.name = 'mainfloor-entry-post-' + s.code; scene.add(post);
+        var cap = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), _mfGlowMat);
+        cap.position.set(post.position.x, gy2 + 3.35, post.position.z);
+        cap.name = 'mainfloor-entry-postcap-' + s.code; scene.add(cap);
+      });
+    });
 
     // clearsAll(x,z) — true if a pad/deck of radius DECK_R centered here keeps
     // BLDG_CLEAR of every building footprint AND stays inside the world bound.
@@ -637,8 +806,8 @@
 
     // Dedicated build-time materials for the sky structures (created once).
     var _skyFloorMat = new THREE.MeshStandardMaterial({
-      color: SKY_DARK, metalness: 0.72, roughness: 0.40,
-      emissive: new THREE.Color(0x06131f), emissiveIntensity: 0.55,
+      color: 0x1c2a3f, metalness: 0.55, roughness: 0.45,
+      emissive: new THREE.Color(0x06131f), emissiveIntensity: 0.35,
     });
     var _skyGlowCy = new THREE.MeshBasicMaterial({
       color: new THREE.Color(SKY_CY), transparent: true, opacity: 0.42,
@@ -732,15 +901,17 @@
       // as a glowing disc. Defaults to spanning the full run.
       var colHeight = (cfg.colHeight != null) ? cfg.colHeight : ((highY - gy) + 2.2);
 
+      // Rail radius 4.75: chrome shafts stand clear of the glass capsule (R 4.05) and pad disc (R 4.0) —
+      // at the old 3.6 they pierced the cab on every ride (fix 2026-11-28).
       var columnData = [];
       for (var i = 0; i < 3; i++) {
         var ang = (i / 3) * Math.PI * 2 + Math.PI / 6;
-        var cx  = padX + Math.cos(ang) * 3.6;
-        var cz  = padZ + Math.sin(ang) * 3.6;
+        var cx  = padX + Math.cos(ang) * 4.75;
+        var cz  = padZ + Math.sin(ang) * 4.75;
         columnData.push(_makeRailColumn(cx, cz, gy, colHeight, cfg.colorHex));
       }
 
-      var padObj  = _makePad('elev', cfg.colorHex, padX, lowY, padZ);
+      var padObj  = _makePad('elev', cfg.colorHex, padX, lowY, padZ, stops ? stops.length : 2);
 
       // ── PHASE / TIMING START STATE ──────────────────────────────────────
       // Optional cfg.startYNorm / cfg.startDir / cfg.startPause let two lifts
@@ -750,8 +921,19 @@
       var startYNorm = (cfg.startYNorm != null) ? cfg.startYNorm : 0;
       var startDir   = (cfg.startDir   != null) ? cfg.startDir   : 1;
       var eY0        = smoother(startYNorm);
-      // Multi-stop lifts always spawn docked at the lowest floor (stop 0).
-      var startY     = stops ? stops[0] : (lowY + (highY - lowY) * eY0);
+      // Multi-stop stagger (owner ref 2026-11-28: pods at varied heights, never all moving in sync):
+      // cfg.startStop / cfg.startSeg place the pod mid-route at load. Direction is clamped so
+      // curStop+dir always names a real neighbouring floor. Defaults keep the old docked-at-ground spawn.
+      var startStop = 0, startSeg = 0;
+      if (stops) {
+        startStop = Math.max(0, Math.min(stops.length - 1, cfg.startStop | 0));
+        if (startStop >= stops.length - 1) startDir = -1;
+        else if (startStop <= 0) startDir = 1;
+        startSeg = Math.max(0, Math.min(0.95, (cfg.startSeg != null) ? cfg.startSeg : 0));
+      }
+      var startY     = stops
+        ? (stops[startStop] + (stops[startStop + startDir] - stops[startStop]) * smoother(startSeg))
+        : (lowY + (highY - lowY) * eY0);
 
       var curPos  = new THREE.Vector3(padX, startY, padZ);
       var prevPos = new THREE.Vector3(padX, startY, padZ);
@@ -764,6 +946,11 @@
         group:     padObj.group,
         rim:       padObj.rim,
         halo:      padObj.halo,
+        cabin:     padObj.cabin,
+        doorOpen:  (cfg.startPause != null && cfg.startPause > 0 && startSeg === 0) ? 1 : 0,
+        arrivalT:  0,
+        callMat:   null,
+        callGlows: [],
         columns:   columnData,
         curPos:    curPos,
         prevPos:   prevPos,
@@ -773,8 +960,8 @@
         dir:       startDir,
         // ── MULTI-STOP fields (null for a plain 2-point lift) ──────────────
         stops:     stops,     // ascending floor Ys, e.g. [ground, interior, observatory]
-        curStop:   0,         // index of the floor currently rested at / departing from
-        segNorm:   0,         // 0..1 progress within the active stop→stop segment
+        curStop:   startStop, // index of the floor currently rested at / departing from
+        segNorm:   startSeg,  // 0..1 progress within the active stop→stop segment
         stopPause: (cfg.stopPause != null) ? cfg.stopPause : ELEV_PAUSE, // dwell at each floor
         // Locked lift stays parked at lowY forever (huge dwell never elapses).
         pauseT:    cfg.locked ? 1e9 : ((cfg.startPause != null) ? cfg.startPause : ELEV_PAUSE),
@@ -795,6 +982,18 @@
         padR2:     pR * pR,
         padR2Exit: (pR * EXIT_R_MULT) * (pR * EXIT_R_MULT),
       };
+      if (ACCENTS_ON) {
+        p.callMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(cfg.colorHex), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+        var callStops = stops || [lowY, highY];
+        for (var ci = 0; ci < callStops.length; ci++) {
+          var call = new THREE.Mesh(GEO.callGlow, p.callMat);
+          call.rotation.x = Math.PI / 2;
+          call.position.set(padX, callStops[ci] + 0.22, padZ);
+          call.name = 'lift-call-glow';
+          scene.add(call);
+          p.callGlows.push(call);
+        }
+      }
       platforms.push(p);
       return p;
     }
@@ -814,6 +1013,116 @@
     _pFloor.position.y = -0.3;
     _plaza.add(_pFloor);
 
+    // FINISHED HULL (2026-12-03, owner: centre top must read finished, not a
+    // paper-thin disc): a rim fascia band under the deck edge, a tapered centre
+    // hull cone and a hub with a glow ring + orb, so the platform reads as a
+    // built structure from the side and below. The cone/hub stay inside r=95 —
+    // the grand-lift shafts (r 108–130) and the rim fascia (r 147–150) never
+    // cross them, and the disc's own bottom cap remains the mid underside.
+    var _skyHullMat = new THREE.MeshStandardMaterial({
+      color: 0x0d1a2e, metalness: 0.75, roughness: 0.35,
+      emissive: new THREE.Color(SKY_CY), emissiveIntensity: 0.12, side: THREE.DoubleSide,
+    });
+    var _fascia = new THREE.Mesh(
+      new THREE.CylinderGeometry(PLAZA_FLOOR_R, PLAZA_FLOOR_R - 1.6, 2.2, 96, 1, true), _skyHullMat);
+    _fascia.position.y = -1.7; _fascia.name = 'nexus-deck-fascia'; _plaza.add(_fascia);
+    var _fasciaTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(PLAZA_FLOOR_R - 1.6, 0.18, 6, 128), rimMat(SKY_GOLD));
+    _fasciaTrim.rotation.x = Math.PI / 2; _fasciaTrim.position.y = -2.8;
+    _fasciaTrim.name = 'nexus-deck-fascia-trim'; _plaza.add(_fasciaTrim);
+    // SLEEK EDGE (2026-12-04 correction, owner: platform edge must read sleek,
+    // no chunky connectors): two continuous light strips run the full rim —
+    // a cyan deck-edge line at floor level and a gold under-line — so the
+    // edge reads as one finished light band from every side.
+    [[PLAZA_FLOOR_R + 0.12, -0.35, _skyGlowCy], [PLAZA_FLOOR_R - 0.7, -2.15, _skyGlowGold]].forEach(function (_el) {
+      var _edgeLight = new THREE.Mesh(new THREE.TorusGeometry(_el[0], 0.14, 6, 160), _el[2]);
+      _edgeLight.rotation.x = Math.PI / 2; _edgeLight.position.y = _el[1];
+      _edgeLight.name = 'nexus-deck-edge-light'; _plaza.add(_edgeLight);
+    });
+    var _hull = new THREE.Mesh(
+      new THREE.CylinderGeometry(95, 52, 7, 64, 1, true), _skyHullMat);
+    _hull.position.y = -4.1; _hull.name = 'nexus-deck-hull'; _plaza.add(_hull);
+    var _hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(52, 46, 2.2, 48, 1), _skyFloorMat);
+    _hub.position.y = -8.7; _hub.name = 'nexus-deck-hub'; _plaza.add(_hub);
+    var _hubRing = new THREE.Mesh(
+      new THREE.TorusGeometry(46, 0.35, 6, 72), _skyGlowCy);
+    _hubRing.rotation.x = Math.PI / 2; _hubRing.position.y = -9.8;
+    _hubRing.name = 'nexus-deck-hub-ring'; _plaza.add(_hubRing);
+    var _hubOrb = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 12), capOrbMat(SKY_CY));
+    _hubOrb.position.y = -11.4; _hubOrb.name = 'nexus-deck-hub-orb'; _plaza.add(_hubOrb);
+    // DECK UNDERSIDE STRUCTURE (2026-12-04, corrected same day: struts into
+    // the buildings rejected — bridges + lifts are the only connections):
+    // slim radial ribs + two under-rings finish the mid underside (r95–147)
+    // so the deck reads as a built structure from below. Visual only;
+    // deckList/routes unchanged.
+    var _ribDummy = new THREE.Object3D();
+    var _ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(95, 1.0, 1.6), _skyHullMat, 24);
+    for (var _rb = 0; _rb < 24; _rb++) {
+      var _ra = _rb / 24 * Math.PI * 2;
+      _ribDummy.position.set(Math.cos(_ra) * 97.5, -3.4, Math.sin(_ra) * 97.5);
+      _ribDummy.rotation.set(0, -_ra, 0); _ribDummy.updateMatrix();
+      _ribs.setMatrixAt(_rb, _ribDummy.matrix);
+    }
+    _ribs.instanceMatrix.needsUpdate = true; _ribs.name = 'nexus-deck-rib'; _plaza.add(_ribs);
+    [105, 130].forEach(function (_ur) {
+      var _uring = new THREE.Mesh(new THREE.TorusGeometry(_ur, 0.32, 6, 128), rimMat(SKY_GOLD));
+      _uring.rotation.x = Math.PI / 2; _uring.position.y = -3.8;
+      _uring.name = 'nexus-deck-under-ring'; _plaza.add(_uring);
+    });
+
+    // Finished deck-top inlay: paved stone bands so the deck reads as a
+    // built floor from above, not a plain black disc (2026-12-04).
+    var _deckInlayMat = new THREE.MeshStandardMaterial({
+      color: 0x3a4658, metalness: 0.35, roughness: 0.55,
+      emissive: new THREE.Color(SKY_GOLD), emissiveIntensity: 0.06, side: THREE.DoubleSide,
+    });
+    [[58, 72], [92, 106], [124, 140]].forEach(function (_ib) {
+      var _inlay = new THREE.Mesh(new THREE.RingGeometry(_ib[0], _ib[1], 96), _deckInlayMat);
+      _inlay.rotation.x = -Math.PI / 2; _inlay.position.y = 0.05;
+      _inlay.name = 'nexus-deck-inlay'; _plaza.add(_inlay);
+    });
+
+    // BUILT DECK PAVING (2026-12-04 round 4): the sky platform finishes as
+    // a built surface, not a dark inlaid disc — warm stone paving rings
+    // with radial seams, a finished edge cap, and a paved observatory
+    // terrace. Visual only; deckList/routes unchanged, no struts to the
+    // buildings (bridges + lifts stay the only connections).
+    var _deckStoneMat = new THREE.MeshStandardMaterial({
+      color: 0x77694f, metalness: 0.08, roughness: 0.8,
+      emissive: new THREE.Color(SKY_GOLD), emissiveIntensity: 0.04, side: THREE.DoubleSide,
+    });
+    var _deckStoneDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x4a4238, metalness: 0.1, roughness: 0.85,
+      emissive: new THREE.Color(SKY_GOLD), emissiveIntensity: 0.03, side: THREE.DoubleSide,
+    });
+    [[30, 54], [58, 90], [94, 118], [122, 144]].forEach(function (_pb, _pi) {
+      var _paving = new THREE.Mesh(new THREE.RingGeometry(_pb[0], _pb[1], 96), _pi % 2 ? _deckStoneDarkMat : _deckStoneMat);
+      _paving.rotation.x = -Math.PI / 2; _paving.position.y = 0.07;
+      _paving.name = 'nexus-deck-paving'; _plaza.add(_paving);
+    });
+    var _seamDummy = new THREE.Object3D();
+    var _seams = new THREE.InstancedMesh(new THREE.BoxGeometry(112, 0.08, 0.5), _deckStoneDarkMat, 24);
+    for (var _sb = 0; _sb < 24; _sb++) {
+      var _sa = _sb / 24 * Math.PI * 2;
+      _seamDummy.position.set(Math.cos(_sa) * 88, 0.1, Math.sin(_sa) * 88);
+      _seamDummy.rotation.set(0, -_sa, 0); _seamDummy.updateMatrix();
+      _seams.setMatrixAt(_sb, _seamDummy.matrix);
+    }
+    _seams.instanceMatrix.needsUpdate = true; _seams.name = 'nexus-deck-paving-seam'; _plaza.add(_seams);
+    var _edgeCap = new THREE.Mesh(new THREE.TorusGeometry(PLAZA_FLOOR_R - 0.8, 0.45, 8, 160), _deckStoneMat);
+    _edgeCap.rotation.x = Math.PI / 2; _edgeCap.position.y = 0.32;
+    _edgeCap.name = 'nexus-deck-edge-cap'; _plaza.add(_edgeCap);
+    var _obsTerrace = new THREE.Mesh(new THREE.RingGeometry(27.5, 38, 72), _deckStoneMat);
+    _obsTerrace.rotation.x = -Math.PI / 2; _obsTerrace.position.y = 0.09;
+    _obsTerrace.name = 'sky-observatory-terrace'; _plaza.add(_obsTerrace);
+    for (var _tl = 0; _tl < 8; _tl++) {
+      var _ta = _tl / 8 * Math.PI * 2 + 0.2;
+      var _tlamp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), _skyGlowGold);
+      _tlamp.position.set(Math.cos(_ta) * 34, 1.0, Math.sin(_ta) * 34);
+      _tlamp.name = 'sky-observatory-terrace-light'; _plaza.add(_tlamp);
+    }
+
     // Glowing concentric floor rings — the "party" light pattern.
     var _plazaRingR = [38, 70, 102, 130];
     for (var pr = 0; pr < _plazaRingR.length; pr++) {
@@ -826,28 +1135,174 @@
       _plaza.add(ring);
     }
 
-    // Perimeter safety rail.
-    var _pRail = new THREE.Mesh(
-      new THREE.TorusGeometry(PLAZA_FLOOR_R - 2, 0.40, 8, 120),
-      rimMat(SKY_CY)
-    );
-    _pRail.rotation.x = Math.PI / 2;
-    _pRail.position.y = 1.6;
-    _plaza.add(_pRail);
-
-    // Panoramic GLASS parapet — an open cylinder wall of tinted glass so the
-    // observatory reads as a glassed-in overlook floating above everything.
+    // Perimeter parapet — FINISHED 2026-12-03 (owner: rails + connections at
+    // the centre top must read complete): the old continuous glass cylinder +
+    // mid-height rail crossed every bridge (glass and rail ran straight
+    // through the walkways) and the glass top had no cap. The parapet is now
+    // built AFTER the landing loop below, as glass / mid-rail / cap-rail arc
+    // segments BETWEEN the bridge azimuths (temple bridge seeded here, each
+    // landing bridge pushes its own), with instanced posts tying cap to deck.
     var _glassMat = new THREE.MeshStandardMaterial({
       color: 0x0e2740, metalness: 0.20, roughness: 0.06,
       emissive: new THREE.Color(SKY_CY), emissiveIntensity: 0.18,
       transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
     });
-    var _glass = new THREE.Mesh(
-      new THREE.CylinderGeometry(PLAZA_FLOOR_R - 1.4, PLAZA_FLOOR_R - 1.4, 3.2, 96, 1, true),
-      _glassMat
-    );
-    _glass.position.y = 1.6;
-    _plaza.add(_glass);
+    var _bridgeAz = [-Math.PI / 2];   // temple bridge (-Z); landings push theirs below
+
+    // HOVER-SHIP TAKEOFF PADS (2026-11-28, owner: the upper platform carries the observatory
+    // and hover ship takeoff pads). Three marked pads on the Sky Nexus deck: dark disc, gold
+    // ring, cyan inner ring, perimeter lights, centre chevron. Visual only — the deck floor
+    // (PLAZA_STAND_R) already carries walking; pads sit inside it. Angles avoid the -Z temple
+    // bridge (-90°) and the grand-lift corridors (~30° / ~210°).
+    [100, 190, 340].forEach(function (deg, pi) {
+      var pa = deg * Math.PI / 180, px = Math.cos(pa) * 118, pz = Math.sin(pa) * 118;
+      var pad = new THREE.Group(); pad.name = 'sky-takeoff-pad-' + pi; pad.position.set(px, 0, pz);
+      var disc = new THREE.Mesh(new THREE.CylinderGeometry(13, 14, 0.5, 40), _skyFloorMat); disc.position.y = 0.25; pad.add(disc);
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.35, 8, 64), rimMat(SKY_GOLD)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.55; pad.add(ring);
+      var inner = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.22, 6, 48), _skyGlowCy); inner.rotation.x = Math.PI / 2; inner.position.y = 0.55; pad.add(inner);
+      for (var li = 0; li < 8; li++) {
+        var la = li / 8 * Math.PI * 2;
+        var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), _skyGlowGold);
+        lamp.position.set(Math.cos(la) * 11, 0.9, Math.sin(la) * 11); lamp.name = 'sky-takeoff-pad-light'; pad.add(lamp);
+      }
+      var chev = new THREE.Mesh(new THREE.BoxGeometry(6, 0.15, 1.2), _skyGlowGold); chev.position.y = 0.55; pad.add(chev);
+      var chev2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.15, 6), _skyGlowGold); chev2.position.y = 0.55; pad.add(chev2);
+      _plaza.add(pad);
+    });
+
+    // SKY OBSERVATORY (finished 2026-12-04, owner: the observatory read plain
+    // gold / janky / basic): rebuilt as an annular pavilion AROUND the glass
+    // chute — the chute now rises through the dome's oculus as the observatory's
+    // central light pier instead of spearing a small dome. Stepped stone tiers,
+    // a mullioned glass drum, a ribbed dome with a shuttered aperture slot, a
+    // fork-mounted telescope with finder + counterweight, entry steps and a
+    // railed star-chart terrace. Visual only; the deck floor (PLAZA_STAND_R)
+    // already carries walking around it, and the takeoff pads (r=118) and temple
+    // bridge stay clear (pavilion radius 26).
+    var _obs = new THREE.Group(); _obs.name = 'sky-observatory'; _plaza.add(_obs);
+    var _obsBase = new THREE.Mesh(new THREE.CylinderGeometry(26, 27.5, 1.2, 56), _skyFloorMat);
+    _obsBase.position.y = 0.6; _obsBase.name = 'sky-observatory-base'; _obs.add(_obsBase);
+    var _obsStep = new THREE.Mesh(new THREE.CylinderGeometry(23, 24, 1.0, 56), _skyHullMat);
+    _obsStep.position.y = 1.7; _obsStep.name = 'sky-observatory-step'; _obs.add(_obsStep);
+    var _obsRing = new THREE.Mesh(new THREE.TorusGeometry(24.5, 0.35, 8, 80), rimMat(SKY_GOLD));
+    _obsRing.rotation.x = Math.PI / 2; _obsRing.position.y = 1.25; _obsRing.name = 'sky-observatory-ring'; _obs.add(_obsRing);
+    var _obsStar = new THREE.Mesh(new THREE.TorusGeometry(19, 0.22, 6, 72), _skyGlowCy);
+    _obsStar.rotation.x = Math.PI / 2; _obsStar.position.y = 2.25; _obsStar.name = 'sky-observatory-star-ring'; _obs.add(_obsStar);
+    // Star-chart tick marks around the terrace ring (one instanced draw).
+    var _obsTicks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 0.12, 1.6), rimMat(SKY_GOLD), 24);
+    var _obsDummy = new THREE.Object3D();
+    for (var _ot = 0; _ot < 24; _ot++) {
+      var _ota = _ot / 24 * Math.PI * 2;
+      _obsDummy.position.set(Math.cos(_ota) * 21, 2.28, Math.sin(_ota) * 21);
+      _obsDummy.rotation.set(0, -_ota, 0); _obsDummy.updateMatrix();
+      _obsTicks.setMatrixAt(_ot, _obsDummy.matrix);
+    }
+    _obsTicks.instanceMatrix.needsUpdate = true; _obsTicks.name = 'sky-observatory-tick'; _obs.add(_obsTicks);
+    // Oculus collar where the glass chute rises through the pavilion centre.
+    var _obsOculus = new THREE.Mesh(new THREE.TorusGeometry(11, 0.5, 8, 56), rimMat(SKY_CY));
+    _obsOculus.rotation.x = Math.PI / 2; _obsOculus.position.y = 2.3; _obsOculus.name = 'sky-observatory-oculus'; _obs.add(_obsOculus);
+    var _obsDrum = new THREE.Mesh(new THREE.CylinderGeometry(20, 20.8, 6, 48, 1, true), _glassMat);
+    _obsDrum.position.y = 5.2; _obsDrum.name = 'sky-observatory-drum'; _obs.add(_obsDrum);
+    var _obsMullions = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.28, 6, 8), rimMat(SKY_CY), 16);
+    for (var _om = 0; _om < 16; _om++) {
+      var _oma = _om / 16 * Math.PI * 2;
+      _obsDummy.position.set(Math.cos(_oma) * 20.2, 5.2, Math.sin(_oma) * 20.2);
+      _obsDummy.rotation.set(0, 0, 0); _obsDummy.updateMatrix();
+      _obsMullions.setMatrixAt(_om, _obsDummy.matrix);
+    }
+    _obsMullions.instanceMatrix.needsUpdate = true; _obsMullions.name = 'sky-observatory-mullion'; _obs.add(_obsMullions);
+    [2.2, 8.2].forEach(function (_dy) {
+      var _dring = new THREE.Mesh(new THREE.TorusGeometry(20.2, 0.3, 8, 72), rimMat(SKY_GOLD));
+      _dring.rotation.x = Math.PI / 2; _dring.position.y = _dy; _dring.name = 'sky-observatory-drum-ring'; _obs.add(_dring);
+    });
+    var _obsDome = new THREE.Mesh(new THREE.SphereGeometry(20, 44, 22, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x2a1a4a, metalness: 0.45, roughness: 0.22, emissive: new THREE.Color(0xc084fc), emissiveIntensity: 0.18, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+    _obsDome.position.y = 8.2; _obsDome.name = 'sky-observatory-dome'; _obs.add(_obsDome);
+    // Dome meridian ribs (one instanced draw of half-torus arcs).
+    var _obsRibs = new THREE.InstancedMesh(new THREE.TorusGeometry(20.1, 0.22, 6, 28, Math.PI), rimMat(SKY_GOLD), 12);
+    for (var _or2 = 0; _or2 < 12; _or2++) {
+      _obsDummy.position.set(0, 8.2, 0);
+      _obsDummy.rotation.set(0, _or2 / 12 * Math.PI * 2, 0); _obsDummy.updateMatrix();
+      _obsRibs.setMatrixAt(_or2, _obsDummy.matrix);
+    }
+    _obsRibs.instanceMatrix.needsUpdate = true; _obsRibs.name = 'sky-observatory-dome-rib'; _obs.add(_obsRibs);
+    var _obsApex = new THREE.Mesh(new THREE.TorusGeometry(7, 0.45, 8, 48), rimMat(SKY_CY));
+    _obsApex.rotation.x = Math.PI / 2; _obsApex.position.y = 27.4; _obsApex.name = 'sky-observatory-oculus'; _obs.add(_obsApex);
+    // Shuttered aperture slot over the telescope line (-Z).
+    var _obsSlot = new THREE.Mesh(new THREE.BoxGeometry(5, 0.6, 18), rimMat(SKY_GOLD));
+    _obsSlot.position.set(0, 24.5, -8); _obsSlot.rotation.x = -0.5; _obsSlot.name = 'sky-observatory-slot'; _obs.add(_obsSlot);
+    [-1, 1].forEach(function (_ss) {
+      var _shutter = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 17), _skyHullMat);
+      _shutter.position.set(_ss * 3.6, 24.2, -8); _shutter.rotation.x = -0.5;
+      _shutter.name = 'sky-observatory-shutter'; _obs.add(_shutter);
+    });
+    // Fork-mounted telescope: pier, fork arms, tube, finder, counterweight.
+    var _obsMount = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.4, 6, 14), _skyFloorMat);
+    _obsMount.position.set(0, 5.2, -9); _obsMount.name = 'sky-observatory-mount'; _obs.add(_obsMount);
+    [-1, 1].forEach(function (_fs) {
+      var _fork = new THREE.Mesh(new THREE.BoxGeometry(0.7, 5.5, 1.6), rimMat(SKY_CY));
+      _fork.position.set(_fs * 2.2, 9.4, -9); _fork.name = 'sky-observatory-fork'; _obs.add(_fork);
+    });
+    var _obsScope = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 20, 14), rimMat(SKY_CY));
+    _obsScope.position.set(0, 12.5, -11); _obsScope.rotation.x = -0.62; _obsScope.name = 'sky-observatory-telescope'; _obs.add(_obsScope);
+    var _obsFinder = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 7, 8), rimMat(SKY_GOLD));
+    _obsFinder.position.set(1.9, 14, -12.5); _obsFinder.rotation.x = -0.62; _obsFinder.name = 'sky-observatory-finder'; _obs.add(_obsFinder);
+    var _obsWeight = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 1.6, 12), _skyHullMat);
+    _obsWeight.position.set(0, 7.6, -5.2); _obsWeight.rotation.x = -0.62; _obsWeight.name = 'sky-observatory-counterweight'; _obs.add(_obsWeight);
+    // Entry door + steps on the south face, terrace rail + lamps.
+    var _obsDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 5.4, 0.5), rimMat(SKY_GOLD));
+    _obsDoor.position.set(0, 4.9, 20.4); _obsDoor.name = 'sky-observatory-door'; _obs.add(_obsDoor);
+    [0, 1, 2].forEach(function (_si2) {
+      var _ostep = new THREE.Mesh(new THREE.BoxGeometry(6 - _si2, 0.5, 1.6), _skyFloorMat);
+      _ostep.position.set(0, 1.9 - _si2 * 0.55, 22.4 + _si2 * 1.5); _ostep.name = 'sky-observatory-step'; _obs.add(_ostep);
+    });
+    var _obsRail = new THREE.Mesh(new THREE.TorusGeometry(25, 0.22, 6, 80), rimMat(SKY_CY));
+    _obsRail.rotation.x = Math.PI / 2; _obsRail.position.y = 3.6; _obsRail.name = 'sky-observatory-rail'; _obs.add(_obsRail);
+    var _obsPosts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 1.5, 6), rimMat(SKY_CY), 20);
+    for (var _op = 0; _op < 20; _op++) {
+      var _opa = _op / 20 * Math.PI * 2;
+      _obsDummy.position.set(Math.cos(_opa) * 25, 2.85, Math.sin(_opa) * 25);
+      _obsDummy.rotation.set(0, 0, 0); _obsDummy.updateMatrix();
+      _obsPosts.setMatrixAt(_op, _obsDummy.matrix);
+    }
+    _obsPosts.instanceMatrix.needsUpdate = true; _obsPosts.name = 'sky-observatory-rail-post'; _obs.add(_obsPosts);
+    for (var oi = 0; oi < 6; oi++) {
+      var oa = oi / 6 * Math.PI * 2;
+      var olamp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), _skyGlowGold);
+      olamp.position.set(Math.cos(oa) * 24, 2.9, Math.sin(oa) * 24); olamp.name = 'sky-observatory-light'; _obs.add(olamp);
+    }
+
+    // OBSERVATORY FINISH + WALKWAY (2026-12-04 correction, owner: observatory
+    // still reads basic, its walkway does not connect, nothing may sit in the
+    // walkway): dome latitude bands + a door portico finish the pavilion, and
+    // a finished walkway now runs from the entry steps south to the deck ring
+    // road — aligned thresholds at both ends, clear of every prop.
+    [0.38, 0.68].forEach(function (_lf) {
+      var _la = _lf * Math.PI / 2;
+      var _band = new THREE.Mesh(new THREE.TorusGeometry(20 * Math.cos(_la) * 1.005, 0.16, 6, 72), rimMat(SKY_GOLD));
+      _band.rotation.x = Math.PI / 2; _band.position.y = 8.2 + 20 * Math.sin(_la);
+      _band.name = 'sky-observatory-dome-band'; _obs.add(_band);
+    });
+    [-1, 1].forEach(function (_ps) {
+      var _pPost = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.4, 10), rimMat(SKY_GOLD));
+      _pPost.position.set(_ps * 3.4, 5.4, 22.2); _pPost.name = 'sky-observatory-portico'; _obs.add(_pPost);
+    });
+    var _pLintel = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.7, 1.1), _skyFloorMat);
+    _pLintel.position.set(0, 8.9, 22.2); _pLintel.name = 'sky-observatory-portico'; _obs.add(_pLintel);
+    var _pGlow = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.14, 0.5), _skyGlowGold);
+    _pGlow.position.set(0, 8.5, 22.2); _pGlow.name = 'sky-observatory-portico-glow'; _obs.add(_pGlow);
+    var _oWalk = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.22, 17), _skyFloorMat);
+    _oWalk.position.set(0, 0.11, 33.5); _oWalk.name = 'sky-observatory-walkway'; _obs.add(_oWalk);
+    [-1, 1].forEach(function (_ws) {
+      var _wEdge = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.3, 17), rimMat(SKY_GOLD));
+      _wEdge.position.set(_ws * 3.05, 0.16, 33.5); _wEdge.name = 'sky-observatory-walkway-edge'; _obs.add(_wEdge);
+      var _wLamp = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), _skyGlowCy);
+      _wLamp.position.set(_ws * 3.05, 0.85, 41); _wLamp.name = 'sky-observatory-walkway-light'; _obs.add(_wLamp);
+    });
+    var _oSeam = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 17), _skyGlowGold);
+    _oSeam.position.set(0, 0.14, 33.5); _oSeam.name = 'sky-observatory-walkway-seam'; _obs.add(_oSeam);
+    var _oThresh = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.3, 2.2), _skyFloorMat);
+    _oThresh.position.set(0, 0.15, 25.6); _oThresh.name = 'sky-observatory-walkway-threshold'; _obs.add(_oThresh);
 
     // (REMOVED 2026-07-04) The "party/bazaar" décor — perimeter LANTERN pillars,
     // scattered SEATING clusters, and the central HOLO-FOUNTAIN beacon — has been
@@ -872,6 +1327,7 @@
     var OBS_LAND_R = 14;                       // per-building observatory landing radius
     function _buildLoungeObsLanding(lx, lz, col) {
       var az   = Math.atan2(lz, lx);           // azimuth of this building's shaft
+      _bridgeAz.push(az);                      // parapet gap where this bridge crosses the deck edge
       var cA   = Math.cos(az), sA = Math.sin(az);
       var outR = Math.hypot(lx, lz);           // landing sits directly above the lounge lift
       var inR  = PLAZA_STAND_R - 6;            // bridge meets the main deck just inside its rail
@@ -880,31 +1336,86 @@
         new THREE.CylinderGeometry(OBS_LAND_R, OBS_LAND_R + 2, 1.0, 40, 1), _skyFloorMat);
       _land.position.set(lx, -0.5, lz); _plaza.add(_land);
       var _lRim = new THREE.Mesh(new THREE.TorusGeometry(OBS_LAND_R, 0.34, 8, 56), rimMat(col));
-      _lRim.rotation.x = Math.PI / 2; _lRim.position.set(lx, 0.4, lz); _plaza.add(_lRim);
+      _lRim.rotation.x = Math.PI / 2; _lRim.position.set(lx, 0.34, lz); _plaza.add(_lRim);
       var _lArch = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.3, 8, 40), rimMat(col));
       _lArch.position.set(lx, 5.4, lz); _lArch.rotation.y = -az; _plaza.add(_lArch);
+      // Arch feet (2026-12-03): two posts tie the ring to the landing disc at
+      // its lower-side points (radial ±3.39, ring centreline y≈2.0 there) —
+      // the ring no longer floats 0.3 above the deck.
+      for (var af = 0; af < 2; af++) {
+        var _aOff = (af === 0 ? -1 : 1) * 3.39;
+        var _foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.3, 8, 1), rimMat(col));
+        _foot.position.set(lx - sA * _aOff * 1.42, 1.15, lz + cA * _aOff * 1.42);
+        _foot.name = 'nexus-landing-arch-foot'; _plaza.add(_foot);
+      }
       deckList.push({ x: lx, z: lz, y: PLAZA_Y, r2: (OBS_LAND_R - 1) * (OBS_LAND_R - 1) });
       // WELL-LIT WALKABLE BRIDGE from the main deck edge out to this landing.
       var brOut = outR - (OBS_LAND_R - 5);
       var midR  = (inR + brOut) * 0.5;
       var len   = Math.max(6, brOut - inR);
-      var floor = new THREE.Mesh(new THREE.BoxGeometry(len, 0.7, 7.0), _skyFloorMat);
-      floor.position.set(cA * midR, -0.35, sA * midR); floor.rotation.y = -az; _plaza.add(floor);
+      var floor = new THREE.Mesh(new THREE.BoxGeometry(len, 0.7, 12), _skyFloorMat);
+      floor.position.set(cA * midR, -0.35, sA * midR); floor.rotation.y = -az;
+      floor.name = 'nexus-roof-bridge-deck'; _plaza.add(floor);
+      // Sleek bridge finish (2026-12-04 correction): under-glow strip, edge
+      // light lines and a landing threshold plate — the bridge reads as a
+      // finished skybridge, never a bare plank or a diagonal strut.
+      var _bUnder = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 1.6), haloMat(col));
+      _bUnder.position.set(cA * midR, -0.78, sA * midR); _bUnder.rotation.y = -az;
+      _bUnder.name = 'nexus-roof-bridge-underglow'; _plaza.add(_bUnder);
+      [-1, 1].forEach(function (_bs) {
+        var _bEdge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.3), haloMat(col));
+        _bEdge.position.set(cA * midR - sA * _bs * 5.7, 0.06, sA * midR + cA * _bs * 5.7);
+        _bEdge.rotation.y = -az; _bEdge.name = 'nexus-roof-bridge-light'; _plaza.add(_bEdge);
+      });
+      var _bThresh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 12.6), _skyFloorMat);
+      _bThresh.position.set(cA * brOut, 0.12, sA * brOut); _bThresh.rotation.y = -az;
+      _bThresh.name = 'nexus-roof-bridge-threshold'; _plaza.add(_bThresh);
       // register the bridge as a CONTINUOUS walkable corridor (fixes the invisible line that
       // blocked the mini-bridges — the sparse deckList patches below left dead gaps).
-      if (window.addWorldBridge) window.addWorldBridge(cA * inR, sA * inR, PLAZA_Y, cA * brOut, sA * brOut, PLAZA_Y, 3.6);
+      if (window.addWorldBridge) window.addWorldBridge(cA * inR, sA * inR, PLAZA_Y, cA * brOut, sA * brOut, PLAZA_Y, 6);
       var seam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.16, 2.0), haloMat(col));
       seam.position.set(cA * midR, 0.1, sA * midR); seam.rotation.y = -az; _plaza.add(seam);
       for (var rr = 0; rr < 2; rr++) {
-        var off  = (rr === 0 ? -1 : 1) * 3.2;
+        var off  = (rr === 0 ? -1 : 1) * 5.5;
         var rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.9, 0.3), rimMat(col));
-        rail.position.set(cA * midR - sA * off, 0.6, sA * midR + cA * off);
+        rail.position.set(cA * midR - sA * off, 0.45, sA * midR + cA * off);
         rail.rotation.y = -az; _plaza.add(rail);
       }
+      // Threshold collar (2026-12-03): a finished plate + glow strip where the
+      // bridge crosses the deck edge through its parapet gap, so the
+      // bridge-to-deck connection reads built, not butt-jointed.
+      var _collar = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.35, 12.4), _skyFloorMat);
+      _collar.position.set(cA * (PLAZA_FLOOR_R - 2), 0.18, sA * (PLAZA_FLOOR_R - 2));
+      _collar.rotation.y = -az; _collar.name = 'nexus-landing-collar'; _plaza.add(_collar);
+      var _collarGlow = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, 2.0), haloMat(col));
+      _collarGlow.position.set(cA * (PLAZA_FLOOR_R - 2), 0.4, sA * (PLAZA_FLOOR_R - 2));
+      _collarGlow.rotation.y = -az; _collarGlow.name = 'nexus-landing-collar-glow'; _plaza.add(_collarGlow);
+      // ROOFTOP ENTRANCE (2026-12-04 correction, owner: bridges land at a
+      // rooftop entrance with elevator/portal access): a portal frame spans
+      // the bridge at the landing threshold and elevator doors flank the lift
+      // pad on the outward side — the bridge arrives AT the building's roof
+      // entrance, aligned with the walkway, nothing standing in the path.
+      [-1, 1].forEach(function (_es) {
+        var _ePost = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 6.8, 10), rimMat(col));
+        _ePost.position.set(cA * brOut - sA * _es * 6.3, 3.4, sA * brOut + cA * _es * 6.3);
+        _ePost.name = 'nexus-rooftop-entrance-post'; _plaza.add(_ePost);
+        var _eDoor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 5.2, 2.6), _skyFloorMat);
+        _eDoor.position.set(lx + cA * 6.4 - sA * _es * 1.45, 2.6, lz + sA * 6.4 + cA * _es * 1.45);
+        _eDoor.rotation.y = -az; _eDoor.name = 'nexus-rooftop-entrance-door'; _plaza.add(_eDoor);
+        var _eDoorGlow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 0.22), haloMat(col));
+        _eDoorGlow.position.set(lx + cA * 6.4 - sA * _es * 0.12, 2.6, lz + sA * 6.4 + cA * _es * 0.12);
+        _eDoorGlow.rotation.y = -az; _eDoorGlow.name = 'nexus-rooftop-entrance-door-glow'; _plaza.add(_eDoorGlow);
+      });
+      var _eLintel = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.7, 13.4), _skyFloorMat);
+      _eLintel.position.set(cA * brOut, 7.1, sA * brOut); _eLintel.rotation.y = -az;
+      _eLintel.name = 'nexus-rooftop-entrance-lintel'; _plaza.add(_eLintel);
+      var _eLintelGlow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 13.4), haloMat(col));
+      _eLintelGlow.position.set(cA * brOut, 6.7, sA * brOut); _eLintelGlow.rotation.y = -az;
+      _eLintelGlow.name = 'nexus-rooftop-entrance-glow'; _plaza.add(_eLintelGlow);
       var steps = Math.max(2, Math.round(len / 10));
       for (var st = 0; st <= steps; st++) {
         var rAt = inR + (len * st / steps);
-        deckList.push({ x: cA * rAt, z: sA * rAt, y: PLAZA_Y, r2: 4.0 * 4.0 });
+        deckList.push({ x: cA * rAt, z: sA * rAt, y: PLAZA_Y, r2: 6.0 * 6.0 });
       }
     }
 
@@ -920,6 +1431,17 @@
     // ═══════════════════════════════════════════════════════════════════════
     var BUILD_LIFT = 46;                                  // MUST match world-buildings.js AGENT_LIFT
     var LOUNGE_FP  = { NEXUS: 140, QUILL: 258, PIKADON: 145, TURTLE: 140, ZEROX: 145, ORACLE: 138 };
+    // Pod stagger table (owner ref 2026-11-28): the six building pods start at varied floors/heights so the
+    // agent city reads as many glass pods riding chrome shafts at once, never six pods moving in lockstep.
+    var _podStagger = [
+      { stop: 0, seg: 0,    dir: 1,  pause: 3.6 },
+      { stop: 0, seg: 0.55, dir: 1,  pause: 0 },
+      { stop: 1, seg: 0,    dir: 1,  pause: 1.8 },
+      { stop: 1, seg: 0.45, dir: -1, pause: 0 },
+      { stop: 2, seg: 0,    dir: -1, pause: 2.6 },
+      { stop: 0, seg: 0.25, dir: 1,  pause: 0.9 },
+    ];
+    var _liftIdx = 0;
     sectors.forEach(function (s) {
       var code = String(s.code).toUpperCase();
       if (code === 'SHADDAI') return;                     // sky temple — no ground building
@@ -961,6 +1483,7 @@
       // level (colHeight) so the shaft doesn't spear the building; the pad rides on up
       // to the observatory as a glowing disc. Registered as the building's lift so the
       // interiors hand-off (forceBoardBuilding) drives this same shaft.
+      var _stag = _podStagger[_liftIdx % _podStagger.length]; _liftIdx++;
       var _ul = buildCustomLift({
         code:      code + '-LIFT',
         padX:      lx, padZ: lz, baseY: gY,
@@ -972,20 +1495,97 @@
         destLabel: code + ' — INTERIOR / OBSERVATORY',
         rideLabel: 'RIDE UP INTO ' + code,
         locked:    false, interiorOnly: false,
+        startStop: _stag.stop, startSeg: _stag.seg, startDir: _stag.dir, startPause: _stag.pause,
       });
       _buildingLifts[code] = _ul;
 
-      // Small visible landing rims (interior + ground) + a ground beacon so the shaft
-      // reads as a real, premium lift within the lounge.
+      // Landing rims (interior + ground) + boarding posts with signs at BOTH floors, so the boarding point
+      // reads clearly from the lounge and from the building floor. (The old ground beacon floated at the shaft
+      // centre — inside the glass cab where the rider stands; the post now stands beside the pad, 2026-11-28.)
       try {
         var _lrim = new THREE.Mesh(new THREE.TorusGeometry(6.2, 0.22, 8, 48), rimMat(col));
         _lrim.rotation.x = Math.PI / 2; _lrim.position.set(lx, interiorY + 0.2, lz); scene.add(_lrim);
         var _grim = new THREE.Mesh(new THREE.TorusGeometry(6.6, 0.24, 8, 56), rimMat(col));
         _grim.rotation.x = Math.PI / 2; _grim.position.set(lx, gY + 0.2, lz); scene.add(_grim);
-        var _lbea = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 10), capOrbMat(col));
-        _lbea.position.set(lx, gY + 3.0, lz); scene.add(_lbea);
+        // Landing floor inlay (2026-11-28 agent-building floors polish): inner accent rings so both floors read finished.
+        var _lin = new THREE.Mesh(new THREE.TorusGeometry(5.1, 0.09, 6, 48), rimMat(col));
+        _lin.rotation.x = Math.PI / 2; _lin.position.set(lx, interiorY + 0.22, lz); _lin.name = 'agent-landing-inlay'; scene.add(_lin);
+        var _gin = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.09, 6, 56), rimMat(col));
+        _gin.rotation.x = Math.PI / 2; _gin.position.set(lx, gY + 0.22, lz); _gin.name = 'agent-landing-inlay'; scene.add(_gin);
+        // Boarding post on the centre-facing side of the pad (clear of the cab's 4.75 rail circle).
+        var _postX = lx + Math.cos(toC) * 7.4, _postZ = lz + Math.sin(toC) * 7.4;
+        var _postGeo = new THREE.CylinderGeometry(0.16, 0.22, 4.6, 10, 1);
+        var _gpost = new THREE.Mesh(_postGeo, MAT.chromeRail);
+        _gpost.position.set(_postX, gY + 2.3, _postZ); scene.add(_gpost);
+        var _lbea = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), capOrbMat(col));
+        _lbea.position.set(_postX, gY + 4.9, _postZ); scene.add(_lbea);
+        var _gsign = makeSign(code + ' · GROUND', 7.5, 1.9, col);
+        _gsign.position.set(_postX, gY + 6.4, _postZ); _gsign.rotation.y = Math.PI / 2 - toC; scene.add(_gsign);
+        var _ipost = new THREE.Mesh(_postGeo, MAT.chromeRail);
+        _ipost.position.set(_postX, interiorY + 2.3, _postZ); scene.add(_ipost);
+        var _ibea = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), capOrbMat(col));
+        _ibea.position.set(_postX, interiorY + 4.9, _postZ); scene.add(_ibea);
+        var _isign = makeSign(code + ' · FLOOR 2', 7.5, 1.9, col);
+        _isign.position.set(_postX, interiorY + 6.4, _postZ); _isign.rotation.y = Math.PI / 2 - toC; scene.add(_isign);
       } catch (_e) { /* decor is optional — never block world load */ }
     });
+
+    // ── PLATFORM-TO-BUILDING CONNECTION (2026-12-04 correction, owner: the
+    // blue diagonal struts into the buildings are extra and rejected): the
+    // deck is NOT strut-connected to any building. Each building connects by
+    // its sleek roof bridge to its rooftop entrance (built in
+    // _buildLoungeObsLanding above) and by its unified lift. Underside ribs
+    // and rings stay as the deck's own finished structure only.
+
+    // ── FINISHED PARAPET (2026-12-03) — glass + mid-rail + cap-rail arc
+    // segments between the bridge azimuths, posts tying cap to deck. Gaps are
+    // centred on every bridge (temple + 6 landings) with a 0.075 rad guard, so
+    // no glass or rail crosses a walkway. Cylinder theta: three.js places
+    // vertices at x=r·sinθ, z=r·cosθ, so azimuth az = π/2 − θ and a segment
+    // az∈[segA,segB] is thetaStart = π/2 − segB, thetaLength = segB − segA.
+    // Torus arcs start at +X and sweep toward +Z once rotation.x=π/2, so a
+    // segment group rotated y=−segA starts its arc at azimuth segA.
+    var _PAR_R = PLAZA_FLOOR_R - 1.4, _PAR_H = 3.2, _PAR_GUARD = 0.075;
+    var _parAz = _bridgeAz.slice().sort(function (a, b) { return a - b; });
+    function _parSegment(segA, segB) {
+      var segLen = segB - segA;
+      if (segLen <= 0.02) return;
+      var glass = new THREE.Mesh(
+        new THREE.CylinderGeometry(_PAR_R, _PAR_R, _PAR_H, Math.max(4, Math.round(segLen * 24)), 1, true, Math.PI / 2 - segB, segLen),
+        _glassMat);
+      glass.position.y = _PAR_H / 2; glass.name = 'nexus-parapet-glass'; _plaza.add(glass);
+      var grp = new THREE.Group(); grp.rotation.y = -segA; _plaza.add(grp);
+      var mid = new THREE.Mesh(new THREE.TorusGeometry(_PAR_R - 0.6, 0.4, 8, Math.max(6, Math.round(segLen * 20)), segLen), rimMat(SKY_CY));
+      mid.rotation.x = Math.PI / 2; mid.position.y = 1.6; mid.name = 'nexus-parapet-midrail'; grp.add(mid);
+      var cap = new THREE.Mesh(new THREE.TorusGeometry(_PAR_R, 0.3, 8, Math.max(6, Math.round(segLen * 20)), segLen), rimMat(SKY_CY));
+      cap.rotation.x = Math.PI / 2; cap.position.y = _PAR_H; cap.name = 'nexus-parapet-caprail'; grp.add(cap);
+    }
+    for (var _pg = 0; _pg < _parAz.length; _pg++) {
+      var _segA = _parAz[_pg] + _PAR_GUARD;
+      var _segB = ((_pg + 1 < _parAz.length) ? _parAz[_pg + 1] : _parAz[0] + Math.PI * 2) - _PAR_GUARD;
+      _parSegment(_segA, _segB);
+    }
+    // Posts: one InstancedMesh, every 7.5°, skipping the bridge guards.
+    var _postSpots = [];
+    for (var _pp = 0; _pp < 48; _pp++) {
+      var _pa2 = _pp / 48 * Math.PI * 2;
+      var _clear = true;
+      for (var _pb = 0; _pb < _parAz.length; _pb++) {
+        var _pd = Math.abs(_pa2 - _parAz[_pb]) % (Math.PI * 2);
+        if (_pd > Math.PI) _pd = Math.PI * 2 - _pd;
+        if (_pd < _PAR_GUARD + 0.02) { _clear = false; break; }
+      }
+      if (_clear) _postSpots.push(_pa2);
+    }
+    var _posts = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.22, 0.26, _PAR_H, 8, 1), MAT.chromeRail, _postSpots.length);
+    var _pdummy = new THREE.Object3D();
+    for (var _pi2 = 0; _pi2 < _postSpots.length; _pi2++) {
+      _pdummy.position.set(Math.cos(_postSpots[_pi2]) * _PAR_R, _PAR_H / 2, Math.sin(_postSpots[_pi2]) * _PAR_R);
+      _pdummy.rotation.set(0, 0, 0); _pdummy.updateMatrix();
+      _posts.setMatrixAt(_pi2, _pdummy.matrix);
+    }
+    _posts.instanceMatrix.needsUpdate = true; _posts.name = 'nexus-parapet-posts'; _plaza.add(_posts);
 
     _plaza.position.set(0, PLAZA_Y, 0);
     scene.add(_plaza);
@@ -1026,20 +1626,44 @@
       }
       return true;
     }
+    // Marketplace surface openings (world-underground-bazaar.js, anchor = world centre):
+    // centre gap r=14 m + six glass oculi r=5 m on the 28 m ring (U=7/1.8 units/m).
+    // The station slab (r=12) must clear every opening. The old sweep ignored them
+    // and parked both grand stations dead-centre on oculi (0.9u from hole centres,
+    // r=108.9 at the 30°/210° gap headings) — the marketplace ground patch then discarded
+    // the docked pad/station fragments inside the holes. Clearance = hole r + slab r.
+    var _bzU = 7 / 1.8;
+    var _bzHoles = [{ x: 0, z: 0, need: 14 * _bzU + 12 }];
+    for (var _bk = 0; _bk < 6; _bk++) {
+      var _ba = (30 + 60 * _bk) * Math.PI / 180;
+      _bzHoles.push({ x: Math.cos(_ba) * 28 * _bzU, z: -Math.sin(_ba) * 28 * _bzU, need: 5 * _bzU + 12 });
+    }
+    function _clearsBazaarHoles(x, z) {
+      for (var i = 0; i < _bzHoles.length; i++) {
+        var h = _bzHoles[i], dx = x - h.x, dz = z - h.z;
+        if (dx * dx + dz * dz < h.need * h.need) return false;
+      }
+      return true;
+    }
+
     // pickStationSpot(preferAng) sweeps outward around a preferred heading for a
-    // spot whose whole shaft clears every building footprint AND every deck
-    // corridor. preferAng should already be aimed at an open gap (e.g. 30°).
+    // spot whose whole shaft clears every building footprint, every deck
+    // corridor AND every marketplace surface opening. preferAng should already be
+    // aimed at an open gap (e.g. 30°).
     function pickStationSpot(preferAng) {
       // Angular offsets fanned symmetrically out from the preferred heading so
       // the chosen spot stays as close as possible to the requested side.
-      var offs = [0, 0.16, -0.16, 0.32, -0.32, 0.48, -0.48, 0.64, -0.64,
-                  0.82, -0.82, 1.02, -1.02, 1.25, -1.25];
-      for (var radius = 108; radius <= 130; radius += 4) {
+      // Fine 0.04 rad steps: the oculi sit at the gap centres, so the clear
+      // spots hug the corridor-guard edges and coarse steps miss them.
+      var offs = [0, 0.04, -0.04, 0.08, -0.08, 0.12, -0.12, 0.16, -0.16,
+                  0.20, -0.20, 0.24, -0.24, 0.28, -0.28, 0.32, -0.32,
+                  0.40, -0.40, 0.48, -0.48, 0.56, -0.56, 0.64, -0.64];
+      for (var radius = 108; radius <= 130; radius += 2) {
         for (var oi = 0; oi < offs.length; oi++) {
           var a = preferAng + offs[oi];
           if (!_clearsCorridors(a)) continue;
           var x = Math.cos(a) * radius, z = Math.sin(a) * radius;
-          if (clearsAll(x, z)) return { x: x, z: z };
+          if (clearsAll(x, z) && _clearsBazaarHoles(x, z)) return { x: x, z: z };
         }
       }
       return { x: Math.cos(preferAng) * 120, z: Math.sin(preferAng) * 120 };
@@ -1090,6 +1714,9 @@
       var _signGlow = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.18, 0.6), _skyGlowCy);
       _signGlow.position.set(0, 14.2, 0);
       _station.add(_signGlow);
+      var _signText = makeSign('GRAND LIFT · GROUND', 13.5, 1.8, SKY_CY);
+      _signText.position.set(0, 15.4, 0.30);
+      _station.add(_signText);
       // Beacon orb crowning the station so it's visible from across the world.
       var _stBeacon = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), capOrbMat(SKY_CY));
       _stBeacon.position.set(0, 17.4, 0);
@@ -1336,8 +1963,8 @@
     var TEMPLE_LIFT  = 16;              // how far the temple island FLOATS ABOVE the Sky Nexus deck (bridge ramps up)
     var TEMPLE_X   = 0;                  // (kept for back-compat refs; temple now placed via TEMPLE_DIST/-Z)
     var _tmplMat = new THREE.MeshStandardMaterial({
-      color: 0x2a2410, metalness: 0.86, roughness: 0.30,
-      emissive: new THREE.Color(SKY_GOLD), emissiveIntensity: 0.42,
+      color: 0x4a3f22, metalness: 0.92, roughness: 0.32,
+      emissive: new THREE.Color(SKY_GOLD), emissiveIntensity: 0.10,
     });
     var _temple = new THREE.Group();
 
@@ -1367,30 +1994,79 @@
 
     // Golden dome roof crowning the colonnade.
     var _tDomeR = 25;
+    var _tGlassMat = new THREE.MeshStandardMaterial({ color: 0x9fd8e8, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.32, emissive: new THREE.Color(0x2a6a7a), emissiveIntensity: 0.25, side: THREE.DoubleSide });
     var _tDome = new THREE.Mesh(
-      new THREE.SphereGeometry(_tDomeR, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2), _tmplMat);
+      new THREE.SphereGeometry(_tDomeR, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2), _tGlassMat);
+    _tDome.name = 'obs-island-glass-dome';
     _tDome.position.y = 21.0; _tDome.castShadow = true; _temple.add(_tDome);
     var _tDomeSeam = new THREE.Mesh(new THREE.TorusGeometry(_tDomeR, 0.4, 8, 64), rimMat(SKY_GOLD));
     _tDomeSeam.rotation.x = Math.PI / 2; _tDomeSeam.position.y = 21.4; _temple.add(_tDomeSeam);
+    // Rooftop finish (2026-11-28, owner: rooftops for each agent building): gold latitude
+    // trim rings + a finial orb so the SHADDAI temple roof reads finished like the ring towers.
+    [0.42, 0.72].forEach(function (latF) {
+      var _latA = latF * Math.PI / 2;
+      var _lat = new THREE.Mesh(new THREE.TorusGeometry(_tDomeR * Math.cos(_latA) * 1.005, 0.3, 6, 56), rimMat(SKY_GOLD));
+      _lat.rotation.x = Math.PI / 2; _lat.position.y = 21.0 + _tDomeR * Math.sin(_latA); _lat.name = 'temple-roof-trim'; _temple.add(_lat);
+    });
+    var _tFinial = new THREE.Mesh(new THREE.SphereGeometry(1.6, 14, 10), capOrbMat(SKY_GOLD));
+    _tFinial.position.y = 21.0 + _tDomeR + 1.2; _tFinial.name = 'temple-roof-finial'; _temple.add(_tFinial);
     var _tDomeTop = 21.0 + _tDomeR;   // ≈ 46
+    // GOLD DOME FINISH (2026-12-04 correction, owner: the gold dome still
+    // reads plain/basic): meridian ribs over the dome shell and a lit window
+    // band under the entablature give the roof real form and detail.
+    var _tRibs = new THREE.InstancedMesh(new THREE.TorusGeometry(_tDomeR * 1.005, 0.22, 6, 30, Math.PI), rimMat(SKY_GOLD), 16);
+    var _tDummy = new THREE.Object3D();
+    for (var _tr = 0; _tr < 16; _tr++) {
+      _tDummy.position.set(0, 21.0, 0);
+      _tDummy.rotation.set(0, _tr / 16 * Math.PI * 2, 0); _tDummy.updateMatrix();
+      _tRibs.setMatrixAt(_tr, _tDummy.matrix);
+    }
+    _tRibs.instanceMatrix.needsUpdate = true; _tRibs.name = 'temple-dome-rib'; _temple.add(_tRibs);
+    var _tWins = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 3.4, 0.3), _skyGlowGold, 24);
+    for (var _tw = 0; _tw < 24; _tw++) {
+      var _twa = _tw / 24 * Math.PI * 2;
+      _tDummy.position.set(Math.cos(_twa) * (_colR - 0.4), 18.6, Math.sin(_twa) * (_colR - 0.4));
+      _tDummy.rotation.set(0, Math.PI / 2 - _twa, 0); _tDummy.updateMatrix();
+      _tWins.setMatrixAt(_tw, _tDummy.matrix);
+    }
+    _tWins.instanceMatrix.needsUpdate = true; _tWins.name = 'temple-dome-window'; _temple.add(_tWins);
 
-    // Central altar / throne at the heart of the temple.
-    var _altar = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 5.5, 3.2, 22, 1), _tmplMat);
-    _altar.position.y = 3.6; _altar.castShadow = true; _temple.add(_altar);
-    var _altarTop = new THREE.Mesh(new THREE.CylinderGeometry(4.7, 4.7, 0.4, 22, 1), rimMat(SKY_GOLD));
-    _altarTop.position.y = 5.4; _temple.add(_altarTop);
-    var _throneSeat = new THREE.Mesh(new THREE.BoxGeometry(6, 1.0, 4), _tmplMat);
-    _throneSeat.position.set(0, 5.6, -1.4); _temple.add(_throneSeat);
-    var _throneBack = new THREE.Mesh(new THREE.BoxGeometry(6, 8, 1.2), _tmplMat);
-    _throneBack.position.set(0, 9.4, -3.2); _throneBack.castShadow = true; _temple.add(_throneBack);
+    // OBSERVATORY CONVERSION (2026-12-04, owner: the yellow temple part is
+    // rejected — redo completely as the observatory): the altar/throne/
+    // emblem are gone. A fork-mounted telescope on a pier stands under the
+    // glass dome, aimed through the dome slot; a portico entrance faces the
+    // bridge (+Z) with steps and a lit doorway, clear of every path.
+    var _pier = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.0, 7, 16), _tmplMat);
+    _pier.position.y = 6.5; _pier.name = 'obs-island-telescope-pier'; _temple.add(_pier);
+    [-1, 1].forEach(function (_fs) {
+      var _forkArm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 6.5, 1.4), _tmplMat);
+      _forkArm.position.set(_fs * 2.6, 12.5, 0); _forkArm.name = 'obs-island-telescope-fork'; _temple.add(_forkArm);
+    });
+    var _scope = new THREE.Group(); _scope.position.set(0, 15, 0); _scope.rotation.x = -0.62; _temple.add(_scope);
+    var _tube = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.0, 15, 18), new THREE.MeshStandardMaterial({ color: 0xd8dee6, metalness: 0.85, roughness: 0.25 }));
+    _tube.name = 'obs-island-telescope'; _scope.add(_tube);
+    var _tubeRing = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.25, 8, 24), rimMat(SKY_GOLD));
+    _tubeRing.rotation.x = Math.PI / 2; _tubeRing.position.y = 5.5; _tubeRing.name = 'obs-island-telescope-ring'; _scope.add(_tubeRing);
+    var _finder = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 5, 10), _tmplMat);
+    _finder.position.set(2.2, 3, 0); _finder.name = 'obs-island-telescope-finder'; _scope.add(_finder);
+    var _cw = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 12), _tmplMat);
+    _cw.position.y = -8.6; _cw.name = 'obs-island-telescope-counterweight'; _scope.add(_cw);
+    // Entrance portico on the bridge axis (+Z): posts OUTSIDE the walkway,
+    // lintel above head height, lit doorway, threshold steps.
+    [-1, 1].forEach(function (_es2) {
+      var _ePost2 = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 9, 10), _tmplMat);
+      _ePost2.position.set(_es2 * 6.4, 7.5, _colR - 1); _ePost2.name = 'obs-island-entrance-post'; _temple.add(_ePost2);
+    });
+    var _eLintel2 = new THREE.Mesh(new THREE.BoxGeometry(14.5, 1.0, 1.6), _tmplMat);
+    _eLintel2.position.set(0, 12.4, _colR - 1); _eLintel2.name = 'obs-island-entrance-lintel'; _temple.add(_eLintel2);
+    var _eDoor2 = new THREE.Mesh(new THREE.BoxGeometry(5.5, 8, 0.4), _skyGlowCy);
+    _eDoor2.position.set(0, 7, _colR - 2.2); _eDoor2.name = 'obs-island-entrance-door'; _temple.add(_eDoor2);
+    // Entrance steps are built in plaza space with the island walkway
+    // (2026-12-04 walk-up redo): two seated flights island → base → door
+    // floor, replacing the single floating tread that sat inside the base.
 
-    // Glowing SH emblem floating above the altar (vertical ring + disc + orb).
-    var _emblemRing = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.4, 10, 44), rimMat(SKY_GOLD));
-    _emblemRing.position.set(0, 12.5, 0); _temple.add(_emblemRing);
-    var _emblemDisc = new THREE.Mesh(new THREE.CircleGeometry(2.7, 32), _skyGlowGold);
-    _emblemDisc.position.set(0, 12.5, 0.05); _emblemDisc.renderOrder = 3; _temple.add(_emblemDisc);
-    var _emblemOrb = new THREE.Mesh(new THREE.SphereGeometry(1.0, 16, 12), capOrbMat(SKY_GOLD));
-    _emblemOrb.position.set(0, 12.5, 0); _temple.add(_emblemOrb);
+    // Banner + shield-lock plaque REMOVED (2026-12-04, owner: no banner in
+    // any path, no floating lock icon on the observatory).
 
     // Halo rings + crowning beacon above the dome — the Source at the pinnacle.
     var _tHaloR = [10, 7, 4.5];
@@ -1443,11 +2119,70 @@
     _tIsleUnder.position.set(0, _isleTopLocal - 14, -TEMPLE_DIST);
     _plaza.add(_tIsleUnder);
     deckList.push({ x: 0, z: -TEMPLE_DIST, y: PLAZA_Y + TEMPLE_LIFT, r2: (TEMPLE_ISLAND_R - 3) * (TEMPLE_ISLAND_R - 3) });
+    // ISLAND WALKWAY + OBSERVATORY WALK-UP (2026-12-04 redo, owner: the
+    // walk up to the observatory reads ugly): the walkway now matches the
+    // bridge width (16) end to end and two seated stair flights carry it
+    // island apron (y0) → base tier 1 (y3.04) → door floor (y5.7), with
+    // cheek walls and gold nosings — no dead-end into the base wall. A
+    // short bridge corridor interpolates the climb so feet follow the
+    // steps. Star-ring inlay at the landing borrows the sky-observatory
+    // design language (owner: use the existing inside observatory design).
+    var _tWalk = new THREE.Mesh(new THREE.BoxGeometry(16, 0.25, 17), _skyFloorMat);
+    _tWalk.position.set(0, _isleTopLocal + 0.13, -TEMPLE_DIST + TEMPLE_ISLAND_R - 8);
+    _tWalk.name = 'temple-walkway'; _plaza.add(_tWalk);
+    [-1, 1].forEach(function (_ts) {
+      var _tEdge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.32, 17), rimMat(SKY_GOLD));
+      _tEdge.position.set(_ts * 7.8, _isleTopLocal + 0.18, -TEMPLE_DIST + TEMPLE_ISLAND_R - 8);
+      _tEdge.name = 'temple-walkway-edge'; _plaza.add(_tEdge);
+      var _tLampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 3.2, 8), _skyFloorMat);
+      _tLampPost.position.set(_ts * 9.4, _isleTopLocal + 1.6, -TEMPLE_DIST + TEMPLE_ISLAND_R - 4);
+      _tLampPost.name = 'temple-walkway-lantern-post'; _plaza.add(_tLampPost);
+      var _tLamp = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), _skyGlowGold);
+      _tLamp.position.set(_ts * 9.4, _isleTopLocal + 3.5, -TEMPLE_DIST + TEMPLE_ISLAND_R - 4);
+      _tLamp.name = 'temple-walkway-lantern'; _plaza.add(_tLamp);
+    });
+    var _tThresh = new THREE.Mesh(new THREE.BoxGeometry(17, 0.32, 2.4), _skyFloorMat);
+    _tThresh.position.set(0, _isleTopLocal + 0.16, -TEMPLE_DIST + TEMPLE_ISLAND_R - 1.5);
+    _tThresh.name = 'temple-walkway-threshold'; _plaza.add(_tThresh);
+    var _tStar = new THREE.Mesh(new THREE.TorusGeometry(5, 0.3, 8, 48), rimMat(SKY_GOLD));
+    _tStar.rotation.x = Math.PI / 2;
+    _tStar.position.set(0, _isleTopLocal + 0.3, -TEMPLE_DIST + TEMPLE_ISLAND_R - 8);
+    _tStar.name = 'obs-island-walkway-star-ring'; _plaza.add(_tStar);
+    // Stair flights (plaza space; temple base tiers: B1 top r57/y3.04,
+    // B2 top r49.4/y5.7 at TEMPLE_SCALE 1.9). Each tread is a solid box
+    // seated on the tier below, width 14 inside cheek walls at ±7.3.
+    // Tread radii sit OUTSIDE each tier's slope at that height (B1: r60.8→57
+    // over y0→3.04; B2: r53.2→49.4 over y3.04→5.7) so every tread reads.
+    var _stepTops = [[60.6, 1.0], [58.9, 2.0], [57.3, 3.04], [52.9, 3.9], [51.4, 4.8], [49.9, 5.7]];
+    _stepTops.forEach(function (_st, _si) {
+      var _step = new THREE.Mesh(new THREE.BoxGeometry(14, _st[1], 2.2), _skyFloorMat);
+      _step.position.set(0, _isleTopLocal + _st[1] / 2, -TEMPLE_DIST + _st[0]);
+      _step.name = 'obs-island-entrance-steps'; _plaza.add(_step);
+      var _nose = new THREE.Mesh(new THREE.BoxGeometry(14, 0.18, 0.3), rimMat(SKY_GOLD));
+      _nose.position.set(0, _isleTopLocal + _st[1] + 0.05, -TEMPLE_DIST + _st[0] + 1.0);
+      _nose.name = 'obs-island-entrance-step-nosing'; _plaza.add(_nose);
+      void _si;
+    });
+    [-1, 1].forEach(function (_cs) {
+      var _cheek = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.4, 8), _tmplMat);
+      _cheek.position.set(_cs * 7.3, _isleTopLocal + 1.7, -TEMPLE_DIST + 59);
+      _cheek.name = 'obs-island-entrance-cheek'; _plaza.add(_cheek);
+      var _cheek2 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.2, 7), _tmplMat);
+      _cheek2.position.set(_cs * 7.3, _isleTopLocal + 4.6, -TEMPLE_DIST + 51);
+      _cheek2.name = 'obs-island-entrance-cheek'; _plaza.add(_cheek2);
+    });
+    // Walkable climb: corridor from the island apron to the door floor.
+    if (window.addWorldBridge) {
+      window.addWorldBridge(0, -TEMPLE_DIST + 64, PLAZA_Y + TEMPLE_LIFT,
+        0, -TEMPLE_DIST + 42, PLAZA_Y + TEMPLE_LIFT + 5.7, 7);
+    }
 
     // GOLDEN BRIDGE — a single solid span that RAMPS up from the deck edge to the
-    // floating island. Floor/seam/rails are tilted by the ramp incline; walkable
-    // deck patches climb from PLAZA_Y up to PLAZA_Y+TEMPLE_LIFT (Δy per patch kept
-    // well under DECK_STAND_TOL so groundY() carries the player smoothly upward).
+    // floating island. Floor/seam/rails are tilted by the ramp incline; the span
+    // is registered as a CONTINUOUS bridge corridor (2026-12-03) so groundY()
+    // interpolates the climb PLAZA_Y → PLAZA_Y+TEMPLE_LIFT along the visual ramp.
+    // (The old stepped deck patches, first-match at Δy≈2.67, sank feet up to ~3.0
+    // below the ramp surface; they remain only as the no-collision fallback.)
     var _brStart = PLAZA_STAND_R - 6;                  // just inside the deck rail (deck level)
     var _brEnd   = TEMPLE_DIST - (TEMPLE_ISLAND_R - 6); // just onto the island
     var _brLen   = _brEnd - _brStart;
@@ -1470,7 +2205,20 @@
       _brRail.position.set(railX, _brYc + 0.9, -_brMid); _brRail.rotation.x = _brTilt;
       _plaza.add(_brRail);
     }
-    // Balustrade posts + climbing walkable patches + lantern point-lights.
+    // Threshold collar (2026-12-03): finished plate where the ramp crosses the
+    // deck edge through its parapet gap (ramp surface at r=148 ≈ y 3.14).
+    var _tCollar = new THREE.Mesh(new THREE.BoxGeometry(_brWidth + 1, 0.35, 3.5), _skyFloorMat);
+    _tCollar.position.set(0, _brRise * ((PLAZA_FLOOR_R - 2 - _brStart) / _brLen) - 0.4 + 0.18, -(PLAZA_FLOOR_R - 2));
+    _tCollar.rotation.x = _brTilt; _tCollar.name = 'nexus-temple-collar'; _plaza.add(_tCollar);
+    // Continuous walkable corridor for the ramp (half-width = floor half-width,
+    // parity with the old patch radius). Corridors are checked before deck
+    // patches in _checkDeck(), so the climb follows the visual floor.
+    var _templeCorridor = false;
+    if (window.addWorldBridge) {
+      window.addWorldBridge(0, -_brStart, PLAZA_Y, 0, -_brEnd, PLAZA_Y + TEMPLE_LIFT, _brWidth / 2);
+      _templeCorridor = true;
+    }
+    // Balustrade posts + lantern point-lights (+ fallback patches, see below).
     var _brPostGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.9, 8, 1);
     var _brPostN = Math.max(6, Math.round(_brLen / 8));
     for (var bp = 0; bp <= _brPostN; bp++) {
@@ -1483,8 +2231,9 @@
         post.position.set((bpx === 0 ? -1 : 1) * (_brWidth / 2 - 0.4), _byLocal + 1.4, _bz);
         _plaza.add(post);
       }
-      // Walkable deck patch climbing the ramp.
-      deckList.push({ x: 0, z: _bz, y: _byWorld, r2: (_brWidth / 2) * (_brWidth / 2) });
+      // Fallback only: stepped patches when no collision module registered the
+      // corridor (e.g. the lane11 harness without world-collision.js).
+      if (!_templeCorridor) deckList.push({ x: 0, z: _bz, y: _byWorld, r2: (_brWidth / 2) * (_brWidth / 2) });
       // Lantern point-lights so the golden bridge stays well-lit.
       if (bp % 2 === 0) {
         var _brLamp = new THREE.PointLight(SKY_GOLD, 0.55, 60, 2);
@@ -1528,10 +2277,18 @@
     // ── STATE for Y return-to-ground when stepping off a vertical elevator
     var _ridingElevY = null;   // null when not on an elevator; number when on one
     var _yReturnLerp = 0;      // 0→1 lerp fraction for smooth landing
+    var _lastT = 0;            // last finite clock time (bad t reuses it, never NaNs the pads)
 
     // ── UPDATE — called every frame from animate(dt, t) ───────────────────
     // ZERO per-frame allocation. All vectors pre-owned by their platform object.
     function update(dt, t) {
+      /* finite seam (2026-12-04 buildings slice): raw dt fed pauseT/doorOpen/
+         arrivalT/Y-return and raw t fed every sin() bob — NaN dt poisoned
+         doorOpen + pad progress permanently, Infinity t NaNed pad meshes.
+         Bad dt freezes the frame; bad t reuses the last finite time. Valid
+         dt/t pass through bit-identical. */
+      dt = (isFinite(dt) && dt > 0) ? dt : 0;
+      if (isFinite(t)) _lastT = t; t = _lastT;
       var nearPlat    = null;
       var nearDist2   = 16 * 16;   // HUD hint range
       var ridingAny   = false;
@@ -1576,6 +2333,7 @@
                 if (p.curStop >= _n - 1)      p.dir = -1;   // reached top → head down
                 else if (p.curStop <= 0)      p.dir = 1;    // reached bottom → head up
                 p.pauseT  = p.stopPause;                    // dwell at this floor
+                p.arrivalT = 1;                             // arrival chime-light pulse
               }
             }
             // Eased position within the current segment (dir already reversed at
@@ -1601,10 +2359,12 @@
               p.yNorm  = 1;
               p.dir    = -1;
               p.pauseT = ELEV_PAUSE;
+              p.arrivalT = 1;
             } else if (p.yNorm <= 0) {
               p.yNorm  = 0;
               p.dir    = 1;
               p.pauseT = ELEV_PAUSE;
+              p.arrivalT = 1;
             }
           }
           // smootherstep(yNorm): buttery ease-in-out — gentle acceleration off
@@ -1618,6 +2378,36 @@
           // (and the carried camera) is perfectly smooth with zero micro-jitter.
           var elevBob = p.isRiding ? 0 : Math.sin(t * 1.3 + i * 0.5) * 0.10;
           p.group.position.set(p.curPos.x, p.curPos.y + elevBob, p.curPos.z);
+          if (ACCENTS_ON && p.cabin) {
+            var stopYs = p.stops || null;
+            var nearest = 0, nearestDist = Infinity;
+            if (stopYs) {
+              for (var si = 0; si < stopYs.length; si++) {
+                var sd = Math.abs(p.curPos.y - stopYs[si]);
+                if (sd < nearestDist) { nearestDist = sd; nearest = si; }
+              }
+            } else {
+              nearestDist = Math.min(Math.abs(p.curPos.y - p.lowY), Math.abs(p.curPos.y - p.highY));
+              nearest = (Math.abs(p.curPos.y - p.highY) < Math.abs(p.curPos.y - p.lowY)) ? 1 : 0;
+            }
+            var parked = nearestDist < 0.35 && p.pauseT > 0;
+            var doorTarget = (!p.locked && parked) ? 1 : 0;
+            p.doorOpen += (doorTarget - p.doorOpen) * Math.min(1, dt * 2.4);
+            if (Math.abs(doorTarget - p.doorOpen) < 0.001) p.doorOpen = doorTarget;
+            if (p.arrivalT > 0) p.arrivalT = Math.max(0, p.arrivalT - dt * 0.7);
+            if (p.cabin.doors.length === 2) {
+              p.cabin.doors[0].rotation.y = -p.doorOpen * 0.55;
+              p.cabin.doors[1].rotation.y = p.doorOpen * 0.55;
+            }
+            for (var ti = 0; ti < p.cabin.ticks.length; ti++) {
+              if (ti === nearest) p.cabin.ticks[ti].scale.set(1.5, 1.8, 1);
+              else p.cabin.ticks[ti].scale.set(1, 1, 1);
+            }
+            if (p.cabin.chevron) p.cabin.chevron.rotation.z = p.dir > 0 ? 0 : Math.PI;
+            if (p.cabin.indicatorMat) p.cabin.indicatorMat.opacity = 0.72 + p.arrivalT * 0.28;
+            if (p.cabin.arrivalMat) p.cabin.arrivalMat.emissiveIntensity = 1.1 + p.arrivalT * 2.2 + (parked ? 0.35 : 0);
+            if (p.callMat) p.callMat.opacity = Math.min(0.85, 0.12 + Math.max(0, 0.5 - nearestDist / 40) + p.arrivalT * 0.35 + (parked ? 0.18 : 0));
+          }
 
         } else {
           // Horizontal transit pod: slide between startPos ↔ endPos
@@ -1848,10 +2638,22 @@
     // writes the squared distance into _boardScan.d2. Zero allocation.
     var _boardScan = { p: null, d2: Infinity };
     function _scanBoardable(x, z) {
+      /* finite seam (2026-12-04 buildings slice): a NaN player height made
+         the floor-gate compare false, so the gate vanished and tryBoard()
+         teleported the rider onto the pad from an unknown height. Fail
+         closed: no prompt, no board, player unmoved. */
+      if (!isFinite(x) || !isFinite(z) || !playerPos || !isFinite(playerPos.y)) {
+        _boardScan.p = null; _boardScan.d2 = Infinity; return null;
+      }
       var best = null, bd2 = Infinity;
       for (var i = 0; i < platforms.length; i++) {
         var p  = platforms[i];
         if (p.interiorOnly) continue;   // never plaza-boardable — interior hand-off only
+        // Floor gate: a lift is boardable only while its pad is docked at the
+        // player's own floor. Without this, tryBoard() snapped the rider onto
+        // the pad from ANY height (deck → ground pad, ground → top pad) —
+        // a teleport instead of a ride, and the prompt showed on every floor.
+        if (Math.abs(playerPos.y - p.curPos.y) >= RIDE_Y_TOL) continue;
         var dx = x - p.curPos.x, dz = z - p.curPos.z;
         var d2 = dx * dx + dz * dz;
         if (d2 < bd2) { bd2 = d2; best = p; }
