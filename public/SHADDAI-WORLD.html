@@ -187,10 +187,15 @@ transform:translate(0,0)}
   function loadImg(src){ if(imgs[src])return imgs[src]; const im=new Image(); im.src=src; im.onerror=()=>{im._bad=true;}; imgs[src]=im; return im; }
   function portraitOf(a){ return a.portrait || (a.archetype?('/api/forge/art/arch-'+a.archetype+'.png'):'/api/forge/art/arch-oracle.png'); }
 
+  // P1-11 (2026-11-21): bounded-fetch helper — the intro overlay only lifts after loadAgents()
+  // settles, so a hung /api/operatives used to trap the whole world behind "initializing…"
+  // forever. 5 s: on timeout the catch below falls back to the 7 council agents and the intro lifts.
+  function toSig(ms){ try{ return AbortSignal.timeout(ms); }catch(e){ return undefined; } }
+
   async function loadAgents(){
     let list=[];
     try{
-      const r=await fetch('/api/operatives'); const d=await r.json();
+      const r=await fetch('/api/operatives', {signal: toSig(5000)}); const d=await r.json();
       const ops=(d&&d.operatives)||[];
       list=ops.map(o=>({codename:(o.codename||'AGENT').toUpperCase(),color:RC[(o.rarity||'common')]||'#9fb0e0',
         archetype:o.archetype||'oracle',rarity:o.rarity||'common',price:(o.listing&&o.listing.pricePerCall)||2,

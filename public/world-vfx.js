@@ -168,7 +168,7 @@
   var EMPTY = {};
 
   function mkSystem(THREE, maxCap, additive, grav, drag, timeU) {
-    var S = { max: maxCap, cap: maxCap, head: 0 };
+    var S = { max: maxCap, cap: maxCap, head: 0, aliveUntil: -1 };
     S.p0 = new Float32Array(maxCap * 3); S.v0 = new Float32Array(maxCap * 3); S.life = new Float32Array(maxCap * 4); S.col = new Float32Array(maxCap * 4);
     var geo = new THREE.BufferGeometry();
     S.aP0 = new THREE.BufferAttribute(S.p0, 3); S.aV0 = new THREE.BufferAttribute(S.v0, 3);
@@ -188,11 +188,24 @@
     S.pts = new THREE.Points(geo, S.mat); S.pts.frustumCulled = false; S.pts.renderOrder = additive ? 11 : 10;
     return S;
   }
+  // FPS 2026-11-28: merge overlapping/contiguous pending ranges instead of allocating a new
+  // {start,count} object per burst (ring bursts are contiguous, so a frame of bursts = 1 range/attr).
+  function mergeRange(a, start, count) {
+    var rs = a.updateRanges, end = start + count;
+    if (rs) for (var i = 0; i < rs.length; i++) {
+      var r = rs[i];
+      if (start <= r.start + r.count && r.start <= end) {
+        var ns = Math.min(r.start, start), ne = Math.max(r.start + r.count, end);
+        r.start = ns; r.count = ne - ns; return;
+      }
+    }
+    a.addUpdateRange(start, count);
+  }
   function touch(S, start, count) {
     for (var i = 0; i < S.attrs.length; i++) {
       var a = S.attrs[i];
       if (a.updateRanges && a.updateRanges.length >= MAX_RANGES) { a.clearUpdateRanges(); a.addUpdateRange(0, S.cap * a.itemSize); }
-      else if (a.addUpdateRange) a.addUpdateRange(start * a.itemSize, count * a.itemSize);
+      else if (a.addUpdateRange) mergeRange(a, start * a.itemSize, count * a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -284,10 +297,10 @@
     var decals = new THREE.InstancedMesh(dGeo, dMat, DECAL_CAP);
     decals.frustumCulled = false; decals.count = 0; decals.renderOrder = 5;
     if (scene) scene.add(decals);
-    var dHead = 0, dUsed = 0;
+    var dHead = 0, dUsed = 0, dAliveUntil = -1;
     var _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(),
       _z = new THREE.Vector3(0, 0, 1), _n = new THREE.Vector3();
-    function addRange(a, start, count) { if (a.addUpdateRange) a.addUpdateRange(start, count); a.needsUpdate = true; }
+    function addRange(a, start, count) { if (a.addUpdateRange) mergeRange(a, start, count); a.needsUpdate = true; }
     function addDecal(pos, normal, cell, size, life, color) {
       var c = CELLS[cell] || CELLS.dot, i = dHead; dHead = (dHead + 1) % DECAL_CAP; if (dUsed < DECAL_CAP) dUsed++;
       decals.count = dUsed;
@@ -297,6 +310,7 @@
       _m.compose(_p, _q, _s); decals.setMatrixAt(i, _m); addRange(decals.instanceMatrix, i * 16, 16);
       var cl = aCell.array, k = i * 4; cl[k] = c.u0; cl[k + 1] = c.v0; cl[k + 2] = c.u1; cl[k + 3] = c.v1; addRange(aCell, k, 4);
       aLife.array[i * 2] = time - 0.002; aLife.array[i * 2 + 1] = life > 0 ? life : 10; addRange(aLife, i * 2, 2);
+      var dUntil = time + (life > 0 ? life : 10); if (dUntil > dAliveUntil) dAliveUntil = dUntil; decals.visible = true;
       toRGB(color != null ? color : (cell === 'scorch' ? 0x050505 : 0xffffff), _rgb);
       var t = aTint.array; t[k] = _rgb[0]; t[k + 1] = _rgb[1]; t[k + 2] = _rgb[2]; t[k + 3] = cell === 'scorch' ? 0.85 : 0.9; addRange(aTint, k, 4);
       return i;
@@ -344,6 +358,7 @@
         S.head = i + 1 >= cap ? 0 : i + 1;
       }
       if (start + n <= cap) touch(S, start, n); else { touch(S, start, cap - start); touch(S, 0, n - (cap - start)); }
+      var until = time + l1; if (until > S.aliveUntil) S.aliveUntil = until; S.pts.visible = true;
       if (flash && P.flash && opts.flash !== false) flash(pos, opts.color != null ? opts.color : P.color, P.flash[0], P.flash[1]);
       cpuMs += now() - t0;
       return n;
@@ -352,6 +367,9 @@
     function update(dt) {
       var t0 = now();
       time += dt > 0 ? dt : 0; timeU.value = time;
+      // FPS 2026-11-28: hide idle systems/decals so the GPU skips their full-cap vertex pass + draw.
+      for (var vi = 0; vi < 2; vi++) sys[vi].pts.visible = time < sys[vi].aliveUntil;
+      decals.visible = dUsed > 0 && time < dAliveUntil;
       if (o.getViewHeight) uViewH.value = o.getViewHeight(); else if (typeof window !== 'undefined' && window.innerHeight) uViewH.value = window.innerHeight * (window.devicePixelRatio || 1);
       for (var i = 0; i < trails.length; i++) trails[i].refresh();
       cpuMs = now() - t0 + cpuMs; // per-frame figure (includes bursts since the last update)

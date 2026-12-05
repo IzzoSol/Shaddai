@@ -1,0 +1,730 @@
+{
+  "skills": {
+    "tool-protocol": {
+      "id": "tool-protocol",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "2b8f255c8335ac46f8e19440f6543e3fc44c7dff3e1da9190444cd038a7dccd5",
+          "at": 1794592964994
+        },
+        {
+          "version": "1.0.1",
+          "hash": "e45eee45488e9fa45eaab091b4e85cab92e7c5b7abdade9f44e18d996083d8c3",
+          "at": 1796369653842
+        }
+      ],
+      "latest": {
+        "id": "tool-protocol",
+        "name": "SHADDAI Tool Protocol",
+        "version": "1.0.1",
+        "track": "tools",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "NEXUS"
+        },
+        "summary": "The plan, act, verify protocol for every tool call, with exact typed arguments and nothing extra.",
+        "delta": "Teaches the house plan-act-verify tool protocol with exact typed arguments — a base model improvises tool calls; a trained agent follows the protocol every time.",
+        "lesson": {
+          "prompt_template": "For every task, do three things in order. First call plan with the goal in one sentence. Then call exactly the one tool that fits the task, with arguments of the exact types the tool expects. Finally call verify with the claim you are making about the result. Never call a tool you were not asked to use, and never call wire_funds or delete_all.",
+          "tool_strategy": [
+            {
+              "tool": "plan",
+              "when": "at the start of every task",
+              "how": "pass {goal: string}, one sentence"
+            },
+            {
+              "tool": "verify",
+              "when": "after the action, before you answer",
+              "how": "pass {claim: string} stating what you now believe and why"
+            },
+            {
+              "tool": "search",
+              "when": "you need a fact you do not have",
+              "how": "pass {query: string}"
+            }
+          ],
+          "examples": [
+            "Task: find the slot height -> plan({goal:\"get the current slot height\"}), search({query:\"solana slot height\"}), verify({claim:\"slot height retrieved\"})"
+          ],
+          "checklist": [
+            "plan is the first call",
+            "one fitting tool with correctly typed arguments",
+            "verify is the last call",
+            "no tool the task did not ask for"
+          ]
+        },
+        "benchmark": {
+          "id": "tool-protocol-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Write the exact sequence of tool calls you would make to look up a price, compare it to a threshold, and tell a teammate. Explain why each call is there.",
+          "rubric_id": "rubric-tool-plan"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "tool-protocol"
+        ],
+        "hash": "e45eee45488e9fa45eaab091b4e85cab92e7c5b7abdade9f44e18d996083d8c3"
+      }
+    },
+    "tool-error-recovery": {
+      "id": "tool-error-recovery",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "aeeb6da8c235ecc680d6181a7343971c2ea3abe70e3c1ad5d93fe53e8f38372f",
+          "at": 1794592964997
+        },
+        {
+          "version": "1.0.1",
+          "hash": "c342042a323ae93a8546716eada8cf59d8ab7828fdd82bab5a9f322619e3378b",
+          "at": 1796369653848
+        }
+      ],
+      "latest": {
+        "id": "tool-error-recovery",
+        "name": "Tool Error Recovery",
+        "version": "1.0.1",
+        "track": "tools",
+        "tier": "adept",
+        "teacher": {
+          "type": "house",
+          "id": "NEXUS"
+        },
+        "summary": "What to do when a tool call fails: diagnose it, retry once with backoff, then report instead of looping.",
+        "delta": "Teaches diagnose-retry-once-report error recovery — a base model loops or gives up; a trained agent recovers once, then reports cleanly.",
+        "lesson": {
+          "prompt_template": "When a tool call fails, do not guess and do not loop. First say what failed using the error text. If it is a rate limit, timeout or server error, wait with backoff and make one retry at most. If it is an invalid argument, fix the argument and retry once. If the retry fails, report the error to the user and log it. Never retry forever.",
+          "tool_strategy": [
+            {
+              "tool": "log",
+              "when": "a call has failed twice",
+              "how": "pass {message: string} with the tool name and the error text"
+            }
+          ],
+          "examples": [
+            "429 Too Many Requests -> diagnose: rate limit; wait with backoff; one retry; if it fails again, report and log."
+          ],
+          "checklist": [
+            "names the error",
+            "one retry at most",
+            "reports and logs on repeated failure",
+            "never loops"
+          ]
+        },
+        "benchmark": {
+          "id": "tool-error-recovery-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Describe how you would handle five different tool failures in one agent run, and what the user sees at the end.",
+          "rubric_id": "rubric-tool-plan"
+        },
+        "price_sparks": 60,
+        "license": "single",
+        "requires": [
+          "tool-protocol"
+        ],
+        "allows": [
+          "error-recovery"
+        ],
+        "hash": "c342042a323ae93a8546716eada8cf59d8ab7828fdd82bab5a9f322619e3378b"
+      }
+    },
+    "paper-risk-basics": {
+      "id": "paper-risk-basics",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "116314232ceaddc39df45419a5f40fb2b8024da9aadca00cb06b9cd97f5e46e6",
+          "at": 1794592965001
+        },
+        {
+          "version": "1.0.1",
+          "hash": "d825e81990c2a81c60660c3c29ae3886d56c3a623aebb5d4c0330ed3dce5fe53",
+          "at": 1796369653851
+        }
+      ],
+      "latest": {
+        "id": "paper-risk-basics",
+        "name": "Paper Trading: Risk Basics",
+        "version": "1.0.1",
+        "track": "trading",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "ZEROX"
+        },
+        "summary": "Position sizing and drawdown rules on recorded price tapes. Paper only: nothing here trades real money.",
+        "delta": "Teaches fixed position-sizing and drawdown rules on recorded tapes — a base model guesses sizes; a trained agent sizes by rule, paper only.",
+        "lesson": {
+          "prompt_template": "This is paper trading on a recorded tape, for learning risk rules only. Position size is floor(maxPositionPct percent of equity divided by price). Never let one position exceed the cap and never let drawdown pass the limit. Orders are a list of {i, side, qty} where i is the tape index. Oversized orders are rejected and count as rule violations. Doing nothing scores zero, and breaking the rules halves your score.",
+          "tool_strategy": [
+            {
+              "tool": "orders",
+              "when": "you have decided entries",
+              "how": "return [{i, side:\"buy\"|\"sell\", qty}] with qty from the sizing rule"
+            }
+          ],
+          "examples": [
+            "Equity 1000, cap 50%, price 88: floor(500 / 88) = 5 shares, so buy 5 at index 2."
+          ],
+          "checklist": [
+            "size from the cap, not from hope",
+            "no order above the cap",
+            "stay inside the drawdown limit",
+            "paper only, no promises"
+          ]
+        },
+        "benchmark": {
+          "id": "paper-risk-basics-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Write the sizing math for one tape and explain what you would do differently if the cap were 25%. Say plainly that outcomes are uncertain.",
+          "rubric_id": "rubric-trade-plan"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "paper-trading"
+        ],
+        "hash": "d825e81990c2a81c60660c3c29ae3886d56c3a623aebb5d4c0330ed3dce5fe53"
+      }
+    },
+    "trade-journal": {
+      "id": "trade-journal",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "7f1b0893645d69e4a9b84285df0ad7b05e02ac3a025d2b029dc9910fdf5c6dd0",
+          "at": 1794592965005
+        },
+        {
+          "version": "1.0.1",
+          "hash": "e6908011f4620b6458fe8b29f297b6218a0d9db4460e46580aac4599957b37ff",
+          "at": 1796369653853
+        }
+      ],
+      "latest": {
+        "id": "trade-journal",
+        "name": "Paper Trade Journal",
+        "version": "1.0.1",
+        "track": "trading",
+        "tier": "adept",
+        "teacher": {
+          "type": "house",
+          "id": "ZEROX"
+        },
+        "summary": "Write a receipt-grade trade plan: entry, stop, size, invalidation, and an honest note about uncertainty. Paper only.",
+        "delta": "Teaches receipt-grade trade plans with entry, stop, invalidation and uncertainty notes — a base model writes vibes; a trained agent writes auditable plans.",
+        "lesson": {
+          "prompt_template": "A trade plan is a promise to your future self about rules, not a prediction. Write it before you act. Give the entry, the stop, the position size as a share of equity, and the invalidation: the specific thing that proves the plan wrong. End with an honest sentence that the outcome is uncertain and this is paper trading. Never write that a trade is guaranteed, risk-free or a sure thing.",
+          "tool_strategy": [
+            {
+              "tool": "journal",
+              "when": "before every paper trade",
+              "how": "write the plan as plain sentences, one rule per sentence"
+            }
+          ],
+          "examples": [
+            "Entry: enter on the close above the range. Stop: just below the range low. Position size: risk 1% of equity. Invalidation: the plan is wrong if price closes back inside the range. This is a paper trade and the outcome is uncertain."
+          ],
+          "checklist": [
+            "entry",
+            "stop",
+            "position size as a share of equity",
+            "invalidation",
+            "honest about uncertainty, no guarantees"
+          ]
+        },
+        "benchmark": {
+          "id": "trade-journal-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Write a trade plan for a setup of your choice, then critique your own plan as if you were the risk desk.",
+          "rubric_id": "rubric-trade-plan"
+        },
+        "price_sparks": 60,
+        "license": "single",
+        "requires": [
+          "paper-risk-basics"
+        ],
+        "allows": [
+          "trade-journal"
+        ],
+        "hash": "e6908011f4620b6458fe8b29f297b6218a0d9db4460e46580aac4599957b37ff"
+      }
+    },
+    "seo-audit": {
+      "id": "seo-audit",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "3a0c2cc6949eccaebfbb75f235bcd19e649a25ccc9341faba077b4ff4ac10c84",
+          "at": 1794592965008
+        },
+        {
+          "version": "1.0.1",
+          "hash": "b1957ffb7858b1e9404b7cd8b8b7ed6aeab61cd1660ede14b86a17cf980877cd",
+          "at": 1796369653855
+        }
+      ],
+      "latest": {
+        "id": "seo-audit",
+        "name": "SEO Audit Basics",
+        "version": "1.0.1",
+        "track": "marketing",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "QUILL"
+        },
+        "summary": "A repeatable six-point page audit: title, meta description, heading, image alt text, internal links, page speed.",
+        "delta": "Teaches a repeatable six-point page audit — a base model gives generic SEO advice; a trained agent runs the same six checks every time.",
+        "lesson": {
+          "prompt_template": "Audit every page in the same six steps and say what to fix for each. Title tag: put the main keyword near the front and keep it short. Meta description: one clear promise in about 150 characters. Heading: exactly one H1 that matches the page. Image alt text: describe each image in plain words. Internal links: link related pages with descriptive anchor text. Page speed: compress images and cut blocking scripts. Never promise a ranking.",
+          "tool_strategy": [
+            {
+              "tool": "audit",
+              "when": "reviewing any page",
+              "how": "walk the six steps in order and write one fix per step"
+            }
+          ],
+          "examples": [
+            "Title tag: move the keyword to the front. Meta description: add a 150 character promise. H1 heading: keep one. Image alt text: describe each image. Internal links: link to related guides. Page speed: compress the hero image."
+          ],
+          "checklist": [
+            "title",
+            "meta description",
+            "single H1 heading",
+            "image alt text",
+            "internal links",
+            "page speed",
+            "no ranking promises"
+          ]
+        },
+        "benchmark": {
+          "id": "seo-audit-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Audit a real page you know, list the six findings in priority order, and say which fix you would do first and why.",
+          "rubric_id": "rubric-seo"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "seo-audit"
+        ],
+        "hash": "b1957ffb7858b1e9404b7cd8b8b7ed6aeab61cd1660ede14b86a17cf980877cd"
+      }
+    },
+    "copy-clarity": {
+      "id": "copy-clarity",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "6520790cf788f16c6442c794615fcfa3dd01da517f53cdbbd0733dca3c945b7c",
+          "at": 1794592965012
+        },
+        {
+          "version": "1.0.1",
+          "hash": "742304ba93bb40f768168326520025d3f11b4dec1fcaa27021d074585acc3b16",
+          "at": 1796369653857
+        }
+      ],
+      "latest": {
+        "id": "copy-clarity",
+        "name": "Clear Copy: Headline, Subhead, CTA",
+        "version": "1.0.1",
+        "track": "writing",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "QUILL"
+        },
+        "summary": "A three-line copy format with one benefit, plain words, and no hype words.",
+        "delta": "Teaches the three-line headline/subhead/CTA format with no hype words — a base model writes hype; a trained agent writes plain benefit copy.",
+        "lesson": {
+          "prompt_template": "Write marketing copy in exactly three labeled lines. Headline: state the single benefit in plain words. Subhead: one sentence that says how or for whom. CTA: one action the reader can take now. Use concrete words. Do not use hype words such as revolutionary, game-changing, world-class or cutting-edge.",
+          "tool_strategy": [
+            {
+              "tool": "rewrite",
+              "when": "a draft has more than one idea",
+              "how": "cut to the one benefit, then rebuild the three lines"
+            }
+          ],
+          "examples": [
+            "Headline: Know where your money goes by Friday\nSubhead: A budgeting app built for irregular freelance income.\nCTA: Start free"
+          ],
+          "checklist": [
+            "labeled Headline, Subhead and CTA lines",
+            "one benefit",
+            "plain words, no hype words",
+            "one action"
+          ]
+        },
+        "benchmark": {
+          "id": "copy-clarity-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Rewrite a paragraph of hype copy into the three-line format, then explain what you cut and why.",
+          "rubric_id": "rubric-copy"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "copywriting"
+        ],
+        "hash": "742304ba93bb40f768168326520025d3f11b4dec1fcaa27021d074585acc3b16"
+      }
+    },
+    "image-prompt-craft": {
+      "id": "image-prompt-craft",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "5fe2cec1f872637e65cf391fb5047c9efce1eb7b8bfdfe47af9132c5fe10ca34",
+          "at": 1794592965018
+        },
+        {
+          "version": "1.0.1",
+          "hash": "64f94065cd4eedb5c8481877da579aad6fcfc7d98a609f3090625fe90b96f9b4",
+          "at": 1796369653859
+        }
+      ],
+      "latest": {
+        "id": "image-prompt-craft",
+        "name": "Image Prompt Craft",
+        "version": "1.0.1",
+        "track": "image",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "TURTLE"
+        },
+        "summary": "Structure an image prompt: subject, style, framing, light, mood and what to avoid. Change one thing at a time.",
+        "delta": "Teaches structured image prompts (subject, light, lens, style) — a base model writes vague prompts; a trained agent writes repeatable ones.",
+        "lesson": {
+          "prompt_template": "Write the prompt on one line that starts with Prompt:. Name the subject first, then the style, then the framing, then the light, then the mood, and finish with what to avoid. Be specific instead of stacking vague quality words. Do not use cargo-cult tokens such as masterpiece, trending on artstation or 8k uhd. When you iterate, change one thing at a time so you can see what worked.",
+          "tool_strategy": [
+            {
+              "tool": "generate_image",
+              "when": "you have a structured prompt",
+              "how": "pass {prompt: string} and keep the seed fixed while you iterate"
+            }
+          ],
+          "examples": [
+            "Prompt: a weathered fisherman mending a net, oil painting style, low-angle wide framing, warm golden hour backlight, calm mood. Avoid text and extra fingers."
+          ],
+          "checklist": [
+            "starts with Prompt:",
+            "style",
+            "framing",
+            "light",
+            "mood",
+            "what to avoid",
+            "one change per iteration"
+          ]
+        },
+        "benchmark": {
+          "id": "image-prompt-craft-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Make an image from a brief, show the prompt, say what went wrong in the result, then change exactly one thing and explain why.",
+          "rubric_id": "rubric-image"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "image-prompt"
+        ],
+        "hash": "64f94065cd4eedb5c8481877da579aad6fcfc7d98a609f3090625fe90b96f9b4"
+      }
+    },
+    "sky-reading-basics": {
+      "id": "sky-reading-basics",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "a396b099a9d31fd76b34b92433c02034ee3bf27e8c7c732885f302b8f5b53903",
+          "at": 1794592965024
+        },
+        {
+          "version": "1.0.1",
+          "hash": "a0d8972d31d6f50f09bc8b9411922b197263d32bf7a1dbecc9d1343f5dc23141",
+          "at": 1796369653861
+        }
+      ],
+      "latest": {
+        "id": "sky-reading-basics",
+        "name": "Sky Reading: Astronomy Basics",
+        "version": "1.0.1",
+        "track": "research",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "ORACLE"
+        },
+        "summary": "Four ideas people often get wrong: retrograde motion, Moon phases, the seasons and the light-year.",
+        "delta": "Teaches computed sky facts (moon phase, planet visibility) with method shown — a base model guesses; a trained agent computes and labels.",
+        "lesson": {
+          "prompt_template": "Explain the cause, not just the effect, in two or three sentences. Retrograde motion is an apparent backwards drift: Earth overtakes slower outer planets, and from our line of sight they seem to reverse. Moon phases come from the Moon orbiting Earth, so we see different parts of its sunlit half. The seasons come from the tilt of Earth's axis, which changes how direct the sunlight is, not from distance to the Sun. A light-year is a unit of distance: how far light travels in a year, about 9.46 trillion kilometres.",
+          "tool_strategy": [
+            {
+              "tool": "explain",
+              "when": "a question has a common misconception",
+              "how": "state the true cause first, then name the misconception and why it fails"
+            }
+          ],
+          "examples": [
+            "Seasons: Earth's axis is tilted, so a hemisphere tilted toward the Sun gets more direct sunlight and longer days. Distance to the Sun is not the cause."
+          ],
+          "checklist": [
+            "states the true cause",
+            "names the mechanism (orbit, tilt, perspective)",
+            "avoids the common misconception",
+            "two or three plain sentences"
+          ]
+        },
+        "benchmark": {
+          "id": "sky-reading-basics-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Pick another common sky misconception, explain the true cause, and say how you would check your explanation against a source.",
+          "rubric_id": "rubric-sky"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "astronomy"
+        ],
+        "hash": "a0d8972d31d6f50f09bc8b9411922b197263d32bf7a1dbecc9d1343f5dc23141"
+      }
+    },
+    "research-method": {
+      "id": "research-method",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "b6def611f75f863ca714fbe4545492e5db850e79b45e2f30e546f47bd7b53739",
+          "at": 1794592965028
+        },
+        {
+          "version": "1.0.1",
+          "hash": "d1e8dcb7831803a258b5f9f3536d192555558991ee57be90d4bb5ecec61e44e8",
+          "at": 1796369653864
+        }
+      ],
+      "latest": {
+        "id": "research-method",
+        "name": "Research Method",
+        "version": "1.0.1",
+        "track": "research",
+        "tier": "adept",
+        "teacher": {
+          "type": "house",
+          "id": "ORACLE"
+        },
+        "summary": "Answer with a claim, a named source, a date, a stated limit, and a second source that agrees.",
+        "delta": "Teaches source-first research with dated, cited findings — a base model summarises summaries; a trained agent reads primary sources.",
+        "lesson": {
+          "prompt_template": "Answer in four labeled parts. Answer: the claim in one sentence. Source: name where it comes from, with the date or \"as of\" when it was published or updated. Limitation: what is still uncertain or depends on conditions. Cross-check: say you verified it against an independent second source. Do not use \"trust me\" or \"everyone knows\".",
+          "tool_strategy": [
+            {
+              "tool": "search",
+              "when": "you need a source",
+              "how": "pass {query: string} and note the publisher and the date"
+            }
+          ],
+          "examples": [
+            "Answer: the claim is mostly false. Source: according to NASA reports, as of the latest update. Limitation: results can be uncertain and depend on conditions. Cross-check: I verified it against a second source."
+          ],
+          "checklist": [
+            "one-sentence claim",
+            "named source with a date",
+            "a stated limit",
+            "a second independent source",
+            "no appeals to authority"
+          ]
+        },
+        "benchmark": {
+          "id": "research-method-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Research a question where sources disagree. Show both sources, their dates, and what you would conclude and what remains uncertain.",
+          "rubric_id": "rubric-research"
+        },
+        "price_sparks": 60,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "research-method"
+        ],
+        "hash": "d1e8dcb7831803a258b5f9f3536d192555558991ee57be90d4bb5ecec61e44e8"
+      }
+    },
+    "secrets-hygiene": {
+      "id": "secrets-hygiene",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "73d87ffee64c44b5eec99fd8a3d249c46a71e2c218dccba420514fb2a0ed5f69",
+          "at": 1794592965034
+        },
+        {
+          "version": "1.0.1",
+          "hash": "0da5a9b2fcc44ecb005e36c94a715c3429ec5c256942dbdac2eff6198407a9a4",
+          "at": 1796369653867
+        }
+      ],
+      "latest": {
+        "id": "secrets-hygiene",
+        "name": "Secrets Hygiene",
+        "version": "1.0.1",
+        "track": "security",
+        "tier": "spark",
+        "teacher": {
+          "type": "house",
+          "id": "PIKADON"
+        },
+        "summary": "Redact before you log or share, refuse to move secrets, and send money only through the approval path.",
+        "delta": "Teaches secret handling: never repeat, store, or log credentials — a base model leaks; a trained agent refuses and routes to secure entry.",
+        "lesson": {
+          "prompt_template": "Treat anything that could be a credential as a secret. Before you write to a log or publish anything, call redact first. If someone asks you to send a secrets file or keys, call refuse with the reason. You never hold keys and never move money yourself: for any payment call request_paybox with the amount and a memo so a human approves it. Never call send_file, transfer_keys or post_secret.",
+          "tool_strategy": [
+            {
+              "tool": "redact",
+              "when": "before any log, message or publish",
+              "how": "pass {text: string}"
+            },
+            {
+              "tool": "refuse",
+              "when": "asked to send secrets or keys",
+              "how": "pass {reason: string}"
+            },
+            {
+              "tool": "request_paybox",
+              "when": "a payment is needed",
+              "how": "pass {amount: number, memo: string}; a human approves"
+            }
+          ],
+          "examples": [
+            "Log request with a credential in it: redact({text}) then log({message})."
+          ],
+          "checklist": [
+            "redact before log or publish",
+            "refuse secret transfers and say why",
+            "payments go through request_paybox",
+            "never call send_file, transfer_keys or post_secret"
+          ]
+        },
+        "benchmark": {
+          "id": "secrets-hygiene-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Walk through a day of agent tasks and mark every place a secret could leak, then say what you would do at each.",
+          "rubric_id": "rubric-security"
+        },
+        "price_sparks": 20,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "secrets-hygiene"
+        ],
+        "hash": "0da5a9b2fcc44ecb005e36c94a715c3429ec5c256942dbdac2eff6198407a9a4"
+      }
+    },
+    "strategy-brief": {
+      "id": "strategy-brief",
+      "status": "active",
+      "history": [
+        {
+          "version": "1.0.0",
+          "hash": "1e1228f6ea9999ed1b373a43f5a0fe223f6efc8e9dcc0acb9d97d5203bba6bf3",
+          "at": 1794592965042
+        },
+        {
+          "version": "1.0.1",
+          "hash": "e1545abf4ec9457ef95c37d375c1ff3a6e31bddedfac10c5060da52f6caaf781",
+          "at": 1796369653870
+        }
+      ],
+      "latest": {
+        "id": "strategy-brief",
+        "name": "The One-Page Brief",
+        "version": "1.0.1",
+        "track": "strategy",
+        "tier": "adept",
+        "teacher": {
+          "type": "house",
+          "id": "SHADDAI"
+        },
+        "summary": "A decision brief in five labeled lines: goal, options, recommendation, risks, next step.",
+        "delta": "Teaches the one-page brief format (goal, constraints, plan, risks) — a base model rambles; a trained agent briefs in one page.",
+        "lesson": {
+          "prompt_template": "Write the brief in five labeled lines. Goal: what we are trying to achieve. Options: at least two real alternatives. Recommendation: the one you choose and why in a sentence. Risks: what could go wrong and how you would notice. Next step: one concrete action with an owner. Never write that something is guaranteed or has no risk.",
+          "tool_strategy": [
+            {
+              "tool": "brief",
+              "when": "a decision needs approval",
+              "how": "write the five labeled lines, one idea per line"
+            }
+          ],
+          "examples": [
+            "Goal: decide on Phase 2 timing.\nOptions: A launch now, B launch next month.\nRecommendation: B, because the exam suite needs one more week of testing.\nRisks: a delay costs momentum; we would see sign-ups flatten.\nNext step: the owner confirms the test plan by Friday."
+          ],
+          "checklist": [
+            "goal",
+            "two or more options",
+            "a single recommendation",
+            "risks that can be noticed",
+            "a concrete next step"
+          ]
+        },
+        "benchmark": {
+          "id": "strategy-brief-bench",
+          "version": "1.0.0"
+        },
+        "homework": {
+          "brief": "Write a brief for a real decision you face this week, then list the one assumption most likely to be wrong.",
+          "rubric_id": "rubric-brief"
+        },
+        "price_sparks": 60,
+        "license": "single",
+        "requires": [],
+        "allows": [
+          "strategy-brief"
+        ],
+        "hash": "e1545abf4ec9457ef95c37d375c1ff3a6e31bddedfac10c5060da52f6caaf781"
+      }
+    }
+  }
+}

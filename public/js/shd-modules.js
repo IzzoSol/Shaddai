@@ -61,25 +61,7 @@
      (see enter.html → TILE_GEOMETRY). `blurb` is the dwell-reveal copy. */
 
   var MODULES = [
-    {
-      // id stays 'descent' on purpose: it is the key saved in a visitor's slot
-      // arrangement (shd_enter_slots). Renaming it would silently reset their
-      // layout. Only the presentation and target changed.
-      id: 'descent',
-      name: 'ASCEND',
-      kicker: 'The cinematic entry',
-      blurb: 'The ascent — from the quantum lattice at Malkuth up through the scales of matter to the stars. Full screen, so it actually gets seen.',
-      href: '/lab-molecules.html',
-      art: '/assets/enter/descent.jpg',
-      // Rotating door art pool: every visitor is handed a different plate, so
-      // the front door never reads twice. Drop in numbered files (descent-1.jpg,
-      // descent-2.jpg, …) to grow the pool — see docs/FRONT-DOOR-MASTER-PROMPT.md.
-      // artFor() picks one deterministically per session and falls back to `art`
-      // if a variant is missing.
-      artVary: ['/assets/enter/descent.jpg'],
-      accent: C.cyan,
-      geo: 'icosa'
-    },
+
     {
       id: 'entry',
       locked: true,
@@ -151,23 +133,6 @@
       geo: 'dodeca'
     },
     {
-      id: 'world2d',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
-      name: '2D REALM',
-      kicker: 'Walk the city',
-      blurb: 'The walkable pixel world. The seven agents live here as characters you can approach, talk to, and put to work.',
-      href: '/region-select.html',
-      art: '/assets/enter/world2d.jpg',
-      artVary: ['/assets/enter/world2d.jpg','/assets/enter/world2d-1.jpg','/assets/enter/world2d-2.jpg','/assets/enter/world2d-3.jpg','/assets/enter/world2d-4.jpg'],
-      accent: C.gold,
-      geo: 'isogrid',
-      /* Gated with a code, not open-closed. The door exists and the world
-         behind it runs — the gate is the premium threshold someone crosses
-         deliberately. unlockCode keeps working if the code ever changes. */
-    },
-    {
       id: 'world3d',
       locked: true,
       gate: '9999',
@@ -188,7 +153,7 @@
       lockNote: 'Enter the code',
       name: 'MARKETPLACE',
       kicker: 'Buy and sell',
-      blurb: 'The bazaar — what the community has made. Sign in to buy, and browse what has been forged.',
+      blurb: 'The marketplace — what the community has made. Sign in to buy, and browse what has been forged.',
       href: '/marketplace-shop-v2.html',
       art: '/assets/nav/apis.jpg',
       artVary: ['/assets/nav/apis.jpg','/assets/shops/launchpad.jpg','/assets/shops/neuralforge.jpg'],
@@ -229,7 +194,9 @@
       blurb: 'Plug in the accounts you already pay for, and point your own Claude or Grok at the council. Twenty-two connectors, and we take nothing on what you make.',
       href: '/dashboard', // was /connectors.html -- owner wants Connect landing on the dashboard directly
       art: '/assets/xto/facade-a.jpg',
-      artVary: ['/assets/xto/facade-a.jpg','/assets/shops/launchpad.jpg','/assets/shops/neuralforge.jpg'],
+      // facade set only — this pool used to share launchpad/neuralforge with
+      // MARKETPLACE, so the two doors regularly dealt the identical plate
+      artVary: ['/assets/xto/facade-a.jpg','/assets/xto/facade-b.jpg','/assets/xto/facade-c.jpg'],
       accent: C.emerald,
       geo: 'cube'
     },
@@ -242,8 +209,8 @@
       kicker: 'How all of it works',
       blurb: 'The booklet — Sparks, the council, the forge, every game and its controls, and the flywheel. Read it like a cartridge manual.',
       href: '/manual.html',
-      art: '/assets/athenaeum/quill-manuscript.jpg',
-      artVary: ['/assets/athenaeum/quill-manuscript.jpg','/assets/athenaeum/oracle-chart-1.jpg'],
+      art: '/assets/athenaeum/quill-portrait.jpg',
+      artVary: ['/assets/athenaeum/quill-portrait.jpg','/assets/athenaeum/oracle-chart-2.jpg'],
       accent: C.gold,
       geo: 'dodeca'
     },
@@ -307,7 +274,7 @@
        DO          every item led to the dashboard. A menu entry that is four
                    doors into the same room is not a category.
        HUB         zero items. A dead button.
-       2D CITY     does not exist. It is the bazaar, and the bazaar is not
+       2D CITY     does not exist. It is the marketplace, and the marketplace is not
                    finished. Linking to it promised a place with no way in.
        THE COUNCIL that IS the RAG brain, which already has its own button.
        COCKPIT     a second door into the brain. One door is the point.
@@ -381,7 +348,7 @@
       id: 'market', name: 'MARKETPLACE', accent: C.gold, art: '/assets/nav/apis.jpg',
       blurb: 'Buy and sell what the community has made.',
       items: [
-        { id: 'bazaar',   name: 'THE BAZAAR',     accent: C.gold,    art: '/assets/nav/apis.jpg',   href: '/marketplace-shop-v2.html', blurb: 'The store. Sign in to buy.' },
+        { id: 'bazaar',   name: 'THE MARKETPLACE',     accent: C.gold,    art: '/assets/nav/apis.jpg',   href: '/marketplace-shop-v2.html', blurb: 'The store. Sign in to buy.' },
         { id: 'market3d', name: '3D MARKETPLACE', accent: C.emerald, art: '/assets/nav/worlds.jpg', href: '/forge-gallery.html',       blurb: 'Browse what has been forged.' },
       ],
     },
@@ -389,7 +356,6 @@
       id: 'worlds', name: 'WORLDS', accent: C.emerald, art: '/assets/nav/worlds.jpg',
       blurb: 'Where the agents live.',
       items: [
-        { id: 'realms',  name: '2D REALM', accent: C.emerald, art: '/assets/nav/worlds.jpg', href: '/region-select.html', blurb: 'Pick a region and walk in.' },
         { id: 'realm3d', name: '3D REALM', accent: C.dim,     art: '/assets/nav/worlds.jpg', href: '/world3d',            blurb: 'The dimensional build. Still going up.' },
       ],
     },

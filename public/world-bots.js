@@ -100,7 +100,16 @@
   var bodies = {}, sim = {}, ctx = null;
   var BODY = { scrap: 'scrap', lanky: 'lanky', tinker: 'scrap', warden: 'lanky', drifter: 'scrap', unicycle: 'unicycle', porter: 'unicycle', clerk: 'analyst', analyst: 'analyst', herald: 'analyst' };   // roster id -> rigged body (world-bot-bodies.js); variants recolour via def.style
   function mk(THREE, def) {
-    if (root.WorldBotBodies) { var bb = root.WorldBotBodies.build(THREE, BODY[def.id] || (def.kind === 'humanoid' ? 'scrap' : 'unicycle'), def.style); bb.root.userData.parts = {}; bb.root.userData.bot = bb; return bb.root; }
+    if (root.WorldBotBodies) {
+      var bb = (def.style && def.style.slots && root.WorldBotBodies.setBody)
+        ? root.WorldBotBodies.setBody(THREE, def.id, { slots: def.style.slots, archetype: def.style.archetype || null, buildHash: def.style.buildHash || null })
+        : root.WorldBotBodies.build(THREE, BODY[def.id] || (def.kind === 'humanoid' ? 'scrap' : 'unicycle'), def.style);
+      // Backdrop positioning (2026-11-30): setBody returns backdropMesh unattached; the
+      // production caller seats it behind the bot, sized to the body, so a forged bot
+      // with a background slot carries its preview backdrop in-world.
+      if (bb.backdropMesh) { bb.backdropMesh.position.set(0, 0, -1.15); bb.backdropMesh.scale.setScalar(Math.max(0.5, (bb.height || 1.8) / 1.8)); bb.root.add(bb.backdropMesh); }
+      bb.root.userData.parts = {}; bb.root.userData.bot = bb; return bb.root;
+    }
     var g = new THREE.Group(), st = def.style, M = function (c, e) { return new THREE.MeshLambertMaterial({ color: c, emissive: e || 0x000000 }); };
     var body = M(st.body), head = M(st.head), eye = M(0x111111, st.eye), acc = M(st.accent), dark = M(0x2a2f36);
     function add(geo, m, x, y, z, rx, ry, rz) { var o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (rx || ry || rz) o.rotation.set(rx || 0, ry || 0, rz || 0); g.add(o); return o; }
@@ -153,9 +162,90 @@
       if (!want && bodies[r.id]) { ctx.scene.remove(bodies[r.id]); delete bodies[r.id]; delete sim[r.id]; }
     });
   }
-  var PL = { x: 0, z: 0, px: null, pz: null };
+  /* SWIM-COMBAT WIRING (Loop 2): companion humanoids carry a guarded WorldSwimCombat.botStrike
+   * controller. Presentation only — the host still owns every damage number and hit frame.
+   * Hosts may trigger WorldBots.botStrike(id, opts) / botBlock(id); when the player's own swim
+   * strike fires (root.__swimCombat strike count), a swimming companion in follow range mirrors
+   * the presentation strike on the same hit delay. */
+  var _bq = null, _be = null;
+  function botStrikeCtl(s) {
+    if (!s) return null;
+    if (!s.waterStrike && root.WorldSwimCombat && root.WorldSwimCombat.botStrike) { try { s.waterStrike = root.WorldSwimCombat.botStrike(); } catch (e) { s.waterStrike = null; } }
+    return s.waterStrike || null;
+  }
+  function botStrikeStart(id, o) {
+    var s = sim[id], def = byId[id];
+    if (!def || def.kind !== 'humanoid') return { ok: false, why: 'humanoid companion only' };
+    if (!s) return { ok: false, why: 'bot body not active' };
+    var c = botStrikeCtl(s); if (!c) return { ok: false, why: 'swim combat unavailable' };
+    o = o || {};
+    var move = c.startStrike({ hitDelay: o.hitDelay, comboStep: o.comboStep, state: o.state || 'surface', speedMps: o.speedMps, side: o.side });
+    s.waterStrikeMove = move; emit('bot-strike', { id: id, move: move });
+    return { ok: true, move: move };
+  }
+  function botBlockStart(id) {
+    var s = sim[id], def = byId[id];
+    if (!def || def.kind !== 'humanoid') return { ok: false, why: 'humanoid companion only' };
+    if (!s) return { ok: false, why: 'bot body not active' };
+    var c = botStrikeCtl(s); if (!c) return { ok: false, why: 'swim combat unavailable' };
+    c.startBlock(); emit('bot-block', { id: id });
+    return { ok: true };
+  }
+  function mulBotBone(obj, e) {
+    if (!obj || !e) return false;
+    if (obj.quaternion && obj.quaternion.multiply && ctx && ctx.THREE && ctx.THREE.Quaternion && ctx.THREE.Euler) {
+      if (!_bq) { _bq = new ctx.THREE.Quaternion(); _be = new ctx.THREE.Euler(); }
+      _be.set(e[0], e[1], e[2]); _bq.setFromEuler(_be); obj.quaternion.multiply(_bq); return true;
+    }
+    if (obj.rotation) { obj.rotation.x = (obj.rotation.x || 0) + e[0]; obj.rotation.y = (obj.rotation.y || 0) + e[1]; obj.rotation.z = (obj.rotation.z || 0) + e[2]; return true; }
+    return false;
+  }
+  function applyBotStrike(s, m, dt, swimming, moving, distM) {
+    var c = botStrikeCtl(s); if (!c) return null;
+    try {
+      var pc = root.__swimCombat, ps = (pc && pc.state) ? pc.state() : null;
+      if (ps && swimming && distM <= 12) {
+        if (s.lastPlayerStrikes == null) s.lastPlayerStrikes = ps.strikes || 0;
+        if ((ps.strikes || 0) > s.lastPlayerStrikes) { s.lastPlayerStrikes = ps.strikes; c.startStrike({ hitDelay: ps.windup || 0.18, state: moving ? 'surface' : 'tread', speedMps: moving ? 2.2 : 0, side: ps.side || 'R' }); }
+      }
+    } catch (e) { /* player combat state is best-effort presentation input */ }
+    var pose = c.step(dt, { swimming: !!swimming, state: moving ? 'surface' : 'tread', speedMps: moving ? 2.2 : 0 });
+    s.waterStrikePose = pose;
+    var deltas = c.deltas(); s.waterStrikeDeltas = deltas;
+    if (!pose || (!pose.active && !pose.block)) {
+      if (m.rotation) m.rotation.z = 0;
+      var P0 = m.userData.parts || {};   // parts head is set absolute below, so hand it back at rest
+      if (P0.head && P0.head.rotation) { P0.head.rotation.x = 0; P0.head.rotation.y = 0; }
+      return pose;
+    }
+    var side = pose.side === 'L' ? 'L' : 'R', applied = false;
+    if (root.WorldSwimRig && root.WorldSwimRig.bonesFor) {
+      var b = root.WorldSwimRig.bonesFor(m);
+      applied = mulBotBone(side === 'L' ? b.larm : b.rarm, deltas.arm) || applied;
+      applied = mulBotBone(side === 'L' ? b.lforearm : b.rforearm, deltas.fore) || applied;
+      applied = mulBotBone(b.spine, deltas.spine) || applied;
+      /* Counterbalance + head read (2026-12-01): the off arm sculls against the twist and
+       * the head counter-rotates to hold the target, so the full companion pose plays on
+       * the bot instead of the weapon arm alone. Channels arrive capped from
+       * WorldSwimCombat.strikeDeltas (counter ±1.2, head ≤0.35/0.3 rad); presentation
+       * only — no damage, hit frame, or timing moves. Zero on block-only poses. */
+      applied = mulBotBone(side === 'L' ? b.rarm : b.larm, deltas.counter) || applied;
+      applied = mulBotBone(side === 'L' ? b.rforearm : b.lforearm, deltas.counterFore) || applied;
+      applied = mulBotBone(b.head, deltas.head) || applied;
+    }
+    if (!applied) {
+      var P = m.userData.parts || {}, pa = side === 'L' ? P.armL : P.armR, pc = side === 'L' ? P.armR : P.armL;
+      if (pa && pa.rotation) { pa.rotation.x = (pa.rotation.x || 0) + deltas.arm[0]; applied = true; }
+      if (pc && pc.rotation && deltas.counter) pc.rotation.x = (pc.rotation.x || 0) + deltas.counter[0];   // off-arm scull over the swim parts pose (re-posed each frame, so no accumulation)
+      if (P.head && P.head.rotation && deltas.head) { P.head.rotation.x = deltas.head[0]; P.head.rotation.y = deltas.head[1]; }   // absolute: the parts head has no per-frame base pose
+      if (m.rotation) m.rotation.z = deltas.spine[1] * 0.6;
+    }
+    return pose;
+  }
+  var PL = { x: 0, z: 0, px: null, pz: null }, auraT = 0;
   function update(dt, playerPos, zone, place) {
     if (!ctx) return;
+    auraT += dt;   // aura host clock (2026-11-30): drives updateAura so shells move in production, not only in harness
     S.owned.forEach(function (r) { if (r.bodyState === 'active' && byId[r.id].kind === 'wheeled' && zone && zone !== 'city' && zone !== 'interior') { r.bodyState = 'stowed'; save(); emit('recalled', { id: r.id, zone: zone }); } });   // wheeled bots never leave the cities
     S.owned.forEach(function (r) { if (r.bodyState !== 'active') return; var fr = frameAllowed(byId[r.id].kind, place); if (!fr.ok) { r.bodyState = 'stowed'; save(); emit('recalled', { id: r.id, zone: zone, place: place, why: fr.why }); if (root.__toast) root.__toast((byId[r.id].name || r.id) + ': ' + fr.why); } });   // no wheels in the Athenaeum / Colosseum
     syncBodies(); if (!playerPos) return;
@@ -163,27 +253,34 @@
     Object.keys(bodies).forEach(function (id) {
       var r = rec(id), m = bodies[id], s = sim[id], def = byId[id]; if (!r || !m) return;
       if (s.x == null) { s.x = playerPos.x - 2 * U; s.z = playerPos.z - 2 * U; }
-      var dx = playerPos.x - s.x, dz = playerPos.z - s.z, d = Math.hypot(dx, dz) / U, moving = false;
+      var dx = playerPos.x - s.x, dz = playerPos.z - s.z, d = Math.hypot(dx, dz) / U, moving = false, speedMps = 0;
       if (r.follow === 'follow' && (def.kind === 'humanoid' || zone === 'city')) {
         var want = TUNE.followMinM; if (d > want) { var sp = Math.max(4, pv * TUNE.followSpeedK) * (r.hoverboard ? TUNE.hoverSpeedK : 1) + Math.max(0, d - TUNE.followMaxM) * 1.5;   // lags: never faster than ~90% of you until it falls far behind
-          var k = Math.min(d - want, sp * dt) / (d || 1); s.x += dx * k; s.z += dz * k; moving = true; s.yaw += (Math.atan2(dx, dz) - s.yaw) * Math.min(1, dt * 8); }
+          var stepM = Math.min(d - want, sp * dt); speedMps = dt > 0 ? stepM / dt : 0; var k = stepM / (d || 1); s.x += dx * k; s.z += dz * k; moving = true; s.yaw += (Math.atan2(dx, dz) - s.yaw) * Math.min(1, dt * 8); }
         else s.yaw += (Math.atan2(dx, dz) - s.yaw) * Math.min(1, dt * 3);
       }
-      s.ph += dt * (moving ? 9 : 0); var y = ctx.heightAt(s.x, s.z);
+      s.v = (s.v || 0) + (speedMps - (s.v || 0)) * Math.min(1, dt * 8);   // animations polish: gait rate follows actual travel speed (was fixed-rate foot slide)
+      s.ph += dt * (moving ? (6.5 + Math.min(5, s.v * 0.9)) : 0); var y = ctx.heightAt(s.x, s.z);
       /* SWIM (owner 2026-10-01: swim rigging): humanoids in water deeper than chest height tread/swim at the surface, body pitched forward; wheeled bots never reach water (city only). */
       var wy = ctx.water && def.kind === 'humanoid' ? ctx.water(s.x, s.z) : null, swimming = wy != null && wy - y > TUNE.swimDepthM * U;
       m.rotation.order = 'YXZ'; s.swimK = (s.swimK || 0) + ((swimming ? 1 : 0) - (s.swimK || 0)) * Math.min(1, dt * 6);
       if (swimming) { var hgt = 3.889 * BOT_H[def.kind]; y = wy - hgt * 0.75 + Math.sin(s.ph * 0.4 + s.x) * 0.04 * U; }
       m.position.set(s.x, y + (r.hoverboard && !swimming ? 0.35 * U : 0), s.z); m.rotation.y = s.yaw; m.rotation.x = s.swimK * (moving ? 1.25 : 0.35);
+      var auraBot = m.userData.bot; if (auraBot && auraBot.updateAura) auraBot.updateAura(auraT);   // code-built bodies only; GLB upgrades carry no aura shell
       if (s.mixer) {   // real rig: crossfade idle <-> walk clips
-        var want = swimming && s.bot.clips.swim ? 'swim' : (moving ? 'walk' : 'idle'); if (s.clip !== want) { var a = s.mixer.clipAction(s.bot.clips[want] || s.bot.clips.idle); if (s.act) s.act.fadeOut(0.25); a.reset().fadeIn(0.25).play(); s.act = a; s.clip = want; } s.mixer.timeScale = swimming ? 1.5 : 1; s.mixer.update(dt); return;
+        var want = swimming && s.bot.clips.swim ? 'swim' : (moving ? 'walk' : 'idle'); if (s.clip !== want) { var a = s.mixer.clipAction(s.bot.clips[want] || s.bot.clips.idle); if (s.act) s.act.fadeOut(0.25); a.reset().fadeIn(0.25).play(); s.act = a; s.clip = want; } s.mixer.timeScale = swimming ? 1.5 : (moving ? Math.max(0.65, Math.min(1.8, 0.65 + s.v / 3.2)) : 1); s.mixer.update(dt);
+        if (swimming && !s.bot.clips.swim && root.WorldSwimRig) { s.swimT = (s.swimT || 0) + dt; root.WorldSwimRig.apply(m, root.WorldSwimRig.poseAt({ time: s.swimT, speedMps: moving ? 2.2 : 0, swimming: true })); }   // no swim clip on this body: procedural stroke/tread rig
+        applyBotStrike(s, m, dt, swimming, moving, d);   // guarded water-strike presentation over the swim pose
+        return;
       }
       var P = m.userData.parts || {}, sw = moving ? Math.sin(s.ph) * 0.7 : 0;
       if (swimming) sw = Math.sin(s.ph * 0.9 + 1) * 0.9;   /* flutter-kick while swimming */
       if (P.legL) { P.legL.rotation.x = sw; P.legR.rotation.x = -sw; } if (P.armL) { P.armL.rotation.x = -sw * 0.8; P.armR.rotation.x = sw * 0.8; } if (P.wheel) P.wheel.rotation.x += moving ? dt * 6 : 0;
+      applyBotStrike(s, m, dt, swimming, moving, d);   // guarded water-strike presentation over the parts swim pose
     });
   }
   root.WorldBots = { PRICE: PRICE, buy: buy, ROSTER: ROSTER, frameAllowed: frameAllowed, NO_WHEELS: NO_WHEELS, setRaceMode: function (on) { RACE.on = !!on; }, TUNE: TUNE, STARTERS: STARTERS, def: function (id) { return byId[id]; }, state: function () { return S; }, rec: rec, pickStarter: pickStarter, unlock: unlock, grant: grant, call: call, dismiss: dismiss,
     canAttackBot: canAttackBot, damage: damage, rebuild: rebuild, setFollow: setFollow, setHoverboard: setHoverboard, addSkill: addSkill, stow: stow, storageCap: storageCap, challenge: challenge, accept: accept,
+    botStrike: botStrikeStart, botBlock: botBlockStart, botStrikePose: function (id) { return (sim[id] && sim[id].waterStrikePose) || null; },
     spawnBodies: spawnBodies, update: update, _sim: function () { return sim; }, on: function (f) { listeners.push(f); }, _reset: function () { S = { owned: [], active: null, picked: false, challenges: [] }; save(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

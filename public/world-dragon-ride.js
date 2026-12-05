@@ -53,7 +53,7 @@
     element: 'void', breathDrain: 0.18, breathTick: 0.25, breathPitch: 0.18, breathDpsMul: 1.0,
     // camera (metres): behind/above the saddle, pulls back with speed, lags smoothly
     camBack: 17, camUp: 6.5, camBackPerMS: 0.22, camLook: 12, camLag: 5, fovBase: 62, fovBoost: 12,
-    saddleUp: 0.34, saddleFwd: 0.08,   // × wingspan
+    saddleUp: 0.20, saddleFwd: 0.155,   // × wingspan — MEASURED 2026-11-28 (posed-surface raycast on dragon-rigged.glb at wingspan 22 m, fly clip t=1.9/3.8/5.7): back surface at the neck-base dip (z≈3.4 m) is y=4.09/4.82/3.85 m above the holder origin; the old 0.34/0.08 saddle (y=7.48 m, z=1.76 m) floated 3.95–4.61 m above the back. 0.20×22=4.40 m sits on the mean surface (flap moves the back ±0.5 m; a static saddle cannot phase-lock like the breast-bone socket in the rider proof)
   };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -90,6 +90,7 @@
     var ARR = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, yaw: 0 };
     var CAM = { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, fov: T.fovBase, init: false };
     var SAD = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, bank: 0 };
+    var saddleOv = null;   // breast-bone phase-lock (visual sets it per frame; null = static fractions)
     var HUD = { riding: false, mode: 'none', stamina: 1, boosting: false, speed: 0, alt: 0, canDismount: false, perch: null };
     var NEAR = { name: null, kind: null, dist: 0, ok: false };
     var ZERO_IN = { fwd: false, back: false, left: false, right: false, climb: false, dive: false, breath: false };
@@ -279,6 +280,7 @@
     function writeSaddle() {
       var up = T.wingspan * T.saddleUp * U, fw = T.wingspan * T.saddleFwd * U;
       SAD.x = D.x + Math.sin(D.yaw) * fw; SAD.z = D.z + Math.cos(D.yaw) * fw; SAD.y = D.y + up;
+      if (saddleOv) { SAD.x = saddleOv.x; SAD.y = saddleOv.y; SAD.z = saddleOv.z; }   // breast-bone socket: rides the flap instead of sinking/floating
       SAD.yaw = D.yaw; SAD.pitch = D.pitch; SAD.bank = D.bank;
     }
     function updateCamera() {
@@ -367,6 +369,7 @@
       state: function () { return st.arriving ? 'arriving' : st.riding ? D.mode : (D.parked ? 'parked' : 'none'); },
       stamina: function () { return st.stamina; }, boosting: function () { return st.boosting; },
       hud: hud, saddle: function () { return SAD; }, camera: function () { return CAM; }, groundAt: groundAt,
+      setSaddleOverride: function (x, y, z) { saddleOv = (x == null) ? null : { x: x, y: y, z: z }; if (saddleOv) { SAD.x = x; SAD.y = y; SAD.z = z; } },
       breath: function () { return BREATH; }, element: function () { return BREATH.element; }, setElement: function (el) { if (el) { BREATH.element = el; if (BREATH.on) elementProfile(); } },
       lastRefusal: function () { return st.refusal; }, on: on, off: off,
     };
@@ -377,14 +380,14 @@
     var THREE = opts.THREE, scene = opts.scene;
     if (!THREE || !scene) return null;
     var holder = new THREE.Group(); holder.name = 'dragon-ride'; holder.rotation.order = 'YXZ'; holder.visible = false; scene.add(holder);
-    var mixer = null, slots = {}, W = {}, ready = false, dead = false;
+    var mixer = null, slots = {}, W = {}, ready = false, dead = false, breast = null, _bt = new THREE.Vector3();
     var cw = root.WorldDragons && root.WorldDragons.clipWeights;
     if (opts.loader) opts.loader.load(opts.modelUrl || '/assets/creatures/dragon-rigged.glb', function (g) {
       if (dead) return;
       var sc = opts.cloneSkinned ? opts.cloneSkinned(g.scene) : g.scene;
       var box = new THREE.Box3().setFromObject(sc), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
       var s = 1 / Math.max(sz.x, 1e-6); sc.scale.multiplyScalar(s); sc.position.sub(c.multiplyScalar(s));
-      sc.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; });
+      sc.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; if (o.isBone && o.name === 'breast') breast = o; });
       holder.add(sc);
       if (g.animations && g.animations.length) {
         mixer = new THREE.AnimationMixer(sc);
@@ -419,6 +422,10 @@
           if (slots.fly) slots.fly.timeScale = W.flyScale;
           if (slots.walk) slots.walk.timeScale = W.walkScale;
           mixer.update(dt);
+        }
+        if (breast && core.setSaddleOverride) {   // phase-lock: saddle = breast bone + measured socket (surface = breast +0.55 m at z-0.15, wingspan 22 m)
+          breast.getWorldPosition(_bt); holder.worldToLocal(_bt); _bt.y += 0.55 / 22; _bt.z -= 0.15 / 22; holder.localToWorld(_bt);
+          core.setSaddleOverride(_bt.x, _bt.y, _bt.z);
         }
       },
       dispose: function () { dead = true; scene.remove(holder); if (mixer) mixer.stopAllAction(); if (fx) fx.dispose(); },

@@ -64,6 +64,9 @@ window.Interiors = (function () {
     ctx.fillStyle = opt.right || shade(top, -0.34); poly(ctx, [front, right, tR, tF]); ctx.fill();
     // TOP (lightest)
     ctx.fillStyle = opt.topC || top; poly(ctx, [tB, tR, tF, tL]); ctx.fill();
+    // stacked rim light (2026-11-22): bright key edge around the top face
+    ctx.strokeStyle = shade(opt.topC || top, 0.38); ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
+    poly(ctx, [tB, tR, tF, tL]); ctx.stroke();
     if (opt.edge !== false) {
       ctx.strokeStyle = opt.edgeC || 'rgba(20,16,10,0.30)';
       ctx.lineWidth = 1; ctx.lineJoin = 'round';

@@ -492,7 +492,8 @@
 
     const nameEl = document.createElement('span');
     nameEl.className = 'shc-msg-name' + (self ? ' is-self' : '');
-    nameEl.textContent = m.name + ':';
+    nameEl.textContent = m.name + (m.verified ? ' ✓' : '') + ':';
+    if (m.verified) nameEl.title = 'Verified account';
 
     const textEl = document.createElement('span');
     textEl.className = 'shc-msg-text';
@@ -640,9 +641,14 @@
     typingTimer = setTimeout(hideTyping, 8000);
 
     try {
+      const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      try {
+        const tok = localStorage.getItem('shd_token');
+        if (tok) headers.Authorization = 'Bearer ' + tok;
+      } catch (_) {}
       const res = await fetch(`${API_BASE}/${encodeURIComponent(chan)}`, {
         method:  'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers,
         body:    JSON.stringify({ name: operative, text }),
       });
 

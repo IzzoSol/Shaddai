@@ -25,7 +25,7 @@
     var deckY = maxH + 1.2 * U; G.position.set(anchor.x, deckY, anchor.z); G.rotation.y = yaw;
     var R = new THREE.Group(); R.scale.setScalar(U); G.add(R);   // author in metres
     var M = function (c, e, ei, m, r) { return new THREE.MeshStandardMaterial({ color: c, emissive: e || 0x000000, emissiveIntensity: ei || 0, metalness: m == null ? 0.4 : m, roughness: r == null ? 0.6 : r }); };
-    var navy = M(0x0d1630, 0x0e2a58, 0.45), navy2 = M(0x1a2b52, 0x123366, 0.55), cyan = M(0x06222c, 0x00D4FF, 2.6), gold = M(0xD4AF37, 0xD4AF37, 0.35, 0.9, 0.35), rail = M(0x1a2a3a, 0x00D4FF, 0.9, 0.9, 0.3), ember = M(0x2a0800, 0xFF4A1A, 1.6), stone = M(0x33436e, 0x142a52, 0.8), water = new THREE.MeshStandardMaterial({ color: 0x03202e, emissive: 0x00D4FF, emissiveIntensity: 0.25, transparent: true, opacity: 0.86, metalness: 0.7, roughness: 0.15 });
+    var navy = M(0x0d1630, 0x0e2a58, 0.45), navy2 = M(0x1a2b52, 0x123366, 0.55), cyan = M(0x06222c, 0x00D4FF, 2.6), gold = M(0xD4AF37, 0xD4AF37, 0.35, 0.9, 0.35), rail = M(0x1a2a3a, 0x00D4FF, 0.9, 0.9, 0.3), ember = M(0x2a0800, 0xFF4A1A, 1.6), stone = M(0x33436e, 0x142a52, 0.8), water = new THREE.MeshStandardMaterial({ color: 0x03202e, emissive: 0x00D4FF, emissiveIntensity: 0.25, transparent: true, opacity: 0.86, metalness: 0.05, roughness: 0.1 });   /* lane15: dielectric pool read (metalness 0.7 without an env map read near-black); hue/emissive/opacity unchanged */
     function add(geo, mat, x, y, z, rx, ry, rz) { var m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0); R.add(m); return m; }
     // deck (rounded slab) + skirt to the ground + cyan edge + gold trim
     var sh = new THREE.Shape(), W = 200, D = 175, rr = 34; sh.moveTo(-W + rr, -D); sh.lineTo(W - rr, -D); sh.quadraticCurveTo(W, -D, W, -D + rr); sh.lineTo(W, D - rr); sh.quadraticCurveTo(W, D, W - rr, D); sh.lineTo(-W + rr, D); sh.quadraticCurveTo(-W, D, -W, D - rr); sh.lineTo(-W, -D + rr); sh.quadraticCurveTo(-W, -D, -W + rr, -D);
@@ -45,7 +45,7 @@
     [-9, 9].forEach(function (x) { var p = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 14, 14), M(0x3a0f12, 0x501014, 0.3, 0.3, 0.6)); p.position.set(x, 7, 0); torii.add(p); var l = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 10), M(0xffb060, 0xffa040, 1.8)); l.position.set(x, 12, 1.4); torii.add(l); });
     var kasa = new THREE.Mesh(new THREE.BoxGeometry(26, 1.3, 3.4), M(0x1b0d10, 0x2a0c10, 0.3)); kasa.position.set(0, 14.5, 0); torii.add(kasa); var kasa2 = kasa.clone(); kasa2.scale.set(0.8, 1.3, 0.8); kasa2.position.y = 16; torii.add(kasa2);
     var cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; var cx = cv.getContext('2d'); cx.fillStyle = '#0B1020'; cx.fillRect(0, 0, 512, 128); cx.strokeStyle = '#D4AF37'; cx.lineWidth = 6; cx.strokeRect(6, 6, 500, 116); cx.fillStyle = '#D4AF37'; cx.font = '700 72px Georgia,serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('S H A D D A I', 256, 68);
-    var tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; var sign = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.3), new THREE.MeshBasicMaterial({ map: tx })); sign.position.set(0, 12, 0.25); torii.add(sign);
+    var tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4; var sign = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.3), new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })); sign.position.set(0, 12, 0.25); torii.add(sign);   // cohesion 2026-11-28: unlit sign standard (toneMapped false + anisotropy 4, as district/city signs)
     // ── PAD: plaza ring + shop kiosk ──
     var P = ROOMS[0]; add(new THREE.CylinderGeometry(P.r, P.r, 0.12, 48), navy2, P.x, 0.06, P.z); add(new THREE.TorusGeometry(P.r - 0.4, 0.25, 6, 48), cyan, P.x, 0.2, P.z, Math.PI / 2); add(new THREE.CylinderGeometry(3, 3.4, 3, 8), gold, P.x + 18, 1.5, P.z - 8);
     // ── BANKS: two facing quarter-pipe banks ──
@@ -63,21 +63,63 @@
     var Rf = ROOMS[5]; add(new THREE.BoxGeometry(44, 0.14, 12), ember, Rf.x, -0.04, Rf.z); add(new THREE.BoxGeometry(46, 1.2, 1.4), stone, Rf.x, 0.6, Rf.z + 8); add(new THREE.BoxGeometry(46, 1.2, 1.4), stone, Rf.x, 0.6, Rf.z - 8);
     for (var c = -4; c <= 4; c++) add(new THREE.ConeGeometry(0.4, 1, 8), M(0xff7a1a, 0xff5a00, 0.8), Rf.x + c * 5, 0.5, Rf.z + 11);
     for (var v = 0; v < 8; v++) add(new THREE.ConeGeometry(0.6, 3 + (v % 3), 5), stone, Rf.x + 26 + (v % 2) * 3, 1.5, Rf.z - 16 + v * 4.5);
-    // ── FORUM: sunken bowl + bleachers ring + big-air kicker ──
+    // ── FORUM: sunken bowl + tiered spectator bleachers + big-air kicker ──
+    // SPECTATOR SEATING (2026-11-29, owner: hover skate seats like the racetrack): the old single
+    // flat ring of 36 boxes becomes 3 tiered rows with instanced seats facing the bowl, aisle gaps
+    // at the 4 cardinal points (east gap clears the kicker), WorldSit registration below.
     var F = ROOMS[6]; var prof = []; for (var i2 = 0; i2 <= 24; i2++) { var u = i2 / 24; prof.push(new THREE.Vector2(u * F.r, -7 * (1 - u * u))); }
     var bowl = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), M(0x101a33, 0x0a1a33, 0.5, 0.5, 0.5)); bowl.material.side = THREE.DoubleSide; bowl.position.set(F.x, 0.05, F.z); R.add(bowl); add(new THREE.TorusGeometry(F.r, 0.35, 8, 60), gold, F.x, 0.3, F.z, Math.PI / 2);
-    for (var bl = 0; bl < 36; bl++) { var ba = bl / 36 * Math.PI * 2, bx = F.x + Math.cos(ba) * (F.r + 5), bz = F.z + Math.sin(ba) * (F.r + 5); var bk = add(new THREE.BoxGeometry(6, 1.2, 3), navy2, bx, 0.6, bz); bk.rotation.y = -ba + Math.PI / 2; }
+    var BLEACH = { rIn: 3, depth: 2.2, rows: 3, rise: 0.9, segs: 36, pitch: 1.7 };   // radii are F.r + rIn + row*depth
+    function bleacherRowAt(lx, lz) {
+      var dx = lx - F.x, dz = lz - F.z, r = Math.hypot(dx, dz) - F.r;
+      if (r < BLEACH.rIn || r >= BLEACH.rIn + BLEACH.depth * BLEACH.rows) return -1;
+      return Math.floor((r - BLEACH.rIn) / BLEACH.depth);
+    }
+    var bleacherSeats = [];
+    (function buildBleachers() {
+      var seatXf = [], backXf = [];
+      for (var row = 0; row < BLEACH.rows; row++) {
+        var rc = F.r + BLEACH.rIn + BLEACH.depth * (row + 0.5), top = (row + 1) * BLEACH.rise;
+        for (var bl = 0; bl < BLEACH.segs; bl++) {
+          if (bl % 9 === 0) continue;   // aisle gaps at E/N/W/S (east clears the kicker)
+          var ba = bl / BLEACH.segs * Math.PI * 2, chord = 2 * rc * Math.sin(Math.PI / BLEACH.segs) + 0.06;
+          var bk = add(new THREE.BoxGeometry(chord, top, BLEACH.depth), navy2, F.x + Math.cos(ba) * rc, top / 2, F.z + Math.sin(ba) * rc); bk.rotation.y = Math.PI / 2 - ba;
+          var tr = add(new THREE.BoxGeometry(chord, 0.1, 0.16), gold, F.x + Math.cos(ba) * (rc - BLEACH.depth / 2 + 0.08), top + 0.05, F.z + Math.sin(ba) * (rc - BLEACH.depth / 2 + 0.08)); tr.rotation.y = Math.PI / 2 - ba;
+        }
+        var step = BLEACH.pitch / rc, off = (row % 2) * step / 2;
+        for (var sa = step / 2 + off; sa < Math.PI * 2 - step / 2; sa += step) {
+          var seg = Math.round(sa / (Math.PI * 2) * BLEACH.segs) % BLEACH.segs; if (seg % 9 === 0) continue;   // aisle gaps
+          var sx3 = F.x + Math.cos(sa) * rc, sz3 = F.z + Math.sin(sa) * rc;
+          seatXf.push([sx3, top + 0.45, sz3, sa]); backXf.push([sx3 + Math.cos(sa) * 0.42, top + 0.85, sz3 + Math.sin(sa) * 0.42, sa]);
+          bleacherSeats.push({ x: sx3, y: top + 0.45, z: sz3, row: row });
+        }
+      }
+      function inst(geo, mat, xf, name) {
+        var im = new THREE.InstancedMesh(geo, mat, Math.max(1, xf.length)); im.name = name;
+        var q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+        xf.forEach(function (p, i) { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2 - p[3]); im.setMatrixAt(i, m4.compose(new THREE.Vector3(p[0], p[1], p[2]), q, one)); });
+        im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); R.add(im); return im;
+      }
+      inst(new THREE.BoxGeometry(0.95, 0.18, 0.85), M(0xe9ddc4, 0x000000, 0, 0.12, 0.5), seatXf, 'forum-seat-cushions');
+      inst(new THREE.BoxGeometry(0.95, 0.95, 0.16), M(0x1f7a5c, 0x06231a, 0.3, 0.12, 0.5), backXf, 'forum-seat-backs');
+    })();
     add(bankGeo(10, 4), stone, F.x + F.r + 3, 0, F.z, 0, -Math.PI / 2, 0);
     // ── race ribbon + gates + crates ──
     var pts = LOOP.map(function (p) { return { x: p[0], y: 0.18, z: p[1] }; }); var ribbon = ribbonMesh(THREE, pts, 9); R.add(ribbon);
     function loopAt(t) { var n = LOOP.length, f = ((t % 1) + 1) % 1 * n, i = Math.floor(f), k = f - i, a = LOOP[i % n], b = LOOP[(i + 1) % n]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(b[0] - a[0], b[1] - a[1])]; }
     var gateMeshes = [], gateCol = { pad: 0x00D4FF, foil: 0xD4AF37, either: 0xffffff, trick: 0xff4aa8, kiss: 0x9d6bff };
+    var gatePostGeo = new THREE.BoxGeometry(0.8, 1, 0.8), gateTopGeo = new THREE.BoxGeometry(9, 0.7, 0.7), gateMats = {};   // lane 16: shared gate geometry/materials; gates render as per-kind InstancedMeshes (3 draws per gate -> 2 per kind)
     function gates(cid) {
-      var C = root.WorldRace && root.WorldRace.CIRCUITS[cid]; if (!C) return []; gateMeshes.forEach(function (g) { R.remove(g); }); gateMeshes = []; var out = [];
-      C.gates.forEach(function (g, i) { var q = loopAt(i / C.gates.length), h = g.kind === 'foil' ? 8 : 3.2, w = 9;
-        var gt = new THREE.Group(); gt.position.set(q[0], 0, q[1]); gt.rotation.y = q[2]; var m = M(0x0B1020, gateCol[g.kind] || 0x00D4FF, 2.6);
-        var l = new THREE.Mesh(new THREE.BoxGeometry(0.8, h, 0.8), m); l.position.set(-w / 2, h / 2, 0); gt.add(l); var r2 = l.clone(); r2.position.x = w / 2; gt.add(r2); var top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.7, 0.7), m); top.position.set(0, h, 0); gt.add(top);
-        R.add(gt); gateMeshes.push(gt); var wp = new THREE.Vector3(q[0], h / 2, q[1]); wp.applyMatrix4(R.matrixWorld); out.push({ x: q[0], z: q[1], kind: g.kind, verb: g.verb || null, idx: i }); });
+      var C = root.WorldRace && root.WorldRace.CIRCUITS[cid]; if (!C) return []; gateMeshes.forEach(function (g) { R.remove(g); if (g.dispose) g.dispose(); }); gateMeshes = []; var out = [], byKind = {};
+      C.gates.forEach(function (g, i) { var q = loopAt(i / C.gates.length), h = g.kind === 'foil' ? 8 : 3.2, w = 9, em = gateCol[g.kind] || 0x00D4FF;
+        var gm = new THREE.Matrix4().makeRotationY(q[2]); gm.setPosition(q[0], 0, q[1]);
+        var bk = byKind[em] = byKind[em] || { posts: [], tops: [] };
+        [-w / 2, w / 2].forEach(function (px) { var pm = new THREE.Matrix4().makeScale(1, h, 1); pm.setPosition(px, h / 2, 0); bk.posts.push(gm.clone().multiply(pm)); });
+        var tm = new THREE.Matrix4(); tm.setPosition(0, h, 0); bk.tops.push(gm.clone().multiply(tm));
+        out.push({ x: q[0], z: q[1], kind: g.kind, verb: g.verb || null, idx: i }); });
+      Object.keys(byKind).forEach(function (em) { var bk = byKind[em], m = gateMats[em] = gateMats[em] || M(0x0B1020, +em, 2.6);
+        [['posts', gatePostGeo], ['tops', gateTopGeo]].forEach(function (pr) { var im = new THREE.InstancedMesh(pr[1], m, bk[pr[0]].length); im.name = 'race-gates-' + pr[0]; im.userData.noMerge = true;   // gates are rebuilt per circuit: static mergers must never bake them (instanced meshes are excluded anyway)
+          bk[pr[0]].forEach(function (mx, i) { im.setMatrixAt(i, mx); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); R.add(im); gateMeshes.push(im); }); });
       G.updateMatrixWorld(true); return out.map(function (g) { var v = new THREE.Vector3(g.x, 0, g.z).applyMatrix4(R.matrixWorld); return { x: v.x, y: v.y, z: v.z, kind: g.kind, verb: g.verb, idx: g.idx }; });
     }
     var crateGeo = new THREE.BoxGeometry(1.4, 1.4, 1.4), crates = new THREE.InstancedMesh(crateGeo, M(0x2a2410, 0xD4AF37, 1.3, 0.8, 0.3), 12); var crPos = [];
@@ -87,8 +129,11 @@
     function update(dt) { tt += dt; for (var k = 0; k < crPos.length; k++) { _e.set(tt * 0.9 + k, tt * 1.3, tt * 0.5); _q.setFromEuler(_e); _p.set(crPos[k][0], crPos[k][1] + Math.sin(tt * 2 + k) * 0.25, crPos[k][2]); _s.setScalar(crVis[k] ? 1 : 0.0001); _m.compose(_p, _q, _s); crates.setMatrixAt(k, _m); } crates.instanceMatrix.needsUpdate = true; }
     update(0);
     // boost pads (turbo chevrons) along the race line: glowing, flat, driven over = 1 s turbo
-    var padLoc = []; [0.06, 0.2, 0.34, 0.5, 0.66, 0.82].forEach(function (u) { var q3 = loopAt(u); padLoc.push([q3[0], q3[1], q3[2]]); var pad = new THREE.Group(); pad.position.set(q3[0], 0.3, q3[1]); pad.rotation.y = q3[2];
-      for (var ch = 0; ch < 3; ch++) { var ar = new THREE.Shape(); ar.moveTo(-2.4, -1.1); ar.lineTo(0, 0.9); ar.lineTo(2.4, -1.1); ar.lineTo(2.4, -0.4); ar.lineTo(0, 1.6); ar.lineTo(-2.4, -0.4); ar.closePath(); var am = new THREE.Mesh(new THREE.ShapeGeometry(ar), new THREE.MeshBasicMaterial({ color: ch === 1 ? 0xD4AF37 : 0x00D4FF, side: THREE.DoubleSide })); am.rotation.x = -Math.PI / 2; am.position.set(0, 0, -1.6 + ch * 1.6); pad.add(am); } R.add(pad); });
+    var padLoc = [], padXf = { gold: [], cyan: [] }, ar = new THREE.Shape(); ar.moveTo(-2.4, -1.1); ar.lineTo(0, 0.9); ar.lineTo(2.4, -1.1); ar.lineTo(2.4, -0.4); ar.lineTo(0, 1.6); ar.lineTo(-2.4, -0.4); ar.closePath();   // lane 16: 18 chevron meshes (unique material each) -> 2 InstancedMeshes by colour
+    [0.06, 0.2, 0.34, 0.5, 0.66, 0.82].forEach(function (u) { var q3 = loopAt(u); padLoc.push([q3[0], q3[1], q3[2]]);
+      var pm = new THREE.Matrix4().makeRotationY(q3[2]); pm.setPosition(q3[0], 0.3, q3[1]);
+      for (var ch = 0; ch < 3; ch++) { var cm = new THREE.Matrix4().makeRotationX(-Math.PI / 2); cm.setPosition(0, 0, -1.6 + ch * 1.6); padXf[ch === 1 ? 'gold' : 'cyan'].push(pm.clone().multiply(cm)); } });
+    [['gold', 0xD4AF37], ['cyan', 0x00D4FF]].forEach(function (pr) { var im = new THREE.InstancedMesh(new THREE.ShapeGeometry(ar), new THREE.MeshBasicMaterial({ color: pr[1], side: THREE.DoubleSide }), padXf[pr[0]].length); im.name = 'boost-pad-chevrons-' + pr[0]; padXf[pr[0]].forEach(function (mx, i) { im.setMatrixAt(i, mx); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); R.add(im); });
     // ── extra surface height (world units) for banks / kicker / bowl so the board can ride them ──
     var cy = Math.cos(yaw), sy = Math.sin(yaw);
     function local(wx, wz) { var dx = (wx - anchor.x) / U, dz = (wz - anchor.z) / U; return [dx * cy - dz * sy, dx * sy + dz * cy]; }   // inverse of the group rotation
@@ -100,9 +145,13 @@
       var h = 0;
       var B0 = ROOMS[1], F0 = ROOMS[6];
       h = Math.max(h, quarter(B0.x - 12, B0.z, 26, 6.5, 1, lx, lz), quarter(B0.x + 12, B0.z, 26, 6.5, -1, lx, lz), quarter(F0.x + F0.r + 3, F0.z, 10, 4, -1, lx, lz));
-      var fr = Math.hypot(lx - F0.x, lz - F0.z); if (fr < F0.r) h = Math.min(h, -7 * (1 - (fr / F0.r) * (fr / F0.r))); return h * U + deckY;
+      var fr = Math.hypot(lx - F0.x, lz - F0.z); if (fr < F0.r) h = Math.min(h, -7 * (1 - (fr / F0.r) * (fr / F0.r)));
+      var brow = bleacherRowAt(lx, lz); if (brow >= 0) h = Math.max(h, (brow + 1) * BLEACH.rise);   // spectator tiers are real ground
+      return h * U + deckY;
     }
     function toWorld(lx, ly, lz) { G.updateMatrixWorld(true); var v = new THREE.Vector3(lx, ly, lz).applyMatrix4(R.matrixWorld); return { x: v.x, y: v.y, z: v.z }; }
+    var forumSeats = bleacherSeats.map(function (s, i) { var w = toWorld(s.x, s.y, s.z), c = toWorld(F.x, 0, F.z); return { id: 'hoverskate-v1-forum-r' + s.row + '-' + i, x: w.x, y: w.y, z: w.z, yaw: Math.atan2(c.x - w.x, c.z - w.z) }; });
+    if (root.WorldSit && root.WorldSit.register) forumSeats.forEach(function (s) { root.WorldSit.register(s); });
     function dispose() { scene.remove(G); G.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); }
     // PERF 2026-10-03: the park was ~169 draw calls for ~8k tris (one material per piece). Bake the provably STATIC
     // pieces into one mesh per identical-looking material. Live parts stay separate: gates + ribbon (race feedback), crates (spin).
@@ -130,6 +179,7 @@
       G.userData.mergedGroups = merged;
     })();
     return { group: G, rooms: ROOMS.map(function (r) { var v = new THREE.Vector3(r.x, 0, r.z); G.updateMatrixWorld(true); v.applyMatrix4(R.matrixWorld); return { id: r.id, name: r.name, x: v.x, z: v.z, r: r.r * U, tag: r.tag }; }), entrance: (function () { G.updateMatrixWorld(true); var v = new THREE.Vector3(0, 0, D - 14).applyMatrix4(R.matrixWorld); return { x: v.x, z: v.z }; })(), deckY: deckY, heightAt: heightAtWorld, gates: gates, ribbon: ribbon, crates: crates, update: update, dispose: dispose, loop: LOOP,
+      seats: forumSeats, spectator: { seats: forumSeats.length, rows: BLEACH.rows, stands: 1, accessMaxRise: BLEACH.rise, topY: BLEACH.rows * BLEACH.rise },
       railsWorld: function () { var out = [], S2 = ROOMS[2], L2 = ROOMS[3], seg = function (x0, x1, z, y) { var a = toWorld(x0, y, z), b = toWorld(x1, y, z); return { x0: a.x, z0: a.z, x1: b.x, z1: b.z, y: (a.y + b.y) / 2 }; };
         for (var ri = 0; ri < 3; ri++) out.push(seg(S2.x - 23, S2.x + 23, S2.z - 6 - ri * 9, 1.16));   // the three Spine magnet rails
         out.push(seg(L2.x - 6, L2.x + 18, L2.z + 8, 0.93)); return out; },   // the Plaza ledge

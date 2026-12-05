@@ -5,18 +5,21 @@
  *
  * SACRED GEOMETRY — Seed of Life (6 around 1):
  *   SHADDAI (The Source) sits at the exact center [0,0].
- *   The other 6 agents stand on a perfect regular hexagon at radius R=260, all equidistant
+ *   The other 6 agents stand on a perfect regular hexagon at radius R=340, all equidistant
  *   from the Source and 60deg apart. The hexagon is MIRROR-SYMMETRIC across the Z axis, so
- *   agents align in depth as three pairs: FRONT (z=+225), SIDE (z=0), BACK (z=-225).
+ *   agents align in depth as three pairs: FRONT (z=+294), SIDE (z=0), BACK (z=-294).
+ *   (2026-11-30, Israel: "move the 7 agent buildings apart more along the inner circle"
+ *   — R widened 260 → 340 so the space between buildings can hold wings, gardens and
+ *   civic ground; everything downstream derives from these sector positions.)
  *   This is the classic Flower-of-Life seed pattern and keeps every landmark aligned.
  */
 (function () {
-  var R = 260;                  // sacred radius — distance from the Source to each agent
+  var R = 340;                  // sacred radius — distance from the Source to each agent (widened 260 → 340, 2026-11-30)
   // hexagon vertices, angle measured from +Z (front), mirrored across X=0 for depth alignment
   function vtx(deg) { var a = deg * Math.PI / 180; return [Math.round(Math.sin(a) * R), Math.round(Math.cos(a) * R)]; }
-  var FRONT_R = vtx(30),  FRONT_L = vtx(-30);   // [130, 225]  / [-130, 225]
-  var SIDE_R  = vtx(90),  SIDE_L  = vtx(-90);   // [260, 0]    / [-260, 0]
-  var BACK_R  = vtx(150), BACK_L  = vtx(-150);  // [130,-225]  / [-130,-225]
+  var FRONT_R = vtx(30),  FRONT_L = vtx(-30);   // [170, 294]  / [-170, 294]
+  var SIDE_R  = vtx(90),  SIDE_L  = vtx(-90);   // [340, 0]    / [-340, 0]
+  var BACK_R  = vtx(150), BACK_L  = vtx(-150);  // [170,-294]  / [-170,-294]
 
   // ── PIKADON PLACEMENT NUDGE (2026-07-19) — "pikadon on bike" fix ──────────────
   // Owner reported PIKADON's body standing on an elevator pole/lift instead of at
@@ -29,12 +32,12 @@
   // NOTE: his lounge lift (built by world-elevators.js from this same pos) moves
   // WITH him, so their relative geometry is preserved — this only shifts the whole
   // station off the shared corridor line. See return notes.
-  var PIKADON_POS = vtx(-156);                  // ≈ [-106,-238], xz-azimuth −114°
+  var PIKADON_POS = vtx(-156);                  // ≈ [-138,-311] at R=340, xz-azimuth −114°
 
   window.WORLD_LAYOUT = {
     half: 2600,                  // MAP v3 (2026-09-25): matches the owner's atlas ("Word of Shaddai — the Ringed Realm")
     spawn: [0, 2, 70],          // player start: on the central axis, just south of the Source
-    sacred: { radius: R, center: [0, 0], rings: [60, 130, 200, 260] }, // concentric plaza rings
+    sacred: { radius: R, center: [0, 0], rings: [78, 170, 262, 340] }, // concentric plaza rings (scaled with R)
 
     // ── MAP v3 geometry (owner atlas): realms are WEDGES filling the disc (nearest-center wins), joined by a golden
     // TRANSIT RING at R 1150 with one named station per realm border; each station is held by that realm's dragon.
@@ -110,10 +113,10 @@
     ],
 
     // ── LANDMARKS — non-agent structures placed on exact geometry (no hand-typed magic coords). ──
-    // Bazaar (the walkable green ring & arch) sits SOUTH-WEST: −X=west, +Z=south. This mirrors the
-    // 3D BAZAAR zone (SHADDAI-WORLD-3D.html) so the minimap 'B' marker points at the real bazaar.
+    // Marketplace (the walkable green ring & arch) sits SOUTH-WEST: −X=west, +Z=south. This mirrors the
+    // 3D MARKETPLACE zone (SHADDAI-WORLD-3D.html) so the minimap 'B' marker points at the real marketplace.
     landmarks: [
-      { id: 'bazaar', name: 'The Bazaar', pos: [-100, 100], color: 0x00e5a0, footprint: 46, building: 'bazaar' },
+      { id: 'bazaar', name: 'The Marketplace', pos: [-100, 100], color: 0x00e5a0, footprint: 46, building: 'bazaar' },
       { id: 'colosseum', name: 'Southern Colosseum', pos: [0, 1660], color: 0xe8c45c, footprint: 420, building: 'colosseum' },   // MAP v3: due south on the atlas, just outside the transit ring. REAL size (world-colosseum.js: ~784 × 644 u + lobby facing the city) → centre 1660 puts the lobby steps ~40u beyond the ring deck
       { id: 'emblem', name: 'SH Emblem',  pos: [0, 0],   color: 0xffcf4a },
     ],
@@ -143,7 +146,7 @@
       { realm: 'volcano',    id: 'volcano-dragon',          len: 40, fx: 0.18,  fz: 0.10,  y: 60,  ry: -2.2, col: 0, anim: 'dragon' },
       { realm: 'volcano',    id: 'volcano-bridge',          len: 45, fx: 0.62,  fz: 0.62,  y: 0,   ry: 0.7,  col: 0 },
       { realm: 'volcano',    id: 'volcano-gate',            len: 30, toCity: 0.92,         y: 0,   ry: 2.4,  col: 0 },
-      { realm: 'darkforest', id: 'hero-castle',             len: 70, fx: 0,     fz: 0,     ry: 0.4,  col: 0.8, src: 'fal' },   // fal landmark (was castle-siege)
+      { realm: 'darkforest', id: 'hero-castle',             len: 150, fx: 0,     fz: 0,     ry: 0.4,  col: 0.8, src: 'fal' },   // fal landmark (was castle-siege); 2026-11-28: 70→112→150 m so the Darkrealm keep dominates its terrace (owner: "castle should be bigger")
       { realm: 'darkforest', id: 'prop-obsidian-rocks',     len: 14, fx: 0.52,  fz: -0.4,  ry: 0,    col: 0.8 },
       { realm: 'darkforest', id: 'prop-obsidian-rocks',     len: 16, fx: -0.55, fz: 0.45,  ry: 1.2,  col: 0.8 },
       { realm: 'darkforest', id: 'prop-crystal-cluster',    len: 8,  fx: 0.58,  fz: 0.5,   ry: 0.6,  col: 0.8 },

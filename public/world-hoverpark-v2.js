@@ -95,6 +95,44 @@
       var seg = new THREE.BoxGeometry(SPIRAL.r1 - SPIRAL.r0, 0.5, SPIRAL.rm * 0.1745 + 0.25); seg.rotateX(-Math.atan(slope)); put(seg, 'obsidian2', sx3, hm - 0.25, sz3, 0, ry3, 0);
       var lip = new THREE.BoxGeometry(0.25, 0.5, SPIRAL.rm * 0.1745 + 0.25); lip.rotateX(-Math.atan(slope)); var ox = TOWER.x + (SPIRAL.r1 + 0.1) * Math.sin(am), oz = TOWER.z - (SPIRAL.r1 + 0.1) * Math.cos(am); put(lip, 'gold', ox, hm + 0.2, oz, 0, ry3, 0);
     }
+    // ── SPECTATOR STANDS (2026-11-29, owner: hover skate seats like the racetrack): four tiered arc
+    // grandstands on the diagonals around the bowl (cardinal light lanes stay clear), 3 rows, seats
+    // face the bowl centre and register with WorldSit. Tier tops are in heightAtWorld below.
+    var STAND = { rIn: 43, depth: 2, rows: 3, rise: 0.75, halfSpan: 26 * Math.PI / 180, pitch: 1.7, centres: [Math.PI / 4, Math.PI * 3 / 4, Math.PI * 5 / 4, Math.PI * 7 / 4] };
+    function standRowAt(lx, lz) {
+      var r = Math.hypot(lx, lz); if (r < STAND.rIn || r >= STAND.rIn + STAND.depth * STAND.rows) return -1;
+      var a = Math.atan2(lz, lx);
+      for (var ci = 0; ci < STAND.centres.length; ci++) { var d = Math.abs(((a - STAND.centres[ci] + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if (d <= STAND.halfSpan) return Math.floor((r - STAND.rIn) / STAND.depth); }
+      return -1;
+    }
+    var standSeatLocal = [];
+    (function buildStands() {
+      var AISLES = [0, 17 * Math.PI / 180, -17 * Math.PI / 180];
+      STAND.centres.forEach(function (cen) {
+        for (var row = 0; row < STAND.rows; row++) {
+          var rc = STAND.rIn + STAND.depth * (row + 0.5), top = (row + 1) * STAND.rise;
+          for (var ca = -STAND.halfSpan; ca < STAND.halfSpan; ca += 6.5 * Math.PI / 180) {
+            var am = cen + ca + 3.25 * Math.PI / 180, chord = 2 * rc * Math.sin(3.25 * Math.PI / 180) + 0.06;
+            put(new THREE.BoxGeometry(chord, top, STAND.depth), 'obsidian2', Math.cos(am) * rc, top / 2, Math.sin(am) * rc, 0, Math.PI / 2 - am);
+            put(new THREE.BoxGeometry(chord, 0.1, 0.16), 'gold', Math.cos(am) * (rc - STAND.depth / 2 + 0.08), top + 0.05, Math.sin(am) * (rc - STAND.depth / 2 + 0.08), 0, Math.PI / 2 - am);
+          }
+          var step = STAND.pitch / rc, off = (row % 2) * step / 2;
+          for (var sa = -STAND.halfSpan + step / 2 + off; sa <= STAND.halfSpan - step / 2 + 1e-6; sa += step) {
+            if (AISLES.some(function (al) { return Math.abs(sa - al) * rc < 1.1; })) continue;
+            var a2 = cen + sa;
+            standSeatLocal.push({ x: Math.cos(a2) * rc, y: top + 0.45, z: Math.sin(a2) * rc, a: a2, row: row });
+          }
+        }
+        // front rail on the tier-0 edge, gaps at the aisles
+        for (var ra = -STAND.halfSpan; ra < STAND.halfSpan; ra += 6.5 * Math.PI / 180) {
+          var rm = cen + ra + 3.25 * Math.PI / 180, rr2 = STAND.rIn + 0.3;
+          if (AISLES.some(function (al) { return Math.abs((ra + 3.25 * Math.PI / 180) - al) * rr2 < 1.3; })) continue;
+          put(new THREE.BoxGeometry(2 * rr2 * Math.sin(3.25 * Math.PI / 180), 0.09, 0.09), 'gold', Math.cos(rm) * rr2, STAND.rise + 0.95, Math.sin(rm) * rr2, 0, Math.PI / 2 - rm);
+          put(new THREE.BoxGeometry(0.1, 0.95, 0.1), 'gold', Math.cos(cen + ra) * rr2, STAND.rise + 0.47, Math.sin(cen + ra) * rr2);
+        }
+      });
+      put(new THREE.TorusGeometry(40.5, 0.14, 4, 128), 'lane', 0, 0.06, 0, Math.PI / 2);   // walkway ring inside the stands
+    })();
     // ── entrance gate (south edge): SHADDAI arch ──
     [-1, 1].forEach(function (s) { put(new THREE.BoxGeometry(1.6, 16, 1.6), 'obsidian', s * 11, 8, 162); put(new THREE.BoxGeometry(0.4, 15, 0.5), 'lane', s * 11, 8, 161); });
     put(new THREE.BoxGeometry(26, 1.6, 2.2), 'gold', 0, 16.4, 162);
@@ -106,16 +144,45 @@
       var mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(N, 3)); if (UV) mg.setAttribute('uv', new THREE.BufferAttribute(UV, 2)); mg.computeBoundingSphere();
       var mesh = new THREE.Mesh(mg, MAT[mk]); mesh.name = 'park-' + mk; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); R.add(mesh);
     });
+    // entrance sign (2026-11-29 lane 09): the south gate beam carried no text, so the venue was unnamed at arrival.
+    // Unlit canvas on both faces (cohesion sign standard), hung under the gold beam; guarded so headless builds never touch document.
+    if (typeof document !== 'undefined') {
+      var sgCv = document.createElement('canvas'); sgCv.width = 1024; sgCv.height = 160; var sgx = sgCv.getContext('2d');
+      sgx.fillStyle = '#0a0f16'; sgx.fillRect(0, 0, 1024, 160); sgx.strokeStyle = '#00FF9C'; sgx.lineWidth = 6; sgx.strokeRect(8, 8, 1008, 144);
+      sgx.fillStyle = '#E8C45C'; sgx.font = '700 78px system-ui, sans-serif'; sgx.textAlign = 'center'; sgx.textBaseline = 'middle'; sgx.fillText('HOVER SKATE PARK', 512, 84);
+      var sgTex = new THREE.CanvasTexture(sgCv); if ('colorSpace' in sgTex && THREE.SRGBColorSpace) sgTex.colorSpace = THREE.SRGBColorSpace; sgTex.anisotropy = 4;
+      [1, -1].forEach(function (s) { var sg = new THREE.Mesh(new THREE.PlaneGeometry(17, 2.1), new THREE.MeshBasicMaterial({ map: sgTex, toneMapped: false })); sg.position.set(0, 15.1, 162 + s * 1.25); if (s < 0) sg.rotation.y = Math.PI; sg.name = 'park-gate-sign'; R.add(sg); });
+    }
+    // spectator seat cushions/backs (instanced, 2 draws; tier platforms merged above)
+    (function seatMeshes() {
+      var n = standSeatLocal.length; if (!n) return;
+      var cush = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.18, 0.85), new THREE.MeshStandardMaterial({ color: 0xe9ddc4, roughness: 0.5, metalness: 0.12 }), n); cush.name = 'stand-seat-cushions';
+      var back = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.95, 0.16), new THREE.MeshStandardMaterial({ color: 0x1f7a5c, roughness: 0.5, metalness: 0.12, emissive: 0x06231a, emissiveIntensity: 0.3 }), n); back.name = 'stand-seat-backs';
+      var q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+      standSeatLocal.forEach(function (s, i) {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2 - s.a);
+        cush.setMatrixAt(i, m4.compose(new THREE.Vector3(s.x, s.y, s.z), q, one));
+        back.setMatrixAt(i, m4.compose(new THREE.Vector3(s.x + Math.cos(s.a) * 0.42, s.y + 0.4, s.z + Math.sin(s.a) * 0.42), q, one));
+      });
+      cush.instanceMatrix.needsUpdate = true; back.instanceMatrix.needsUpdate = true;
+      cush.computeBoundingSphere(); back.computeBoundingSphere(); R.add(cush); R.add(back);
+    })();
     // ── race ribbon, gates, crates, boost pads (same behaviour as v1) ──
     var pts = LOOP.map(function (p) { return { x: p[0], y: 0.16, z: p[1] }; }), ribbon = ribbonMesh(THREE, pts, 8); R.add(ribbon);
     function loopAt(t) { var n = LOOP.length, f = ((t % 1) + 1) % 1 * n, i = Math.floor(f), k = f - i, a = LOOP[i % n], b = LOOP[(i + 1) % n]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(b[0] - a[0], b[1] - a[1])]; }
     var gateMeshes = [], gateCol = { pad: 0x00FF9C, foil: 0xE8C45C, either: 0x00D4FF, trick: 0xff4fd8, kiss: 0xffffff };
+    var gatePostGeo = new THREE.BoxGeometry(0.7, 1, 0.7), gateTopGeo = new THREE.BoxGeometry(9, 0.6, 0.6), gateMats = {};   // lane 16: shared gate geometry/materials; gates render as per-kind InstancedMeshes (3 draws per gate -> 2 per kind)
     function gates(cid) {
-      var C = root.WorldRace && root.WorldRace.CIRCUITS[cid]; if (!C) return []; gateMeshes.forEach(function (g) { R.remove(g); }); gateMeshes = []; var out = [];
-      C.gates.forEach(function (g, i) { var q2 = loopAt(i / C.gates.length), h = g.kind === 'foil' ? 8 : 3.4, w = 9, m = new THREE.MeshStandardMaterial({ color: 0x0a0d12, emissive: gateCol[g.kind] || 0x00D4FF, emissiveIntensity: 2.2 });
-        var gt = new THREE.Group(); gt.position.set(q2[0], 0, q2[1]); gt.rotation.y = q2[2];
-        var l = new THREE.Mesh(new THREE.BoxGeometry(0.7, h, 0.7), m); l.position.set(-w / 2, h / 2, 0); gt.add(l); var r2 = l.clone(); r2.position.x = w / 2; gt.add(r2); var top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, 0.6), m); top.position.set(0, h, 0); gt.add(top);
-        R.add(gt); gateMeshes.push(gt); out.push({ x: q2[0], z: q2[1], kind: g.kind, verb: g.verb || null, idx: i }); });
+      var C = root.WorldRace && root.WorldRace.CIRCUITS[cid]; if (!C) return []; gateMeshes.forEach(function (g) { R.remove(g); if (g.dispose) g.dispose(); }); gateMeshes = []; var out = [], byKind = {};
+      C.gates.forEach(function (g, i) { var q2 = loopAt(i / C.gates.length), h = g.kind === 'foil' ? 8 : 3.4, w = 9, em = gateCol[g.kind] || 0x00D4FF;
+        var gm = new THREE.Matrix4().makeRotationY(q2[2]); gm.setPosition(q2[0], 0, q2[1]);
+        var bk = byKind[em] = byKind[em] || { posts: [], tops: [] };
+        [-w / 2, w / 2].forEach(function (px) { var pm = new THREE.Matrix4().makeScale(1, h, 1); pm.setPosition(px, h / 2, 0); bk.posts.push(gm.clone().multiply(pm)); });
+        var tm = new THREE.Matrix4(); tm.setPosition(0, h, 0); bk.tops.push(gm.clone().multiply(tm));
+        out.push({ x: q2[0], z: q2[1], kind: g.kind, verb: g.verb || null, idx: i }); });
+      Object.keys(byKind).forEach(function (em) { var bk = byKind[em], m = gateMats[em] = gateMats[em] || new THREE.MeshStandardMaterial({ color: 0x0a0d12, emissive: +em, emissiveIntensity: 2.2 });
+        [['posts', gatePostGeo], ['tops', gateTopGeo]].forEach(function (pr) { var im = new THREE.InstancedMesh(pr[1], m, bk[pr[0]].length); im.name = 'race-gates-' + pr[0]; im.userData.noMerge = true;   // gates are rebuilt per circuit: static mergers must never bake them (instanced meshes are excluded anyway)
+          bk[pr[0]].forEach(function (mx, i) { im.setMatrixAt(i, mx); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); R.add(im); gateMeshes.push(im); }); });
       G.updateMatrixWorld(true); return out.map(function (g) { var v = new THREE.Vector3(g.x, 0, g.z).applyMatrix4(R.matrixWorld); return { x: v.x, y: v.y, z: v.z, kind: g.kind, verb: g.verb, idx: g.idx }; });
     }
     var crates = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2a2410, emissive: 0xE8C45C, emissiveIntensity: 1.3, metalness: 0.8, roughness: 0.3 }), 12), crPos = [];
@@ -140,22 +207,26 @@
       for (var i = 0; i < HP.length; i++) { var p = HP[i], ax = lx - p.x; if (Math.abs(lz - p.z) <= HP_L / 2 && Math.abs(ax) <= HP_W / 2) { var e = HP_W / 2 - Math.abs(ax); if (e < HP_R) h = Math.max(h, HP_R - Math.sqrt(Math.max(0, HP_R * HP_R - (HP_R - e) * (HP_R - e)))); } }
       for (i = 0; i < KICK.length; i++) { var k2 = KICK[i], kx = lx - k2.x, kz = lz - k2.z, c = Math.cos(-k2.yaw), s = Math.sin(-k2.yaw), u = kx * c + kz * s, v = -kx * s + kz * c; if (Math.abs(u) <= k2.W / 2 && Math.abs(v) <= k2.L / 2) h = Math.max(h, k2.H * (0.5 - v / k2.L)); }
       if (Math.abs(lx) <= DROP.w / 2 && lz <= DROP.z0 && lz >= DROP.z1) h = Math.max(h, DROP.h0 * (lz - DROP.z1) / (DROP.z0 - DROP.z1));
+      var srow = standRowAt(lx, lz); if (srow >= 0) h = Math.max(h, (srow + 1) * STAND.rise);   // spectator tiers are real ground
       var tdx = lx - TOWER.x, tdz = lz - TOWER.z, tr = Math.hypot(tdx, tdz);
       if (tr < 8) h = Math.max(h, TOWER.deck + 0.4);
       else if (tr >= SPIRAL.r0 && tr <= SPIRAL.r1) { var th = (Math.atan2(tdx, -tdz) * 180 / Math.PI + 360) % 360; if (th >= SPIRAL.a0) h = Math.max(h, SPIRAL.h * (th - SPIRAL.a0) / (SPIRAL.a1 - SPIRAL.a0)); }
       var out = h * U + deckY; return isFinite(out) ? out : null;   // never feed NaN into the world's ground height
     }
     function toWorld(lx, ly, lz) { G.updateMatrixWorld(true); var v = new THREE.Vector3(lx, ly, lz).applyMatrix4(R.matrixWorld); return { x: v.x, y: v.y, z: v.z }; }
+    var standSeats = standSeatLocal.map(function (s, i) { var w = toWorld(s.x, s.y, s.z); return { id: 'hoverskate-v2-stand-r' + s.row + '-' + i, x: w.x, y: w.y, z: w.z, yaw: Math.atan2(anchor.x - w.x, anchor.z - w.z) }; });
+    if (root.WorldSit && root.WorldSit.register) standSeats.forEach(function (s) { root.WorldSit.register(s); });
     function dispose() { scene.remove(G); G.traverse(function (o2) { if (o2.geometry) o2.geometry.dispose(); }); }
     return { group: G, deckY: deckY, heightAt: heightAtWorld, gates: gates, ribbon: ribbon, crates: crates, update: update, dispose: dispose, loop: LOOP, version: 2,
       rooms: ROOMS.map(function (r) { var v = toWorld(r.x, 0, r.z); return { id: r.id, name: r.name, x: v.x, z: v.z, r: r.r * U, tag: r.tag }; }),
       entrance: (function () { var v = toWorld(0, 0, PR - 6); return { x: v.x, z: v.z }; })(),
-      railsWorld: function () { return railSegs.map(function (s) { var a = toWorld(s.x0, s.y, s.z), b = toWorld(s.x1, s.y, s.z); return { x0: a.x, z0: a.z, x1: b.x, z1: b.z, y: (a.y + b.y) / 2 }; }); },
+      railsWorld: function () { return railSegs.map(function (s) { var a = toWorld(s.x0, s.y, s.z), b = toWorld(s.x1, s.y, s.z); return { x0: a.x, z0: a.z, x1: b.x, z1: b.z, y: (a.y + b.y) / 2 + 0.16 * U }; }); },   // y = TOP of the rail (cylinder r=0.16 m) — HoverboardMoves locks the board origin to y, so centre height sank the board into the rail (2026-11-28 grind lane)
       // tower lift: host calls towerLift(x, z) on E; returns the other stop (world x/z) when you stand on a lift pad, else null
       towerLift: function (wx, wz) { var l = local(wx, wz), b = LIFT.base, t2 = LIFT.top, to = null;
         if (Math.hypot(l[0] - b[0], l[1] - b[1]) < LIFT.r) to = t2; else if (Math.hypot(l[0] - t2[0], l[1] - t2[1]) < LIFT.r) to = b;
         if (!to) return null; var v = toWorld(to[0], 0, to[1]); return { x: v.x, z: v.z, up: to === t2 }; },
       setCrateVisible: function (i, v) { crVis[i] = !!v; }, cratesWorld: function () { return crPos.map(function (c2) { return toWorld(c2[0], c2[1], c2[2]); }); },
+      seats: standSeats, spectator: { seats: standSeats.length, rows: STAND.rows, stands: STAND.centres.length, accessMaxRise: STAND.rise, topY: STAND.rows * STAND.rise },
       padsWorld: function () { return padLoc.map(function (q5) { var w = toWorld(q5[0], 0.3, q5[1]); w.yaw = q5[2] + yaw; return w; }); },
       loopWorld: function () { return LOOP.map(function (q6) { return toWorld(q6[0], 0.4, q6[1]); }); } };
   }

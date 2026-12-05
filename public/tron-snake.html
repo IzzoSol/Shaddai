@@ -243,7 +243,7 @@
     try{ window.parent.postMessage({type:'shaddai-game-score', game:'grid-serpent', score:sc}, '*'); }catch(e){}
     try{
       fetch('/api/leaderboard/grid-serpent',{
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
         body:JSON.stringify({score:sc, character:selChar?selChar.id:null, level:level, ts:Date.now()})
       }).catch(function(){});
     }catch(e){}
