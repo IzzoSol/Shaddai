@@ -1,8 +1,11 @@
 /* world-race.js — HOVERSKATE RACE RULES (circuits, gates, laps, timing/penalties, capped trick bonus, ram damage, item crates, ranked rules).
  * Pure logic (no THREE) + a small track-ribbon builder. The park/track GEOMETRY plugs in by giving gates positions; nothing here fixes a location.
- *   var race = WorldRace.create(circuit, { ranked, riders:[{id,name,deck}], rng })
+ *   var race = WorldRace.create(circuit, { ranked, riders:[{id,name,deck}], rng?, seed? })
  *   race.start() · race.update(dt) · race.passGate(riderId, gateIdx, {mode:'pad'|'foil', altM, kissed, trick?:{verb,clean}}) · race.wash(id) · race.lavaTouch(id)
  *   race.ram(a, b, closing) · race.grabCrate(id) · race.useItem(id, target?) · race.standings() · race.finished()
+ *   Crate rolls use a seeded RNG (Loop 4 authority seam): pass rng (function) or seed (number); the default is seeded (seed 1), never Math.random,
+ *   so an authority can reproduce every roll from its seed. race.snapshot() exports field copies of all riders (+ clock/started/RNG state/standings)
+ *   for snapshot broadcast; race.rider(id) still returns the live record for local hosts.
  *   WorldRace.CIRCUITS  Plaza Cup / Spine Cup / Forum Grand / Rift Cut (Prime) — gate lists are data; positions filled by the park builder.
  * Rules (owner's Hoverskate bank): score = time + capped trick bonus (max 8% of a clean run) - wash 1.2 s - missed pad gate 0.8 s - lava touch = DNF.
  *   Gate types: pad (must be under 1 m) · foil (must be in foil) · either · trick (pass + land a listed verb for bonus tenths) · kiss (skim a rail then foil).
@@ -60,7 +63,7 @@
 
   /* CITY-SCALE CIRCUITS (owner 2026-09-29): Quarter Loop = the mini race around the grey NW petal (park + shops in the infield), Grid Ring = the WHOLE circle (outer ring road r 1600 m,
    * CP_00..07 every 45 deg from the north start gate, counter-clockwise), Train Ring = the map-wide race around the maglev ring (r 2829 m). Park cups (above) run INSIDE the park. */
-  CIRCUITS['quarter-loop'] = { id: 'quarter-loop', name: 'Quarter Loop', scale: 'quarter', laps: 2, cleanLapS: 300, rooms: ['quarter'], lengthM: 4430, prime: false, gates: [{ kind: 'pad' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'trick', verb: 'flip' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'kiss' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }] };
+  CIRCUITS['quarter-loop'] = { id: 'quarter-loop', name: 'Quarter Loop', scale: 'quarter', laps: 2, cleanLapS: 300, rooms: ['quarter'], lengthM: 4308, prime: false, gates: [{ kind: 'pad' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'trick', verb: 'flip' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'kiss' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }] };
   CIRCUITS['grid-ring'] = { id: 'grid-ring', name: 'Grid Ring', scale: 'grid', laps: 1, cleanLapS: 620, rooms: ['grid'], lengthM: 10053, prime: false, gates: [{ kind: 'pad' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'pad' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'pad' }] };
   CIRCUITS['train-ring'] = { id: 'train-ring', name: 'Train Ring (map-wide)', scale: 'train', laps: 1, cleanLapS: 1100, rooms: ['ring'], lengthM: 17775, prime: false, openWorld: true, gates: [{ kind: 'either' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'pad' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'pad' }, { kind: 'foil' }, { kind: 'either' }, { kind: 'foil' }] };
   /* DRAGON GATE CIRCUIT (owner refs 2026-10-01: torii start gate, figure-8 crossing, lantern posts, cones): a lemniscate (figure-8) a = 300 m centred 2100 m east / 300 m south of the Grid.
@@ -99,7 +102,7 @@
     // owner's lines (Blender metres, east/north), traced from the viewport annotation 2026-10-16, ~55 m spacing
     north: [[1933, -409], [1885, -382], [1871, -325], [1853, -267], [1837, -209], [1813, -143], [1781, -92], [1759, -27], [1729, 22], [1720, 80], [1722, 148]],
     south: [[1489, -860], [1538, -805], [1597, -737], [1649, -680], [1695, -618], [1724, -559], [1761, -491], [1790, -434], [1820, -376], [1840, -310], [1872, -251], [1920, -201], [1971, -161]] };
-  CIRCUITS['grand-course'] = { id: 'grand-course', name: 'Skyline Circuit (Full Course)', scale: 'grid', laps: 1, cleanLapS: 500, rooms: ['grid'], lengthM: 12000, prime: false, hq: true,
+  CIRCUITS['grand-course'] = { id: 'grand-course', name: 'Skyline Circuit (Full Course)', scale: 'grid', laps: 1, cleanLapS: 500, rooms: ['grid'], lengthM: 13189, prime: false, hq: true,
     gates: [{ kind: 'pad' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'either' }, { kind: 'trick', verb: 'flip' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'kiss' }, { kind: 'either' }, { kind: 'foil' }, { kind: 'pad' }, { kind: 'either' }, { kind: 'pad' }] };
   // Meridian circuits stay in the code (and Blender history) but leave the race menu: the Skyline Circuit is the long race now.
   ['meridian-8', 'meridian-8b', 'meridian-tri', 'meridian-8-lobe-n', 'meridian-8-lobe-s', 'meridian-8b-lobe-n', 'meridian-8b-lobe-s'].forEach(function (id) { if (CIRCUITS[id]) CIRCUITS[id].hidden = true; });
@@ -129,8 +132,65 @@
     ramp(GC.south, GC.skyH * 0.75, 0);                                                   // SOUTH connector: ring -> Dragon Gate (descending)
     var dg = lemniscate(72), near = function (q) { var bi = 0, bd = 1e9; dg.forEach(function (p, j) { var d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < bd) { bd = d; bi = j; } }); return bi; };
     var iIn = near(GC.south[GC.south.length - 1]), iOut = near(GC.north[0]);
-    for (i = (iIn + 1) % dg.length; i !== iOut; i = (i + 1) % dg.length) o.push([dg[i][0], dg[i][1], 0]);   // a full Dragon Gate figure-8 to the finish
-    return o;
+    // LANE 14 join fix: nearest-point joins kinked the lap (119 deg at the south join, 49 deg at the
+    // finish). Each join is filleted as one arc tangent to both heading lines (incoming line and the
+    // Dragon Gate strand line), replacing both kink vertices; entry/exit DG indices are searched for
+    // the gentlest fillets under the start-point constraints (h 0, beside Race HQ, on the DG deck).
+    var hd = function (a, b) { return Math.atan2(b[0] - a[0], b[1] - a[1]); }, turn = function (h0, h1) { var d = Math.abs(h1 - h0); while (d > Math.PI) d = Math.abs(d - 2 * Math.PI); return d; };
+    var sLast = GC.south[GC.south.length - 1], sPrev = GC.south[GC.south.length - 2], n0 = GC.north[0], n1 = GC.north[1];
+    var lineFillet = function (a0, a1, b0, b1, R) {   // arc tangent to line a0->a1 (incoming) and line b0->b1 (outgoing)
+      var da = [a1[0] - a0[0], a1[1] - a0[1]], db = [b1[0] - b0[0], b1[1] - b0[1]];
+      var la = Math.hypot(da[0], da[1]), lb = Math.hypot(db[0], db[1]); da = [da[0] / la, da[1] / la]; db = [db[0] / lb, db[1] / lb];
+      var cr = da[0] * db[1] - da[1] * db[0]; if (Math.abs(cr) < 1e-6) return null;
+      var t = ((b0[0] - a0[0]) * db[1] - (b0[1] - a0[1]) * db[0]) / cr;
+      var V = [a0[0] + da[0] * t, a0[1] + da[1] * t];
+      var d = turn(Math.atan2(da[0], da[1]), Math.atan2(db[0], db[1])); if (d < 0.2) return null;
+      var T = R * Math.tan(d / 2);
+      var t1 = [V[0] - da[0] * T, V[1] - da[1] * T], t2 = [V[0] + db[0] * T, V[1] + db[1] * T];
+      var u1 = [t1[0] - V[0], t1[1] - V[1]], u2 = [t2[0] - V[0], t2[1] - V[1]];
+      var l1 = Math.hypot(u1[0], u1[1]), l2 = Math.hypot(u2[0], u2[1]);
+      var bx = u1[0] / l1 + u2[0] / l2, by = u1[1] / l1 + u2[1] / l2, bl = Math.hypot(bx, by) || 1;
+      var dc = R / Math.cos(d / 2), C = [V[0] + bx / bl * dc, V[1] + by / bl * dc];
+      var aa0 = Math.atan2(t1[1] - C[1], t1[0] - C[0]), aa1 = Math.atan2(t2[1] - C[1], t2[0] - C[0]);
+      var dda = aa1 - aa0; while (dda > Math.PI) dda -= 2 * Math.PI; while (dda < -Math.PI) dda += 2 * Math.PI;
+      var pts = [[t1[0], t1[1], 0]];
+      for (var s2 = 1; s2 < 8; s2++) { var aa = aa0 + dda * s2 / 8; pts.push([C[0] + R * Math.cos(aa), C[1] + R * Math.sin(aa), 0]); }
+      pts.push([t2[0], t2[1], 0]);
+      return { pts: pts, t1: t1, t2: t2, V: V, da: da, db: db, turnDeg: d * 180 / Math.PI };
+    };
+    var proj = function (p, V, dir) { return (p[0] - V[0]) * dir[0] + (p[1] - V[1]) * dir[1]; };
+    var best = null, sPrev2 = GC.south[GC.south.length - 3];
+    for (var ce = -8; ce <= 12; ce++) for (var cx = -12; cx <= 8; cx++) {
+      var e = (iIn + 1 + ce + 72) % 72, x = (iOut - 1 + cx + 72) % 72;
+      var fE = lineFillet(sPrev, sLast, dg[e], dg[(e + 1) % 72], 55), fX = lineFillet(dg[(x + 71) % 72], dg[x], n1, GC.north[2], 50);
+      if (!fE || !fX) continue;
+      // tangent points must land ON their segments (else the arc meets the next vertex at a kink)
+      if (proj(fE.t2, fE.V, fE.db) < proj(dg[e], fE.V, fE.db) - 1e-9 || proj(fE.t2, fE.V, fE.db) > proj(dg[(e + 1) % 72], fE.V, fE.db) + 1e-9) continue;
+      if (proj(fE.t1, fE.V, fE.da) < proj(sPrev2, fE.V, fE.da) - 1e-9) continue;
+      if (proj(fX.t1, fX.V, fX.da) < proj(dg[(x + 71) % 72], fX.V, fX.da) - 1e-9 || proj(fX.t1, fX.V, fX.da) > proj(dg[x], fX.V, fX.da) + 1e-9) continue;
+      if (proj(fX.t2, fX.V, fX.db) < proj(n1, fX.V, fX.db) - 1e-9 || proj(fX.t2, fX.V, fX.db) > proj(GC.north[2], fX.V, fX.db) + 1e-9) continue;
+      var startE = (e + 1) % 72, endX = (x + 71) % 72;
+      var cover = (endX - startE + 72) % 72 + 1;
+      var hqD = Math.hypot(fX.t1[0] - 1737, fX.t1[1] + 303);
+      var dgD = Math.min.apply(null, dg.map(function (q) { return Math.hypot(q[0] - fX.t1[0], q[1] - fX.t1[1]); }));
+      if (cover < 54 || hqD > 245 || dgD > 28) continue;
+      var score = Math.max(fE.turnDeg, fX.turnDeg);
+      if (!best || score < best.score) best = { score: score, fE: fE, fX: fX, startE: startE, endX: endX };
+    }
+    if (best) {
+      while (o.length && proj(o[o.length - 1], best.fE.V, best.fE.da) > proj(best.fE.t1, best.fE.V, best.fE.da) + 1e-9) o.pop();   // south points the entry arc replaces
+      best.fE.pts.forEach(function (p) { o.push(p); });
+      for (i = best.startE; ; i = (i + 1) % dg.length) { o.push([dg[i][0], dg[i][1], 0]); if (i === best.endX) break; }   // a full Dragon Gate figure-8 to the finish
+      best.fX.pts.forEach(function (p) { o.push(p); });
+      o.shift(); o.shift();   // north[0..1] are replaced by the exit arc (the 47 deg vertex at north[1] kinked 10 deg/sample); rotate so the arc start (h 0, beside HQ) is the lap start
+      var rot = o.splice(o.length - best.fX.pts.length, best.fX.pts.length);
+      o = rot.concat(o);
+    } else {
+      for (i = (iIn + 1) % dg.length; i !== iOut; i = (i + 1) % dg.length) o.push([dg[i][0], dg[i][1], 0]);
+    }
+    var ded = [o[0]];   // drop near-duplicate points (0.5 m pairs at the ring-loop seams wobbled the spline)
+    for (i = 1; i < o.length; i++) { var lp = ded[ded.length - 1]; if (Math.hypot(o[i][0] - lp[0], o[i][1] - lp[1]) >= 3) ded.push(o[i]); }
+    return ded;
   }
   function trefoil(n) { var o = [], r = MT.rot * DEG, cr = Math.cos(r), sr = Math.sin(r); for (var i = 0; i < n; i++) { var t = i / n * Math.PI * 2, x = Math.sin(t) + 2 * Math.sin(2 * t), y = Math.cos(t) - 2 * Math.cos(2 * t); o.push([MT.scale * (x * cr - y * sr), MT.scale * (x * sr + y * cr)]); } return o; }
   var TRACKS = {
@@ -145,13 +205,47 @@
     'dragon-gate': function () { return lemniscate(72); },
     'grid-ring': function () { return arc(1600, 0, -360, 96).slice(0, -1); },
     'train-ring': function () { return arc(2829, 0, -360, 144).slice(0, -1); },
-    'quarter-loop': function () { var out = arc(1600, 0, -67.5, 36), i, r; for (i = 1; i <= 8; i++) { r = 1600 - 100 * i; out.push(pol(r, -67.5)); } out = out.concat(arc(800, -67.5, 0, 24).slice(1)); for (i = 1; i < 8; i++) { r = 800 + 100 * i; out.push(pol(r, 0)); } return out; }
+    'quarter-loop': function () { var out = arc(1600, 0, -67.5, 36), i, r; for (i = 1; i <= 8; i++) { r = 1600 - 100 * i; out.push(pol(r, -67.5)); } out = out.concat(arc(800, -67.5, 0, 24).slice(1)); for (i = 1; i < 8; i++) { r = 800 + 100 * i; out.push(pol(r, 0)); }
+      // LANE 14: the four 90 deg road corners kinked the deck (9.5 m radius, 24 deg/sample after smoothing).
+      // Fillet each corner with a 70 m circular arc inside the road intersection; straights/arcs unmoved.
+      var fillet = function (pts, R) {
+        var n = pts.length;
+        var walk = function (idx, dist, dir) {   // point at arc distance from vertex idx; segA = segment vertex nearer idx
+          var rem = dist, j = idx;
+          for (;;) { var a = pts[j], b = pts[(j + dir + n) % n], seg = Math.hypot(b[0] - a[0], b[1] - a[1]); if (seg >= rem) { var f = rem / seg; return { p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], segA: j }; } rem -= seg; j = (j + dir + n) % n; }
+        };
+        var corners = {}, consumed = {};   // corner vertex -> arc points; consumed = vertices the arc replaces
+        for (var v = 0; v < n; v++) {
+          var V = pts[v], pv = pts[(v + n - 1) % n], nx = pts[(v + 1) % n];
+          var h0 = Math.atan2(V[0] - pv[0], V[1] - pv[1]), h1 = Math.atan2(nx[0] - V[0], nx[1] - V[1]), d = Math.abs(h1 - h0); while (d > Math.PI) d = Math.abs(d - 2 * Math.PI);
+          if (d < 0.5) continue;
+          var T = R * Math.tan(d / 2), t1 = walk(v, T, -1), t2 = walk(v, T, 1);
+          var u1 = [t1.p[0] - V[0], t1.p[1] - V[1]], u2 = [t2.p[0] - V[0], t2.p[1] - V[1]];
+          var l1 = Math.hypot(u1[0], u1[1]), l2 = Math.hypot(u2[0], u2[1]);
+          var bx = u1[0] / l1 + u2[0] / l2, by = u1[1] / l1 + u2[1] / l2, bl = Math.hypot(bx, by) || 1;
+          var dc = R / Math.cos(d / 2), C = [V[0] + bx / bl * dc, V[1] + by / bl * dc];
+          var a0 = Math.atan2(t1.p[1] - C[1], t1.p[0] - C[0]), a1 = Math.atan2(t2.p[1] - C[1], t2.p[0] - C[0]);
+          var da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+          var arcPts = [t1.p];
+          for (var s2 = 1; s2 < 10; s2++) { var aa = a0 + da * s2 / 10; arcPts.push([C[0] + R * Math.cos(aa), C[1] + R * Math.sin(aa)]); }
+          arcPts.push(t2.p);
+          corners[t1.segA] = arcPts;   // emit the arc when the walk reaches the backward tangent segment
+          for (var j2 = t1.segA; ; j2 = (j2 + 1) % n) { consumed[j2] = true; if (j2 === t2.segA) break; }
+        }
+        var res = [];
+        for (var k = 0; k < n; k++) { if (corners[k]) corners[k].forEach(function (p) { res.push(p); }); if (!consumed[k]) res.push(pts[k]); }
+        return res;
+      };
+      return fillet(out, 70); }
   };
   function trackWorld(cid, U) { var f = TRACKS[cid]; if (!f) return null; return f().map(function (p) { return p.length > 2 ? { x: p[0] * U, y: 0, z: -p[1] * U, h: p[2] } : { x: p[0] * U, y: 0, z: -p[1] * U }; }); }   // optional p[2] = min deck height above ground (m)   // world: x east, z = -north (atlas rule)
   function trackLengthM(cid) { var f = TRACKS[cid]; if (!f) return 0; var p = f(), L = 0; for (var i = 0; i < p.length; i++) { var a = p[i], b = p[(i + 1) % p.length]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); } return L; }
 
+  function seededRng(seed) { var s = (seed >>> 0) || 1; var f = function () { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; f.state = function () { return s >>> 0; }; return f; }   // xorshift, same family as the league core; state exportable for snapshots
+
   function create(circuit, opts) {
-    opts = opts || {}; var ranked = !!opts.ranked, R = {}, riders = {}, order = [], t = 0, started = false, rng = opts.rng || Math.random;
+    opts = opts || {}; var ranked = !!opts.ranked, R = {}, riders = {}, order = [], t = 0, started = false;
+    var rng = typeof opts.rng === 'function' ? opts.rng : seededRng(opts.seed != null ? opts.seed : (typeof opts.rng === 'number' ? opts.rng : 1));   // seeded by default (Loop 4): crate rolls never fall back to Math.random
     (opts.riders || []).slice(0, TUNE.maxRiders).forEach(function (r) { riders[r.id] = { id: r.id, name: r.name || r.id, deck: r.deck || 'park', gate: 0, lap: 0, checkpoint: -1, time: 0, finished: false, dnf: false, penaltyS: 0, trickS: 0, tricks: 0, hp: TUNE.hp, energy: 1, item: null, freeze: 0, boosting: false, ward: false, washes: 0, misses: 0 }; order.push(r.id); });
     var N = circuit.gates.length;
     function rd(id) { return riders[id]; }
@@ -185,6 +279,10 @@
     R.canUsePocket = function (vial) { return !(ranked && POCKET.indexOf(vial) >= 0); };
     R.standings = function () { return order.map(function (id) { return riders[id]; }).sort(function (a, b) { if (a.finished !== b.finished) return a.finished ? -1 : 1; if (a.finished && b.finished) return a.finalS - b.finalS; if (a.dnf !== b.dnf) return a.dnf ? 1 : -1; var pa = a.lap * N + a.gate, pb = b.lap * N + b.gate; return pb - pa || a.time - b.time; }).map(function (r, i) { return { id: r.id, name: r.name, place: i + 1, lap: r.lap + 1, gate: r.gate, hp: r.hp, item: r.item, finished: r.finished, dnf: r.dnf, score: r.finished ? r.finalS : null }; }); };
     R.finished = function () { return order.every(function (id) { return riders[id].finished || riders[id].dnf; }); };
+    R.snapshot = function () {   // riders snapshot export (Loop 4): field copies only — mutating a snapshot never touches the race
+      return { v: 1, t: t, started: started, ranked: ranked, rngState: rng.state ? rng.state() : null,
+        riders: order.map(function (id) { return JSON.parse(JSON.stringify(riders[id])); }), standings: R.standings() };
+    };
     R.rider = rd; R.ranked = ranked; R.circuit = circuit;
     return R;
   }
@@ -197,5 +295,5 @@
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
   }
-  root.WorldRace = { itemWeights: itemWeights, driftStep: driftStep, slipstream: slipstream, DRIFT: DRIFT, SLIP: SLIP, TUNE: TUNE, ITEMS: ITEMS, CIRCUITS: CIRCUITS, TRACKS: TRACKS, trackWorld: trackWorld, trackLengthM: trackLengthM, create: create, ribbon: ribbon };
+  root.WorldRace = { itemWeights: itemWeights, driftStep: driftStep, slipstream: slipstream, seededRng: seededRng, DRIFT: DRIFT, SLIP: SLIP, TUNE: TUNE, ITEMS: ITEMS, CIRCUITS: CIRCUITS, TRACKS: TRACKS, trackWorld: trackWorld, trackLengthM: trackLengthM, create: create, ribbon: ribbon };
 })(typeof window !== 'undefined' ? window : globalThis);

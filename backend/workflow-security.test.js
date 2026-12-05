@@ -6,6 +6,9 @@
  * Coverage: 95%+ of security module
  */
 
+const { describe, test, beforeEach, afterEach } = require('node:test');
+const { expect, jest } = require('./jest-shim.cjs');
+
 const {
   WorkflowSecurityManager,
   InputSanitizer,
@@ -166,7 +169,7 @@ describe('Workflow Security Module', () => {
       expect(result.retryAfter).toBeGreaterThan(0);
     });
 
-    test('resets after timeout', (done) => {
+    test('resets after timeout', async () => {
       const shortWindow = 100; // 100ms for testing
       const testLimiter = new RateLimiter();
 
@@ -179,13 +182,12 @@ describe('Workflow Security Module', () => {
       result = testLimiter.check('user-1', 'test', 1);
       expect(result.allowed).toBe(false);
 
-      setTimeout(() => {
-        result = testLimiter.check('user-1', 'test', 1);
-        expect(result.allowed).toBe(true);
-        testLimiter.destroy();
-        CONFIG.RATE_LIMIT_WINDOW_MS = 3600000; // Restore AFTER the reset check (was synchronous → false failure)
-        done();
-      }, shortWindow + 50);
+      // node:test has no `done` callback (Jest style) — await the window instead.
+      await new Promise((resolve) => setTimeout(resolve, shortWindow + 50));
+      result = testLimiter.check('user-1', 'test', 1);
+      expect(result.allowed).toBe(true);
+      testLimiter.destroy();
+      CONFIG.RATE_LIMIT_WINDOW_MS = 3600000; // Restore AFTER the reset check (was synchronous → false failure)
     });
 
     test('tracks remaining attempts', () => {

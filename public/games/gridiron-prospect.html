@@ -143,11 +143,20 @@
 
         // Save/Load utilities
         const SaveManager = {
+            _headers: function() {
+                const headers = { 'Content-Type': 'application/json' };
+                try {
+                    const token = (window.SHD_AUTH && SHD_AUTH.token) || localStorage.getItem('shd_token') || '';
+                    if (token) headers['Authorization'] = 'Bearer ' + token;
+                } catch (e) {}
+                return headers;
+            },
+
             save: async function(character) {
                 try {
                     const response = await fetch('/api/gridiron/save', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: SaveManager._headers(),
                         body: JSON.stringify(character)
                     });
                     if (response.ok) {
@@ -155,7 +164,10 @@
                         console.log('[SAVE] Character saved:', data.id);
                         return data.id;
                     } else {
-                        console.error('[SAVE] Error:', response.statusText);
+                        // Signed-out players keep their save on this device
+                        console.log('[SAVE] Server save unavailable (' + response.status + '), saving locally');
+                        localStorage.setItem('gridiron_save_' + character.id, JSON.stringify(character));
+                        return character.id;
                     }
                 } catch (err) {
                     console.error('[SAVE] Network error:', err);
@@ -166,7 +178,9 @@
 
             load: async function(characterId) {
                 try {
-                    const response = await fetch(`/api/gridiron/load/${characterId}`);
+                    const response = await fetch(`/api/gridiron/load/${characterId}`, {
+                        headers: SaveManager._headers()
+                    });
                     if (response.ok) {
                         const character = await response.json();
                         console.log('[LOAD] Character loaded:', characterId);
@@ -174,10 +188,10 @@
                     }
                 } catch (err) {
                     console.error('[LOAD] Network error:', err);
-                    // Fallback to localStorage
-                    const saved = localStorage.getItem('gridiron_save_' + characterId);
-                    if (saved) return JSON.parse(saved);
                 }
+                // Fallback to localStorage (signed-out or offline)
+                const saved = localStorage.getItem('gridiron_save_' + characterId);
+                if (saved) return JSON.parse(saved);
                 return null;
             },
 
@@ -185,7 +199,7 @@
                 try {
                     const response = await fetch('/api/gridiron/export-to-pro', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: SaveManager._headers(),
                         body: JSON.stringify(character)
                     });
                     if (response.ok) {

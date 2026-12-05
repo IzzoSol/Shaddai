@@ -121,6 +121,7 @@ const CATALOG = [
   { provider:'anthropic', label:'Anthropic', category:'Language', envVar:'ANTHROPIC_API_KEY', signupUrl:'https://console.anthropic.com/settings/keys', free:false, cost:'you', unlocks:'Claude drives your agents, and long documents stop being a problem.' },
   { provider:'xai', label:'xAI / Grok', category:'Language', envVar:'XAI_API_KEY', signupUrl:'https://console.x.ai', free:false, cost:'you', unlocks:'Grok answers as your agent, with live X context behind it.' },
   { provider:'groq', label:'Groq', category:'Language', envVar:'GROQ_API_KEY', signupUrl:'https://console.groq.com/keys', free:true, cost:'you', unlocks:'The fastest replies available. The free tier is generous.' },
+  { provider:'nvidia', label:'NVIDIA', category:'Language', envVar:'NVIDIA_API_KEY', signupUrl:'https://build.nvidia.com/', free:true, cost:'you', unlocks:'NVIDIA NIM models drive your agents with your own key.' },
   { provider:'gemini', label:'Google Gemini', category:'Language', envVar:'GEMINI_API_KEY', signupUrl:'https://aistudio.google.com/app/apikey', free:true, cost:'you', unlocks:'Gemini models, and a free tier that covers most people.' },
   { provider:'openrouter', label:'OpenRouter', category:'Language', envVar:'OPENROUTER_API_KEY', signupUrl:'https://openrouter.ai/keys', free:true, cost:'you', unlocks:'One key for every major model, with automatic fallback.' },
   { provider:'ollama', label:'Ollama', category:'Language', envVar:'OLLAMA_BASE_URL', signupUrl:'https://ollama.com/download', free:true, cost:'you', unlocks:'Runs on your own machine. Nothing leaves it, nothing costs anything.' },
@@ -317,6 +318,15 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
     authHeader: s.authHeader || authHeader || 'Authorization',
     timeoutMs: Number(s.timeoutMs) || 15000,
   }));
+
+  // KEY-SAFETY 2026-11-22: a secret supplied WITHOUT a password used to be
+  // stored PLAINTEXT in api-vault.json (live-proven with a sentinel: the raw
+  // value sat in the file, readable by anyone with file access, while the
+  // password-supplied bundle next to it was AES-256-GCM ciphertext). Refuse:
+  // a custom API secret is only stored encrypted, so a password is required
+  // whenever a secret is supplied. Bundles without secrets are unaffected.
+  const _hasSecret = !!(customApiKey || (Array.isArray(services) && services.some(s => typeof (s && s.customApiKey) === 'string' && s.customApiKey)));
+  if (_hasSecret && !password) throw new Error('password required to store a custom API secret (secrets are only stored encrypted)');
 
   // Secret handling: caller-supplied password → per-service key encrypted with it.
   const secrets = {};
@@ -572,7 +582,9 @@ function buildRouter() {
 
   // GET /mine — providers THIS caller has stored (names only, never values)
   router.get('/mine', (req, res) => {
-    res.json({ ok: true, providers: listProviders(owner(req)) });
+    const bound = resolveVaultKeyOwner(req);
+    if (!bound.ok) return res.status(bound.status).json({ ok: false, error: bound.error });
+    res.json({ ok: true, providers: listProviders(bound.owner) });
   });
 
   // POST /key {password, provider, key} — store a key for the caller
@@ -580,6 +592,24 @@ function buildRouter() {
     const { password, provider, key } = req.body || {};
     if (!password || !provider || !key) {
       return res.status(400).json({ ok: false, error: 'password, provider, key required' });
+    }
+    // Overwriting an EXISTING entry additionally requires the CURRENT
+    // vault password, so a hijacked session alone cannot destroy the
+    // owner's key (same principle as DELETE below). First-time creation
+    // needs no prior password. Throttle mirrors /key/reveal so the
+    // overwrite check is not an unlimited password oracle.
+    const uid = bound.owner;
+    const gate = `${uid}:${provider}`;
+    if (listProviders(uid).includes(provider)) {
+      const wait = throttle(gate);
+      if (wait) {
+        return res.status(429).json({ ok: false, error: `too many attempts — try again in ${wait}s` });
+      }
+      if (getKey(uid, password, provider) === null) {
+        noteFail(gate);
+        return res.status(401).json({ ok: false, error: 'wrong password / not found' });
+      }
+      noteOk(gate);
     }
     try {
       setKey(owner(req), password, provider, key);
@@ -601,11 +631,13 @@ function buildRouter() {
 
   // POST /key/reveal {password, provider} — decrypt and return the caller's key
   router.post('/key/reveal', (req, res) => {
+    const bound = resolveVaultKeyOwner(req);
+    if (!bound.ok) return res.status(bound.status).json({ ok: false, error: bound.error });
     const { password, provider } = req.body || {};
     if (!password || !provider) {
       return res.status(400).json({ ok: false, error: 'password, provider required' });
     }
-    const uid = owner(req);
+    const uid = bound.owner;
     const gate = `${uid}:${provider}`;
 
     const wait = throttle(gate);
@@ -629,13 +661,15 @@ function buildRouter() {
   // destructive and irreversible, and a hijacked session alone should not be
   // enough to destroy the keys a user pasted in.
   router.delete('/key', (req, res) => {
+    const bound = resolveVaultKeyOwner(req);
+    if (!bound.ok) return res.status(bound.status).json({ ok: false, error: bound.error });
     const body = req.body || {};
     const provider = body.provider || req.query.provider;
     const password = body.password;
     if (!provider || !password) {
       return res.status(400).json({ ok: false, error: 'provider and password required' });
     }
-    const uid = owner(req);
+    const uid = bound.owner;
     const gate = `${uid}:${provider}`;
 
     const wait = throttle(gate);
@@ -651,7 +685,14 @@ function buildRouter() {
   });
 
   // ── CUSTOM API BUNDLES ────────────────────────────────────────────
-  // POST /custom { user,password?,name,baseUrl,customApiKey?,authHeader?,services:[...] }
+  // Same owner law as the key routes above, tightened to the verified
+  // session only: bundles carry secrets and feed the agent tool
+  // registry, so the shared 'local' bucket never owns one. A caller-
+  // named `user` that is not the verified caller is refused (401 anon,
+  // 403 foreign) instead of being trusted.
+  const { resolveVaultCustomUser } = require('./vault-custom-owner-binding');
+
+  // POST /custom { password?,name,baseUrl,customApiKey?,authHeader?,services:[...] }
   router.post('/custom', async (req, res) => {
     const { password, name, baseUrl, customApiKey, authHeader, services } = req.body || {};
     try {
@@ -662,7 +703,7 @@ function buildRouter() {
     }
   });
 
-  // GET /custom?user= → list bundles (names only, no secrets)
+  // GET /custom → the caller's bundles (names only, no secrets)
   router.get('/custom', (req, res) => {
     res.json({ ok: true, bundles: listCustom(owner(req)) });
   });
@@ -679,7 +720,7 @@ function buildRouter() {
     res.json({ ok: true, tools: customToolsFor(owner(req)) });
   });
 
-  // DELETE /custom?id=&user= → remove a bundle
+  // DELETE /custom?id= → remove one of the caller's bundles
   router.delete('/custom', (req, res) => {
     const id = (req.body && req.body.id) || req.query.id;
     if (!id) return res.status(400).json({ ok: false, error: 'id required' });

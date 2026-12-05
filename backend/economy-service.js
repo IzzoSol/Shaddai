@@ -231,6 +231,9 @@ class DevFileStore {
       db.economy_accounts[userId] = {
         user_id: userId,
         sparks_balance: 0,
+        bought_units: 0,
+        earned_units: 0,
+        held_units: 0,
         updated_at: new Date().toISOString()
       };
     }
@@ -245,6 +248,27 @@ class DevFileStore {
     return this._withLockRead(async (db) => {
       const acct = db.economy_accounts[userId];
       return acct ? acct.sparks_balance : 0;
+    });
+  }
+
+  async getWallet(userId) {
+    return this._withLock(async (db) => {
+      const a = db.economy_accounts[userId] || { sparks_balance: 0, bought_units: 0, earned_units: 0, held_units: 0 };
+      const bought = a.bought_units || 0, earned = a.earned_units || 0, held = a.held_units || 0;
+      return { total: a.sparks_balance || 0, bought, earned, held, spendable: bought + Math.max(0, earned - held), payoutEligible: Math.max(0, earned - held) };
+    });
+  }
+
+  async adjustHold(userId, delta, idempotencyKey) {
+    return this._withLock(async (db) => {
+      const prior = db.spark_transactions.find((t) => t.idempotency_key === idempotencyKey);
+      const acct = this._account(db, userId);
+      if (prior) return { replayed: true, held: acct.held_units || 0 };
+      const next = (acct.held_units || 0) + delta;
+      if (next < 0 || next > (acct.earned_units || 0)) throw new ValidationError('hold must stay within earned pocket');
+      acct.held_units = next; acct.updated_at = new Date().toISOString();
+      db.spark_transactions.push({ id: this._nextId(db), user_id: userId, amount: 0, reason: delta > 0 ? 'hold:earned' : 'release:earned', ref_id: null, idempotency_key: idempotencyKey, pocket: 'earned', hold_delta: delta, created_at: acct.updated_at });
+      return { replayed: false, held: next };
     });
   }
 
@@ -287,7 +311,7 @@ class DevFileStore {
 
   // applyTransaction handles grant (amount>0) and spend (amount<0).
   // Idempotent on idempotency_key. Enforces non-negative balance for spends.
-  async applyTransaction({ userId, amount, reason, refId, idempotencyKey }) {
+  async applyTransaction({ userId, amount, reason, refId, idempotencyKey, pocket }) {
     return this._withLock(async (db) => {
       // Idempotency: if this key already applied, return the prior result.
       const prior = db.spark_transactions.find((t) => t.idempotency_key === idempotencyKey);
@@ -297,11 +321,25 @@ class DevFileStore {
       }
 
       const acct = this._account(db, userId);
+      acct.bought_units = acct.bought_units || 0; acct.earned_units = acct.earned_units || 0; acct.held_units = acct.held_units || 0;
       const newBalance = acct.sparks_balance + amount;
-      if (newBalance < 0) {
+      const spendable = acct.bought_units + Math.max(0, acct.earned_units - acct.held_units);
+      if (amount < 0 && spendable + amount < 0) {
         throw new InsufficientFundsError(
-          `Insufficient Sparks: balance ${acct.sparks_balance}, needed ${-amount}`
+          `Insufficient Sparks: spendable ${spendable}, needed ${-amount}`
         );
+      }
+      let draw = null;
+      if (amount > 0) {
+        const pk = pocket === 'earned' ? 'earned' : 'bought';
+        if (pk === 'earned') acct.earned_units += amount; else acct.bought_units += amount;
+        draw = { pocket: pk, units: amount };
+      } else if (amount < 0) {
+        let need = -amount; const fromBought = Math.min(acct.bought_units, need);
+        acct.bought_units -= fromBought; need -= fromBought;
+        const fromEarned = Math.min(Math.max(0, acct.earned_units - acct.held_units), need);
+        acct.earned_units -= fromEarned; need -= fromEarned;
+        draw = { bought: fromBought, earned: fromEarned };
       }
 
       const tx = {
@@ -311,6 +349,8 @@ class DevFileStore {
         reason: reason || '',
         ref_id: refId != null ? refId : null,
         idempotency_key: idempotencyKey,
+        pocket: amount > 0 ? (pocket === 'earned' ? 'earned' : 'bought') : null,
+        draw: draw,
         created_at: new Date().toISOString()
       };
       // Ledger insert + balance update in the same locked write == atomic.
@@ -399,6 +439,18 @@ class PostgresStore {
       [userId]
     );
     return r.rows.length ? Number(r.rows[0].sparks_balance) : 0;
+  }
+
+  async getWallet(userId) {
+    try {
+      const r = await this.pool.query('SELECT sparks_balance, bought_units, earned_units, held_units FROM economy_accounts WHERE user_id = $1', [userId]);
+      if (!r.rows.length) return { total: 0, bought: 0, earned: 0, held: 0, spendable: 0, payoutEligible: 0 };
+      const row = r.rows[0]; const bought = Number(row.bought_units || 0), earned = Number(row.earned_units || 0), held = Number(row.held_units || 0);
+      return { total: Number(row.sparks_balance), bought, earned, held, spendable: bought + Math.max(0, earned - held), payoutEligible: Math.max(0, earned - held) };
+    } catch (e) {
+      const total = await this.getBalance(userId);
+      return { total, bought: total, earned: 0, held: 0, spendable: total, payoutEligible: 0 };
+    }
   }
 
   async getInventory(userId) {
@@ -667,7 +719,8 @@ class EconomyService {
       amount: amount,           // positive
       reason,
       refId: opts.refId,
-      idempotencyKey
+      idempotencyKey,
+      pocket: this._pocketFor(reason, opts)
     });
   }
 
@@ -770,6 +823,68 @@ class EconomyService {
 
   // NOTE: There is intentionally NO withdraw(), cashOut(), redeem(),
   // transfer(), or payout() method. Sparks are closed-loop and one-directional.
+
+  // --- Two pockets (Israel, 2026-11-30): one Sparks ledger, Bought + Earned.
+  // Earned is credited ONLY from real payments (sale/ticket/rent/service/
+  // skill/model). Gameplay reasons can never mint Sparks.
+  _pocketFor(reason, opts) {
+    const r = String(reason || '');
+    if (/^(gameplay|reward|quest|drop|loot|daily|login):/.test(r)) {
+      throw new ValidationError('gameplay rewards never mint Sparks (items/exp only)');
+    }
+    if (opts && opts.pocket === 'earned') return 'earned';
+    if (/^(sale|ticket|rent|service|skill|model|bazaar):/.test(r)) return 'earned';
+    return 'bought';
+  }
+
+  async buySparks(userId, sparks, idempotencyKey, opts = {}) {
+    const units = sparksToUnits(sparks);
+    if (units < 1) throw new ValidationError('sparks must convert to at least 1 unit (0.01 Sparks)');
+    assertUserId(userId); assertIdempotencyKey(idempotencyKey);
+    return this.store.applyTransaction({ userId, amount: units, reason: 'purchase:sparks', refId: opts.refId, idempotencyKey, pocket: 'bought' });
+  }
+
+  async wallet(userId) {
+    assertUserId(userId);
+    const w = typeof this.store.getWallet === 'function' ? await this.store.getWallet(userId) : { total: await this.getBalance(userId), bought: await this.getBalance(userId), earned: 0, held: 0, spendable: await this.getBalance(userId), payoutEligible: 0 };
+    return {
+      label: 'LIVE', displayName: 'World Sparks', sameWalletEverywhere: true,
+      totalSparks: unitsToSparks(w.total), boughtSparks: unitsToSparks(w.bought),
+      earnedSparks: unitsToSparks(w.earned), heldSparks: unitsToSparks(w.held),
+      spendableSparks: unitsToSparks(w.spendable), payoutEligibleSparks: unitsToSparks(w.payoutEligible),
+      units: w, sparkUsdFixed: 1,
+      payout: { status: 'PROPOSAL', movedMoney: false, rules: ['earned Sparks only', 'hold for fraud/chargeback review', 'PayBox approval stays in PayBox'] }
+    };
+  }
+
+  async settleSale({ buyerId, sellerId, units, kind, idempotencyKey }) {
+    assertUserId(buyerId); assertUserId(sellerId); assertPositiveIntAmount(units); assertIdempotencyKey(idempotencyKey);
+    if (buyerId === sellerId) throw new ValidationError('buyer and seller must differ');
+    const sellerPct = kind === 'world-ticket' ? 80 : 95; // tickets 80/20; skills/models/items/rent/services 95/5
+    const sellerUnits = Math.floor(units * sellerPct / 100);
+    const platformUnits = units - sellerUnits;
+    const buyerWallet = await this.store.getWallet(buyerId);
+    if (buyerWallet.spendable < units) throw new InsufficientFundsError(`Insufficient Sparks: spendable ${buyerWallet.spendable}, needed ${units}`);
+    const spend = await this.store.applyTransaction({ userId: buyerId, amount: -units, reason: 'sale:' + (kind || 'item'), refId: sellerId, idempotencyKey: idempotencyKey + ':buyer' });
+    if (spend.replayed) return { replayed: true, sellerUnits, platformUnits, sellerPct };
+    await this.store.applyTransaction({ userId: sellerId, amount: sellerUnits, reason: 'sale:' + (kind || 'item'), refId: buyerId, idempotencyKey: idempotencyKey + ':seller', pocket: 'earned' });
+    if (platformUnits > 0) await this.store.applyTransaction({ userId: 'platform', amount: platformUnits, reason: 'sale:platform-cut', refId: buyerId, idempotencyKey: idempotencyKey + ':platform', pocket: 'earned' });
+    return { replayed: false, sellerUnits, platformUnits, sellerPct, buyerDraw: spend.transaction.draw, movedMoney: false, label: 'SIM' };
+  }
+
+  async holdEarned(userId, units, idempotencyKey) {
+    assertUserId(userId); assertPositiveIntAmount(units); assertIdempotencyKey(idempotencyKey);
+    return this.store.adjustHold(userId, units, idempotencyKey);
+  }
+  async releaseHold(userId, units, idempotencyKey) {
+    assertUserId(userId); assertPositiveIntAmount(units); assertIdempotencyKey(idempotencyKey);
+    return this.store.adjustHold(userId, -units, idempotencyKey);
+  }
+
+  async payoutProposal(userId) {
+    const w = await this.wallet(userId);
+    return { status: 'PROPOSAL', movedMoney: false, eligibleSparks: w.payoutEligibleSparks, note: 'Payout path is a proposal: earned Sparks only, holds for fraud/chargeback review, no real money moves in SIM.' };
+  }
 
   async close() {
     if (this.store && typeof this.store.close === 'function') {

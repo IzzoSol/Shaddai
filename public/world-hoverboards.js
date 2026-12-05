@@ -1,7 +1,7 @@
 /* world-hoverboards.js — 9 CODE-BUILT HOVERBOARDS + thruster FX + FLY/TRICK core (2026-09-28).
  *
  * Owner: "the agents RIDE things, and hoverboards FLY and do TRICKS", everything in code, $0 fal.
- * Styles are INSPIRED by the owner's WildStar hoverboard sheet (thruster pods, ring fans, fins,
+ * Styles follow the owner's hoverboard sheet (thruster pods, ring fans, fins,
  * graffiti colour schemes) — not copies. Every board: < 2.5k tris, emissive thrusters + trim, a
  * recolourable palette, an additive underglow disc and per-nozzle flame cones.
  *
@@ -283,7 +283,10 @@
   var BOARDGLB = {}, boardsP = null;
   function loadGlb(THREE, GLTFLoader, url) {
     if (boardsP) return boardsP;
-    boardsP = new Promise(function (res) { new GLTFLoader().load(url || '/assets/kits/shaddai_hoverboards_v02.glb', function (gl) {
+    boardsP = new Promise(function (res) { var _hbLoader = new GLTFLoader(); var _hbUrl = url || '/assets/kits/shaddai_hoverboards_v02.glb'; if (_hbUrl.indexOf('?') < 0) _hbUrl += '?v=20261128a';
+      // 2026-11-28 compression lane: kit is meshopt-compressed; self-load the decoder (no host pass-through here).
+      var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && _hbLoader.setMeshoptDecoder) _hbLoader.setMeshoptDecoder(d); }); var _ol = _hbLoader.load.bind(_hbLoader); _hbLoader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); };
+      _hbLoader.load(_hbUrl, function (gl) {
       var n = 0, list = []; gl.scene.traverse(function (c) { if (/^board_[a-z]+$/.test(c.name)) list.push(c); });
       list.forEach(function (c) { if (c.parent) c.parent.remove(c); c.position.set(0, 0, 0); BOARDGLB[c.name.slice(6)] = c; n++; }); res(n);
     }, undefined, function () { console.warn('[hoverboards] Blender board kit missing'); res(0); }); });
@@ -339,7 +342,16 @@
     var box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     var ug = B.cyl(0.5, 0.5, 0.001, 20, c.x, box.min.y - 0.03, c.z, mats.under);
     ug.scale.set(sz.x * 0.95, 1, sz.z * 0.95); ug.renderOrder = 2; ug.castShadow = false;
+    // deckTop = the real surface under the stance feet (deck + raised trim at (0, +-0.31 m)), so soles rest
+    // ON the board instead of clipping its emblems/rails (2026-11-28 hoverboard lane).
     var deckTopM = 0.12;
+    g.children.forEach(function (c) {
+      if (!c.isMesh || !c.castShadow || !c.geometry) return;
+      var mb = new THREE.Box3().setFromObject(c);
+      [0.31, -0.31].forEach(function (fz) {
+        if (mb.min.x <= 0 && mb.max.x >= 0 && mb.min.z <= fz && mb.max.z >= fz && mb.max.y > deckTopM && mb.max.y < 0.2) deckTopM = mb.max.y;
+      });
+    });
     var stand = new THREE.Object3D(); stand.name = 'stand'; stand.position.set(0, deckTopM, 0); g.add(stand);
     var glowMats = [mats.glow, mats.flame, mats.under, mats.trim];
     var ud = g.userData;
@@ -384,7 +396,23 @@
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
-    var mat = (typeof WorldVFX !== 'undefined' && WorldVFX.softPointsMaterial)
+    // SOFT SPRITE (2026-11-30 league visual pass): square points read as blocky pixels at
+    // phone size; a radial-gradient sprite makes every particle a round glow. Guarded so
+    // headless/test contexts without a real canvas keep the plain material.
+    var spriteTex = null;
+    try {
+      if (typeof document !== 'undefined' && document.createElement) {
+        var scv = document.createElement('canvas'); scv.width = 64; scv.height = 64;
+        var sg2 = scv.getContext('2d'), grd = sg2.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.6)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+        sg2.fillStyle = grd; sg2.fillRect(0, 0, 64, 64);
+        spriteTex = new THREE.CanvasTexture(scv);
+      }
+    } catch (e) { spriteTex = null; }
+    var mat = spriteTex
+      ? new THREE.PointsMaterial({ size: (opts.size || 0.9) * 1.6, map: spriteTex, vertexColors: true, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, sizeAttenuation: true, toneMapped: false })
+      : (typeof WorldVFX !== 'undefined' && WorldVFX.softPointsMaterial)
       ? WorldVFX.softPointsMaterial(THREE, { size: opts.size || 0.9, vertexColors: true, additive: true })
       : new THREE.PointsMaterial({ size: opts.size || 0.9, vertexColors: true, transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending, sizeAttenuation: true, toneMapped: false });
@@ -401,9 +429,12 @@
       life[j] = lifeS || 0.5; age[j] = 0;
     }
     // board = a HoverboardKit group (world matrix up to date); U = units per metre
+    var _c2 = new THREE.Color(), _white = new THREE.Color(0xffffff);
     function emitFromBoard(board, dt, thrust, U) {
       var ud = board.userData; if (!ud.nozzles || thrust <= 0.05) return;
-      emitAcc += dt * (30 + 90 * Math.min(1.5, thrust));
+      emitAcc += dt * (36 + 110 * Math.min(1.5, thrust));
+      _c2.setHex(ud.palette.glow).lerp(_white, Math.min(0.55, thrust * 0.32));   // boost runs white-hot at the core (league trail read)
+      var hotHex = _c2.getHex();
       board.getWorldQuaternion(_q);
       while (emitAcc >= 1) {
         emitAcc -= 1;
@@ -413,7 +444,7 @@
           if (n.userData.dir === 'back') _d.set(0, 0, -1); else _d.set(0, -1, 0);
           _d.applyQuaternion(_q).multiplyScalar((2 + 3 * thrust) * U);
           var jx = (Math.random() - 0.5) * 0.6 * U, jy = (Math.random() - 0.5) * 0.6 * U;
-          emit(_v.x, _v.y, _v.z, _d.x + jx, _d.y + jy * 0.5, _d.z + jy, ud.palette.glow, 0.35 + 0.25 * Math.random());
+          emit(_v.x, _v.y, _v.z, _d.x + jx, _d.y + jy * 0.5, _d.z + jy, hotHex, 0.35 + 0.25 * Math.random());
         }
       }
     }

@@ -54,15 +54,15 @@
     }
     function place(a, p) { var sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); a.x = p.x + cy * a.lane; a.z = p.z - sy * a.lane; a.y = p.y; a.yaw = p.yaw; }
     function mkMesh(a) { if (!THREE || !scene) return null; if (o.aiMesh) { var cm = null; try { cm = o.aiMesh(a); } catch (e) { } if (cm) { scene.add(cm); return cm; } } var m = new THREE.Mesh(new THREE.BoxGeometry(0.7 * U, 0.16 * U, 1.7 * U), new THREE.MeshStandardMaterial({ color: 0x0B1020, emissive: [0x00D4FF, 0xD4AF37, 0xff4aa8, 0x9d6bff][a.id.charCodeAt(2) % 4], emissiveIntensity: 1.4, metalness: 0.6, roughness: 0.3 })); scene.add(m); return m; }
-    function stop() { if (st) { if (st.ribMesh && scene) scene.remove(st.ribMesh); st.ais.forEach(function (a) { if (a.mesh && scene) scene.remove(a.mesh); }); st.shells.forEach(function (s) { if (s.mesh && scene) scene.remove(s.mesh); }); } st = null; R = null; if (api.hud && api.hud.parentNode) api.hud.parentNode.removeChild(api.hud); api.hud = null; if (api.hud2 && api.hud2.parentNode) api.hud2.parentNode.removeChild(api.hud2); api.hud2 = null; if (hover && hover.setModifier) hover.setModifier({ mul: 1, dur: 0, stun: 0, noise: 0 }); }
+    function stop() { if (st) { if (st.ribMesh && scene) scene.remove(st.ribMesh); st.ais.forEach(function (a) { if (a.mesh && scene) scene.remove(a.mesh); }); st.shells.forEach(function (s) { if (s.mesh && scene) scene.remove(s.mesh); }); } st = null; R = null; if (api.hud && api.hud.parentNode) api.hud.parentNode.removeChild(api.hud); api.hud = null; if (api._big && api._big.parentNode) api._big.parentNode.removeChild(api._big); api._big = null; if (api._ink && api._ink.parentNode) api._ink.parentNode.removeChild(api._ink); api._ink = null; if (api.hud2 && api.hud2.parentNode) api.hud2.parentNode.removeChild(api.hud2); api.hud2 = null; if (hover && hover.setModifier) hover.setModifier({ mul: 1, dur: 0, stun: 0, noise: 0 }); }
 
     /* ── HUD (Navi cyan/gold) ── */
     function buildHud() {
       if (typeof document === 'undefined') return; var h = document.createElement('div'); h.id = 'raceHud'; h.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:7500;pointer-events:none;font:700 15px Rajdhani,Segoe UI,sans-serif;color:#E8F6FF;display:flex;gap:14px;align-items:center;padding:8px 16px;background:rgba(5,10,24,.78);border:1px solid #2bff88;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)';
       h.innerHTML = '<span id="rhLap"></span><span id="rhPlace" style="color:#D4AF37;font-size:22px"></span><span id="rhItem" style="min-width:110px"></span><span style="display:inline-block;width:110px;height:8px;border:1px solid #2bff88"><i id="rhHp" style="display:block;height:100%;width:100%;background:#2bff88"></i></span><span id="rhTime"></span>';
-      var big = document.createElement('div'); big.id = 'rhBig'; big.style.cssText = 'position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);z-index:7600;pointer-events:none;font:900 120px Georgia,serif;color:#D4AF37;text-shadow:0 0 30px #2bff88';
+      var big = document.createElement('div'); big.id = 'rhBig'; big.style.cssText = 'position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);z-index:7600;pointer-events:none;font:900 120px Georgia,serif;color:#D4AF37;text-shadow:0 0 30px #2bff88;white-space:nowrap';
       var ink = document.createElement('div'); ink.id = 'rhInk'; ink.style.cssText = 'position:fixed;inset:0;z-index:7450;pointer-events:none;opacity:0;transition:opacity .2s;background:radial-gradient(circle at 30% 40%,#000 0 14%,transparent 15%),radial-gradient(circle at 70% 55%,#000 0 18%,transparent 19%),radial-gradient(circle at 50% 30%,#000 0 12%,transparent 13%)';
-      h.appendChild(big); h.appendChild(ink); document.body.appendChild(h); api.hud = h;
+      document.body.appendChild(h); document.body.appendChild(big); document.body.appendChild(ink); api.hud = h; api._big = big; api._ink = ink;   // big/ink live on body: #raceHud is transformed, which would trap position:fixed children at the bar
       buildHud2();
     }
     // HUD 2 (2026-10-11): km/h, segmented boost bar, rotating minimap. DOM + one 2D canvas, no WebGL. `?racehud=0` hides it.
@@ -91,10 +91,10 @@
       else if (me2 && me2.item) { card.textContent = ICON[me2.item] + '   [R]'; card.style.opacity = '1'; card.style.borderColor = '#2bff88'; card.style.transform = 'translateX(-50%) scale(1)'; }
       else card.style.opacity = '0';
       st.map.t -= dt; if (st.map.t > 0) return; st.map.t = 1 / 20;   // minimap at 20 Hz
-      var cv = api.hud2.querySelector('#rh2Map'), c = cv.getContext('2d'), pose = st.lastPose || { x: 0, z: 0, yaw: 0 }, R = st.map.r * U, k = 120 / R;   // canvas px per world unit (240 px canvas, radius 120)
+      var cv = api.hud2.querySelector('#rh2Map'), c = cv.getContext('2d'), pose = st.lastPose || { x: 0, z: 0, yaw: 0 }, MR = st.map.r * U, k = 120 / MR;   // canvas px per world unit (240 px canvas, radius 120). MR, not R: a local R here hoisted over the race handle and the item card above never saw the held item (Loop 2 audit)
       c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 240, 240); c.save(); c.beginPath(); c.arc(120, 120, 118, 0, Math.PI * 2); c.clip();
       var yaw = pose.yaw || 0, a = -Math.PI / 2 - Math.atan2(Math.cos(yaw), Math.sin(yaw));
-      c.translate(120, 120); c.rotate(a); c.translate(-pose.x * k, -pose.z * k);
+      c.translate(120, 120); c.rotate(a); c.scale(k, k); c.translate(-pose.x, -pose.z);   // scale into canvas px: without it the track polyline (raw world units, e.g. Dragon Gate ~8000) drew far off-canvas and the minimap read empty in-world (Loop 2 audit)
       c.strokeStyle = '#2bff88'; c.globalAlpha = 0.85; c.lineWidth = 4 / k * 0.5; c.beginPath();
       var pp = st.map.pts; for (var j = 0; j <= pp.length; j++) { var q = pp[j % pp.length]; if (!q) break; if (j) c.lineTo(q[0] * 1, q[1] * 1); else c.moveTo(q[0], q[1]); } c.lineWidth = 3 / k; c.stroke(); c.globalAlpha = 1;
       c.fillStyle = '#ff7a1a'; st.ais.forEach(function (ai) { c.beginPath(); c.arc(ai.x, ai.z, 4 / k, 0, Math.PI * 2); c.fill(); });
@@ -105,8 +105,14 @@
     function hudUpdate() {
       if (api.hud2 && st && st.lastPose) hud2Update(1 / 60);
       if (!api.hud || !R) return; var me = R.rider(api.playerId), s = R.standings(), mine = s.filter(function (x) { return x.id === api.playerId; })[0], q = function (id) { return api.hud.querySelector(id); };
-      var lt = st.P.lapTimes, fmt = function (x) { var m = Math.floor(x / 60); return m + ':' + ('0' + (x - m * 60).toFixed(1)).slice(-4); }; q('#rhLap').textContent = 'LAP ' + Math.min(R.circuit.laps, me.lap + 1) + '/' + R.circuit.laps + (lt.length ? '  last ' + fmt(lt[lt.length - 1]) + '  best ' + fmt(Math.min.apply(null, lt)) : '') + (st.P.drift.active ? '  DRIFT ' + ['', 'BLUE', 'ORANGE', 'PURPLE'][st.P.drift.level] : '') + (st.P.slipOn ? '  DRAFT' : ''); q('#rhPlace').textContent = 'P' + (mine ? mine.place : '-') + '/' + s.length; q('#rhItem').textContent = me.item ? ICON[me.item] : (me.ward ? '◈ WARD ON' : '— no item —');
-      q('#rhHp').style.width = me.hp + '%'; q('#rhTime').textContent = fmt(st.phase === 'race' ? st.t : 0); var big = q('#rhBig'); big.textContent = st.phase === 'count' ? (st.count > 0.4 ? String(Math.ceil(st.count - 0.4)) : 'GO!') : ''; q('#rhInk').style.opacity = st.P.inkT > 0 ? '0.92' : '0';
+      var lt = st.P.lapTimes, fmt = function (x) { var m = Math.floor(x / 60); return m + ':' + ('0' + (x - m * 60).toFixed(1)).slice(-4); };
+      var split = ''; if (lt.length) { var best = Math.min.apply(null, lt), last = lt[lt.length - 1]; split = last <= best + 1e-9 ? '  BEST LAP' : '  Δ +' + (last - best).toFixed(1); }
+      q('#rhLap').textContent = 'LAP ' + Math.min(R.circuit.laps, me.lap + 1) + '/' + R.circuit.laps + (lt.length ? '  last ' + fmt(lt[lt.length - 1]) + '  best ' + fmt(Math.min.apply(null, lt)) + split : '') + (st.P.drift.active ? '  DRIFT ' + ['', 'BLUE', 'ORANGE', 'PURPLE'][st.P.drift.level] : '') + (st.P.slipOn ? '  DRAFT' : ''); q('#rhPlace').textContent = 'P' + (mine ? mine.place : '-') + '/' + s.length; q('#rhItem').textContent = me.item ? ICON[me.item] : (me.ward ? '◈ WARD ON' : '— no item —');
+      q('#rhHp').style.width = me.hp + '%'; q('#rhTime').textContent = fmt(st.phase === 'race' ? st.t : 0);
+      var big = api._big, wrong = st.P.wrongT >= FX.WRONG_WAY_S;   // big centre reads: GO only once racing actually starts; WRONG WAY / FINAL LAP / FINISH outrank it
+      if (big) { big.textContent = st.phase === 'count' ? String(Math.max(1, Math.ceil(st.count - 0.4))) : (st.phase === 'done' && st.result ? 'FINISH P' + st.result.place : (wrong ? 'WRONG WAY' : (st.P.bigT > 0 ? st.P.bigText : (st.P.goT > 0 ? 'GO!' : ''))));
+        big.style.color = wrong ? '#FF6A6A' : '#D4AF37'; big.style.fontSize = big.textContent.length > 4 ? '64px' : '120px'; }
+      if (api._ink) api._ink.style.opacity = st.P.inkT > 0 ? '0.92' : '0';
     }
 
     /* ── helpers ── */
@@ -192,7 +198,7 @@
     api.manualReset = function () { if (!st || !R || st.phase !== 'race' || st.P.resetCd > 0) return false; var me = R.rider(api.playerId); if (me.finished || me.dnf) return false; resetPlayer('reset', st.lastPose || { x: 0, z: 0 }); return true; };
     api.trackInfo = function () { return st ? { lat: Math.round(st.P.lat), oob: +st.P.oobT.toFixed(1), wrongWay: st.P.wrongT >= FX.WRONG_WAY_S, resetCd: +st.P.resetCd.toFixed(1) } : null; };
     api.crates = function () { return st ? st.crates : []; };   // track crates (city circuits) have no mesh of their own: the host draws them (world-race-prizebox.js) and listens on api.onCrate(i, visible)
-    api.state = function () { return st ? { phase: st.phase, t: st.t, standings: R.standings(), result: st.result, item: R.rider(api.playerId).item, hp: R.rider(api.playerId).hp } : null; };
+    api.state = function () { return st ? { phase: st.phase, t: st.t, count: st.count, cid: st.cid, standings: R.standings(), result: st.result, item: R.rider(api.playerId).item, hp: R.rider(api.playerId).hp } : null; };
     api.race = function () { return R; }; api._st = function () { return st; };
 
     /* ── per frame ── */
@@ -203,11 +209,11 @@
       if (st.phase === 'count') {
         st.count -= dt; var Pc = st.P; if (api.input.accel && st.count > 1.5) Pc.early = true;   /* mashing the throttle too early = no rocket start */
         if (api.input.accel && st.count <= 0.7 && !Pc.early) Pc.rocket = true;
-        if (st.count <= 0) { st.phase = 'race'; R.start(); ev('go'); if (Pc.rocket && hover && hover.setModifier) { hover.setModifier({ mul: 1.3, dur: 1.2 }); ev('rocket', {}); } else if (Pc.early) ev('warn', { kind: 'earlystart' }); Pc.lapStart = 0; }
+        if (st.count <= 0) { st.phase = 'race'; R.start(); ev('go'); Pc.goT = 0.8; if (Pc.rocket && hover && hover.setModifier) { hover.setModifier({ mul: 1.3, dur: 1.2 }); ev('rocket', {}); } else if (Pc.early) ev('warn', { kind: 'earlystart' }); Pc.lapStart = 0; }
         hudUpdate(); return;
       }
       if (st.phase === 'done') { hudUpdate(); return; }
-      st.t += dt; R.update(dt); if (st.P.inkT > 0) st.P.inkT -= dt; itemsTick(dt, pose);
+      st.t += dt; R.update(dt); if (st.P.inkT > 0) st.P.inkT -= dt; if (st.P.goT > 0) st.P.goT -= dt; if (st.P.bigT > 0) st.P.bigT -= dt; itemsTick(dt, pose);
       // player gates
       var me = R.rider(api.playerId);
       if (!me.finished && !me.dnf) { var g = st.gates[me.gate]; if (g && Math.hypot(pose.x - g.x, pose.z - g.z) < FX.GATE_M * U) { var res = R.passGate(api.playerId, me.gate, { mode: pose.mode || 'pad', altM: pose.altM || 0, kissed: pose.kissed !== false, trick: pose.trick || null }); if (res.ok) ev('gate', { gate: me.gate, note: res.note }); } }
@@ -241,7 +247,7 @@
           P2.slipT = sl ? P2.slipT + dt : Math.max(0, P2.slipT - dt * WR.SLIP.decayK);
           var on = P2.slipT >= WR.SLIP.afterS; if (on) { if (hover && hover.setModifier) hover.setModifier({ mul: WR.SLIP.mul, dur: 0.2 }); } if (on !== P2.slipOn) { P2.slipOn = on; ev('slipstream', { on: on, behind: sl && sl.id }); }
         }
-        if (me.lap > P2.lapSeen) { var lt = +(st.t - P2.lapStart).toFixed(2); P2.lapTimes.push(lt); P2.lapStart = st.t; P2.lapSeen = me.lap; ev('lap', { lap: me.lap, timeS: lt, bestS: Math.min.apply(null, P2.lapTimes) }); } }
+        if (me.lap > P2.lapSeen) { var lt = +(st.t - P2.lapStart).toFixed(2); P2.lapTimes.push(lt); P2.lapStart = st.t; P2.lapSeen = me.lap; if (me.lap + 1 === R.circuit.laps && !me.finished) { P2.bigText = 'FINAL LAP'; P2.bigT = 2.6; } ev('lap', { lap: me.lap, timeS: lt, bestS: Math.min.apply(null, P2.lapTimes) }); } }
       // AIs
       var playerProg = me.lap + uOf(pose.x, pose.z);
       st.ais.forEach(function (a) {

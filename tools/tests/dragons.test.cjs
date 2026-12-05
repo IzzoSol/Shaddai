@@ -259,6 +259,7 @@ test('defeat mid-fight: glide → land → bow → setDefeated + "defeated"; no 
   assert.deepStrictEqual(saved, [d.id]);
   const dEv = ev.find(e => e.ev === 'defeated'), landEv = ev.find(e => e.ev === 'land' && e.kind === 'defeat' && e.t > downedAt);
   assert(dEv && (landEv || d.f.mode === 'ground'), 'no defeated/land sequence');
+  assert(dEv.pos && isFinite(dEv.pos.x) && isFinite(dEv.pos.z), 'lane03R: defeated carries the dragon pos for the physical shard drop');
   assert(core.damage(d.id, 50) === false, 'damage accepted after defeat');
   return 'defeated ' + (dEv.t - downedAt).toFixed(1) + ' s after the killing blow; state ' + d.state;
 });
@@ -367,6 +368,49 @@ test('player → dragon: hitTest/meleeHit drain HP → hurt → downed → defea
   assert(def[0].t > downed[0].t, 'defeated before downed');
   assert.strictEqual(core.hitTest({ x: d.f.x, y: d.f.y, z: d.f.z }, 1), null, 'defeated dragon still hittable');
   return hurt.length + ' hurt → downed @' + downed[0].t.toFixed(1) + ' s → defeated @' + def[0].t.toFixed(1) + ' s';
+});
+
+test('lane05r4: beamHit is a 3D hitscan — hits at 24 m on-axis (beyond melee reach), dmg 12 through the hurt path', () => {
+  const L = { stations: [{ id: 'm', pos: [2828 * U, 0], dragon: 'black' }] };
+  const core = DR.createDragonsCore({ heightAt: flat, layout: L, getPlayer: () => null });
+  const ev = record(core), d = core.dragons[0];
+  const org = { x: d.f.x - 24 * U, y: d.f.y, z: d.f.z };
+  assert.strictEqual(core.meleeHit(org, { x: 1, z: 0 }, 6 * U, 12), null, 'melee cone cannot reach 24 m');
+  const hp0 = d.hp;
+  const o = {}; assert.strictEqual(core.beamHit(org, { x: 1, y: 0, z: 0 }, 32 * U, 12, undefined, o), 'm', 'beam hits at 24 m');
+  assert(Math.abs(o.entry - (24 - d.wingspan * 0.28) * U) < 1e-6, 'lane05r6: grounded entry = centre dist - 0.28-span radius: ' + o.entry / U);
+  assert.strictEqual(d.hp, hp0 - 12, 'beam dmg 12 lands (black/lightning: no physical resist)');
+  const hurt = ev.filter(e => e.ev === 'hurt');
+  assert.strictEqual(hurt.length, 1); assert.strictEqual(hurt[0].dmg, 12); assert(hurt[0].pos && Math.abs(hurt[0].pos.x - d.f.x) < 8 * U, 'hurt carries the closest-point hit position');
+  assert.strictEqual(core.beamHit(org, { x: 1, y: 0, z: 0 }, 32 * U, 12), null, 'i-frames refuse an immediate second beam (nearest body blocks)');
+  for (let i = 0; i < 10; i++) core.update(1 / 60);   // > 0.12 s i-frames (update clamps dt to maxDt 0.1)
+  const org2 = { x: d.f.x - 24 * U, y: d.f.y, z: d.f.z };
+  assert.strictEqual(core.beamHit(org2, { x: 1, y: 0, z: 0 }, 32 * U, 12), 'm', 'beam hits again after i-frames lapse');
+  return 'hp ' + hp0 + ' -> ' + d.hp + ' over 2 beams';
+});
+
+test('lane05r4: beamHit misses off-axis, pitched-over, behind, beyond range; wing radius widens airborne; defeated unhittable', () => {
+  const L = { stations: [{ id: 'm', pos: [2828 * U, 0], dragon: 'black' }] };
+  const core = DR.createDragonsCore({ heightAt: flat, layout: L, getPlayer: () => null });
+  const d = core.dragons[0];
+  const org = { x: d.f.x - 24 * U, y: d.f.y, z: d.f.z };
+  assert.strictEqual(core.beamHit(org, { x: 1, y: 0, z: 1.5 }, 32 * U, 12), null, 'off-axis ray misses');
+  assert.strictEqual(core.beamHit(org, { x: 1, y: 0.6, z: 0 }, 32 * U, 12), null, 'ray pitched over the body misses (3D test)');
+  assert.strictEqual(core.beamHit(org, { x: -1, y: 0, z: 0 }, 32 * U, 12), null, 'target behind the ray misses');
+  assert.strictEqual(core.beamHit({ x: d.f.x - 40 * U, y: d.f.y, z: d.f.z }, { x: 1, y: 0, z: 0 }, 32 * U, 12), null, 'beyond beam range misses');
+  // lateral offset 0.35*wingspan: outside the ground sphere (0.28), inside the airborne wing sphere (0.42)
+  const off = { x: d.f.x - 24 * U, y: d.f.y, z: d.f.z + d.wingspan * 0.35 * U };
+  assert.strictEqual(core.beamHit(off, { x: 1, y: 0, z: 0 }, 32 * U, 12), null, 'grounded: 0.35-span offset misses the 0.28 sphere');
+  d.f.mode = 'fly';
+  const o = {}; assert.strictEqual(core.beamHit(off, { x: 1, y: 0, z: 0 }, 32 * U, 12, undefined, o), 'm', 'airborne: same ray clips the 0.42 wing sphere');
+  const rA = d.wingspan * 0.42 * U, pA = d.wingspan * 0.35 * U;
+  assert(Math.abs(o.entry - (24 * U - Math.sqrt(rA * rA - pA * pA))) < 1e-6, 'lane05r6: airborne clip entry = along - sqrt(r^2-perp^2): ' + o.entry / U);
+  d.f.mode = 'ground';
+  let n = 0;
+  while (!d.defeated && n < 2000) { core.beamHit({ x: d.f.x - 24 * U, y: d.f.y, z: d.f.z }, { x: 1, y: 0, z: 0 }, 32 * U, 30); core.update(1 / 60); n++; }
+  assert(d.defeated, 'beam alone defeats the dragon');
+  assert.strictEqual(core.beamHit({ x: d.f.x - 24 * U, y: d.f.y, z: d.f.z }, { x: 1, y: 0, z: 0 }, 32 * U, 12), null, 'defeated dragon still beam-hittable');
+  return 'defeated by beam in ' + n + ' shots';
 });
 
 test('The Grid: no dragon ever on the ground at r < 1630 m (even a station inside); city overflights stay high', () => {
@@ -482,6 +526,18 @@ test('NO-FLY: dragons posted on the transit ring never enter the city keep-out (
   for (let i = 0; i < 600 * 60; i++) { t += 1 / 60; const a = 0, r = 2250 + 560 * Math.cos(t * 0.04); P.set(Math.sin(a) * r * U, -Math.cos(a) * r * U);   /* the player walks from a dragon's post (r 2810) in to r 1690 and back, so the dragon chases right up to the keep-out */ core.update(1 / 60); for (const d of core.dragons) { const rr = Math.hypot(d.f.x, d.f.z) / U; minR = Math.min(minR, rr); steps++; if (d.state === 'attack') attacks++; } }
   assert(minR >= lim - 130, 'a dragon came as close as ' + minR.toFixed(0) + ' m (limit ' + lim + ' m)');
   return 'closest approach ' + minR.toFixed(0) + ' m of the city centre over ' + steps + ' dragon-steps, ' + attacks + ' attack steps';
+});
+
+test('attacks/movesets 2026-12-03: dragon hit resolution fails closed on non-finite inputs; valid hits unchanged', () => {
+  const mk = () => DR.createDragonsCore({ heightAt: flat, layout: { stations: [{ id: 'm', pos: [2828 * U, 0], dragon: 'black' }] }, getPlayer: () => null });
+  let c = mk(), d = c.dragons[0]; const hp0 = d.hp;
+  assert.strictEqual(c.meleeHit({ x: NaN, y: 0, z: NaN }, { x: 1, z: 0 }, 6 * U, 12), null, 'NaN pos hits nothing'); assert.strictEqual(d.hp, hp0);
+  c = mk(); d = c.dragons[0];
+  assert.strictEqual(c.meleeHit({ x: d.f.x - 500 * U, y: d.f.y, z: d.f.z }, { x: 1, z: 0 }, Infinity, 12), null, 'Infinity reach hits nothing'); assert.strictEqual(d.hp, hp0);
+  c = mk(); d = c.dragons[0]; const fx = Math.sin(d.f.yaw), fz = Math.cos(d.f.yaw);
+  assert.strictEqual(c.meleeHit({ x: d.f.x - fx * 8 * U, y: d.f.y, z: d.f.z - fz * 8 * U }, { x: NaN, z: NaN }, 6 * U, 12), null, 'NaN fwd hits nothing'); assert.strictEqual(d.hp, hp0);
+  assert.strictEqual(c.damage(d.id, Infinity), false, 'Infinity damage refused'); assert.strictEqual(d.hp, hp0); assert(!d.defeated);
+  assert.strictEqual(c.meleeHit({ x: d.f.x - fx * 8 * U, y: d.f.y, z: d.f.z - fz * 8 * U }, { x: fx, z: fz }, 6 * U, 12), 'm', 'valid melee still lands'); assert.strictEqual(d.hp, hp0 - 12, 'valid dmg unchanged');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

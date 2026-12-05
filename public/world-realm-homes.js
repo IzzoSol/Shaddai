@@ -40,19 +40,22 @@
         c.atRight('mail-terminal', i.z0 + 2.4, { use: 'mail' }) || c.atRight('mail-terminal', 0, { use: 'mail' });
         c.atRight('arcade-cabinet', 0.6, { use: 'arcade', tag: 'blackjack' }, 0.02) || c.atRight('arcade-cabinet', -0.8, { use: 'arcade', tag: 'skate' });
         c.atRight('arcade-cabinet', 1.9, { use: 'arcade', tag: 'reflex' }, 0.02);
-        c.atLeft('workbench', 0.6, { use: 'craft', npc: 'crafter' }, 1.25) || c.atLeft('workbench', -1.2, { use: 'craft' });
+        c.place('workbench', -3.5, 0.6, 0, { use: 'craft', npc: 'crafter' }) || c.atLeft('workbench', 0.6, { use: 'craft', npc: 'crafter' }, 1.25) || c.atLeft('workbench', -1.2, { use: 'craft' });   // island bench: the crafter slot stays in open room, not sealed in the wall corridor
         first(c, 'stall', [-2.4, 2.4, 0], i.z1 - 1.4, 2, { use: 'trade', npc: 'trader' });
         c.atLeft('comms-console', i.z1 - 2.2, { use: 'comms' }) || c.atRight('comms-console', i.z1 - 2.2, { use: 'comms' });
-        first(c, 'sofa', [-2.4, 2.4, 0], 0.8, 0, {}); first(c, 'stool', [-1.3, 1.3, 0.4], -0.7, 0, {}); first(c, 'bench', [i.x1 - 1.4, i.x0 + 1.4], i.z1 - 0.5, 0, {}); c.place('rug', 0, 0.2, 0); c.place('planter', i.x0 + 0.5, i.z1 - 0.5, 0);
+        first(c, 'sofa', [0, -2.4, 2.4], -0.45, 2, {}); first(c, 'stool', [-1.7, 1.7, -1.3, 1.3], -0.45, 0, {}); first(c, 'bench', [i.x1 - 1.4, i.x0 + 1.4], i.z1 - 0.5, 2, {}); c.place('rug', 0, 0.2, 0); c.place('planter', i.x0 + 0.5, i.z1 - 0.5, 0);   // seating faces the back-wall anchor (homes-detail 2026-11-30)
         if (extra) extra(c, i); c.light(0, 0); c.light(cx - 3, -1); c.light(cx + 3, -1);
       };
     }
-    R['earth-burrow'] = { label: 'Earth burrow: half-buried turf home — sleep/respawn, stash, arcade, trade, craft', style: 'earth', ceil: 3.4, size: [12, 8, 4], build: homeRecipe() };
-    R['cave-home'] = { label: 'Cave home: carved rock rooms — sleep/respawn, stash, arcade, trade, craft', style: 'cave', ceil: 3.6, size: [16, 8, 4.6], build: homeRecipe(function (c, i) { c.partZ(i.z0 + 3.4, i.x0, i.x0 + (i.x1 - i.x0) * 0.42, [{ x: i.x0 + 2.5, w: 1.6 }]); }) };
-    R['leaf-tree-home'] = { label: 'Leaf tree home: white tower rooms — sleep/respawn, stash, arcade, trade, craft', style: 'leaf', ceil: 3.6, size: [10, 10, 9], build: homeRecipe() };
-    R['pod-home'] = { label: 'Pod home: egg pod on a deck — sleep/respawn, stash, arcade, trade, craft', style: 'pod', ceil: 3.2, size: [10, 6.5, 3.6], build: homeRecipe() };
-    R['forge-home'] = { label: 'Forge home: obsidian lodge with lava seams — sleep/respawn, stash, arcade, trade, craft (forging is cheaper in the lava realm)', style: 'forge', ceil: 3.6, size: [11, 9, 4.2], build: homeRecipe() };
-    R['arctic-dome'] = { label: 'Arctic dome: frosted dome home — sleep/respawn, stash, arcade, trade, craft', style: 'ice', ceil: 3.6, size: [11, 9, 4.2], build: homeRecipe() };
+    function anchorExtra(kind, opt) {   // one themed back-wall anchor per home; every spot still passes the layout validator
+      return function (c, i) { c.atBack(kind, 0, opt || {}) || c.atBack(kind, -2.2, opt || {}) || c.atBack(kind, 2.2, opt || {}) || c.atLeft(kind, -2.4, opt || {}) || c.atRight(kind, -2.4, opt || {}); };
+    }
+    R['earth-burrow'] = { label: 'Earth burrow: half-buried turf home with a living grow-wall anchor — sleep/respawn, stash, arcade, trade, craft', style: 'earth', ceil: 3.4, size: [12, 8, 4], build: homeRecipe(anchorExtra('grow-rack', { use: 'craft' })) };
+    R['cave-home'] = { label: 'Cave home: carved rock rooms with a storage-wall anchor — sleep/respawn, stash, arcade, trade, craft', style: 'cave', ceil: 3.6, size: [16, 8, 4.6], build: homeRecipe(function (c, i) { c.partZ(i.z0 + 3.4, i.x0, i.x0 + (i.x1 - i.x0) * 0.42, [{ x: i.x0 + 2.5, w: 1.6 }]); anchorExtra('shelf')(c, i); }) };
+    R['leaf-tree-home'] = { label: 'Leaf tree home: white tower rooms with a book-nook shelf anchor — sleep/respawn, stash, arcade, trade, craft', style: 'leaf', ceil: 3.6, size: [10, 10, 9], build: homeRecipe(anchorExtra('shelf')) };
+    R['pod-home'] = { label: 'Pod home: egg pod on a deck with a holo-shelf anchor — sleep/respawn, stash, arcade, trade, craft', style: 'pod', ceil: 3.2, size: [10, 6.5, 3.6], build: homeRecipe(anchorExtra('holo-shelf')) };
+    R['forge-home'] = { label: 'Forge home: obsidian lodge with lava seams and an anvil anchor — sleep/respawn, stash, arcade, trade, craft (forging is cheaper in the lava realm)', style: 'forge', ceil: 3.6, size: [11, 9, 4.2], build: homeRecipe(anchorExtra('anvil-station', { use: 'craft' })) };
+    R['arctic-dome'] = { label: 'Arctic dome: frosted dome home with a loft-shelf anchor — sleep/respawn, stash, arcade, trade, craft', style: 'ice', ceil: 3.6, size: [11, 9, 4.2], build: homeRecipe(anchorExtra('shelf')) };
   }
 
   /* ───────────────────────── geometry kits (metres, +z = front/door, y up, y=0 is the ground) ───────────────────────── */
@@ -64,7 +67,7 @@
     function mat(name, color, o) { return M[name] || (M[name] = new THREE.MeshLambertMaterial(Object.assign({ color: color, name: 'rh-' + name }, o || {}))); }
     var mats = {
       grass: mat('grass', COL.grass), grassDk: mat('grassDk', COL.grassDk), wood: mat('wood', COL.wood), woodDk: mat('woodDk', COL.woodDk), stone: mat('stone', COL.stone), rock: mat('rock', COL.rock),
-      glass: mat('glass', 0x27384a, { emissive: 0xff9c4a, emissiveIntensity: 0.32, transparent: true, opacity: 0.92 }),
+      glass: mat('glass', 0x27384a, { emissive: 0xff9c4a, emissiveIntensity: 0.55, transparent: true, opacity: 0.92 }),   // Loop 2: raised so windows/lanterns read warm at night (was 0.32 — cave arches went black)
       water: mat('water', COL.water, { emissive: COL.water, emissiveIntensity: 0.35, transparent: true, opacity: 0.9 }),
       white: mat('white', COL.white), leaf: mat('leaf', COL.leaf, { side: THREE.DoubleSide }), leafDk: mat('leafDk', COL.leafDk, { side: THREE.DoubleSide }),
       blue: mat('blue', 0x0a2a44, { emissive: COL.blue, emissiveIntensity: 1.3 }), silver: mat('silver', COL.silver), dark: mat('dark', COL.dark),
@@ -111,6 +114,10 @@
       [[0, 2.5], [-4.3, 1.55], [4.3, 1.55]].forEach(function (a) { for (var m = -1; m <= 1; m++) part(L, 'woodDk', box(0.09, a[1] + 0.7, 0.1), a[0] + m * a[1] * 0.62, (a[1] + 0.7) / 2, 4.38); part(L, 'woodDk', box(a[1] * 2, 0.09, 0.1), a[0], a[1] * 0.75, 4.38); });   // timber mullions
       part(L, 'woodDk', box(1.1, 2.0, 0.34), 0, 1.0, 4.14);                                                                             // door
       part(L, 'gold', box(0.1, 0.1, 0.08), 0.35, 1.0, 4.34);
+      // homes-detail 2026-11-30: door frame depth, header, threshold and warm lanterns (existing families only)
+      [-1, 1].forEach(function (s) { part(L, 'woodDk', box(0.16, 2.14, 0.2), s * 0.64, 1.02, 4.4); part(L, 'gold', box(0.12, 0.2, 0.1), s * 0.98, 1.72, 4.42); });
+      part(L, 'woodDk', box(1.44, 0.18, 0.2), 0, 2.12, 4.4); part(L, 'gold', box(0.08, 0.42, 0.08), 0.38, 1.0, 4.48); part(L, 'stone', box(1.7, 0.1, 0.42), 0, 0.05, 4.5);
+      [-0.28, 0.28].forEach(function (px) { part(L, 'wood', box(0.09, 1.9, 0.05), px, 1.0, 4.34); });   // Loop 2: plank strips so the leaf reads against the wood front at door distance
       [[-2.4, 1.0], [2.6, -1.2], [0, -2.6]].forEach(function (s) { part(L, 'glass', cyl(0.9, 0.9, 0.08, 20), s[0], 3.42 * Math.sqrt(Math.max(0, 1 - s[0] * s[0] / 49)) - 0.02, s[1]); });   // round skylights
       for (var i = 0; i < 6; i++) part(L, 'stone', cyl(0.62, 0.7, 0.14, 8), Math.sin(i * 1.3) * 0.9, 0.07, 5.0 + i * 1.05);            // stepping-stone path
       part(L, 'grassDk', cyl(0.5, 0.7, 1.6, 6), -6.2, 0.7, 2.0); part(L, 'grassDk', cyl(0.4, 0.6, 1.3, 6), 6.4, 0.6, -1.5);           // shrubs
@@ -128,8 +135,19 @@
         part(L, 'woodDk', arch(k === 1 ? 2.6 : 2.0, k === 1 ? 3.4 : 2.9, 0.3), x, 0.5, -1.55);
         part(L, 'glass', arch(k === 1 ? 2.1 : 1.6, k === 1 ? 2.9 : 2.45, 0.32), x, 0.52, -1.58);
       });
+      // E6: centre arch is the door — timber leaf proud of the glass, jamb depth, pull, threshold
+      part(L, 'woodDk', box(1.5, 2.3, 0.16), 0, 1.65, -1.18);
+      [-1, 1].forEach(function (s) { part(L, 'woodDk', box(0.22, 2.4, 0.4), s * 0.86, 1.7, -1.2); });
+      part(L, 'stone', box(0.1, 0.5, 0.1), 0.55, 1.6, -1.05);   // pale stone pull reads against the dark timber leaf
+      part(L, 'stone', box(1.9, 0.12, 0.55), 0, 0.64, -1.0);
+      // homes-detail 2026-11-30: side-window mullions + sills and door lanterns (existing families only)
+      [-5.6, 5.6].forEach(function (x) { part(L, 'woodDk', box(0.09, 2.15, 0.1), x, 1.62, -1.16); part(L, 'woodDk', box(1.45, 0.09, 0.1), x, 1.72, -1.16); part(L, 'stone', box(1.8, 0.12, 0.34), x, 0.58, -1.05); });
+      [-1, 1].forEach(function (s) { part(L, 'woodDk', box(0.18, 0.1, 0.16), s * 1.28, 2.02, -1.08); part(L, 'glass', box(0.13, 0.2, 0.1), s * 1.28, 1.86, -1.06); });
       part(L, 'water', cyl(2.6, 2.6, 0.12, 24), 6.2, 0.62, 3.6, 0, 0, 0, 1.0, 1, 0.7); part(L, 'stone', cyl(2.9, 2.9, 0.34, 24), 6.2, 0.4, 3.6, 0, 0, 0, 1.0, 1, 0.7);
       for (var s = 0; s < 4; s++) part(L, 'stone', box(3.2 - s * 0.3, 0.16, 0.9), -1.5, 0.08 + s * 0.02, 4.6 + s * 0.85);
+      // E7: door-aligned ground apron — centre step off the terrace + step stones to the path
+      part(L, 'stone', box(2.6, 0.28, 0.8), 0, 0.47, 4.15);
+      [[0, 4.9], [0.4, 6.0], [-0.3, 7.1]].forEach(function (p) { part(L, 'stone', cyl(0.55, 0.62, 0.14, 8), p[0], 0.47, p[1]); });   // seated at the kit sink line so the stones rest on terrain, not under it
       part(L, 'grassDk', new THREE.IcosahedronGeometry(1, 1), -8.4, 1.0, 3.6, 0, 0, 0, 1.3, 1.0, 1.2); part(L, 'grassDk', new THREE.IcosahedronGeometry(1, 1), 8.6, 5.9, 0.2, 0, 0, 0, 1.6, 1.0, 1.4);
     } };
     // 3) LEAF TREE HOME — white tower, three swept leaf canopies, glowing blue ribbed band, spire + orb, root buttresses
@@ -141,9 +159,21 @@
         part(L, k % 2 ? 'leafDk' : 'leaf', new THREE.LatheGeometry(pr, 22), 0, t[1], 0, 0, k * 0.7, 0);
         part(L, 'white', cyl(t[0] * 0.3, t[0] * 0.3, 0.22, 16), 0, t[1] + 0.1, 0);
       });
-      for (var i = 0; i < 24; i++) { var a = i / 24 * Math.PI * 2; part(L, 'blue', box(0.34, 0.75, 0.14), Math.sin(a) * 6.9, 3.3, Math.cos(a) * 6.9, 0, a, 0); }   // glowing ribbed band
+      for (var i = 0; i < 24; i++) { var a = i / 24 * Math.PI * 2; part(L, 'blue', box(0.34, 0.75, 0.14), Math.sin(a) * 6.9, 4.02, Math.cos(a) * 6.9, 0, a, 0); }   // glowing ribbed band seated under the canopy rim (Loop 2: raised from 3.3 — it floated ~0.7 m below the canopy at approach distance)
       part(L, 'dark', cyl(0.12, 0.2, 5.2, 8), 0, 10.6, 0); part(L, 'orb', new THREE.SphereGeometry(0.55, 12, 10), 0, 13.4, 0); part(L, 'gold', new THREE.TorusGeometry(0.85, 0.06, 6, 20), 0, 13.4, 0);
-      part(L, 'glass', arch(1.8, 2.8, 0.3), 0, 0.6, 2.75);
+      part(L, 'woodDk', arch(2.2, 3.1, 0.2), 0, 0.55, 2.7);   // E6: frame arch behind the glass
+      part(L, 'glass', arch(1.8, 2.8, 0.3), 0, 0.6, 2.78);
+      part(L, 'white', box(1.2, 2.1, 0.14), 0, 1.65, 3.1);   // door leaf seated on the stone base (white = tower lacquer, existing family)
+      [-1, 1].forEach(function (s) { part(L, 'woodDk', box(0.2, 2.2, 0.34), s * 0.72, 1.7, 3.05); });
+      part(L, 'gold', box(0.09, 0.45, 0.09), 0.45, 1.6, 3.22);
+      part(L, 'stone', box(1.7, 0.12, 0.5), 0, 0.66, 3.2);
+      // homes-detail 2026-11-30: tower window arches on the curved shell + door header/lanterns (existing families only)
+      part(L, 'woodDk', box(1.7, 0.18, 0.36), 0, 2.8, 3.04);
+      [-1, 1].forEach(function (s) { part(L, 'gold', box(0.12, 0.2, 0.1), s * 0.98, 1.92, 3.2); });
+      [-1.75, -0.85, 0.85, 1.75].forEach(function (a) { var wx = Math.sin(a) * 2.62, wz = Math.cos(a) * 2.62; part(L, 'woodDk', arch(0.92, 1.32, 0.16), wx, 4.62, wz, 0, a, 0); part(L, 'glass', arch(0.72, 1.14, 0.18), Math.sin(a) * 2.66, 4.7, Math.cos(a) * 2.66, 0, a, 0); part(L, 'woodDk', box(0.95, 0.09, 0.14), Math.sin(a) * 2.7, 4.56, Math.cos(a) * 2.7, 0, a, 0); });
+      // E7: step off the base ring + step stones into the clearing
+      part(L, 'stone', box(2.2, 0.3, 0.8), 0, 0.45, 6.6);
+      [[0, 7.8], [0.5, 8.9], [-0.4, 10.0]].forEach(function (p) { part(L, 'stone', cyl(0.55, 0.62, 0.14, 8), p[0], 0.07, p[1]); });
       for (var b = 0; b < 3; b++) { var ba = b * 2.1 + 0.6; part(L, 'woodDk', box(0.7, 3.4, 1.4), Math.sin(ba) * 3.4, 1.4, Math.cos(ba) * 3.4, 0.5, ba, 0); }   // root buttresses
     } };
     // 4) POD HOME — egg pod on a wooden deck: silver roof shell, glass front, deck + stairs + legs
@@ -156,6 +186,18 @@
       part(L, 'glass', new THREE.SphereGeometry(1, 20, 12, Math.PI / 2 - 0.7, 1.4, 0.85, 1.15), 0, 2.7, -0.4, 0, 0, 0, 5.5, 2.5, 3.56);
       for (var i = 0; i < 4; i++) part(L, 'wood', box(3.4, 0.16, 0.6), 0, 0.2 + i * 0.22, 4.9 - i * 0.55);
       part(L, 'woodDk', box(12.4, 0.5, 0.1), 0, 1.4, 4.3); part(L, 'gold', box(0.9, 0.14, 0.06), 0, 3.6, 3.2);
+      // E6: door set into the glass front — leaf on the deck, deep jambs bridging the curve, pull, threshold
+      part(L, 'woodDk', box(1.4, 2.2, 0.18), 0, 2.23, 3.12);
+      [-1, 1].forEach(function (s) { part(L, 'woodDk', box(0.18, 2.3, 0.44), s * 0.79, 2.28, 3.08); });
+      part(L, 'woodDk', box(1.76, 0.2, 0.44), 0, 3.43, 3.08);
+      part(L, 'gold', box(0.09, 0.5, 0.09), 0.55, 2.2, 3.26);
+      part(L, 'woodDk', box(1.8, 0.1, 0.5), 0, 1.18, 3.3);
+      // homes-detail 2026-11-30: curved-front glass mullions + deck rail with a stair gap (existing families only)
+      [-3.2, -1.7, 1.7, 3.2].forEach(function (x) { part(L, 'woodDk', box(0.1, Math.abs(x) < 2 ? 1.85 : 1.4, 0.12), x, 2.45, Math.abs(x) < 2 ? 2.96 : 2.38, 0, x < 0 ? 0.3 : -0.3, 0); });
+      [-5.6, -4.4, -3.2, -2.2, 2.2, 3.2, 4.4, 5.6].forEach(function (x) { part(L, 'woodDk', box(0.12, 0.52, 0.12), x, 1.38, 4.24); });
+      [-3.9, 3.9].forEach(function (x) { part(L, 'woodDk', box(4.2, 0.1, 0.12), x, 1.66, 4.24); });
+      // E7: wood-round step stones from the stair foot into the clearing (existing families only)
+      [[0, 6.2], [0.4, 7.3], [-0.3, 8.4]].forEach(function (p) { part(L, 'woodDk', cyl(0.55, 0.62, 0.14, 8), p[0], 0.07, p[1]); });
     } };
     // 5) ARCTIC DOME — frosted white dome, glowing cyan band, entrance tunnel, ice ring base
     KITS['forge-home'] = { label: 'Forge home', size: [14, 14, 7.4], sink: 0.3, style: 'forge', build: function (L) {
@@ -165,13 +207,31 @@
       part(L, 'lava', new THREE.TorusGeometry(6.0, 0.14, 6, 8), 0, 1.1, 0, Math.PI / 2, 0, 0); part(L, 'lava', new THREE.TorusGeometry(5.7, 0.12, 6, 8), 0, 3.1, 0, Math.PI / 2, 0, 0);   // glowing seams
       part(L, 'obsidian', new THREE.CylinderGeometry(0.7, 0.9, 3.4, 8), 2.6, 6.0, -2.2); part(L, 'lava', new THREE.CylinderGeometry(0.58, 0.58, 0.2, 8), 2.6, 7.75, -2.2);   // chimney with a lava cap
       part(L, 'glass', arch(2.4, 2.6, 0.3), 0, 0.3, 6.15); part(L, 'lava', new THREE.BoxGeometry(2.9, 0.2, 0.3), 0, 3.0, 6.25);   // door arch + lava lintel
-      part(L, 'obsidian', new THREE.BoxGeometry(1.0, 0.5, 0.55), 3.4, 0.55, 7.6); part(L, 'obsidian', new THREE.ConeGeometry(0.2, 0.7, 5), 4.0, 0.55, 7.6, 0, 0, -Math.PI / 2);   // anvil
+      // homes-detail 2026-11-30: obsidian door leaf, stone jambs/threshold/step and faceted windows (existing families only)
+      part(L, 'obsidian', box(1.42, 2.2, 0.18), 0, 1.42, 6.48);
+      [-1, 1].forEach(function (s) { part(L, 'stone', box(0.2, 2.3, 0.38), s * 0.82, 1.46, 6.42); part(L, 'lava', box(0.1, 0.18, 0.08), s * 1.18, 1.9, 6.58); });
+      part(L, 'lava', box(0.09, 0.48, 0.09), 0.5, 1.42, 6.62); part(L, 'stone', box(1.95, 0.12, 0.55), 0, 0.36, 6.62); part(L, 'stone', box(2.5, 0.18, 0.8), 0, 0.12, 7.25);
+      [-1.178, -0.393, 0.393, 1.178].forEach(function (a) { var wx = Math.sin(a) * 5.42, wz = Math.cos(a) * 5.42; part(L, 'obsidian', arch(0.95, 1.25, 0.18), wx, 1.52, wz, 0, a, 0); part(L, 'glass', arch(0.74, 1.06, 0.2), Math.sin(a) * 5.48, 1.6, Math.cos(a) * 5.48, 0, a, 0); part(L, 'lava', box(0.98, 0.08, 0.14), Math.sin(a) * 5.54, 1.47, Math.cos(a) * 5.54, 0, a, 0); });
+      part(L, 'stone', box(1.0, 0.16, 0.55), 3.4, 0.38, 7.6); part(L, 'stone', box(0.45, 0.22, 0.35), 3.4, 0.57, 7.6); part(L, 'stone', box(1.15, 0.18, 0.5), 3.35, 0.77, 7.6); part(L, 'stone', new THREE.ConeGeometry(0.16, 0.65, 6), 4.2, 0.77, 7.6, 0, 0, -Math.PI / 2);   // yard anvil — Loop 4: foot/waist/face stack + horn inside the Loop 3 stone family (no new draw family)
       for (var i = 0; i < 5; i++) { var a = i / 5 * Math.PI * 2 + 0.7; part(L, 'obsidian', new THREE.ConeGeometry(0.5, 2.0 + (i % 3) * 0.7, 5), Math.sin(a) * 8.6, 1.0, Math.cos(a) * 8.6); }   // shards
     } };
     KITS['arctic-dome'] = { label: 'Arctic dome', size: [14, 14, 6.6], sink: 0.3, style: 'ice', build: function (L) {
       part(L, 'ice', new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0, 0, 0, 0, 0, 6.4, 5.6, 6.4);
       part(L, 'cyan', new THREE.TorusGeometry(6.35, 0.16, 6, 36), 0, 1.05, 0, Math.PI / 2, 0, 0); part(L, 'cyan', new THREE.TorusGeometry(4.9, 0.12, 6, 36), 0, 3.6, 0, Math.PI / 2, 0, 0);
-      part(L, 'ice', cyl(2.0, 2.0, 4.0, 16, true, 0, Math.PI), 0, 0, 6.2, Math.PI / 2, Math.PI / 2, 0); part(L, 'glass', arch(2.4, 2.6, 0.3), 0, 0, 8.05);
+      part(L, 'ice', cyl(2.0, 2.0, 4.0, 16, true, 0, Math.PI), 0, 0, 6.2, Math.PI / 2, Math.PI / 2, 0);
+      part(L, 'ice', arch(2.8, 2.95, 0.24), 0, 0, 7.95);   // E6: frame arch behind the glass
+      part(L, 'glass', arch(2.4, 2.6, 0.3), 0, 0, 8.05);
+      part(L, 'ice', box(1.4, 2.2, 0.16), 0, 1.1, 8.38);   // frosted door leaf
+      [-1, 1].forEach(function (s) { part(L, 'ice', box(0.2, 2.3, 0.36), s * 0.8, 1.15, 8.3); });
+      part(L, 'cyan', box(0.09, 0.5, 0.09), 0.5, 1.1, 8.52);
+      part(L, 'cyan', box(0.07, 2.0, 0.05), -0.5, 1.1, 8.48);   // Loop 2: lit door seam so the frosted leaf reads against the ice jambs
+      part(L, 'stone', box(1.9, 0.12, 0.6), 0, 0.36, 8.55);
+      // homes-detail 2026-11-30: dome porthole windows + tunnel lanterns (existing families only)
+      [-1, 1].forEach(function (s) { part(L, 'cyan', box(0.12, 0.2, 0.1), s * 1.18, 1.52, 8.56); });
+      [-1.6, -0.8, 0.8, 1.6].forEach(function (a) { var wx = Math.sin(a) * 5.9, wz = Math.cos(a) * 5.9; part(L, 'ice', new THREE.TorusGeometry(0.56, 0.09, 8, 22), wx, 2.32, wz, 0, a, 0); part(L, 'glass', new THREE.CircleGeometry(0.48, 20), Math.sin(a) * 5.94, 2.32, Math.cos(a) * 5.94, 0, a, 0); part(L, 'ice', box(0.95, 0.09, 0.14), Math.sin(a) * 5.98, 1.72, Math.cos(a) * 5.98, 0, a, 0); });
+      // E7: stone apron under the tunnel mouth + ice step stones (seated at the kit sink line)
+      part(L, 'stone', box(3.6, 0.14, 2.2), 0, 0.37, 8.6);
+      [[0, 10.2], [0.5, 11.3], [-0.4, 12.4]].forEach(function (p) { part(L, 'ice', cyl(0.6, 0.66, 0.14, 8), p[0], 0.37, p[1]); });
       part(L, 'stone', cyl(7.2, 7.4, 0.3, 32), 0, 0.1, 0);
       for (var i = 0; i < 6; i++) { var a = i / 6 * Math.PI * 2 + 0.4; part(L, 'ice', new THREE.ConeGeometry(0.5, 2.0 + (i % 3) * 0.6, 6), Math.sin(a) * 8.4, 1.0, Math.cos(a) * 8.4); }   // ice spikes
     } };
@@ -200,8 +260,12 @@
       // solid shell (OBB) + enterable interior
       if (layout && layout.realmColliders) { solid = { x: x, z: z, hx: sz[0] / 2 * U * 0.92, hz: sz[1] / 2 * U * 0.92, rot: yaw, top: y + sz[2] * U, label: 'realmhome:' + id }; layout.realmColliders.push(solid); }
       if (iv3 && iv3.register) { try { iv3.register({ id: id, key: type, recipe: T.recipe || type, x: x, z: z, rot: yaw, w: Math.min(sz[0] - 2, 14), d: Math.min(sz[1] - 2, 9), h: sz[2], canon: solid, ownerId: h.ownerId }); h.enterable = true; } catch (e) { h.enterable = false; } }
-      // the bed = a respawn rest point (public realm bed until someone owns it)
-      var WS = root.WorldSurvival; if (WS && WS.registerRestPoint) WS.registerRestPoint({ id: id, kind: h.ownerId ? 'home' : 'realm-bed', name: T.label + (h.ownerId ? '' : ' (rest house)'), x: x, z: z, r: sz[0] * 0.7 });
+      // the bed = a respawn rest point (public realm bed until someone owns it). Register the DOOR-side
+      // spawn, not the home centre: respawning at the centre can land inside the shell/furniture.
+      var doorDist = (sz[1] / 2 + 1.8) * U;
+      var doorX = x + Math.sin(yaw) * doorDist, doorZ = z + Math.cos(yaw) * doorDist;
+      h.spawn = { x: doorX, z: doorZ, y: heightAt(doorX, doorZ), face: { x: x, z: z } };
+      var WS = root.WorldSurvival; if (WS && WS.registerRestPoint) WS.registerRestPoint({ id: id, kind: h.ownerId ? 'home' : 'realm-bed', name: T.label + (h.ownerId ? '' : ' (rest house)'), x: doorX, z: doorZ, r: 3.2 * U, spawn: h.spawn });
       return h;
     }
     function village(type, cx, cz, n, o) {

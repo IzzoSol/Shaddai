@@ -218,7 +218,7 @@
     var W = { nx: 0, nz: 0, top: Infinity };
     var P = { x: 0, z: 0 };
     function wallActive(c, feetY, reach) {
-      if (opts.skipWalls && opts.skipWalls()) return false;               // host says: no surface walls here (underground bazaar)
+      if (opts.skipWalls && opts.skipWalls()) return false;               // host says: no surface walls here (underground marketplace)
       if (c.top != null && c.top <= feetY + reach) return false;       // low enough to step onto / stand on
       if (c.bottom != null && c.bottom >= feetY + D.h) return false;   // overhead (bridge deck etc.)
       return true;
@@ -473,7 +473,11 @@
       if (swimming) {
         sprinting = false;
         var ss = T.swim * U * wishMag;
-        approach(wishX * ss, wishZ * ss, T.swimAccel * U, T.swimAccel * U, dt);
+        // shared wave-field current pushes the swimmer (water mechanics pass 2026-12-02):
+        // drift is capped so the current assists/resists but never owns the swimmer.
+        var cvx = 0, cvz = 0;
+        if (opts.currentAt) { var cu = opts.currentAt(pos.x, pos.z, T.swimFeetDepth); if (cu) { var cm = Math.hypot(cu.vx, cu.vz), cap = T.swim * U * 0.55, cs = cm > cap && cm > 0 ? cap / cm : 1; cvx = cu.vx * cs * 0.55; cvz = cu.vz * cs * 0.55; } }
+        approach(wishX * ss + cvx, wishZ * ss + cvz, T.swimAccel * U, T.swimAccel * U, dt);
         var hsS = Math.sqrt(vel.x * vel.x + vel.z * vel.z) * dt;
         var nS = clamp(Math.ceil(hsS / D.sub), 1, T.maxSubsteps), hS = dt / nS, s;
         for (s = 0; s < nS; s++) {
@@ -645,7 +649,7 @@
    * Turns the live world data into { circles(), obbs() } for the controller:
    *   WORLD_LAYOUT.realmColliders : {x,z,r} circles  AND  {x,z,hx,hz,rot} rotated boxes
    *                                 (rot = rotation about +Y; local x axis = (cos rot, -sin rot) in x/z)
-   *   window.__hubColliders       : {cx,cz,r} bazaar stalls / fountain
+   *   window.__hubColliders       : {cx,cz,r} marketplace stalls / fountain
    *   window.WORLD_WALKABLE_TOPS  : [{type:'obb'|'circle', x,z, hx,hz,rot | r, top, kind}] (absolute Y, units)
    *       - a top that matches a realm collider (same shape+position) gives that solid its `top` → you can
    *         stand on the roof and step onto low ones; the walls below stay solid.

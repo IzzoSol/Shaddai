@@ -86,14 +86,10 @@ try {
   TIER_CONFIG = require('./lib/tiers').tierConfig();
 } catch (e) {
   console.error('[billing] lib/tiers unavailable, using emergency defaults:', e && e.message);
-  // Emergency mirror of lib/tiers.js (canonicalised 2026-11-15: Build $9 /
-  // Builder $19 / Pro $49; elite is legacy-only, no longer sold).
   TIER_CONFIG = {
-    free:    { name:'Free',  price:0,   currency:'usd', interval:'month', monthlyCredits:500,   modelTiers:['cheap'], maxAgents:7, rateLimit:30,  features:{scheduling:false,batching:false,byok:true,advancedWorkflows:false,prioritySupport:false}, description:'Get started' },
-    build:   { name:'Build', price:9,   currency:'usd', interval:'month', monthlyCredits:1500,  modelTiers:['cheap'], maxAgents:7, rateLimit:60,  features:{scheduling:false,batching:false,byok:true,advancedWorkflows:false,prioritySupport:false}, description:'Build' },
-    builder: { name:'Builder', price:19, currency:'usd', interval:'month', monthlyCredits:2500, modelTiers:['cheap','standard'], maxAgents:7, rateLimit:120, features:{scheduling:false,batching:false,byok:true,advancedWorkflows:true,prioritySupport:false}, description:'Builder' },
-    pro:     { name:'Pro',   price:49,  currency:'usd', interval:'month', monthlyCredits:5000,  modelTiers:['cheap','standard'], maxAgents:7, rateLimit:200, features:{scheduling:true,batching:false,byok:true,advancedWorkflows:true,prioritySupport:false}, description:'Pro' },
-    elite:   { name:'Max',   price:199, currency:'usd', interval:'month', monthlyCredits:50000, modelTiers:['cheap','standard','premium'], maxAgents:99, rateLimit:600, features:{scheduling:true,batching:true,byok:true,advancedWorkflows:true,prioritySupport:true}, description:'Max (legacy)' },
+    free:  { name:'Free',  price:0,   currency:'usd', interval:'month', monthlyCredits:500,   modelTiers:['cheap'], maxAgents:7, rateLimit:30,  features:{scheduling:false,batching:false,byok:true,advancedWorkflows:false,prioritySupport:false}, description:'Get started' },
+    pro:   { name:'Pro',   price:49,  currency:'usd', interval:'month', monthlyCredits:5000,  modelTiers:['cheap','standard'], maxAgents:7, rateLimit:200, features:{scheduling:true,batching:false,byok:true,advancedWorkflows:true,prioritySupport:false}, description:'Pro' },
+    elite: { name:'Max',   price:199, currency:'usd', interval:'month', monthlyCredits:50000, modelTiers:['cheap','standard','premium'], maxAgents:99, rateLimit:600, features:{scheduling:true,batching:true,byok:true,advancedWorkflows:true,prioritySupport:true}, description:'Max' },
   };
 }
 
@@ -142,7 +138,15 @@ const webhookLog = {};
 // ── PERSISTENCE HELPERS ──────────────────────────────────────────────────────
 // Swap these four functions to use database-real.js when a DB is wired.
 
-const DATA_DIR = path.join(__dirname, 'data');
+// SHADDAI_DATA_DIR lets tests (and sandboxes) point billing's JSON store
+// at a scratch dir — e.g. under os.tmpdir() — instead of the real
+// backend/data files. Unset, the default is unchanged (backend/data).
+// Same override as api-proxy-routes.js: the G6 Pro gate resolves tiers
+// through billing-service.getCustomer, so the gate and the router must
+// read the SAME customers.json. Added 2026-11-23 (G3 test-hygiene fix
+// 2 of 6) — without it the seeded Pro users in the scratch dir are
+// invisible to the gate and every Pro POST reads 403.
+const DATA_DIR = process.env.SHADDAI_DATA_DIR ? path.resolve(process.env.SHADDAI_DATA_DIR) : path.join(__dirname, 'data');
 
 function _ensureDataDir() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch {}
@@ -307,6 +311,27 @@ function credit(userId, amount, reason) {
 }
 
 /**
+ * creditOnce(userId, amount, reason, idempotencyKey)
+ * credit() with a per-grant idempotency key: the credit is applied at
+ * most once per key, keyed on the ledger entry's reason. Webhook
+ * retries call this so a redelivered event can never double-grant,
+ * even if the process died after the credit but before the caller's
+ * own progress record. Returns { credited, balance }.
+ */
+function creditOnce(userId, amount, reason, idempotencyKey) {
+  const cust = customerDatabase[userId];
+  if (!cust) throw new Error(`User ${userId} not found in billing system`);
+  _ensureLedger(userId);
+  const key = idempotencyKey || reason;
+  const { planCreditOnce } = require('./lib/credit-once');
+  if (!planCreditOnce(ledger[userId], key).apply) {
+    return { credited: false, balance: cust.creditsRemaining };
+  }
+  const balance = credit(userId, amount, key);
+  return { credited: true, balance };
+}
+
+/**
  * debit(userId, amount, reason)
  * Subtract credits from a user's balance.
  * Returns { ok, balance, shortfall } — does NOT throw on insufficient credits
@@ -349,6 +374,48 @@ function debit(userId, amount, reason) {
 function getTransactionHistory(userId, limit = 50) {
   const entries = ledger[userId] || [];
   return entries.slice(-limit).reverse();
+}
+
+/**
+ * addTransaction(tx) — append a ledger NOTE (no balance move).
+ * Task-marketplace escrow/payment/earnings records are notes: the
+ * charge itself moves through the payment registry, so this never
+ * credits or debits. Idempotent per (type, taskId, bidId /
+ * providerTxId / agentId): a retry after a caller-side persist
+ * failure returns the existing note instead of duplicating it.
+ */
+function addTransaction(tx) {
+  if (!tx || typeof tx.type !== 'string' || !tx.type) throw new Error('addTransaction requires a type');
+  const ownerId = tx.userId || tx.agentId;
+  if (!ownerId) throw new Error('addTransaction requires userId or agentId');
+  _ensureLedger(ownerId);
+  const dedupeKey = tx.bidId || tx.providerTxId || tx.agentId || '';
+  const existing = ledger[ownerId].find((e) =>
+    e.type === tx.type && e.taskId === tx.taskId && (e.bidId || e.providerTxId || e.agentId || '') === dedupeKey);
+  if (existing) return existing;
+  const entry = { ...tx, id: uuidv4(), ts: new Date().toISOString() };
+  ledger[ownerId].push(entry);
+  if (ledger[ownerId].length > 1000) ledger[ownerId] = ledger[ownerId].slice(-1000);
+  savePersistentData();
+  return entry;
+}
+
+/** getUser(userId) — read-only customer view; unknown users read as free. */
+function getUser(userId) {
+  const cust = customerDatabase[userId];
+  if (cust) return { userId, tier: cust.tier || 'free', creditsRemaining: cust.creditsRemaining };
+  return { userId, tier: 'free', creditsRemaining: 0 };
+}
+
+/**
+ * getTier(name) — tier config with the marketplace task-cost gate.
+ * Free cannot run paid tasks (maxTaskCost 0); paid tiers are uncapped
+ * unless lib/tiers sets maxTaskCost (founder-tunable there).
+ */
+function getTier(name) {
+  const key = TIER_CONFIG[name] ? name : 'free';
+  const cfg = TIER_CONFIG[key] || {};
+  return { ...cfg, name: key, maxTaskCost: cfg.maxTaskCost ?? (key === 'free' ? 0 : Infinity) };
 }
 
 // ── USAGE METERING — SINGLE CHOKEPOINT ──────────────────────────────────────
@@ -966,8 +1033,12 @@ module.exports = {
 
   // Credit ledger
   credit,
+  creditOnce,
   debit,
   getTransactionHistory,
+  addTransaction,
+  getUser,
+  getTier,
 
   // Usage metering — call from LLM brain layer
   recordUsage,
