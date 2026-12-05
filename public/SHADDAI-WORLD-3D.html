@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script src="/shd-user.js?v=120"></script><!-- lane 15R8: per-user storage shim FIRST (before boot bundles/world-saves read storage) so realm stores are scoped per account; legacy plain-key adoption pending Israel's (a)/(b) pick -->
 <script>window.__isMobile = (function(){ try{ return /[?&]mobile=1/.test(location.search) || (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 900); }catch(e){ return false; } })();</script>
 <script>/* WEBGL GATE (2026-11-08, spec §1.2): no WebGL2 = no 3D download, a plain message instead of a white canvas (in-app browsers like Muse, old phones). */
 /* GRAPHICS-PAUSED OVERLAY (2026-11-14, realm-polish): the lightweight realm's (world3d.html) paused screen, shared by every WebGL failure path — gate, renderer creation, WORLD ERROR handler. Defined BEFORE the gate's early return so it always exists; z-index is the max so the loading screen (z 99999) can never paint over it — that buried-banner bug was the "LOADING THE GROUND — 0%" freeze. */
@@ -221,7 +222,7 @@ window.__INTRO_CINEMATIC = /[?&]intro=cinematic(?:&|$|#)/.test(location.search);
 </head>
 <body>
 <canvas id="c3d"></canvas>
-<div id="errBox" style="position:fixed;top:0;left:0;right:0;z-index:99999;background:rgba(120,0,0,.95);color:#fff;font:12px/1.5 monospace;padding:10px 14px;display:none;white-space:pre-wrap;max-height:50vh;overflow:auto">⚠ <b>WORLD ERROR</b> — tell this to Claude:<br><span id="errMsg"></span></div>
+<div id="errBox" style="position:fixed;top:0;left:0;right:0;z-index:99999;background:rgba(120,0,0,.95);color:#fff;font:12px/1.5 monospace;padding:10px 14px;display:none;white-space:pre-wrap;max-height:50vh;overflow:auto"><b>WORLD ERROR</b> — tell this to Claude:<br><span id="errMsg"></span></div>
 <script>
 (function(){var _errSeen=Object.create(null),_errEls=Object.create(null);
 var show=function(t){/* GRAPHICS-PAUSED PROMOTION (2026-11-14, realm-polish): a WebGL/context failure written only into this banner is invisible — #errBox shares z-index 99999 with the loading screen, which paints over it, so the world sat at 0% forever. Promote it to the full-screen paused overlay (defined in the head gate script); the banner still records it below. */
@@ -244,7 +245,7 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 
 <!-- WORLD RETURN NAV: the world's own explicit way home. Declared in-page (not relying on the site-wide
      home-btn.js text-guard, which this page's "✕ EXIT" district button falsely trips → cluster was suppressed
-     = NO way home). Sits top-left ABOVE the title; the title + ⚙/walk buttons are nudged down to clear it. -->
+     = NO way home). Sits top-left ABOVE the title; the title + gear/walk buttons are nudged down to clear it. -->
 <nav id="worldNav" aria-label="Return">
   <a href="/home.html" title="Home">⌂ <span>Home</span></a>
   <a class="dash" href="/index.html" title="Dashboard">▦ <span>Dashboard</span></a>
@@ -257,17 +258,17 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
   <span class="hk"><b>E</b><em>Interact</em></span><span class="hk"><b>V</b><em>Camera</em></span><span class="hk"><b>O</b><em>Hoverboard</em></span><span class="hk"><b>I</b><em>Mounts &amp; Travel</em></span><span class="hk"><b>U</b><em>Maglev</em></span>
   <span class="hk"><b>Y</b><em>Navi</em></span><span class="hk"><b>H</b><em>Map</em></span><span class="hk"><b>Tab</b><em>Cursor</em></span><span class="hk"><b>F2</b><em>Hide UI</em></span><span class="hk"><b>Esc</b><em>Menu</em></span>
 </div>
-<div id="bikeHud" class="hud" style="display:none;top:18px;right:120px;font-family:'Orbitron',sans-serif;font-size:11px;letter-spacing:2px;color:#27e0ff;text-shadow:0 0 12px #27e0ff">🏍 GRID BIKE</div>
-<div id="credits" class="hud" style="top:18px;right:24px;font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:2px;color:#ffcf4a;text-shadow:0 0 12px rgba(255,207,74,.5)">⚡ — SHAD</div>
-<!-- environment switch removed from the HUD (owner 2026-10-03: weather comes later); elements kept hidden so old references stay safe --><button id="terrBtn" onclick="var p=document.getElementById('terrPanel');p.style.display=p.style.display==='block'?'none':'block'" style="display:none;position:fixed;top:112px;left:24px;z-index:25;background:rgba(8,12,22,.85);border:1px solid rgba(39,224,255,.4);color:#27e0ff;font-size:16px;width:38px;height:38px;border-radius:8px;cursor:pointer">⚙</button>
+<div id="bikeHud" class="hud" style="display:none;top:18px;right:120px;font-family:'Orbitron',sans-serif;font-size:11px;letter-spacing:2px;color:#27e0ff;text-shadow:0 0 12px #27e0ff"><span data-shd-icon="bike" data-size="16"></span> GRID BIKE</div>
+<div id="credits" class="hud" style="top:18px;right:24px;font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:2px;color:#ffcf4a;text-shadow:0 0 12px rgba(255,207,74,.5)"><span data-shd-icon="bolt" data-size="16"></span> — SHAD</div>
+<!-- environment switch removed from the HUD (owner 2026-10-03: weather comes later); elements kept hidden so old references stay safe --><button id="terrBtn" onclick="var p=document.getElementById('terrPanel');p.style.display=p.style.display==='block'?'none':'block'" style="display:none;position:fixed;top:112px;left:24px;z-index:25;background:rgba(8,12,22,.85);border:1px solid rgba(39,224,255,.4);color:#27e0ff;font-size:16px;width:38px;height:38px;border-radius:8px;cursor:pointer"><span data-shd-icon="gear"></span></button>
 <div id="terrPanel" style="display:none;position:fixed;top:156px;left:24px;z-index:25;background:rgba(8,12,22,.96);border:1px solid rgba(39,224,255,.3);border-radius:10px;padding:10px">
   <div style="font-size:8px;letter-spacing:2px;color:#7e8aa3;margin-bottom:8px;font-family:'Share Tech Mono',monospace">ENVIRONMENT</div>
-  <button class="terrOpt" onclick="applyTerrain('grid')">⬡ Tron Grid</button>
-  <button class="terrOpt" onclick="applyTerrain('meadow')">🌿 Meadow</button>
-  <button class="terrOpt" onclick="applyTerrain('snow')">❄ Arctic</button>
-  <button class="terrOpt" onclick="applyTerrain('desert')">🏜 Sand Sea</button>
-  <button class="terrOpt" onclick="applyTerrain('void')">🌌 Deep Void</button>
-  <button class="terrOpt" onclick="applyTerrain('neon')">🌃 Neon City</button>
+  <button class="terrOpt" onclick="applyTerrain('grid')">Tron Grid</button>
+  <button class="terrOpt" onclick="applyTerrain('meadow')">Meadow</button>
+  <button class="terrOpt" onclick="applyTerrain('snow')">Arctic</button>
+  <button class="terrOpt" onclick="applyTerrain('desert')">Sand Sea</button>
+  <button class="terrOpt" onclick="applyTerrain('void')">Deep Void</button>
+  <button class="terrOpt" onclick="applyTerrain('neon')">Neon City</button>
 </div>
 <style>.terrOpt{display:block;width:140px;text-align:left;margin:3px 0;background:rgba(39,224,255,.08);border:1px solid rgba(39,224,255,.2);color:#cfe9ff;font-family:'Orbitron',sans-serif;font-size:10px;padding:7px 10px;border-radius:6px;cursor:pointer}.terrOpt:hover{background:rgba(39,224,255,.22)}</style>
 <div id="labels"></div>
@@ -348,9 +349,9 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
     <div class="chips" id="dChips"></div>
     <div class="skcount" id="dSk"></div>
     <div class="acts">
-      <button class="hire" id="dHire" style="display:none">⚡ HIRE</button><!-- hidden per owner: hire/x402 flow not finalized -->
-      <button class="hire" id="dDistrict" style="background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--pc)">🏛 ENTER</button>
-      <button id="dRemove" style="display:none;flex:0 0 auto;background:rgba(255,77,106,.14);color:#ff4d6a;border:1px solid #ff4d6a;font-family:'Orbitron',sans-serif;font-weight:700;font-size:10px;letter-spacing:1px;padding:12px;border-radius:8px;cursor:pointer" title="Remove this agent from the world & Forge">🗑</button>
+      <button class="hire" id="dHire" style="display:none">HIRE</button><!-- hidden per owner: hire/x402 flow not finalized -->
+      <button class="hire" id="dDistrict" style="background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--pc)">ENTER</button>
+      <button id="dRemove" style="display:none;flex:0 0 auto;background:rgba(255,77,106,.14);color:#ff4d6a;border:1px solid #ff4d6a;font-family:'Orbitron',sans-serif;font-weight:700;font-size:10px;letter-spacing:1px;padding:12px;border-radius:8px;cursor:pointer" title="Remove this agent from the world & Forge">REMOVE</button>
       <button onclick="document.getElementById('dossier').classList.remove('open')">CLOSE</button>
     </div>
   </div>
@@ -363,36 +364,45 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-layout.js?v=20261024a"></script>
 <script src="/world-editor.js?v=20260926i"></script>
 <script src="/world-perf-hud.js?v=20261011a"></script>   <!-- ?perf=1 profiler -->
-<script src="/world-transit.js?v=20261015a"></script>
+<script src="/world-transit.js?v=20261204a"></script>
 <script src="/world-transit-kit.js?v=20261015a"></script>
 <script src="/world-realm-interiors.js?v=20261022a"></script>
 <script src="/world-realm-kits.js?v=20261022a"></script>
-<script src="/world-townsfolk.js?v=20261203a"></script>
+<script src="/world-townsfolk.js?v=20261204a"></script>
 <script src="/world-realm-dress.js?v=20261024c"></script>
 <script src="/world-perf-guard.js?v=20261107b"></script><script src="/world-light-budget.js?v=20261105a"></script>
 <script src="/world-underground-bazaar.js?v=20261105f"></script>   <!-- K32 underground bazaar: centre lift, cavern city, Colosseum + Undersea lines; ?bazaar=0 = off -->
-<script src="/world-edge-realms.js?v=20261024d"></script><script src="/world-realm-roads.js?v=20261024b"></script><script src="/world-biome-scatter.js?v=20261024b"></script><script src="/world-city-crowns.js?v=20261023a"></script><script src="/world-dragon-shards.js?v=20261105b"></script><script src="/world-hoverpark-k40.js?v=20261024a"></script><script src="/world-titans.js?v=20261024c"></script>   <!-- K31 edge realms beyond the rim (not on map; sealed foot-only gate); ?edgerealms=0 = off -->
+<script src="/world-edge-realms.js?v=20261130e"></script><script src="/world-snow-stairs.js?v=20261130a"></script><script src="/world-realm-roads.js?v=20261024b"></script><script src="/world-realm-transitions.js?v=20261130a"></script><script src="/world-biome-scatter.js?v=20261024b"></script><script src="/world-city-crowns.js?v=20261023a"></script><script src="/world-dragon-shards.js?v=20261105b"></script><script src="/world-hoverpark-k40.js?v=20261024a"></script><script src="/world-titans.js?v=20261203a"></script>   <!-- K31 edge realms beyond the rim (not on map; sealed foot-only gate); ?edgerealms=0 = off -->
 <script src="/world-race-kit.js?v=20261023m"></script>   <!-- race kit dress + start elevator (K6/K6b); ?racekit=0 = off -->   <!-- realm towns at each ring station (K10 buildings + K19 props); ?realmkits=0 = off -->   <!-- Blender pylon + realm station kits (K7/K8); ?transitkit=0 = code geometry -->
 <script src="/world-train-v2.js?v=20260928"></script>
 <script src="/world-falprops.js?v=20260925m4"></script>
 <script src="/world-nature.js?v=20260925m4"></script>
+<script src="/world-beauty-polish.js?v=20261201a"></script>   <!-- realm beauty polish: Emberfall forge-station density, ring rocks, plank bridges, cave pillars, station clusters, atmosphere -->
 <script src="/world-colosseum-floors.js?v=20260929a"></script>
 <script src="/world-colosseum-metro.js?v=20261015c"></script>   <!-- underground station: elevator + maglev ring stop -->
+<script src="/world-reef-fish.js?v=20261129a"></script>   <!-- undersea line fish schools + arrival signage; ?reeffish=0 = off -->
+<script src="/world-dragonfish.js?v=20261128a"></script>   <!-- deep-water dragon-fish: telegraphed hazard for swimmers, boats safe -->
+<script src="/world-castle-deep.js?v=20261203a"></script>   <!-- castle flooded deep + serpent boss + 9-key castle routes -->
 <script src="/world-facade-details.js?v=20261016b"></script>   <!-- rooftop props + glow bands on the repeated city buildings -->
 <script src="/world-inventory.js?v=20261001a"></script>
 <script src="/world-offices.js?v=20261001a"></script>
 <script src="/world-quests.js?v=20261001a"></script>
-<script src="/world-gear.js?v=20261001a"></script>
+<script src="/world-gear.js?v=20261001a"></script><script src="/world-forge-ui.js?v=20261130a"></script>
 <script src="/world-gear-wear.js?v=20261022a"></script>
+<script src="/world-clothing-fit.js?v=20261130a"></script>   <!-- clothing mesh + flow fit seam: boot coverage proof, bounded cloth flow -->
+<script src="/world-survival-gear.js?v=20261130a"></script>
+<script src="/world-agent-gear.js?v=20261128a"></script>
 <script src="/world-binary-vision.js?v=20261023a"></script><script src="/world-listening-room.js?v=20261023d"></script>
 <script src="/world-colosseum-intro.js?v=20261105a"></script>   <!-- arena entry cinematic (skippable); ?colointro=0 = off -->   <!-- TURTLE studio Listening Room (owner ref): stand on the ring in the museum, press L -->   <!-- realm protective gear on the body (respirator / desert wrap / frost kit); ?gearwear=0 = off -->
 <script src="/world-buffs.js?v=20261003a"></script>
 <script src="/world-realm-hazards.js?v=20261002a"></script>
 <script src="/world-combat-mode.js?v=20261002a"></script>
 <script src="/world-realm-zones.js?v=20261002a"></script>
+<script src="/world-terrain-items.js?v=20261129a"></script>   <!-- terrain-specific items + starting-terrain grant (existing items only) -->
 <script src="/world-footprints.js?v=20261002a"></script>
-<script src="/world-dodge.js?v=20261003a"></script>
+<script src="/world-dodge.js?v=20261003a"></script><script src="/world-combat-moves.js?v=20261204a"></script>   <!-- combat moves presentation: flips, dodge read, combo arcs, swim variety (visual only) -->
 <script src="/world-reef.js?v=20261010a"></script>
+<script src="/world-reef-access.js?v=20261203c"></script>   <!-- reef above-ground support surfaces (spans/ramps/decks/floors) for the terrain ride extra -->
 <script src="/world-lockon.js?v=20261009a"></script>
 <script src="/world-combat-music.js?v=20261009a"></script>
 <script src="/world-batch.js?v=20261003a"></script>
@@ -401,15 +411,17 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-tame.js?v=20261002a"></script>
 <script src="/world-skydock.js?v=20261001a"></script>
 <script src="/world-hazards.js?v=20261001a"></script>
-<script src="/world-grass.js?v=20261001a"></script>
+<script src="/world-grass.js?v=20261204a"></script>
 <script src="/world-nightsky-extras.js?v=20261001a"></script>
 <script src="/world-campfire.js?v=20261009c"></script>
-<script src="/world-naval.js?v=20261001a"></script>
+<script src="/world-night-camp.js?v=20261130b"></script>
+<script src="/world-naval.js?v=20261204a"></script>
 <script src="/world-broadside.js?v=20261009c"></script><script src="/world-ships.js?v=20261009c"></script>
-<script src="/world-naval-view.js?v=20261023m"></script>
-<script src="/world-hoverleague-core.js?v=20261015c"></script><script src="/world-colosseum-hoverleague.js?v=20261023m"></script>  <!-- HOVER LEAGUE: Colosseum hover field mode (I > Fight) -->
+<script src="/world-boat-physics.js?v=20261204a"></script>   <!-- buoyancy/heave/pitch/roll sampler consumed by world-naval-view.js when present -->
+<script src="/world-naval-view.js?v=20261204a"></script>
+<script src="/world-hoverleague-core.js?v=20261015c"></script><script src="/world-colosseum-hoverleague.js?v=20261023m"></script><script src="/world-agent-hover-exhibition.js?v=20261130a"></script>  <!-- HOVER LEAGUE: Colosseum hover field mode (I > Fight); agent exhibition = K40 core-driven riders (?agenthover=1) -->
 <script src="/world-gadgets.js?v=20261001a"></script>
-<script src="/world-hitfx.js?v=20261001a"></script>
+<script src="/world-hitfx.js?v=20261204a"></script>
 <script src="/world-farm3d.js?v=20261001a"></script>
 <script src="/world-arcade.js?v=20261001a"></script>   <!-- arcade: slots, higher-lower, hover dash -->
 <script src="/world-farm.js?v=20261001a"></script>   <!-- farm beds -->   <!-- one unique verb per council office -->
@@ -418,8 +430,10 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-race-select.js?v=20261016sx"></script><script src="/world-race-hq.js?v=20261023m"></script><script src="/world-home-deeds.js?v=20261016a"></script>   <!-- realm-town homes for Sparks (server deeds) -->   <!-- Race HQ: Blender K27 building beside Dragon Gate, race desk + showroom (E) -->   <!-- Mario-Kart style race select: cup/circuit map, hover car + board picker, Grand Prix series -->   <!-- hover car kit: air traffic + rideable cars (owner refs: retro hover cars + Rimba pod) -->
 <script src="/world-copy.js?v=20261001a"></script>   <!-- copy bank: citizen chatter, agent greetings, vendor + toast lines -->
 <script src="/world-nav.js?v=20261203a"></script>   <!-- lazy Recast/Detour navmesh worker for NPC routes; ?nav=0 = off -->
-<script src="/world-crowd.js?v=20261203a"></script>   <!-- ~90 citizens walking the city (navmesh routes) -->
-<script src="/world-trick-score.js?v=20261009c"></script><script src="/world-shops.js?v=20261009c"></script><script src="/world-skatejam.js?v=20261009c"></script>   <!-- Skate Jam trick game (I > Races) -->
+<script src="/world-crowd.js?v=20261204a"></script>   <!-- ~90 citizens walking the city (navmesh routes) -->
+<script src="/world-ambient-life.js?v=20261130a"></script>   <!-- ambient life: NPC hover cars, road walkers, birds, lanterns; ?ambient=0 = off -->
+<script src="/world-village-npcs.js?v=20261130a"></script>   <!-- village residents: glow-bot shopkeeper/worker/gardener/villagers + stall/paths/lanterns; ?villagenpcs=0 = off -->
+<script src="/world-trick-score.js?v=20261009c"></script><script src="/world-shops.js?v=20261204a"></script><script src="/world-skatejam.js?v=20261009c"></script>   <!-- Skate Jam trick game (I > Races) -->
 <script src="/world-race-challenge.js?v=20261001a"></script>   <!-- challenge races + Sparks wagers (I > Races) -->
 <script src="/world-colosseum-vendors.js?v=20261011a"></script>   <!-- concourse vendors: E at any kiosk (snacks, drinks, gear, mounts, cosmetics, wagers) -->
 <script src="/world-colosseum.js?v=20261107c"></script>
@@ -432,24 +446,26 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-actions.js?v=20261107c"></script>
 <script src="/world-hoverboard-moves.js?v=20261002a"></script>
 <script src="/world-hoverboards.js?v=20261015c"></script>  <!-- RIDERS: 9 code-built board styles + fly/trick core (docs/RIDERS.md) -->
-<script src="/world-hoverboard-wallride.js?v=20261015a"></script><script src="/world-hoverboard.js?v=20261015c"></script>   <!-- VEHICLES V2: hoverboard (O); after world-actions (WorldRiderPose) -->
+<script src="/world-hoverboard-wallride.js?v=20261015a"></script><script src="/world-hover-combat.js?v=20261204a"></script><script src="/world-hoverboard.js?v=20261015c"></script>   <!-- VEHICLES V2: hoverboard (O); after world-actions (WorldRiderPose) -->
 <script src="/world-anim.js?v=20261015a"></script>         <!-- shared agent animation library (retarget); was never loaded -->
+<script src="/world-practice.js?v=20261130a"></script><script src="/world-move-upgrades.js?v=20261130a"></script><script src="/world-practice-panel.js?v=20261201a"></script>   <!-- practice HUD panel over the practice counters (thresholds PROPOSAL) -->   <!-- move upgrade lists + exp gain over the practice counters (thresholds PROPOSAL) --><script src="/world-swim-rig.js?v=20261128a"></script><script src="/world-swim-combat.js?v=20261204a"></script>   <!-- fighting in water: strikes synced to the hit frame over the swim rig -->   <!-- procedural swim rig: stroke cycle, treading, dive pose for rigged bodies -->
 <script src="/world-riders.js?v=20261022a"></script>       <!-- RIDERS: generic mount(rider, vehicle, {seat}) for bike / dragon / ships -->
 <script src="/world-tactics.js?v=20260924a"></script>
 <script src="/world-trails.js?v=20260925m3"></script>
 <script src="/world-landmarks.js?v=20260925m3"></script>
-<script src="/world-buildings.js?v=20261105a"></script>
+<script src="/world-buildings.js?v=20261204a"></script>
+<script src="/world-agent-wings.js?v=20261204g"></script>   <!-- AGENT WINGS + CIVIC COURT: inner-band wings, gardens, pond, TurtleTunez studio shell -->
 <script src="/world-collision.js?v=20260926obb"></script>
 <script src="/world-player-controller.js?v=20261023a"></script>   <!-- kinematic capsule player (docs/PLAYER-CONTROLLER.md) -->
 <script src="/world-operatives.js?v=20261023a"></script>
 <script src="/world-spawn.js?v=20261105a"></script>
-<script src="/world-themes.js?v=20261009c"></script>
+<script src="/world-themes.js?v=20261130a"></script>
 <script src="/athenaeum-layout.js?v=20261011a"></script>
-<script src="/world-athenaeum.js?v=20261023p"></script><script src="/world-athenaeum-lifts.js?v=20261023a"></script>
-<script src="/world-interiors.js?v=20261023p"></script>
+<script src="/world-athenaeum.js?v=20261130b"></script><script src="/world-athenaeum-lifts.js?v=20261023a"></script>
+<script src="/world-interiors.js?v=20261204a"></script>
 <script src="/world-cutscene.js?v=20261004own"></script>
 <script src="/world-npcs.js?v=20261022a"></script>
-<script src="/world-elevators.js?v=20261004nl"></script>
+<script src="/world-elevators.js?v=20261204e"></script>
 <script src="/world-chat.js?v=20260703e"></script>
 <script src="/world-markets-screen.js?v=20260703d"></script>
 <script src="/world-minimap.js?v=20260719fix"></script>
@@ -463,11 +479,13 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 <script src="/world-race-prizebox.js?v=20261011a"></script><script src="/world-cutscene-travel.js?v=20261016r"></script><script src="/world-static-batch.js?v=20261011a"></script><script src="/world-game-modes.js?v=20261016b"></script><script src="/world-race-run.js?v=20261011a"></script>   <!-- race runtime: crates, pads, items, AI, HUD -->   <!-- hoverskate race rules: circuits, gates, penalties, items -->
 <script src="/world-bot-bodies.js?v=20260929a"></script>   <!-- rigged code-built bot bodies (SCRAP, LANKY, UNI-9, ANALYST, casino) -->
 <script src="/world-bots.js?v=20261105a"></script>   <!-- 10 agent bots: humanoid followers + city wheel-bots -->
-<script src="/world-sit.js?v=20260929a"></script>   <!-- E on sofas/benches/stools sits you down -->
+<script src="/world-sit.js?v=20261204a"></script>   <!-- E on sofas/benches/stools sits you down -->
 <script src="/world-survival.js?v=20260929a"></script>   <!-- dive/breath + respawn spots (settable in Navi > Plots) -->
-<script src="/world-academy-client.js?v=20261011a"></script>
-<script src="/world-live-feeds.js?v=20261023a"></script><script src="/world-city-screens.js?v=20261023b"></script><script src="/world-hud-clean.js?v=20261106a"></script><script src="/academy-code.js?v=20261105a"></script><script src="/world-navi.js?v=20261107c"></script><script src="/world-dashboard-link.js?v=20261106a"></script>
+<script src="/world-academy-client.js?v=20261130a"></script>
+<script src="/world-live-feeds.js?v=20261204a"></script><script src="/world-city-screens.js?v=20261023b"></script><script src="/world-hud-clean.js?v=20261106a"></script><script src="/academy-code.js?v=20261105a"></script><script src="/world-navi.js?v=20261204c"></script><script src="/world-dashboard-link.js?v=20261106a"></script>
 <script src="/world-navi-chat.js?v=20261015a"></script>   <!-- Navi CHAT relay (/api/mp) + name sign-up; ?chat=0 = local only -->   <!-- NAVI: Y or ` opens the holographic command center (docs/NAVI.md) -->
+<script src="/js/agent-markets.js?v=20261204a"></script>   <!-- Agent Markets paper engine (shared state with dashboard; boot no-ops here, API exposed for Navi) -->
+<script src="/world-navi-command-deck.js?v=20261203a"></script>   <!-- Navi command deck: real-state panels over Navi (map, bag, chat, Marketplace, PayBox + PAPER proposals, radio, bots, Academy) -->
 <script src="/world-presence.js?v=20261115a"></script>   <!-- G-6 presence: remote-player avatars fed by the chat sync's players list; ?presence=0 = off -->
 <script src="/world-lounge.js?v=1"></script>
 <script src="/portals/portals-registry.js?v=20260703d"></script>
@@ -477,7 +495,7 @@ window.addEventListener('unhandledrejection',function(e){var msg=((e.reason&&e.r
 </template>
 <script>/* BOOT BUNDLES (2026-10-24, docs/SPEED-BRIEF-20261024.md): the scripts in #boot-scripts above are minified + concatenated in this order into
    public/dist by `node tools/build-dist.cjs` (rerun after editing any of them). ?bundle=0 = load the original files one by one. */
-window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.js","/dist/boot-3.4cfe7b2c93.js"];
+window.__BOOT_BUNDLES = ["/dist/boot-1.2072ac181b.js","/dist/boot-2.e88ad56e0d.js","/dist/boot-3.3d5e90b85c.js"];
 (function(){
   function inject(srcs){
     srcs.forEach(function(s){ var el = document.createElement('script'); el.src = s; el.async = false; document.head.appendChild(el); });
@@ -499,7 +517,27 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
   inject(window.__BOOT_BUNDLES);
 })();
 </script>
-<script type="module" src="/world-main.js?v=40908cd739"></script>
+<script src="/world-spawn-points.js?v=20261130a"></script>   <!-- safe spawn/respawn resolver; outside the boot bundles until the next dist re-stamp folds it in -->
+<script src="/world-sub-biomes.js?v=20261130a"></script>   <!-- sub-biomes + NPC mini-villages inside existing realms -->
+<script src="/world-character-unlock.js?v=20261130a"></script>
+<script src="/world-character-detail.js?v=20261202a"></script>   <!-- character detail polish: material sheen + bone-attached trim on the real 15; ?chardetail=0 = off -->
+<script src="/world-intro-pick.js?v=20261201a"></script>   <!-- intro character + realm pick; autoMount below gates entry until the pick completes -->
+<script>/* INTRO AUTO-MOUNT (2026-12-01): show the character + realm pick at boot and hold #enterBtn until it completes; a valid saved pick skips instantly and any mount error fails open so world boot is never trapped. Runs before the world-main module so the entry gate is registered first. */ try{ if(window.WorldIntroPick && WorldIntroPick.autoMount) WorldIntroPick.autoMount(); }catch(e){ /* fail open: boot continues */ }</script>
+<script src="/world-agent-autonomy.js?v=20261130a"></script>   <!-- realm-agent wiring: autonomous movement, market prep, presence observe; ?agentauto=0 = off -->
+<script src="/world-offline-agent-play.js?v=20261130a"></script>   <!-- offline play reflection: dashboard owns controls/summary; realm reflects state -->
+<script src="/world-user-worlds.js?v=20261130a"></script>   <!-- user worlds: ?world=<id> grows a Shaddai World island from the ticket-gated realm handoff; ?userworlds=0 = off -->
+<script src="/world-fishing.js?v=20261128a"></script><script src="/world-fishing-rod.js?v=20261130a"></script><script src="/world-fishing-host.js?v=20261128a"></script><script src="/world-cooking.js?v=20261130a"></script>   <!-- fishing rules + Reef cast host + campfire cooking; outside the boot bundles until the next dist re-stamp folds them in -->
+<script src="/world-weapon-customization.js?v=20261203a"></script>
+<script src="/world-weapon-customizer-ui.js?v=20261201a"></script>   <!-- weapon customizer window (emerald-tile standard); host mount in world-main -->
+<script src="/world-weapons.js?v=20261204b"></script>
+<script src="/world-character-loadouts.js?v=20261130a"></script>   <!-- melee + projectile + moveset loadouts for all 15 characters; archetypes stay PROPOSAL -->
+<script src="/world-attack-fx.js?v=20261204a"></script>   <!-- attack VFX layer (cleave arcs, cast circles, elemental flashes); visual only, outside the boot bundles until the next dist re-stamp -->
+<script src="/world-combat-core.js?v=20261203a"></script>   <!-- combat-core rules; host uses it as the parry-window classifier for shield blocks (presentation only) -->
+<script src="/world-splats.js?v=20261130a"></script><script src="/world-splat-fx.js?v=20261130a"></script><script src="/world-visual-detail.js?v=20261130a"></script>   <!-- visual-detail layer: layered splat bursts + sacred line work + slice-stacked trim on the strike frame; visual only, outside the boot bundles until the next dist re-stamp -->
+<script src="/world-building-accents.js?v=20261204a"></script>   <!-- building accents: facade trim, window glow, roof accents, entry canopies, signage, slice finials on the district GLBs; ?accents=0 = off -->
+<script src="/harvest/harvest-character-model.js?v=20261129a"></script><script src="/harvest/harvest-world-authoring.js?v=20261129a"></script><script src="/harvest/harvest-materials.js?v=20261129a"></script><script src="/harvest/harvest-water-sky.js?v=20261129a"></script><script src="/harvest/harvest-optimization.js?v=20261129a"></script><script src="/harvest/harvest-modular-buildings.js?v=20261129a"></script><script src="/harvest-live.js?v=20261129a"></script>   <!-- harvest families 01/06/07/08/09 + modular buildings wired live (lane 08R); ?harvest=0 = off -->
+<script src="/world-gamepad.js?v=20261130a"></script><script src="/world-graphics-polish.js?v=20261130a"></script>   <!-- controller-ready: full gamepad support + input-kind prompts; graphics polish: anisotropy + bounded env response, in place -->
+<script type="module" src="/world-main.js?v=b37e5050c4"></script>
 <!-- ════════ AGENT DISTRICTS ════════ -->
 <div id="district" class="dist"><div class="dist-card">
   <button class="dist-x" onclick="closeDistrict()">✕ EXIT</button>
@@ -557,7 +595,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     const DIR = [
       { code:'SHADDAI', color:'#ffcf4a', sector:'THE SOURCE · center',      here:'Orchestrator & origin — every task routes through SHADDAI first.' },
       { code:'NEXUS',   color:'#34e5b0', sector:'THE NAVIGATOR · center',   here:'The map & info guide. You are here.' },
-      { code:'ZEROX',   color:'#27e0ff', sector:'MARKETS SECTOR',           here:'Live exchange (BTC/ETH/SOL…) + the Bazaar seller’s desk.' },
+      { code:'ZEROX',   color:'#27e0ff', sector:'MARKETS SECTOR',           here:'Live exchange (BTC/ETH/SOL…) + the Marketplace seller’s desk.' },
       { code:'QUILL',   color:'#b98cff', sector:'THE LIBRARY · entrance',   here:'Browse & borrow books — the general stacks.' },
       { code:'ORACLE',  color:'#c084fc', sector:'THE LIBRARY · esoteric',   here:'The Observatory — sealed by ORACLE (premium tier).' },
       { code:'PIKADON', color:'#ff5a6e', sector:'THE AEGIS · security',     here:'Security center — scan code/URLs/CVEs.' },
@@ -565,7 +603,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     ];
     const mini=document.createElement('canvas'); mini.width=360; mini.height=200;
     mini.style.cssText='width:100%;max-width:360px;display:block;margin:6px auto 4px;background:rgba(0,0,0,.35);border:1px solid rgba(39,224,255,.25);border-radius:10px';
-    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:6px">🗺 WORLD MAP · DIRECTORY</div>');
+    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:6px">WORLD MAP · DIRECTORY</div>');
     b.appendChild(mini);
     // schematic minimap: SHADDAI dead-center, the rest in a ring
     (function(){ const x=mini.getContext('2d'), cx=180, cy=100; const ring=DIR.filter(d=>d.code!=='SHADDAI');
@@ -599,7 +637,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     document.getElementById('navGo').onclick=async()=>{ show(o,'…'); const r=await jpost('/api/model/chat',{message:document.getElementById('navQ').value||'How do I get started in SHADDAI?',agent:'NEXUS'}); show(o,(r.data&&r.data.content)||(r.data&&r.data.error)||'NEXUS is unavailable right now.'); };
     document.getElementById('navQ').addEventListener('keydown',e=>{ if(e.key==='Enter') document.getElementById('navGo').click(); });
     jget('/api/aura/stats').then(a=>{ a=a||{}; const hits=a.hits||a.cacheHits||0;
-      document.getElementById('auraBox').innerHTML='<div class="dist-sub" style="margin-top:16px">⚡ AURA TOKEN SAVER</div>'+
+      document.getElementById('auraBox').innerHTML='<div class="dist-sub" style="margin-top:16px">AURA TOKEN SAVER</div>'+
         '<div class="dist-stat"><span>cache hits</span><b>'+hits+'</b></div>'+
         '<div class="dist-stat"><span>entries cached</span><b>'+(a.cacheEntries||a.entries||a.size||0)+'</b></div>'+
         '<div class="dist-stat"><span>tokens saved (est)</span><b>'+(a.tokensSaved||a.estimatedTokensSaved||hits*350).toLocaleString()+'</b></div>'; }).catch(()=>{});
@@ -610,11 +648,11 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     if(window.renderLibraryPanel){
       window.renderLibraryPanel(b, { tier: (window.SHADDAI_TIER||'free'), user: (window.SHADDAI_USER||'owner') });
     } else {
-      b.insertAdjacentHTML('beforeend','<div class="dist-note">📚 The Library is loading… (library-panel.js). Reload if this persists.</div>');
+      b.insertAdjacentHTML('beforeend','<div class="dist-note">The Library is loading… (library-panel.js). Reload if this persists.</div>');
     }
   }
   function aeg_(b){
-    b.insertAdjacentHTML('beforeend','<input id="aegT" placeholder="URL, code snippet, or CVE keyword to audit…"><button class="dist-btn" id="aegGo">🛡 RUN SECURITY SCAN</button>');
+    b.insertAdjacentHTML('beforeend','<input id="aegT" placeholder="URL, code snippet, or CVE keyword to audit…"><button class="dist-btn" id="aegGo">RUN SECURITY SCAN</button>');
     const o=out(b);
     document.getElementById('aegGo').onclick=async()=>{ const tgt=document.getElementById('aegT').value; if(!tgt){ show(o,'Paste a URL, code snippet, or CVE keyword to scan.'); return; } show(o,'scanning…'); const r=await jpost('/api/model/chat',{message:'You are PIKADON, SHADDAI security. Perform a concise security review of the following (code, URL, or CVE keyword). List concrete risks/vulnerabilities and any relevant known CVEs, then a short hardening recommendation:\n\n'+tgt,agent:'PIKADON'}); show(o,(r.data&&r.data.content)||(r.data&&r.data.error)||'Scan unavailable right now.'); };
   }
@@ -642,11 +680,11 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
             ? '<img src="'+esc(it.url)+'" alt="'+esc(it.title)+'" style="width:100%;height:90px;object-fit:cover;border-radius:6px;background:rgba(255,255,255,.04)">'
             : it.type==='music'
               ? '<audio controls src="'+esc(it.url)+'" style="width:100%;height:30px"></audio>'
-              : '<div style="height:90px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.04);border-radius:6px;font-size:28px">📄</div>';
+              : '<div style="height:90px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.04);border-radius:6px;font-size:28px">FILE</div>';
           return '<div class="dist-note" style="margin:0;padding:8px">'+
             media+
             '<div style="margin-top:6px"><b>'+esc(it.title)+'</b></div>'+
-            '<div style="color:#7e8aa3;font-size:10px">by '+esc(it.creator)+(it.minted?' · <span style="color:var(--dpc,#27e0ff)">⛓ MINTED</span>':'')+'</div>'+
+            '<div style="color:#7e8aa3;font-size:10px">by '+esc(it.creator)+(it.minted?' · <span style="color:var(--dpc,#27e0ff)">MINTED</span>':'')+'</div>'+
           '</div>';
         }).join('');
       }catch(e){ grid.innerHTML='<div class="dist-note" style="grid-column:1/-1">museum offline</div>'; }
@@ -661,9 +699,9 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     if(window.renderLibraryPanel){
       window.renderLibraryPanel(libDiv, { tier: (window.SHADDAI_TIER||'free'), user: (window.SHADDAI_USER||'owner') });
     } else {
-      libDiv.innerHTML='<div class="dist-note">🔮 The Observatory is loading…</div>';
+      libDiv.innerHTML='<div class="dist-note">The Observatory is loading…</div>';
     }
-    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:16px">CONSULT ORACLE (live)</div><select id="esoTier"><option value="free">Free (locked)</option><option value="builder">Builder</option><option value="pro">Pro</option><option value="alpha">Alpha</option></select><input id="esoQ" placeholder="natal chart · numerology · sacred geometry · chakra…"><button class="dist-btn" id="esoGo">🔮 CONSULT THE ARCHIVE</button>');
+    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:16px">CONSULT ORACLE (live)</div><select id="esoTier"><option value="free">Free (locked)</option><option value="builder">Builder</option><option value="pro">Pro</option><option value="alpha">Alpha</option></select><input id="esoQ" placeholder="natal chart · numerology · sacred geometry · chakra…"><button class="dist-btn" id="esoGo">CONSULT THE ARCHIVE</button>');
     const o=out(b);
     document.getElementById('esoGo').onclick=async()=>{ const q=document.getElementById('esoQ').value; if(!q){ show(o,'Ask the Archive — a natal chart, numerology, sacred geometry, a chakra…'); return; } show(o,'…'); const r=await jpost('/api/model/chat',{message:'You are ORACLE, keeper of the Esoteric Archive. Give an insightful, grounded esoteric reading for:\n\n'+q,agent:'ORACLE'}); show(o,(r.data&&r.data.content)||(r.data&&r.data.error)||'The Archive is quiet right now.'); };
   }
@@ -671,21 +709,21 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     // ZEROX runs the markets sector — live exchange chart up top, seller's desk below.
     const mkt=document.createElement('div'); b.appendChild(mkt);
     if(window.renderMarketsChart){ try{ window.renderMarketsChart(mkt, { symbol:'btc' }); }catch(e){ mkt.innerHTML='<div class="dist-note">market chart failed to load</div>'; } }
-    else { mkt.innerHTML='<div class="dist-note">📈 Loading ZEROX exchange…</div>'; }
-    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:16px">SELLER’S DESK · THE BAZAAR</div>');
-    // The Bazaar itself is a WALKABLE 3D zone (stalls SW of the plaza). This is just the
-    // seller's desk: list something to sell, then walk the Bazaar to browse & buy [F].
+    else { mkt.innerHTML='<div class="dist-note">Loading ZEROX exchange…</div>'; }
+    b.insertAdjacentHTML('beforeend','<div class="dist-sub" style="margin-top:16px">SELLER’S DESK · THE MARKETPLACE</div>');
+    // The Marketplace itself is a WALKABLE 3D zone (stalls SW of the plaza). This is just the
+    // seller's desk: list something to sell, then walk the Marketplace to browse & buy [F].
     b.insertAdjacentHTML('beforeend',
-      '<div class="dist-note">⚖ Browsing & buying happen in the world — walk to <b>THE BAZAAR</b> (the green ring & arch, south-west). Approach a stall and press <b>[G]</b> to buy.</div>'+
+      '<div class="dist-note">Browsing & buying happen in the world — walk to <b>THE MARKETPLACE</b> (the green ring & arch, south-west). Approach a stall and press <b>[G]</b> to buy.</div>'+
       '<div class="dist-sub" style="margin-top:12px">PUT SOMETHING UP FOR SALE</div>'+
       '<input id="agN" placeholder="name (e.g. Neon Sword / Logo Design)"><select id="agK"><option value="item">item</option><option value="skill">skill</option><option value="service">service</option></select>'+
       '<input id="agP" type="number" placeholder="price in SHAD-Credits"><input id="agD" placeholder="short description">'+
       '<button class="dist-btn" id="agSell">＋ LIST IT ON A STALL</button>'+
       '<div class="dist-sub" style="margin-top:14px">ORDER FROM OUTSIDE (beta)</div>'+
-      '<input id="agX" placeholder="what to order (e.g. groceries: oat milk)"><button class="dist-btn" id="agOrder" style="background:rgba(255,255,255,.08);color:#fff">🛒 REQUEST EXTERNAL ORDER</button>');
+      '<input id="agX" placeholder="what to order (e.g. groceries: oat milk)"><button class="dist-btn" id="agOrder" style="background:rgba(255,255,255,.08);color:#fff">REQUEST EXTERNAL ORDER</button>');
     const u=()=>window.SHADDAI_USER||'owner'; const o=out(b);
-    document.getElementById('agSell').onclick=()=>{ jpost('/api/bazaar/list-item',{seller:u(),name:document.getElementById('agN').value,kind:document.getElementById('agK').value,price:document.getElementById('agP').value,desc:document.getElementById('agD').value}).then(r=>{ if(r.data.ok){ document.getElementById('agN').value=''; document.getElementById('agD').value=''; document.getElementById('agP').value=''; show(o,'✅ Listed "'+r.data.listing.name+'" — find it on a stall in the Bazaar.'); if(window.fetchBazaarNow) window.fetchBazaarNow(); } else show(o,'⚠ '+(r.data.error||'failed')); }); };
-    document.getElementById('agOrder').onclick=()=>{ jpost('/api/bazaar/order-external',{user:u(),item:document.getElementById('agX').value}).then(r=>{ show(o, r.data.ok?('✅ '+r.data.message):('⚠ '+(r.data.error||'failed'))); }); };
+    document.getElementById('agSell').onclick=()=>{ jpost('/api/bazaar/list-item',{seller:u(),name:document.getElementById('agN').value,kind:document.getElementById('agK').value,price:document.getElementById('agP').value,desc:document.getElementById('agD').value}).then(r=>{ if(r.data.ok){ document.getElementById('agN').value=''; document.getElementById('agD').value=''; document.getElementById('agP').value=''; show(o,'Listed "'+r.data.listing.name+'" — find it on a stall in the Marketplace.'); if(window.fetchBazaarNow) window.fetchBazaarNow(); } else show(o,(r.data.error||'failed')); }); };
+    document.getElementById('agOrder').onclick=()=>{ jpost('/api/bazaar/order-external',{user:u(),item:document.getElementById('agX').value}).then(r=>{ show(o, r.data.ok?(r.data.message):((r.data.error||'failed'))); }); };
   }
   function src_(b){ b.insertAdjacentHTML('beforeend','<div class="dist-note">SHADDAI is THE SOURCE — orchestrator and origin of the council. All tasks route through SHADDAI first.</div><div class="dist-stat"><span>agents</span><b>7</b></div><div class="dist-stat"><span>tools</span><b>200</b></div><div class="dist-stat"><span>skills</span><b>3,437</b></div>'); }
 })();
@@ -695,7 +733,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
 <div id="newsFeed" style="position:fixed;inset:0;z-index:72;display:none;align-items:center;justify-content:center;background:rgba(2,5,10,.8);backdrop-filter:blur(6px)">
   <div style="width:min(620px,94vw);max-height:84vh;overflow:auto;background:linear-gradient(180deg,rgba(14,9,4,.98),rgba(8,5,3,.99));border:1px solid #ff7a18;border-radius:16px;box-shadow:0 0 60px rgba(255,122,24,.3);padding:22px 26px;font-family:'Share Tech Mono',monospace;position:relative">
     <button onclick="document.getElementById('newsFeed').style.display='none'" style="position:absolute;top:14px;right:16px;background:rgba(0,0,0,.4);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer">✕</button>
-    <div style="font-family:'Orbitron',sans-serif;font-weight:900;font-size:20px;letter-spacing:3px;color:#ff7a18;text-shadow:0 0 16px #ff7a18">📰 SHADDAI NEWS</div>
+    <div style="font-family:'Orbitron',sans-serif;font-weight:900;font-size:20px;letter-spacing:3px;color:#ff7a18;text-shadow:0 0 16px #ff7a18">SHADDAI NEWS</div>
     <div style="font-size:9px;letter-spacing:2px;color:#7e8aa3;margin:4px 0 14px;text-transform:uppercase">live crypto headlines · Cointelegraph</div>
     <div id="newsList"></div>
   </div>
@@ -738,7 +776,8 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
     if(e.source!==fr.contentWindow) return; const m=e.data||{}; const user=window.SHADDAI_USER||'owner';
     if(m.type==='shaddai:ready'){ balance(b=>post({type:'shaddai:init', user, tier:(window.SHADDAI_TIER||'free'), credits:b, agent:'ZEROX'})); }
     else if(m.type==='shaddai:charge'){
-      fetch('/api/x402/charge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user,amount:Number(m.amount)||0,reason:m.reason||'game',payee:'SHADDAI_TREASURY'})})
+      const _gh={'Content-Type':'application/json'}; try{ const _gt=localStorage.getItem('shd_token'); if(_gt) _gh.Authorization='Bearer '+_gt; }catch(_){}
+      fetch('/api/x402/charge',{method:'POST',headers:_gh,body:JSON.stringify({amount:Number(m.amount)||0,reason:m.reason||'game',payee:'SHADDAI_TREASURY'})})
         .then(async r=>{ const d=await r.json().catch(()=>({})); post({type:(r.status===402?'shaddai:charge:402':'shaddai:charge:ok'), balance:(d.balance!=null?d.balance:(d.x402&&d.x402.balance))}); });
     }
     else if(m.type==='shaddai:reward'){
@@ -749,7 +788,9 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
       fetch('/api/games/score',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:m.game,user,score:Number(m.score)||0})}).catch(()=>{});
     }
     else if(m.type==='shaddai:mint'){
-      fetch('/api/museum/item',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({creator:user},m.item||{}))}).catch(()=>{});
+      const _mh={'Content-Type':'application/json'}; try{ const _mt=localStorage.getItem('shd_token'); if(_mt) _mh.Authorization='Bearer '+_mt; }catch(_){}
+      const _mi=Object.assign({},m.item||{}); delete _mi.creator;
+      fetch('/api/museum/item',{method:'POST',headers:_mh,body:JSON.stringify(_mi)}).catch(()=>{});
     }
     else if(m.type==='shaddai:exit'){ window.closeGame(); }
   });
@@ -764,7 +805,7 @@ window.__BOOT_BUNDLES = ["/dist/boot-1.4f9e117558.js","/dist/boot-2.e43ecc7dfa.j
 window.SHADDAI_USER = window.SHADDAI_USER || (function () { try { return localStorage.getItem('shd_userid') || ''; } catch (e) { return ''; } })() || 'guest';
 window._x402refresh = function(){
   fetch('/api/x402/balance?user=' + encodeURIComponent(window.SHADDAI_USER))
-    .then(r=>r.json()).then(d=>{ const el=document.getElementById('credits'); if(el&&d&&d.ok) el.textContent='⚡ '+d.balance+' SHAD'; }).catch(()=>{});
+    .then(r=>r.json()).then(d=>{ const el=document.getElementById('credits'); if(el&&d&&d.ok) el.textContent=d.balance+' SHAD'; }).catch(()=>{});
 };
 window._x402refresh();
 
@@ -779,7 +820,7 @@ window._x402refresh();
   wrap.innerHTML = `
     <div style="width:min(880px,94vw);max-height:90vh;overflow:auto;background:linear-gradient(180deg,#0a1422,#070b14);border:1px solid #34e5b0;border-radius:16px;box-shadow:0 0 50px rgba(52,229,176,.25);padding:22px 24px;color:#dfeefd">
       <div style="display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(52,229,176,.3);padding-bottom:12px;margin-bottom:14px">
-        <div style="font-size:26px">🧭</div>
+        <div style="font-size:26px;color:#34e5b0"><span data-shd-icon="compass" data-size="28"></span></div>
         <div><div style="font-size:19px;font-weight:800;letter-spacing:2px;color:#34e5b0">NEXUS · HELP DESK</div>
         <div style="font-size:11px;color:#7e9ab0">The Navigator — keeper of the community portals · world map · FAQ</div></div>
         <div style="margin-left:auto;font-size:12px;color:#7e9ab0;cursor:pointer" onclick="window._nexusDesk(false)">✕ close (H)</div>
@@ -826,8 +867,9 @@ window._x402refresh();
       const color=document.getElementById('npColor').value||'#8b5cf6';
       if(!name||!url){ msg.style.color='#ff8a8a'; msg.textContent='Enter a portal name and a URL.'; return; }
       msg.style.color='#7e9ab0'; msg.textContent='Connecting…';
-      fetch('/api/grid/portals/register',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name,url,color,owner:(window.SHADDAI_USER||'a SHADDAI user')})})
+      const _ph={'Content-Type':'application/json'}; try{ const _pt=localStorage.getItem('shd_token'); if(_pt) _ph.Authorization='Bearer '+_pt; }catch(_){}
+      fetch('/api/grid/portals/register',{method:'POST',headers:_ph,
+        body:JSON.stringify({name,url,color})})
         .then(r=>r.json()).then(d=>{
           if(d&&d.ok){ msg.style.color='#34e5b0'; msg.textContent='✓ Connected! "'+d.portal.name+'" joins the NEXUS ring — re-enter the world to walk to it.';
             document.getElementById('npName').value=''; document.getElementById('npUrl').value=''; }
@@ -836,9 +878,9 @@ window._x402refresh();
     };
   })();
 
-  const NAMES = { SHADDAI:'🏛 Shaddai Temple — The Source (orchestrator)', ZEROX:'📈 Zerox Markets — live trading floor',
-    QUILL:'📚 Library — writing &amp; knowledge', ORACLE:'🔮 Oracle — esoteric &amp; research', NEXUS:'🧭 Nexus Hub — portals, map &amp; help',
-    TURTLE:'🎨 The Museum — creative gallery', PIKADON:'🛡 The Aegis — security fortress' };
+  const NAMES = { SHADDAI:'Shaddai Temple — The Source (orchestrator)', ZEROX:'Zerox Markets — live trading floor',
+    QUILL:'Library — writing &amp; knowledge', ORACLE:'Oracle — esoteric &amp; research', NEXUS:'Nexus Hub — portals, map &amp; help',
+    TURTLE:'The Museum — creative gallery', PIKADON:'The Aegis — security fortress' };
   document.getElementById('nexusList').innerHTML = SECTORS.map(s=>'<div>'+(NAMES[s.code]||s.code)+'</div>').join('');
 
   const cv = document.getElementById('nexusMap'), cx = cv.getContext('2d');
@@ -892,7 +934,7 @@ window._x402refresh();
 
   const hint=document.createElement('div'); hint.id='helpChip';
   hint.style.cssText='position:fixed;bottom:12px;right:14px;z-index:55;font-family:monospace;font-size:11px;color:#34e5b0;background:rgba(7,11,20,.7);border:1px solid rgba(52,229,176,.35);border-radius:8px;padding:6px 10px;pointer-events:none';
-  hint.innerHTML='🧭 Press <b>H</b> — NEXUS map &amp; help';
+  hint.innerHTML='Press <b>H</b> — NEXUS map &amp; help';
   document.body.appendChild(hint);
 })();
 </script>
@@ -923,5 +965,7 @@ window._x402refresh();
 </script>
 <button id="accessKey" type="button" title="Owner access" style="display:none;position:fixed;right:10px;bottom:10px;z-index:100000;width:30px;height:30px;border-radius:8px;border:1px solid rgba(232,196,92,.45);background:rgba(6,8,11,.85);color:#e8c45c;font-size:14px;cursor:pointer;opacity:.55">&#128273;</button>
 <script src="/js/owner-access.js"></script>
+<link rel="stylesheet" href="/shd-window-standard.css?v=20261130">
+<script defer src="/shd-icons.js?v=20261130"></script>
 </body>
 </html>

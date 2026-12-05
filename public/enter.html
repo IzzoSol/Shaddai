@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>SHADDAI · Enter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='16' y='16' width='32' height='32' rx='5' transform='rotate(45 32 32)' fill='%2306080b' stroke='%2300ff9c' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23e8c45c'/%3E%3C/svg%3E" />
 <meta name="description" content="Four ways into the empire. Choose your threshold — the cinematic descent, the full story, the command hub, or one thumb and everything." />
 <meta name="theme-color" content="#06080b" />
 <meta property="og:title" content="SHADDAI — Enter" />
@@ -145,17 +146,22 @@ header{
 .controls{ display:flex; align-items:center; gap:8px; flex-shrink:0; }
 .ctl{
   font-family:var(--f-mono); font-size:10.5px; letter-spacing:.14em; text-transform:uppercase;
-  color:var(--ink-soft); border:1px solid var(--edge); border-radius:2px; background:rgba(14,20,27,.5);
-  min-height:38px; padding:0 13px; display:inline-flex; align-items:center; gap:7px;
-  transition:border-color .25s var(--ease), color .25s var(--ease), background .25s var(--ease);
+  color:var(--ink-soft); border:1px solid transparent; border-radius:2px;
+  background:linear-gradient(175deg, rgba(34,44,54,.95), rgba(14,19,25,.96) 55%, rgba(7,10,13,.97)) padding-box,
+    conic-gradient(from 210deg, rgba(0,255,156,.55), rgba(232,196,92,.6) 30%, rgba(95,224,255,.42) 55%, rgba(255,255,255,.18) 78%, rgba(0,255,156,.55)) border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16), inset 0 -10px 14px -10px rgba(0,0,0,.75),
+    inset 0 0 0 1px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.5), 0 8px 18px -10px rgba(0,0,0,.7),
+    0 0 14px -6px rgba(0,255,156,.4);
+  min-height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:7px;
+  transition:filter .25s var(--ease), color .25s var(--ease), background .25s var(--ease);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
 }
 html[data-theme-skin="brutalist"] .ctl, html[data-theme-skin="serif"] .ctl{ background:rgba(255,255,255,.6); }
-.ctl:hover, .ctl.on{ color:var(--ink); border-color:rgba(0,255,156,.42); }
+.ctl:hover, .ctl.on{ color:var(--ink); filter:brightness(1.18); }
 .ctl.on{ background:rgba(0,255,156,.09); }
 .ctl .dot{ width:6px; height:6px; border-radius:50%; background:var(--emerald); box-shadow:0 0 8px var(--emerald); flex-shrink:0; }
 .ctl.out .dot{ background:var(--ink-faint); box-shadow:none; }
-@media(max-width:520px){ .ctl{ padding:0 10px; font-size:10px; } .ctl .lbl-long{ display:none; } }
+@media(max-width:520px){ .ctl{ padding:0 10px; font-size:10px; } }
 .brand .sh b{ font-weight:900; }
 .brand .sh .sh-mini{ display:none; }
 @media(max-width:440px){
@@ -167,7 +173,6 @@ html[data-theme-skin="brutalist"] .ctl, html[data-theme-skin="serif"] .ctl{ back
   /* 44px is the thumb floor — the room comes from the wordmark and the
      'bios' label instead of from the targets */
   .ctl{ padding:0 10px; min-height:44px; min-width:44px; }
-  #btnDwell span:not(.dot){ display:none; }
 }
 
 /* ── the grid ───────────────────────────────────────────────────────── */
@@ -270,6 +275,11 @@ html[data-theme-skin="bone"] .slot{
    more light, more life, the 3D solid floats in front of it. */
 .slot .art{
   position:absolute; inset:0; z-index:0; background-size:cover; background-position:center;
+  /* placeholder while the plate is still loading: a faint accent glow over
+     the deep panel tone, so a slow plate reads as a designed dark tile
+     instead of a flat-black void */
+  background-color:var(--void2);
+  background-image:radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
   opacity:.78; filter:saturate(1.15) contrast(1.2) brightness(.9);
   transform:scale(1.1); transition:opacity .55s var(--ease), transform .8s var(--ease);
 }
@@ -484,7 +494,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
 }
 
 /* ══ UTILITY STRIP ════════════════════════════════════════════════════════
-   Paybox · FOMO · Tip ZEROX live here rather than in .controls, which already
+   Sound · Ascend live here rather than in .controls, which already
    carries five buttons and overflowed at 390px once before. A separate strip
    wraps on its own instead of competing with the primary controls for width,
    and keeps these three visually secondary — which is what they are. */
@@ -495,75 +505,95 @@ footer b{ color:var(--ink-soft); font-weight:400; }
   margin-top:-6px;
 }
 .util a, .util button{
-  font-family:var(--f-mono); font-size:9.5px; letter-spacing:.13em; text-transform:uppercase;
-  color:var(--ink-faint); border:1px solid var(--edge); border-radius:2px;
-  background:rgba(14,20,27,.35); min-height:34px; padding:0 11px;
+  font-family:var(--f-mono); font-size:10px; letter-spacing:.13em; text-transform:uppercase;
+  color:var(--ink-faint); border:1px solid transparent; border-radius:2px;
+  background:linear-gradient(175deg, rgba(30,38,46,.93), rgba(12,16,21,.95) 55%, rgba(7,10,13,.96)) padding-box,
+    conic-gradient(from 210deg, rgba(0,255,156,.32), rgba(232,196,92,.34) 30%, rgba(95,224,255,.24) 55%, rgba(255,255,255,.1) 78%, rgba(0,255,156,.32)) border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16), inset 0 -10px 14px -10px rgba(0,0,0,.75),
+    inset 0 0 0 1px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.5), 0 8px 18px -10px rgba(0,0,0,.7),
+    0 0 12px -6px rgba(0,255,156,.3);
+  min-height:40px; padding:0 12px;
   display:inline-flex; align-items:center; gap:6px; cursor:pointer;
-  text-decoration:none; transition:color .25s var(--ease), border-color .25s var(--ease);
+  text-decoration:none; transition:color .25s var(--ease), filter .25s var(--ease);
 }
 html[data-theme-skin="brutalist"] .util a, html[data-theme-skin="brutalist"] .util button,
 html[data-theme-skin="serif"] .util a, html[data-theme-skin="serif"] .util button{ background:rgba(255,255,255,.5); }
-.util a:hover, .util button:hover{ color:var(--ink); border-color:rgba(0,255,156,.4); }
+.util a:hover, .util button:hover{ color:var(--ink); filter:brightness(1.18); }
 .util .tip:hover{ color:var(--gold,#e8c45c); border-color:rgba(232,196,92,.5); }
 .util .msg{
   width:100%; text-align:right; font-family:var(--f-mono); font-size:9.5px;
   letter-spacing:.1em; color:var(--ink-faint); min-height:12px; padding-top:2px;
 }
+/* The Ascent opener lives in the strip now, as the gold tier of the top
+   system. It used to be a fixed pill at bottom-left that rode over the
+   door cards while scrolling (it covered the ARCADE card's title strip);
+   docked here it can never cover card content. */
+.util .ascendbtn{
+  font-family:var(--f-mono); font-size:10px; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--gold,#e8c45c); border:1px solid transparent; border-radius:2px; min-height:40px; padding:0 14px;
+  display:inline-flex; align-items:center; gap:6px; cursor:pointer;
+  background:linear-gradient(175deg, rgba(48,38,13,.95), rgba(20,15,6,.96) 55%, rgba(10,8,3,.97)) padding-box,
+    conic-gradient(from 210deg, rgba(232,196,92,.95), rgba(255,233,168,.8) 30%, rgba(0,255,156,.45) 58%, rgba(255,255,255,.22) 80%, rgba(232,196,92,.95)) border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16), inset 0 -10px 14px -10px rgba(0,0,0,.75),
+    inset 0 0 0 1px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.5), 0 8px 18px -10px rgba(0,0,0,.7),
+    0 0 16px -5px rgba(232,196,92,.5);
+
+  transition:filter .25s var(--ease), color .25s var(--ease);
+}
+.util .ascendbtn:hover{ color:var(--gold,#e8c45c); filter:brightness(1.2); }
 @media(max-width:430px){ .util{ justify-content:center; margin-top:2px; } }
 
-/* ══ SIMPLE MODE — the glowing way in ═════════════════════════════════════
-   Lifted out of the door grid deliberately. Simple Mode is not a peer of the
-   four doors; it is a different route to all of them, so it sits above them
-   and is the only thing on the page that glows. One emphasis, one meaning. */
+/* ══ DASHBOARD — the top button ═════════════════════════════════════════
+   Lifted out of the door grid deliberately. The Dashboard is the main way
+   in, so it sits above the grid as the one glowing button. Simple Mode is
+   the smaller button under it. One emphasis, one meaning. */
 .simplebtn{
   display:flex; align-items:center; justify-content:center; gap:11px;
   width:min(560px,90vw); margin:0 auto clamp(14px,2.2vw,22px);
   min-height:60px; padding:0 26px; text-decoration:none; border-radius:3px;
-  border:1px solid color-mix(in srgb, var(--emerald) 55%, transparent);
+  border:2px solid transparent;
   background:linear-gradient(180deg,
-    color-mix(in srgb, var(--emerald) 15%, var(--panel)),
-    color-mix(in srgb, var(--emerald) 6%, var(--panel)));
+      color-mix(in srgb, var(--emerald) 22%, var(--panel)),
+      color-mix(in srgb, var(--emerald) 7%, var(--panel)) 58%,
+      color-mix(in srgb, var(--emerald) 3%, var(--panel))) padding-box,
+    conic-gradient(from 210deg, rgba(0,255,156,.95), rgba(190,255,228,.7) 30%, rgba(0,255,156,.5) 58%, rgba(255,255,255,.35) 80%, rgba(0,255,156,.95)) border-box;
   color:var(--ink); font-family:var(--f-mono); font-size:13px;
   letter-spacing:.2em; text-transform:uppercase; font-weight:600;
-  box-shadow:0 0 0 1px rgba(0,255,156,.1), 0 0 34px -10px var(--emerald),
-             inset 0 1px 0 color-mix(in srgb, var(--emerald) 32%, transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2), inset 0 -16px 24px -14px rgba(0,0,0,.8),
+    inset 0 0 0 1px rgba(0,0,0,.3), 0 2px 4px rgba(0,0,0,.5), 0 16px 34px -14px rgba(0,0,0,.75),
+    0 0 34px -10px var(--emerald);
   animation:sbreathe 4.5s ease-in-out infinite;
   transition:box-shadow .3s var(--ease), transform .3s var(--ease);
 }
 @keyframes sbreathe{
-  50%{ box-shadow:0 0 0 1px rgba(0,255,156,.18), 0 0 52px -8px var(--emerald),
-       inset 0 1px 0 color-mix(in srgb, var(--emerald) 45%, transparent); }
+  50%{ box-shadow:inset 0 1px 0 rgba(255,255,255,.27), inset 0 -16px 24px -14px rgba(0,0,0,.8),
+       inset 0 0 0 1px rgba(0,0,0,.3), 0 2px 4px rgba(0,0,0,.5), 0 16px 34px -14px rgba(0,0,0,.75),
+       0 0 54px -8px var(--emerald); }
 }
 .simplebtn:hover{ transform:translateY(-1px); }
 .simplebtn .sd{ font-size:9.5px; letter-spacing:.14em; color:var(--ink-faint);
   text-transform:none; font-weight:400; }
 @media(max-width:520px){ .simplebtn .sd{ display:none; } }
 @media(prefers-reduced-motion:reduce){ .simplebtn{ animation:none; } }
+.simplebtn-sm{
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  width:fit-content; margin:0 auto clamp(14px,2.2vw,22px);
+  min-height:40px; padding:0 18px; text-decoration:none; border-radius:3px;
+  border:1px solid transparent; color:var(--ink-soft,#93a49b);
+  font-family:var(--f-mono); font-size:11px; letter-spacing:.18em;
+  text-transform:uppercase; font-weight:600;
+  background:linear-gradient(170deg, rgba(10,16,22,.92), rgba(10,16,22,.96)) padding-box,
+    conic-gradient(from 210deg, rgba(0,255,156,.75), rgba(95,224,255,.5) 35%, rgba(255,255,255,.25) 62%, rgba(0,255,156,.75)) border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.15), inset 0 -9px 13px -9px rgba(0,0,0,.75),
+    inset 0 0 0 1px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.5), 0 8px 16px -10px rgba(0,0,0,.7),
+    0 0 13px -6px rgba(0,255,156,.38);
+  transition:filter .25s var(--ease), color .25s var(--ease), box-shadow .25s var(--ease);
+}
+.simplebtn-sm:hover{ color:var(--ink); filter:brightness(1.25); }
+.simplebtn-sm .sd{ font-size:9px; letter-spacing:.12em; color:var(--ink-faint);
+  text-transform:none; font-weight:400; }
+@media(max-width:520px){ .simplebtn-sm .sd{ display:none; } }
 
-/* routing example strip under Simple Mode — a quiet three-part log line */
-.routex{
-  width:min(560px,90vw); margin:0 auto clamp(18px,3vw,28px);
-  display:flex; align-items:center; flex-wrap:wrap; gap:9px 12px;
-  padding:12px 16px; border-radius:3px;
-  border:1px solid var(--edge,rgba(120,150,140,.14));
-  background:var(--panel,#0e141b); font-family:var(--f-mono);
-}
-.routex-q,.routex-a{
-  font-size:9px; letter-spacing:.22em; text-transform:uppercase; font-weight:600;
-  border-radius:2px; padding:3px 8px; line-height:1;
-}
-.routex-q{ color:#06080b; background:var(--emerald,#00ff9c); }
-.routex-a{ color:var(--ink,#e9efe9); border:1px solid var(--edge,rgba(120,150,140,.28)); }
-.routex-dot{ width:5px; height:5px; border-radius:50%; background:var(--emerald,#00ff9c);
-  box-shadow:0 0 8px var(--emerald,#00ff9c); flex-shrink:0; }
-.routex-line{ margin:0; font-size:11px; letter-spacing:.04em; color:var(--ink-soft,#93a49b); }
-.routex-chips{ display:inline-flex; align-items:center; gap:6px; margin-left:auto; }
-.routex-chips .rc{
-  font-size:9.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--ink-soft,#93a49b);
-  border:1px solid var(--edge,rgba(120,150,140,.22)); border-radius:2px; padding:3px 7px; line-height:1;
-}
-.routex-chips .rc.done{ color:var(--emerald,#00ff9c); border-color:color-mix(in srgb, var(--emerald,#00ff9c) 42%, transparent); }
-@media(max-width:520px){ .routex-chips{ margin-left:0; } }
 
 /* ══ FOOTER — the things a real site has ═════════════════════════════════ */
 .foot{ position:relative; z-index:10; margin-top:auto;
@@ -813,24 +843,29 @@ html[data-theme-skin="brutalist"] .viewbtn, html[data-theme-skin="serif"] .viewb
 </script>
 <script src="/sw-heal.js"></script>
 </head>
-<body><button id="enterAscend" type="button" title="Open the Ascent" style="position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:14px;z-index:2147482000;background:rgba(232,196,92,.12);color:#e8c45c;border:1px solid rgba(232,196,92,.55);border-radius:10px;padding:9px 16px;font:700 12px system-ui,sans-serif;letter-spacing:.18em;cursor:pointer;backdrop-filter:blur(6px)">▶ ASCEND</button>
+<body>
 <div id="enterAscendPlayer" style="position:fixed;inset:0;z-index:2147482500;background:#000;display:none"><button id="enterAscendX" type="button" style="position:absolute;top:14px;right:14px;z-index:2;background:rgba(0,0,0,.6);color:#e8c45c;border:1px solid #e8c45c;border-radius:10px;padding:8px 14px;font:700 12px system-ui,sans-serif;letter-spacing:.14em;cursor:pointer">✕ EXIT</button></div>
-<script>(function(){var b=document.getElementById("enterAscend"),p=document.getElementById("enterAscendPlayer"),x=document.getElementById("enterAscendX"),f=null;function open(){if(!f){f=document.createElement("iframe");f.src="/lab-molecules.html";f.title="The Ascent";f.setAttribute("allow","autoplay; fullscreen");f.style.cssText="position:absolute;inset:0;width:100%;height:100%;border:0";p.appendChild(f)}p.style.display="block"}function close(){p.style.display="none"}b.addEventListener("click",open);x.addEventListener("click",close);addEventListener("keydown",function(e){if(e.key==="Escape")close()})})();</script><style>#entryLoader{position:fixed;inset:0;z-index:2147483000;background:#06080b;display:flex;align-items:center;justify-content:center;transition:opacity .9s ease;overflow:hidden}#entryLoader.gone{opacity:0;pointer-events:none}#entryLoader iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.6;pointer-events:none}#entryLoader .el-t{position:relative;font:700 clamp(22px,5vw,44px)/1 system-ui,sans-serif;letter-spacing:.42em;color:#e8c45c;text-shadow:0 0 24px rgba(232,196,92,.5);padding-left:.42em}#entryLoader .el-t{z-index:2}#entryLoader .el-sub{position:absolute;left:0;right:0;top:calc(50% + clamp(26px,5vw,46px));text-align:center;z-index:2;font:600 clamp(10px,1.6vw,14px)/1 system-ui,sans-serif;letter-spacing:.5em;color:rgba(232,196,92,.85);text-shadow:0 0 14px rgba(0,0,0,.9)}#entryLoader .el-b{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(280px,60vw);height:3px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}#entryLoader .el-b i{display:block;height:100%;width:40%;background:linear-gradient(90deg,#00ff9c,#e8c45c);animation:elb 1.3s ease-in-out infinite}@keyframes elb{0%{margin-left:-40%}100%{margin-left:100%}}</style><style>/*BLEND-INTRO*/#entryLoader{background:transparent !important;pointer-events:none !important}#entryLoader iframe{mix-blend-mode:screen}#entryLoader .el-t,#entryLoader .el-sub,#entryLoader .el-b{display:none !important}</style><div id="entryLoader" aria-hidden="true"><div class="el-t">SHADDAI</div><div class="el-sub">SEVEN AGENTS · ONE COUNCIL</div><div class="el-b"><i></i></div></div><script>(function(){var el=document.getElementById("entryLoader");if(!el)return;
+<style>#entryLoader{position:fixed;inset:0;z-index:2147483000;background:#06080b;display:flex;align-items:center;justify-content:center;transition:opacity .9s ease;overflow:hidden}#entryLoader.gone{opacity:0;pointer-events:none}#entryLoader iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.6;pointer-events:none}#entryLoader .el-t{position:relative;font:700 clamp(22px,5vw,44px)/1 system-ui,sans-serif;letter-spacing:.42em;color:#e8c45c;text-shadow:0 0 24px rgba(232,196,92,.5);padding-left:.42em}#entryLoader .el-t{z-index:2}#entryLoader .el-sub{position:absolute;left:0;right:0;top:calc(50% + clamp(26px,5vw,46px));text-align:center;z-index:2;font:600 clamp(10px,1.6vw,14px)/1 system-ui,sans-serif;letter-spacing:.5em;color:rgba(232,196,92,.85);text-shadow:0 0 14px rgba(0,0,0,.9)}#entryLoader .el-b{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(280px,60vw);height:3px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}#entryLoader .el-b i{display:block;height:100%;width:40%;background:linear-gradient(90deg,#00ff9c,#e8c45c);animation:elb 1.3s ease-in-out infinite}@keyframes elb{0%{margin-left:-40%}100%{margin-left:100%}}</style><style>#entryLoader .el-skip{position:absolute;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3;min-height:44px;padding:11px 18px;font:700 12px system-ui,sans-serif;letter-spacing:.18em;cursor:pointer;background:rgba(0,0,0,.6);color:#e8c45c;border:1px solid #e8c45c;border-radius:10px}#entryLoader .el-b i{animation:none;width:0;transition:width .25s linear}</style><div id="entryLoader" role="dialog" aria-label="Shaddai intro"><div class="el-t">SHADDAI</div><div class="el-sub">SEVEN AGENTS · ONE COUNCIL</div><div class="el-b"><i></i></div><button class="el-skip" type="button">SKIP ▸</button></div><script>(function(){var el=document.getElementById("entryLoader");if(!el)return;
 var K="shd_intro_seen",seen=false;try{seen=sessionStorage.getItem(K)==="1"}catch(e){}
 var calm=false;try{calm=matchMedia("(prefers-reduced-motion: reduce)").matches||(navigator.connection&&navigator.connection.saveData)}catch(e){}
-var t0=Date.now(),ended=false;
-function end(){if(ended)return;ended=true;try{sessionStorage.setItem(K,"1")}catch(e){}el.classList.add("gone");setTimeout(function(){var f=el.querySelector("iframe");if(f)f.src="about:blank";el.remove()},1000)}
+var t0=Date.now(),ended=false,fill=el.querySelector(".el-b i");
+var prevOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow="hidden";
+function setProgress(v){if(fill)fill.style.width=Math.max(0,Math.min(100,v))+"%"}
+function end(){if(ended)return;ended=true;try{sessionStorage.setItem(K,"1")}catch(e){}document.documentElement.style.overflow=prevOverflow;el.classList.add("gone");setTimeout(function(){var f=el.querySelector("iframe");if(f)f.src="about:blank";el.remove()},1000)}
+el.querySelector(".el-skip").addEventListener("click",end);
+addEventListener("keydown",function(e){if(e.key==="Escape")end()});
+addEventListener("message",function(e){if(e.data==="shd-ascent-done"){setProgress(100);setTimeout(end,450)}else if(e.data&&e.data.type==="shd-ascent-progress"){var v=Number(e.data.value);if(isFinite(v))setProgress(30+Math.max(0,Math.min(1,v))*66)}});
 if(seen){el.remove();return}
 function ascend(){
  if(calm){setTimeout(end,900);return}
- var f=document.createElement("iframe");f.src="/lab-molecules.html?bg=1";f.title="";f.setAttribute("tabindex","-1");f.style.cssText="position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transition:opacity 1.1s ease;pointer-events:none";
+ var f=document.createElement("iframe");f.src="/lab-molecules.html?intro=1";f.title="";f.setAttribute("tabindex","-1");f.style.cssText="position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transition:opacity 1.1s ease;pointer-events:none";
  el.insertBefore(f,el.firstChild);
- var shown=false;function show(){if(shown)return;shown=true;f.style.opacity=".7";setTimeout(end,2600)}
+ var shown=false;function show(){if(shown)return;shown=true;f.style.opacity=".7";setProgress(30)}
  f.addEventListener("load",function(){setTimeout(show,250)});setTimeout(show,2500);
 }
 function ready(){var w=Math.max(0,700-(Date.now()-t0));setTimeout(ascend,w)}
 if(document.readyState==="complete")ready();else addEventListener("load",ready);
-setTimeout(end,9000);
+setTimeout(end,30000);
 })();</script>
 
 <div class="aura" aria-hidden="true"></div>
@@ -855,11 +890,11 @@ setTimeout(end,9000);
 
 <!-- secondary utilities — deliberately outside .controls, see .util in CSS -->
 <div class="util">
-  <a href="https://fomo.family/r/zerox007" target="_blank" rel="noopener" title="FOMO referral">🔥 fomo</a>
-  <button id="uPaybox" type="button" title="ZEROX FOMO wallets — tip or pay an agent">◈ paybox wallets</button>
   <button id="uSnd" type="button" title="Sound is off by default">♪ sound</button>
+  <button class="ascendbtn" id="enterAscend" type="button" title="Open the Ascent">▶ Ascend</button>
   <div class="msg" id="uMsg"></div>
 </div>
+<script>(function(){var b=document.getElementById("enterAscend"),p=document.getElementById("enterAscendPlayer"),x=document.getElementById("enterAscendX"),f=null;function open(){if(!f){f=document.createElement("iframe");f.src="/lab-molecules.html";f.title="The Ascent";f.setAttribute("allow","autoplay; fullscreen");f.style.cssText="position:absolute;inset:0;width:100%;height:100%;border:0";p.appendChild(f)}p.style.display="block"}function close(){p.style.display="none"}b.addEventListener("click",open);x.addEventListener("click",close);addEventListener("keydown",function(e){if(e.key==="Escape")close()})})();</script>
 
 
 <main>
@@ -868,21 +903,15 @@ setTimeout(end,9000);
     <p>One empire. Pick the door — or rearrange them until they're yours.</p>
   </div>
 
-<!-- Simple Mode: above the grid, not in it. See .simplebtn. -->
-<a class="simplebtn" href="/simple.html">
-  <span>◉ Simple Mode</span>
-  <span class="sd">one wheel · everything · built for a thumb</span>
+<!-- Dashboard: the top button — the main way in. Simple Mode: smaller, under it. -->
+<a class="simplebtn" href="/dashboard">
+  <span>⬢ Dashboard</span>
+  <span class="sd">the command deck · everything in one place</span>
 </a>
-
-<!-- real router: a request lands, the council votes, the best match takes it. Live. -->
-<div class="router" id="router" aria-label="Try the router">
-  <div class="router-bar">
-    <input id="routerInput" type="text" autocomplete="off" placeholder="make me a 3D model and a voice over" />
-    <button id="routerGo" type="button">Route it</button>
-  </div>
-  <div class="router-chips" id="routerChips"></div>
-  <div class="router-out" id="routerOut" hidden></div>
-</div>
+<a class="simplebtn-sm" href="/simple.html">
+  <span>◉ Simple Mode</span>
+  <span class="sd">one wheel · built for a thumb</span>
+</a>
 
 <div class="grid" id="grid"></div>
 </main>
@@ -902,7 +931,7 @@ setTimeout(end,9000);
 <div class="sheet gsheet" id="sheetGate" role="dialog" aria-modal="true">
   <button class="close" id="gateClose" type="button">✕ close</button>
   <div class="glock">LOCKED DOOR</div>
-  <h2 class="gtitle" id="gateTitle">2D Realm</h2>
+  <h2 class="gtitle" id="gateTitle">Enter the code</h2>
   <p class="hint" id="gateHint">Enter the code to open this door.</p>
   <form class="grow" id="gateForm" autocomplete="off">
     <input id="gateIn" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="12" aria-label="Unlock code">
@@ -1391,9 +1420,11 @@ if (renderer) {
     cells = [];
     document.querySelectorAll('.slot').forEach(el => {
       const m = window.SHDModules.byId(el.dataset.module);
-      // A locked door must not navigate. Returning early here rather than
+      // A locked door gets no 3D solid. Returning early here rather than
       // hiding the tile keeps it visible as something to come back for.
-      if (m && m.locked) { e.preventDefault(); return; }
+      // (There is no event in this scope — a stray e.preventDefault() here
+      // threw a ReferenceError on every build.)
+      if (m && m.locked) { return; }
       if (!m) return;
       const make = BUILD[m.geo] || BUILD.icosa;
       const scene = new THREE.Scene();
@@ -1470,7 +1501,6 @@ if (renderer) {
   <div class="soc">
     <a href="https://x.com/shaddaiempire" target="_blank" rel="noopener">𝕏</a>
     <a href="https://t.me/ShaddaiCircle" target="_blank" rel="noopener">Telegram</a>
-    <a href="https://fomo.family/r/zerox007" target="_blank" rel="noopener">FOMO</a>
     <a href="/manual.html">Manual</a>
     <a href="/pricing.html">Pricing</a>
   </div>
@@ -1495,84 +1525,6 @@ if (renderer) {
 })();
 </script>
 
-<script>
-/* ══ PAYBOX — the ZEROX FOMO wallets ══════════════════════════════════════
-   Shows the two ZEROX wallets and nothing else. Addresses live in a config
-   fetched at runtime rather than typed into this page, so rotating one is a
-   config change, not a redeploy — and a wrong address pasted into HTML is the
-   single most expensive typo this product could ship.
-
-   If the config is absent the sheet says so plainly instead of rendering a
-   placeholder that somebody might send funds to. */
-(function () {
-  var btn = document.getElementById('uPaybox');
-  if (!btn) return;
-
-  function sheet(html) {
-    var w = document.createElement('div');
-    w.style.cssText = 'position:fixed;inset:0;z-index:9500;display:grid;place-items:center';
-    w.innerHTML =
-      '<div style="position:absolute;inset:0;background:rgba(0,0,0,.75)" data-x></div>' +
-      '<div style="position:relative;width:min(560px,100%);background:var(--panel,#0e141b);' +
-      'border-top:2px solid var(--gold,#e8c45c);padding:22px 20px calc(24px + env(safe-area-inset-bottom));' +
-      'max-height:80vh;overflow-y:auto;font-family:var(--f-mono,monospace)">' + html + '</div>';
-    document.body.appendChild(w);
-    w.addEventListener('click', function (e) {
-      if (e.target.hasAttribute('data-x') || e.target.hasAttribute('data-close')) w.remove();
-      var c = e.target.closest('[data-copy]');
-      if (c) {
-        var v = c.getAttribute('data-copy'), was = c.textContent;
-        var ok = function () { c.textContent = 'Copied'; setTimeout(function () { c.textContent = was; }, 1600); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(ok, fb);
-        else fb();
-        function fb() { var t = document.createElement('textarea'); t.value = v;
-          t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select();
-          try { document.execCommand('copy'); ok(); } catch (err) {} document.body.removeChild(t); }
-      }
-    });
-    return w;
-  }
-
-  var HEAD = '<div style="font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#e8c45c">' +
-             'ZEROX · FOMO</div><div style="font-family:Cinzel,serif;font-weight:900;font-size:22px;' +
-             'color:#e9efe9;margin:8px 0 4px">Paybox wallets</div>';
-
-  btn.addEventListener('click', function () {
-    btn.disabled = true;
-    fetch('/api/paybox/wallets')
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        var list = (d && d.wallets) || [];
-        var body = list.length
-          ? list.map(function (w) {
-              return '<div style="border:1px solid rgba(120,150,140,.2);padding:14px;margin-top:12px">' +
-                '<div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#00ff9c">' +
-                  (w.label || 'Wallet') + '</div>' +
-                '<div style="font-size:12px;color:#93a49b;margin-top:8px;word-break:break-all">' +
-                  (w.address || '') + '</div>' +
-                '<button data-copy="' + (w.address || '') + '" style="margin-top:11px;min-height:42px;' +
-                  'padding:0 16px;background:none;border:1px solid rgba(120,150,140,.34);color:#93a49b;' +
-                  'font-family:inherit;font-size:11px;letter-spacing:.14em;text-transform:uppercase;' +
-                  'cursor:pointer;border-radius:2px">Copy address</button></div>';
-            }).join('')
-          : '<p style="color:#93a49b;font-size:14px;line-height:1.7;margin-top:14px">' +
-            'Not configured yet. Nothing is shown here until the real addresses are set, ' +
-            'because a placeholder someone might send funds to is worse than an empty sheet.</p>';
-        sheet(HEAD + body +
-          '<button data-close style="width:100%;margin-top:18px;min-height:50px;background:none;' +
-          'border:1px solid rgba(120,150,140,.34);color:#93a49b;font-family:inherit;font-size:11px;' +
-          'letter-spacing:.16em;text-transform:uppercase;cursor:pointer;border-radius:2px">Close</button>');
-      })
-      .catch(function () {
-        sheet(HEAD + '<p style="color:#93a49b;font-size:14px;margin-top:14px">Could not reach the wallet service.</p>' +
-          '<button data-close style="width:100%;margin-top:18px;min-height:50px;background:none;' +
-          'border:1px solid rgba(120,150,140,.34);color:#93a49b;font-family:inherit;font-size:11px;' +
-          'letter-spacing:.16em;text-transform:uppercase;cursor:pointer;border-radius:2px">Close</button>');
-      })
-      .then(function () { btn.disabled = false; });
-  });
-})();
-</script>
 
 <script>
 /* View switcher — one button, a compact menu of the FOUR real stagings:
@@ -1618,73 +1570,9 @@ if (renderer) {
   paint();
 })();
 
-/* ── REAL ROUTER ── live /api/route with example chips */
-(function(){
-  var inp = document.getElementById('routerInput');
-  if (!inp) return;
-  var go = document.getElementById('routerGo');
-  var chips = document.getElementById('routerChips');
-  var out = document.getElementById('routerOut');
 
-  var EG = [
-    'make me a 3D model and a voice over',
-    'trade the best coin on pumpfun',
-    'is this contract safe or a rug',
-    'write me a launch thread',
-    'why do people buy things they do not need'
-  ];
-  EG.forEach(function(q){
-    var b = document.createElement('button');
-    b.type = 'button'; b.textContent = q;
-    b.addEventListener('click', function(){ inp.value = q; run(); });
-    chips.appendChild(b);
-  });
-
-  function esc(t){ return String(t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function run(){
-    var q = (inp.value || inp.placeholder).trim();
-    if (!q) return;
-    go.disabled = true;
-    out.hidden = false;
-    out.innerHTML = '<div class="router-line">routing&hellip;</div>';
-    fetch('/api/route?q=' + encodeURIComponent(q))
-      .then(function(r){ return r.json(); })
-      .then(function(d){
-        var hits = (d.ranked || []).map(function(h, i){
-          return '<div class="router-hit' + (i ? '' : ' win') + '"><b>' + esc(h.agent) + '</b>' +
-                 (h.theme ? ' <span>' + esc(h.theme) + '</span>' : '') +
-                 (i === 0 ? ' · takes it' : ' · can support') + '</div>';
-        }).join('');
-        var topics = (d.matchedTopics || []).map(esc).join(', ');
-        out.innerHTML = '<div class="router-line">the council decided</div>' + hits +
-          (topics ? '<div class="router-why">matched on <b>' + topics + '</b></div>' : '');
-      })
-      .catch(function(){ out.innerHTML = '<div class="router-line">router unreachable &mdash; try again in a moment</div>'; })
-      .then(function(){ go.disabled = false; });
-  }
-  go.addEventListener('click', run);
-  inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); run(); } });
-})();
 </script>
 
-<style>
-.router{ max-width:560px; margin:28px auto 0; padding:0 14px; }
-.router-bar{ display:flex; gap:8px; }
-.router-bar input{ flex:1; font-family:var(--f-mono,monospace); font-size:13px; color:var(--ink,#e9efe9); background:rgba(255,255,255,.04); border:1px solid var(--edge,rgba(120,150,140,.28)); border-radius:8px; padding:12px 14px; outline:none; }
-.router-bar input:focus{ border-color:var(--emerald,#00ff9c); box-shadow:0 0 0 1px var(--emerald,#00ff9c); }
-.router-bar button{ font-family:var(--f-hud,sans-serif); font-weight:600; letter-spacing:.1em; text-transform:uppercase; font-size:12px; color:#022; background:linear-gradient(120deg,var(--emerald,#00ff9c),var(--cyan,#5fe0ff)); border:0; border-radius:8px; padding:0 22px; cursor:pointer; }
-.router-bar button:disabled{ opacity:.55; cursor:progress; }
-.router-chips{ display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
-.router-chips button{ font-family:var(--f-mono,monospace); font-size:11px; color:var(--ink-soft,#93a49b); background:rgba(255,255,255,.03); border:1px solid var(--edge,rgba(120,150,140,.28)); border-radius:16px; padding:6px 12px; cursor:pointer; }
-.router-chips button:hover{ color:var(--emerald,#00ff9c); border-color:var(--emerald,#00ff9c); }
-.router-out{ margin-top:12px; border-top:1px solid var(--edge,rgba(120,150,140,.28)); padding-top:10px; font-family:var(--f-mono,monospace); font-size:12px; }
-.router-line{ color:var(--ink-faint,#4f5d57); letter-spacing:.04em; margin-bottom:6px; }
-.router-hit{ padding:4px 0; color:var(--ink-soft,#93a49b); }
-.router-hit.win{ color:var(--emerald,#00ff9c); }
-.router-hit b{ color:var(--ink,#e9efe9); }
-.router-hit span{ color:var(--ink-faint,#4f5d57); }
-.router-why{ margin-top:6px; color:var(--ink-faint,#4f5d57); }
-.router-why b{ color:var(--cyan,#5fe0ff); }
-</style>
+
 </body>
 </html>
