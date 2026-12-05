@@ -61,6 +61,7 @@ window.DarkRealm = (function () {
     contrib:      { kills:0, gateDmg:0, dragonDmg:0, chainBreaks:0 }, // local player
     poolSparks:   0,             // accumulated pool (sparks, not real $ yet)
     campfires:    [],            // [{col,row,cacheSearched}] placed in world after spawn
+    cacheFlagsSaved: null,       // persisted campfire cache flags, applied in init() after campfires are placed
     downedAt:     0,             // timestamp when player went down (0=alive)
     downedAutoReviveTimer: 0,
     waveRespawnTimer: 0,         // countdown to next enemy wave top-up
@@ -109,9 +110,13 @@ window.DarkRealm = (function () {
       if (now.getMonth() !== saved.getMonth() || now.getFullYear() !== saved.getFullYear()) {
         S.moatLevel = 100; S.moatSavedTs = Date.now(); _saveMoat(); return;
       }
-      // Natural drain based on real elapsed days
+      // Natural drain based on real elapsed days. Level 0 is a real dried
+      // moat, not a missing value — `d.level || 100` refilled it to full on
+      // every reload (and on every _updateMoat re-read), deadlocking the
+      // moat phase. Only a non-numeric level falls back to full.
       const daysPassed = Math.max(0, (Date.now() - (d.savedTs || Date.now())) / 86400000);
-      S.moatLevel = Math.max(0, (d.level || 100) - daysPassed * CFG.MOAT_DRAIN_PER_DAY);
+      const savedLevel = (typeof d.level === 'number' && isFinite(d.level)) ? d.level : 100;
+      S.moatLevel = Math.max(0, savedLevel - daysPassed * CFG.MOAT_DRAIN_PER_DAY);
       S.moatSavedTs = Date.now();
     } catch (_) { S.moatLevel = 100; S.moatSavedTs = Date.now(); }
   }
@@ -149,8 +154,15 @@ window.DarkRealm = (function () {
       { col: 28, row: 20, cacheSearched: false },  // Zone 5 campfire
       { col: 42, row: 14, cacheSearched: false },  // Zone 6 campfire
     ];
+    // Restore persisted cache anti-duplicate flags: a cache searched before
+    // a reload must not grant again in the same siege. openSiege() re-arms
+    // them per siege via _resetState().
+    if (S.cacheFlagsSaved) {
+      S.campfires.forEach(function (cf, i) { cf.cacheSearched = !!S.cacheFlagsSaved[i]; });
+    }
     if (!S.active && Date.now() >= S.nextScheduled) openSiege();
-    // Inject castle guard types into Combat registry (idempotent, avoids editing combat.js)
+    // Castle guard types now live in combat.js (2026-11-28 pass2); this
+    // idempotent injection remains only as a fallback for older combat.js.
     try {
       if (window.Combat && window.Combat.TYPES) {
         if (!window.Combat.TYPES.tower_knight) window.Combat.TYPES.tower_knight = {
@@ -188,7 +200,10 @@ window.DarkRealm = (function () {
     S.log = [];
     S.camp = { on: 0, at: -1, level: 0, fuel: 0, packTimer: 0, repelTimer: 0, packCount: 0, fireOut: false };
     S.towersSpawned = false; S.knightsDown = 0;
-    S.basementSpawned = false; S.chestLooted = false;
+    S.basementSpawned = false;
+    // chestLooted is NOT reset here: it is the persisted anti-duplicate grant
+    // flag (see _savePersist/_loadPersist) and must survive a mid-siege reload
+    // via init(). openSiege() re-arms it for each new siege.
     // reset campfire cache flags for new siege
     S.campfires.forEach(function (cf) { cf.cacheSearched = false; });
   }
@@ -214,6 +229,7 @@ window.DarkRealm = (function () {
     S.active = true;
     S.phase = 'forest';
     _resetState();
+    S.chestLooted = false; // new siege re-arms the vault chest (persisted below)
     addLog('☠ THE DARK REALM SIEGE HAS BEGUN!', '#ff0066');
     addLog('⚔ Clear the forest — reach the castle gates.', '#cc44ff');
     if (typeof toast === 'function') toast('☠ SIEGE BEGINS — enter the Dark Realm!');
@@ -225,6 +241,10 @@ window.DarkRealm = (function () {
   }
 
   function endSiege(outcome) {
+    // Hardening (16R12): a repeat call after the siege has ended (or with no
+    // siege running) must not re-grant the bounty/cosmetics, re-drain the
+    // moat, or re-report rewards. openSiege() re-arms this per siege.
+    if (!S.active) return;
     S.active = false;
     S.phase = outcome; // 'victory' or 'defeat'
     if (S.camp.on) campBreak('⚔ The siege has ended — your campfire goes cold.');
@@ -340,14 +360,14 @@ window.DarkRealm = (function () {
     S.towersSpawned = true;
     const spots = [[22, 6], [32, 6], [22, 13], [32, 13]];
     spots.forEach(function (p, i) {
-      window.enemies.push({
-        id: '_tknight_' + i + '_' + Date.now(),
-        kind: 'tower_knight',
-        towerKnight: true, tkIndex: i,
-        col: p[0] + 0.5, row: p[1] + 0.5, tc: 27.5, tr: 9.5,
-        hp: 240, maxhp: 240, speed: 1.5, dmg: 26, r: 1.2, atkCd: 1.4,
-        dead: false, hitFlash: 0, aggro: 9, bob: Math.random() * 6.28
-      });
+      // makeEnemy-complete spawn (2026-11-28 pass2 G2): stats come from
+      // Combat.TYPES.tower_knight (240/1.5/26/1.2); overrides keep the
+      // castle-ward identity, ward-centre wander target and aggro 9.
+      var e = window.Combat.makeEnemy('tower_knight', p[0] + 0.5, p[1] + 0.5);
+      e.id = '_tknight_' + i + '_' + Date.now();
+      e.towerKnight = true; e.tkIndex = i;
+      e.tc = 27.5; e.tr = 9.5; e.aggro = 9; e.atkCd = 1.4;
+      window.enemies.push(e);
     });
     addLog('⚔ The 4 Tower Knights descend — guard the Inner Ward!', '#ffcc00');
     if (typeof toast === 'function') toast('⚔ 4 Tower Knights block the Inner Ward!');
@@ -358,12 +378,12 @@ window.DarkRealm = (function () {
     if (S.basementSpawned || !window.enemies || !window.Combat) return;
     S.basementSpawned = true;
     function mk(kind, c, r, extra) {
-      window.enemies.push(Object.assign({
-        id: '_basement_' + c + '_' + r + '_' + Date.now(),
-        kind: kind, basementMob: true,
-        col: c + 0.5, row: r + 0.5, tc: 27.5, tr: 9.5,
-        dead: false, hitFlash: 0, bob: Math.random() * 6.28
-      }, extra));
+      // makeEnemy-complete spawn (2026-11-28 pass2 G2); extra keeps the
+      // ambush stat overrides (wolves 55 hp, guard 140 hp) on top.
+      var e = window.Combat.makeEnemy(kind, c + 0.5, r + 0.5);
+      e.id = '_basement_' + c + '_' + r + '_' + Date.now();
+      e.basementMob = true; e.tc = 27.5; e.tr = 9.5;
+      window.enemies.push(Object.assign(e, extra));
     }
     mk('wolf', 30, 11, { hp: 55, maxhp: 55, speed: 2.4, dmg: 12, r: 0.8, atkCd: 1.0, aggro: 10 });
     mk('wolf', 32, 11, { hp: 55, maxhp: 55, speed: 2.4, dmg: 12, r: 0.8, atkCd: 1.0, aggro: 10 });
@@ -373,7 +393,11 @@ window.DarkRealm = (function () {
   }
 
   // Castle drop handling for Tower Knights / basement mobs (phase-agnostic).
+  // Grants and the knightsDown count fire exactly once per enemy: a repeat
+  // kill hook for the same corpse must not re-grant or re-count the ward.
   function _onCastleKill(enemy) {
+    if (enemy.__castleRewarded) return;
+    enemy.__castleRewarded = true;
     const isKnight = !!enemy.towerKnight;
     const gold = isKnight ? 50 : 18;
     const sparks = isKnight ? 25 : 8;
@@ -393,7 +417,7 @@ window.DarkRealm = (function () {
       ? ('⚔ Tower Knight falls! +' + gold + ' gold · +1 potion · +' + sparks + '⚡')
       : ('📦 Basement beast slain! +' + gold + ' gold · +' + sparks + '⚡')), '#aaffaa');
     if (isKnight) S.knightsDown++;
-    if (S.knightsDown >= 4) {
+    if (isKnight && S.knightsDown === 4) {
       addLog('🏴 The Inner Ward is clear — the keep stands open!', '#ffcc00');
       if (typeof toast === 'function') toast('🏴 All Tower Knights fallen!');
     }
@@ -416,6 +440,7 @@ window.DarkRealm = (function () {
     if (window.__sparks && typeof window.__sparks.add === 'function') {
       try { window.__sparks.add('siege', 30, 'Basement vault chest'); } catch (_) {}
     }
+    _savePersist(); // chestLooted durable now — a reload must not re-grant the chest
     addLog('📜 Basement Vault opened! +' + gold + ' gold · +2 potions · +30⚡', '#e8c45c');
     if (typeof toast === 'function') toast('📜 BASEMENT VAULT — treasure, howled over by wolves!');
   }
@@ -596,6 +621,7 @@ window.DarkRealm = (function () {
       var dx = player.col - cf.col, dy = player.row - cf.row;
       if (Math.sqrt(dx * dx + dy * dy) < CFG.CAMPFIRE_RADIUS + 0.5) {
         cf.cacheSearched = true;
+        _savePersist(); // cache flag durable now — a reload must not re-grant this cache
         // Random supply drop
         var rolls = [
           { label: 'RATION (+25 HP)', hp: 25 },
@@ -849,15 +875,15 @@ window.DarkRealm = (function () {
   function _spawnGateGuardian() {
     if (!window.enemies || !window.Combat) return;
     const GW = window.GW || 52, GH = window.GH || 52;
-    window.enemies.push({
-      id: '_gguard_' + Date.now(),
-      kind: 'gate_guardian',
-      col: Math.round(GW * 0.5) + (Math.random() * 6 - 3),
-      row: Math.round(GH * 0.35) + (Math.random() * 4 - 2),
-      tc: GW / 2, tr: GH / 2,
-      hp: 160, maxhp: 160, speed: 1.4, dmg: 28, r: 1.2, atkCd: 1.5,
-      dead: false, hitFlash: 0, aggro: 10, bob: Math.random() * 6.28
-    });
+    // makeEnemy-complete spawn (2026-11-28 pass2 G2): stats come from
+    // Combat.TYPES.gate_guardian (160/1.4/28/1.2, boss); overrides keep the
+    // gate-phase identity, centre wander target, aggro 10 and 1.5 s first swing.
+    var e = window.Combat.makeEnemy('gate_guardian',
+      Math.round(GW * 0.5) + (Math.random() * 6 - 3),
+      Math.round(GH * 0.35) + (Math.random() * 4 - 2));
+    e.id = '_gguard_' + Date.now();
+    e.tc = GW / 2; e.tr = GH / 2; e.aggro = 10; e.atkCd = 1.5;
+    window.enemies.push(e);
     addLog('☠ Gate Guardian summoned!', '#cc0000');
   }
 
@@ -867,6 +893,11 @@ window.DarkRealm = (function () {
     // Castle ward kills count even outside the forest phase
     if (enemy.towerKnight || enemy.basementMob) _onCastleKill(enemy);
     if (!S.active || S.phase !== 'forest') return;
+    // Hardening (16R12): count each enemy once — a duplicate kill hook for
+    // the same corpse must not double-count kills/pool or re-grant camp gold
+    // (mirrors the __castleRewarded guard in _onCastleKill).
+    if (enemy.__forestCounted) return;
+    enemy.__forestCounted = true;
     S.killCount++;
     S.contrib.kills++;
     const zone = S.forestZone;
@@ -1476,7 +1507,12 @@ window.DarkRealm = (function () {
         active: S.active, phase: S.phase, nextScheduled: S.nextScheduled,
         gateHP: S.gateHP, dragonHP: S.dragonHP, killCount: S.killCount,
         chains: S.chains.map(function (c) { return { hp: c.hp, broken: c.broken }; }),
-        contrib: S.contrib, poolSparks: S.poolSparks,
+        contrib: S.contrib, poolSparks: S.poolSparks, chestLooted: S.chestLooted,
+        // Before init() places campfires the live array is empty; write the
+        // restored flags then so the early _savePersist() cannot clobber them.
+        cacheSearched: S.campfires.length
+          ? S.campfires.map(function (cf) { return !!cf.cacheSearched; })
+          : (S.cacheFlagsSaved || []),
       }));
     } catch (_) {}
   }
@@ -1492,6 +1528,8 @@ window.DarkRealm = (function () {
       S.dragonHP = d.dragonHP || CFG.DRAGON_HP;
       S.killCount = d.killCount || 0;
       S.poolSparks = d.poolSparks || 0;
+      S.chestLooted = !!d.chestLooted; // anti-duplicate grant flag; absent in old saves = unlooted
+      S.cacheFlagsSaved = Array.isArray(d.cacheSearched) ? d.cacheSearched : null; // absent in old saves = unsearched
       if (d.chains && d.chains.length === CFG.CHAINS) {
         S.chains = d.chains.map(function (c, i) { return { id: i, hp: c.hp, maxHp: CFG.CHAIN_HP, broken: c.broken }; });
       }

@@ -123,6 +123,20 @@
   /* ── agent bodies ── */
   function buildBody(a, look) {
     var g = new T.Group(), body = new T.Group(); g.add(body); g.userData.body = body; var mat = new T.MeshBasicMaterial({ vertexColors: true }), core;
+    /* glow bots are the standard resident body (2026-11-30): when the bot-body
+       module is loaded, office residents wear their real glow bot (head glow
+       shell, chest core, mouth, office light pool) instead of an orb form.
+       Forged operatives keep their slots; bots without slots get the plain
+       glow bot. The orb forms remain the fallback when the module is absent. */
+    if (window.WorldBotBodies && window.WorldBotBodies.setBody) {
+      var op = ops.filter(function (o) { return o.id === a.id; })[0] || null;
+      var bot = window.WorldBotBodies.setBody(T, a.id, op);
+      body.add(bot.root); g.userData.glowBot = bot;
+      if (bot.clips && bot.clips.idle) { var mx = new T.AnimationMixer(bot.root); mx.clipAction(bot.clips.idle).play(); g.userData.mixer = mx; }
+      if (bot.setExpression) bot.setExpression(a.presence === 'working' ? 'focused' : 'happy');
+      var bglow = new T.Sprite(new T.SpriteMaterial({ map: glowTex(look.c1), blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.3 * look.glow })); bglow.scale.set(2.4 * look.glow, 2.4 * look.glow, 1); bglow.position.y = 1.0; g.add(bglow); g.userData.glow = bglow;
+      var bnm = textSprite(a.name || a.id, { color: look.c1, bg: true }); bnm.renderOrder = 12; g.userData.labelY = (bot.height || 1.8) + 0.48; bnm.position.set(0, g.userData.labelY, 0); g.add(bnm); return g;
+    }
     if (look.form === 'crystal') { var og = new T.OctahedronGeometry(0.55, 0); og.scale(1, 1.35, 1); core = new T.Mesh(gradGeo(og, look.c1, look.c2), mat); core.position.y = 0.95; body.add(core); }
     else if (look.form === 'figure') { var torso = new T.Mesh(gradGeo(new T.CapsuleGeometry(0.26, 0.5, 6, 14), look.c1, look.c2), mat); torso.position.y = 0.75; body.add(torso); var hd = new T.Mesh(gradGeo(new T.SphereGeometry(0.22, 18, 14), look.c2, look.c1), mat); hd.position.y = 1.4; body.add(hd); }
     else { core = new T.Mesh(gradGeo(new T.SphereGeometry(0.46, 28, 18), look.c1, look.c2), mat); core.position.y = 0.95; body.add(core); }
@@ -135,13 +149,16 @@
     if (ac) body.add(ac);
     var glow = new T.Sprite(new T.SpriteMaterial({ map: glowTex(look.c1), blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55 * look.glow })); glow.scale.set(2.6 * look.glow, 2.6 * look.glow, 1); glow.position.y = 0.95; g.add(glow); g.userData.glow = glow;
     var sh = new T.Mesh(new T.CircleGeometry(0.5, 20), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; g.add(sh);
-    var nm = textSprite(a.name || a.id, { color: look.c1 }); nm.position.set(0, 2.45, 0); g.add(nm); return g;
+    var nm = textSprite(a.name || a.id, { color: look.c1, bg: true }); nm.renderOrder = 12; g.userData.labelY = 2.45; nm.position.set(0, g.userData.labelY, 0); g.add(nm); return g;
   }
   function stationPos(st, i, n) { var s = STATIONS[st] || STATIONS.office, a = (i / Math.max(n, 1)) * Math.PI * 2 + 0.6, r = n > 1 ? 1.0 : 0; return { x: s.x + Math.cos(a) * r, z: s.z + 1.4 + Math.sin(a) * r * 0.7 }; }
 
   /* ── the room ── */
   function buildScene() {
     var t = th(); scene = new T.Scene(); scene.background = new T.Color(t.bg); scene.fog = new T.Fog(t.bg, 26, 60); camera = camera || new T.PerspectiveCamera(48, 1, 0.1, 120);
+    /* lights for the glow-bot residents (their bodies use lit materials; the
+       room's own basic materials are unaffected) */
+    scene.add(new T.HemisphereLight(0xdfeaff, 0x1a2436, 1.15)); var key = new T.DirectionalLight(0xffffff, 1.5); key.position.set(6, 10, 7); scene.add(key);
     stationObjs = {}; posterMeshes = []; spinners = [];
     var sp = new Float32Array(240 * 3); for (var i = 0; i < 240; i++) { var r = 50 + Math.random() * 12, a = Math.random() * Math.PI * 2, e = Math.random() * 0.9; sp[i * 3] = Math.cos(a) * r * Math.cos(e); sp[i * 3 + 1] = Math.sin(e) * r + 2; sp[i * 3 + 2] = Math.sin(a) * r * Math.cos(e) - 10; }
     var sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(sp, 3)); scene.add(new T.Points(sg, new T.PointsMaterial({ color: 0xffffff, size: 0.12, transparent: true, opacity: 0.7, fog: false })));
@@ -189,7 +206,7 @@
     Object.keys(holos).forEach(function (k) { holos[k].style.setProperty('--hc', sColor(k)); }); card.style.setProperty('--o3a', th().accent); buildDock();
   }
   function buildDust() { if (dust) { scene.remove(dust); disposeObj(dust); dust = null; } if (quality !== 'high' || reduce) return; var n = 140, pos = new Float32Array(n * 3); for (var i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * (ROOM.w - 1); pos[i * 3 + 1] = Math.random() * 3.2; pos[i * 3 + 2] = (Math.random() - 0.5) * (ROOM.d - 1); } var g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); dust = new T.Points(g, new T.PointsMaterial({ color: new T.Color(th().accent), size: 0.05, transparent: true, opacity: 0.5, depthWrite: false, blending: T.AdditiveBlending })); scene.add(dust); }
-  function size() { if (!renderer) return; var r = host.getBoundingClientRect(); W = Math.max(280, Math.round(r.width)); H = full ? Math.round(window.innerHeight - (listEl ? listEl.offsetHeight : 0)) : (document.body.classList.contains('shd-office-docked') ? Math.round(W * 0.62) : (W < 560 ? 340 : 480)); host.style.height = H + 'px'; renderer.setSize(W, H, false); renderer.domElement.style.width = W + 'px'; renderer.domElement.style.height = H + 'px'; camera.aspect = W / H; camera.updateProjectionMatrix(); }
+  function size() { if (!renderer) return; var r = host.getBoundingClientRect(); W = Math.max(280, Math.round(r.width)); H = full ? Math.round(window.innerHeight - (listEl ? listEl.offsetHeight : 0)) : (document.body.classList.contains('shd-office-docked') ? Math.round(W * 0.62) : (W < 560 ? Math.round(window.innerHeight*0.62) : Math.max(480, Math.round(window.innerHeight*0.74)))); host.style.height = H + 'px'; renderer.setSize(W, H, false); renderer.domElement.style.width = W + 'px'; renderer.domElement.style.height = H + 'px'; camera.aspect = W / H; camera.updateProjectionMatrix(); }
   function camUpdate(dt) {
     var k = 1 - Math.exp(-6 * dt), ky = 1 - Math.exp(-8 * dt), f = follow && agents[follow], gx, gz;
     if (f) { gx = f.x * 0.5; gz = f.z * 0.4; } else { gx = player.position.x * 0.5 + (player._vx || 0) * 0.25; gz = player.position.z * 0.4 + (player._vz || 0) * 0.25; }
@@ -222,7 +239,7 @@
     }).catch(function () { setNote('Cannot reach the server. Retrying.'); });
   }
   function bubbleText(a) { var p = a.presence; if (p === 'working') return String(a.step || 'working').replace(/^\d+\.\s*/, '').replace(/^price:/, 'price ').replace(/_/g, ' '); if (p === 'awaiting_approval') return 'waiting for you'; if (p === 'celebrating') return 'done'; if (p === 'failed') return 'failed'; return ''; }
-  function setBubble(a) { var tx = bubbleText(a); if (a._bt === tx) return; a._bt = tx; if (a._bub) { a.obj.remove(a._bub); disposeObj(a._bub); a._bub = null; } if (tx) { a._bub = textSprite(tx.length > 26 ? tx.slice(0, 25) + '…' : tx, { color: a.presence === 'failed' ? '#ff5a6a' : a.presence === 'awaiting_approval' ? '#e8c45c' : '#e8eefc', bg: true, size: 22 }); a._bub.position.set(0, 2.95, 0); a.obj.add(a._bub); } }
+  function setBubble(a) { var tx = bubbleText(a); if (a._bt === tx) return; a._bt = tx; if (a._bub) { a.obj.remove(a._bub); disposeObj(a._bub); a._bub = null; } if (tx) { a._bub = textSprite(tx.length > 26 ? tx.slice(0, 25) + '…' : tx, { color: a.presence === 'failed' ? '#ff5a6a' : a.presence === 'awaiting_approval' ? '#e8c45c' : '#e8eefc', bg: true, size: 22 }); a._bub.renderOrder = 13; a._bub.position.set(0, ((a.obj && a.obj.userData.labelY) || 2.45) + 0.82, 0); a.obj.add(a._bub); } }
   function setNote(tx) { if (prompt) { prompt.textContent = tx; prompt.style.display = tx ? 'block' : 'none'; } }
 
   /* ── holo tabs: DOM glass panels that hover over each desk and follow it in 3D ── */
@@ -265,7 +282,7 @@
     if (!renderer || !_v) return; var rc = renderer.domElement.getBoundingClientRect();
     Object.keys(holos).forEach(function (k) {
       var s = STATIONS[k], el = holos[k]; _v.set(s.x, k === 'office' ? 2.6 : 2.7, s.z).project(camera); var behind = _v.z > 1, dd = Math.hypot(camera.position.x - s.x, camera.position.z - s.z), sc = Math.max(0.7, Math.min(1.08, 15 / dd));
-      var x = (_v.x * 0.5 + 0.5) * rc.width, y = (-_v.y * 0.5 + 0.5) * rc.height; el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.max(Math.round(y), 96) + 'px) translate(-50%,-100%) scale(' + sc.toFixed(3) + ')'; el.style.zIndex = String(Math.round(1000 - dd * 10)); el.style.opacity = behind ? '0' : '1';
+      var x = (_v.x * 0.5 + 0.5) * rc.width, y = (-_v.y * 0.5 + 0.5) * rc.height; var half = Math.min(120, rc.width / 2); var minX = Math.min(300, rc.width / 2); x = Math.max(minX, Math.min(rc.width - half, x)); var offStage = _v.x < -1.25 || _v.x > 1.25 || _v.y < -1.25 || _v.y > 1.25; el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.max(Math.round(y), 180) + 'px) translate(-50%,-100%) scale(' + sc.toFixed(3) + ')'; el.style.zIndex = String(Math.round(1000 - dd * 10)); el.style.opacity = (behind || offStage) ? '0' : '1'; el.style.pointerEvents = (behind || offStage) ? 'none' : '';
       el.classList.toggle('open', focus === k || nearKey === k || (k === 'office' && hasPending && window.innerWidth >= 700));
     });
   }
@@ -279,7 +296,7 @@
 
   /* ── loop ── */
   function frame(t) {
-    if (!running) return; raf = requestAnimationFrame(frame); if (!card.offsetParent && !full) return; var dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t; simT += dt; var T0 = simT * 1000;
+    if (!running) return; raf = requestAnimationFrame(frame); if (!full && (!card.getClientRects().length || document.hidden)) return; _frames++; var dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t; simT += dt; var T0 = simT * 1000;
     var mx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0), mz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0); player._vx = 0; player._vz = 0;
     if (mx || mz) { target = null; pending = null; follow = null; var c = Math.cos(yaw), sn = Math.sin(yaw), vx = mx * c + mz * sn, vz = -mx * sn + mz * c, len = Math.hypot(vx, vz) || 1; player.position.x += vx / len * 5 * dt; player.position.z += vz / len * 5 * dt; player._vx = vx / len * 5; player._vz = vz / len * 5; }
     else if (target) { var dx = target.x - player.position.x, dz = target.z - player.position.z, d = Math.hypot(dx, dz); if (d < 0.2) { target = null; if (pending) { var f = pending; pending = null; f(); } } else { player.position.x += dx / d * Math.min(d, 5 * dt); player.position.z += dz / d * Math.min(d, 5 * dt); player._vx = dx / d * 5; player._vz = dz / d * 5; } }
@@ -293,7 +310,13 @@
     Object.keys(agents).forEach(function (id) {
       var a = agents[id], dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz); if (d > 0.04) { var sp = Math.min(d, 3.4 * dt); a.x += dx / d * sp; a.z += dz / d * sp; }
       var walking = d > 0.15, bob = reduce ? 0 : (walking ? Math.sin(T0 / 110) * 0.07 : Math.sin(T0 / 700 + a.phase) * 0.05), wob = (!walking && a.presence === 'idle' && !reduce) ? Math.sin(T0 / 1300 + a.z) * 0.25 : 0;
-      a.obj.position.set(a.x + wob, bob, a.z); if (a.obj.userData.spin && !reduce) a.obj.userData.spin.rotation.z += dt * 1.6; if (!reduce) a.obj.userData.body.rotation.y += dt * (a.look.form === 'orb' ? 0.4 : 0.9);
+      a.obj.position.set(a.x + wob, bob, a.z); if (a.obj.userData.spin && !reduce) a.obj.userData.spin.rotation.z += dt * 1.6;
+      var gb = a.obj.userData.glowBot;
+      if (gb) { /* glow-bot host loop: pulse/blink + expression by presence; face travel or desk */
+        if (gb.updateGlow) gb.updateGlow(simT); if (gb.updateAura) gb.updateAura(simT); if (a.obj.userData.mixer && !reduce) a.obj.userData.mixer.update(dt);
+        var wantExpr = a.presence === 'working' ? 'focused' : 'happy'; if (gb.setExpression && a._expr !== wantExpr) { a._expr = wantExpr; gb.setExpression(wantExpr); }
+        if (walking) a.obj.userData.body.rotation.y = Math.atan2(dx, dz); else if (a.presence === 'working' && STATIONS[a.st]) a.obj.userData.body.rotation.y = Math.atan2(STATIONS[a.st].x - a.x, STATIONS[a.st].z - a.z); else if (player) a.obj.userData.body.rotation.y = Math.atan2(player.position.x - a.x, player.position.z - a.z);
+      } else if (!reduce) a.obj.userData.body.rotation.y += dt * (a.look.form === 'orb' ? 0.4 : 0.9);
       if (a.obj.userData.glow) a.obj.userData.glow.material.opacity = (0.45 + (a.presence === 'working' && !reduce ? Math.sin(T0 / 160) * 0.15 : 0)) * a.look.glow;
       var bw = a.presence === 'working' && STATIONS[a.st] && a.st !== 'office'; a.beam.visible = bw; if (bw) { var s2 = STATIONS[a.st], pa = a.beam.geometry.attributes.position; pa.setXYZ(0, a.x, 1.0, a.z); pa.setXYZ(1, s2.x, 1.35, s2.z); pa.needsUpdate = true; a.beam.material.opacity = 0.55 + Math.sin(T0 / 120) * 0.25; }
     });
@@ -376,30 +399,92 @@
   function toggleFull() { full = !full; card.classList.toggle('o3-full', full); document.body.style.overflow = full ? 'hidden' : ''; size(); }
   function exitFull() { if (full) toggleFull(); }
 
+
+  var _frames = 0, _openT = 0;
+  function showStageMsg(msg) {
+    var m = card.querySelector('.o3-stagemsg');
+    if (!m) { m = h('div', { class: 'o3-stagemsg', role: 'status' }); card._stage.appendChild(m); }
+    m.innerHTML = ''; m.appendChild(h('div', { class: 'o3-stagemsg-t', text: msg }));
+    m.appendChild(h('button', { type: 'button', class: 'o3-btn', text: 'Retry', onclick: function () { hideStageMsg(); close(); setTimeout(open, 120); } }));
+    m.style.display = 'flex';
+  }
+  function hideStageMsg() { var m = card && card.querySelector('.o3-stagemsg'); if (m) m.style.display = 'none'; }
+  /* ── in-office work panels: real controls over the scene, no tab-hopping ── */
+  function workPanel(title, build) {
+    var p = card.querySelector('.o3-work'); if (p) p.remove();
+    p = h('div', { class: 'o3-work', role: 'dialog', 'aria-label': title });
+    var head = h('div', { class: 'o3-work-head' }, [h('b', { text: title }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Close', onclick: function () { p.remove(); } })]);
+    var body = h('div', { class: 'o3-work-body' });
+    p.appendChild(head); p.appendChild(body); card._stage.appendChild(p); build(body);
+  }
+  function railBtn(label, fn) { return h('button', { type: 'button', class: 'o3-railbtn', text: label, onclick: fn }); }
+  function buildRail() {
+    if (card.querySelector('.o3-rail')) return;
+    var rail = h('div', { class: 'o3-rail', 'aria-label': 'Office tools' }, [
+      railBtn('Chat', function () { workPanel('Chat', function (b) {
+        var out = h('div', { class: 'o3-work-out', text: 'Ask the council. Answers land here; full chat history lives in the Chat tab.' });
+        var inp = h('input', { class: 'o3-cmdin', type: 'text', placeholder: 'Ask SHADDAI…', 'aria-label': 'Chat message' });
+        var go = h('button', { type: 'button', class: 'o3-btn', text: 'Send', onclick: function () { var v = inp.value.trim(); if (!v) return; out.textContent = 'Thinking…'; inp.value = ''; if (typeof window.getResp === 'function') { window.getResp(v, 'SHADDAI').then(function (r) { out.textContent = r; }).catch(function (e) { out.textContent = 'Could not reach the agent: ' + e.message; }); } else out.textContent = 'Agent bridge unavailable on this server.'; } });
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.click(); e.stopPropagation(); });
+        b.appendChild(out); b.appendChild(h('div', { class: 'o3-cmd' }, [inp, go]));
+      }); }),
+      railBtn('Tasks', function () { workPanel('Tasks', function (b) {
+        var recs = []; try { recs = JSON.parse(localStorage.getItem('shaddai_task_receipts') || '[]'); } catch (e) {}
+        if (!recs.length) { b.appendChild(h('div', { class: 'o3-work-out', text: 'No tasks yet. Give an agent a task from Bot Ops and it appears here with its receipt.' })); return; }
+        recs.slice(0, 8).forEach(function (r) { b.appendChild(h('div', { class: 'o3-work-row', text: (r.agent || 'AGENT') + ' — ' + String(r.task || r.prompt || 'Task completed').slice(0, 90) })); });
+      }); }),
+      railBtn('Markets', function () { workPanel('Markets', function (b) {
+        var out = h('div', { class: 'o3-work-out', text: 'Reading live prices…' }); b.appendChild(out);
+        fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true').then(function (r) { return r.json(); }).then(function (d) {
+          out.innerHTML = '';
+          [['BTC', d.bitcoin], ['ETH', d.ethereum], ['SOL', d.solana]].forEach(function (x) { var v = x[1]; out.appendChild(h('div', { class: 'o3-work-row', text: v ? (x[0] + '  $' + Number(v.usd).toLocaleString() + '  (' + (v.usd_24h_change >= 0 ? '+' : '') + Number(v.usd_24h_change).toFixed(2) + '% 24h)') : (x[0] + '  unknown') })); });
+          out.appendChild(h('div', { class: 'o3-work-note', text: 'Live read · CoinGecko. Trading lives in Markets.' }));
+        }).catch(function () { out.textContent = 'Prices unknown right now — the feed did not answer.'; });
+      }); }),
+      railBtn('Library', function () { workPanel('Library', function (b) {
+        var notes = (window.S && S.notes) || [];
+        if (!notes.length) { b.appendChild(h('div', { class: 'o3-work-out', text: 'No saved notes yet. Save work from any tab and it lands here.' })); return; }
+        notes.slice(0, 8).forEach(function (n) { b.appendChild(h('div', { class: 'o3-work-row', text: String(n.text || '').replace(/\s+/g, ' ').slice(0, 110) })); });
+      }); }),
+      railBtn('Navi', function () { naviMenu(); })
+    ]);
+    card._stage.appendChild(rail);
+  }
   /* ── mount / open / close ── */
   function mount() {
     var view = document.getElementById('officeView'); if (!view || document.getElementById('shdOffice3d') || legacy()) return; loadRoom();
     var intro = h('div', { class: 'o3-intro' }, [h('b', { text: 'MY 3D OFFICE' }), h('span', { text: 'your holographic command room · watch agents and bots work live · restyle it' }), h('button', { type: 'button', class: 'o3-btn', text: 'Open 3D office', onclick: open })]);
     host = h('div', { class: 'o3-host', style: 'display:none' }); holoLayer = h('div', { class: 'o3-holos' }); prompt = h('div', { class: 'o3-prompt', style: 'display:none' }); listEl = h('div', { class: 'o3-list' }); panel = h('div', { class: 'o3-panel', style: 'display:none' }); dock = h('div', { class: 'o3-dock' });
     qBtn = h('button', { type: 'button', class: 'o3-btn ghost', onclick: toggleQuality }); recBtn = h('button', { type: 'button', class: 'o3-btn ghost', text: 'Record 10s', onclick: record });
-    hud = h('div', { class: 'o3-hud' }, [h('button', { type: 'button', class: 'o3-btn ghost', text: 'Room', onclick: roomPanel }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Navi', onclick: naviMenu }), qBtn, recBtn, h('button', { type: 'button', class: 'o3-btn ghost', text: 'Spectate world', onclick: function () { exitFull(); worldsTab('arena'); } }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Full screen', onclick: toggleFull }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Close', onclick: close })]);
+    var grpView = h('span', { class: 'o3-group' }, [h('span', { class: 'o3-glbl', text: 'View' }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Room', onclick: roomPanel }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Navi', onclick: naviMenu })]);
+    var grpCap = h('span', { class: 'o3-group' }, [h('span', { class: 'o3-glbl', text: 'Capture' }), recBtn, h('button', { type: 'button', class: 'o3-btn ghost', text: 'Spectate world', onclick: function () { exitFull(); worldsTab('arena'); } }), h('button', { type: 'button', class: 'o3-btn ghost', text: 'Full screen', onclick: toggleFull })]);
+    hud = h('div', { class: 'o3-hud' }, [grpView, grpCap, qBtn, h('button', { type: 'button', class: 'o3-btn ghost', text: 'Close', onclick: close })]);
+    // Dock/Screens buttons are added by sibling modules — fold any stray HUD button into View.
+    var regroup = function () { hud.querySelectorAll(':scope > .o3-btn').forEach(function (b) { if (b !== qBtn && b.textContent !== 'Close') grpView.appendChild(b); }); };
+    regroup(); var mo = new MutationObserver(regroup); mo.observe(hud, { childList: true }); setTimeout(function () { mo.disconnect(); }, 20000);
     // phones keep only Room / Full screen / Close in the scene; the rest appear in full screen (the dock handles navigation)
     [].slice.call(hud.children).forEach(function (b) { if (['Room', 'Full screen', 'Close'].indexOf(b.textContent) < 0) b.classList.add('o3-adv'); });
     var cmdIn = h('input', { class: 'o3-cmdin', type: 'text', placeholder: 'Say it: price btc · news · research mangroves', 'aria-label': 'Command', maxlength: '160' }), cmd = h('div', { class: 'o3-cmd' }, [cmdIn, h('button', { type: 'button', class: 'o3-btn', text: 'Go', onclick: function () { var v = cmdIn.value.trim(); if (v) { say(v); cmdIn.value = ''; } } })]);
     cmdIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var v = cmdIn.value.trim(); if (v) { say(v); cmdIn.value = ''; } } e.stopPropagation(); });
     var stage = h('div', { class: 'o3-stage' }, [host, holoLayer, prompt, hud, panel, cmd, dock, h('div', { class: 'o3-help', text: 'WASD / arrows move · click a desk or a holo tab · drag to turn · wheel to zoom · E to use' })]);
-    card = h('section', { id: 'shdOffice3d', class: 'o3-card' }, [intro, stage, listEl]); stage.style.display = 'none'; card._stage = stage; card._intro = intro; view.insertBefore(card, view.firstChild);
+    card = h('section', { id: 'shdOffice3d', class: 'o3-card' }, [intro, stage, listEl]); stage.style.display = 'none'; card._stage = stage; card._intro = intro;
+    // The 3D office belongs to the Command tab only. Keeping it out of the
+    // Office shell prevents its loader from sitting over Billing/Skills/etc.
+    var command = document.getElementById('officeCommand');
+    if (command) command.insertBefore(card, command.firstChild); else view.insertBefore(card, view.firstChild);
     card._load = h('div', { class: 'o3-loadmsg', role: 'status', 'aria-live': 'polite', text: 'Loading your 3D office…' });
-    if (canGL()) { intro.style.display = 'none'; card.appendChild(card._load); }
-    else { var sp = intro.querySelector('span'); if (sp) sp.textContent = 'This browser cannot draw the 3D office. Every office tool is still available in the tabs below.'; var ib0 = intro.querySelector('button'); if (ib0) { ib0.disabled = true; ib0.textContent = '3D not supported here'; } }
+    if (!canGL()) { var sp = intro.querySelector('span'); if (sp) sp.textContent = 'This browser cannot draw the 3D office. Every office tool is still available in the tabs below.'; var ib0 = intro.querySelector('button'); if (ib0) { ib0.disabled = true; ib0.textContent = '3D not supported here'; } }
   }
   function open() {
-    var ib = card._intro.querySelector('button'); ib.disabled = true; ib.textContent = 'Loading…';
+    _openT = Date.now(); var ib = card._intro.querySelector('button'); ib.disabled = true; ib.textContent = 'Loading…';
     import('/vendor/three/three.module.js').then(function (m) {
       T = m; _v = new T.Vector3(); try { renderer = new T.WebGLRenderer({ antialias: window.innerWidth > 700, alpha: false }); } catch (e) { throw new Error('WebGL is not available in this browser'); }
       try { quality = localStorage.getItem('shd_o3_q') || ((window.innerWidth < 700 || reduce) ? 'low' : 'high'); } catch (e) { /* ignore */ }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1 : (window.innerWidth < 700 ? 1.5 : 2))); host.style.display = 'block'; card._stage.style.display = 'block'; card._intro.style.display = 'none'; host.appendChild(renderer.domElement);
-      card.style.setProperty('--o3a', th().accent); dist = window.innerWidth < 700 ? 22 : 17.5; player = null; buildScene(); buildDust(); buildHolos(); buildDock(); size(); bindInput(); setQBtn(); running = true; lastT = performance.now(); pollCity(); poll = setInterval(pollCity, 2000); raf = requestAnimationFrame(frame);
+      card.style.setProperty('--o3a', th().accent); dist = window.innerWidth < 700 ? 22 : 17.5; player = null; buildScene(); buildDust(); buildHolos(); buildDock(); buildRail(); size(); bindInput(); setQBtn(); running = true; lastT = performance.now(); pollCity(); poll = setInterval(pollCity, 2000); raf = requestAnimationFrame(frame);
+      _frames = 0; var _wd = setInterval(function(){ if(!running){clearInterval(_wd);return;} if(_frames>2){clearInterval(_wd); hideStageMsg(); return;} if(Date.now()-_openT>5000){ clearInterval(_wd); showStageMsg('The 3D office is not drawing. Your browser may have paused WebGL.'); } }, 500);
+      renderer.domElement.addEventListener('webglcontextlost', function(e){ e.preventDefault(); showStageMsg('The 3D view lost its graphics context.'); });
+      if (window.ResizeObserver) { var _ro = new ResizeObserver(function(){ if(running) size(); }); _ro.observe(host); }
     }).catch(function (e) { ib.disabled = false; ib.textContent = 'Open 3D office'; toast('3D office unavailable: ' + (e && e.message || e)); });
   }
   function close() {
@@ -435,7 +520,18 @@
         else if (!active && running && !(window.shdOfficeDock && window.shdOfficeDock.docked())) close();                        // leaving Office stops the render loop and frees the scene
       }, 60);
       return r;
-    }; window.showView._o3 = true; }
+    }; window.showView._o3 = true;
+    var sot = window.switchOfficeTab;
+    if (typeof sot === 'function' && !sot._o3) {
+      window.switchOfficeTab = function (tab) {
+        var r = sot.apply(this, arguments);
+        if (tab === 'command') setTimeout(function () { mount(); autoOpen(); }, 60);
+        else if (running && !(window.shdOfficeDock && window.shdOfficeDock.docked())) close();
+        return r;
+      };
+      window.switchOfficeTab._o3 = true;
+    }
+  }
   wrap(); window.addEventListener('load', function () { wrap(); setTimeout(wrap, 700); setTimeout(mount, 1200); });
   window.shdOffice3d = { open: open, close: close, mount: mount, _agents: function () { return agents; }, _player: function () { return player; }, _holos: function () { return holos; }, _theme: function () { return themeKey; }, themes: THEMES, stations: STATIONS };
 })();

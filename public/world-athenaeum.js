@@ -99,6 +99,21 @@
       addTo('em-' + w.accent.toString(16), xf(new THREE.RingGeometry(4.6, 4.8, 64), { x: med.x, y: 0.035, z: med.z, rx: -Math.PI / 2 }));
     });
     addTo('inlay', xf(new THREE.RingGeometry(L.apse.r - 3, L.apse.r - 2.8, 64), { x: L.apse.cx, y: 0.03, z: L.apse.cz, rx: -Math.PI / 2 }));
+    // IN-REALM LEARNING PATH (2026-11-30): floor rings walk the plain path from the gate
+    // to the Skill Tree dais; the Library wing carries a sacred-geometry medallion.
+    [27, 21, 15].forEach(function (pz) {
+      addTo('inlay', xf(new THREE.RingGeometry(1.35, 1.55, 48), { x: 0, y: 0.035, z: pz, rx: -Math.PI / 2 }));
+      addTo('em-e8c45c', xf(new THREE.CircleGeometry(0.32, 24), { x: 0, y: 0.035, z: pz, rx: -Math.PI / 2 }));
+    });
+    (function libraryMedallion() {
+      var lib = L.wings[1], c = wingFrame(lib, L.WING_ALONG0 + 22, 0), ac = 'em-' + lib.accent.toString(16);
+      [[5.9, 6.1], [4.05, 4.2], [2.05, 2.2]].forEach(function (r) { addTo(ac, xf(new THREE.RingGeometry(r[0], r[1], 72), { x: c.x, y: 0.035, z: c.z, rx: -Math.PI / 2 })); });
+      addTo('em-e8c45c', xf(new THREE.CircleGeometry(0.5, 32), { x: c.x, y: 0.035, z: c.z, rx: -Math.PI / 2 }));
+      for (var s = 0; s < 8; s++) {
+        var a = s * Math.PI / 4, px = c.x + Math.cos(a) * 3.1, pz = c.z + Math.sin(a) * 3.1;
+        addTo(ac, xf(new THREE.BoxGeometry(1.9, 0.02, 0.16), { x: px, y: 0.035, z: pz, ry: -a }));
+      }
+    })();
 
     // ── rotunda drum, doors, dome ───────────────────────────────────────────────
     // (2026-10-15) with the Blender K15 rotunda coming (shaddai_athenaeum_rotunda_v01.glb) these pieces merge into their own '#rot' meshes so they can
@@ -219,7 +234,7 @@
       var p = polar(deg, r), tex = labelTex(text, color);
       var m = tex ? new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }) : new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.35, depthWrite: false });
       labelMats.push(m); var mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); mesh.name = 'board:' + kind;
-      mesh.position.set(p.x, y, p.z); mesh.rotation.y = Math.atan2(-p.x, p.z) + Math.PI; rootG.add(mesh); return mesh;
+      mesh.position.set(p.x, y, p.z); mesh.rotation.y = Math.atan2(-p.x, -p.z); rootG.add(mesh); return mesh;
     }
     board('directory', 'SKILL DIRECTORY', 0x5fe0ff, 240, R - 0.2, 6, 9, 4.5);
     board('teachers', 'HALL OF TEACHERS', 0xf0d27a, 60, R - 0.2, 6, 9, 4.5);
@@ -262,7 +277,7 @@
       var a = posterAngles[i]; if (a == null) return;
       var p = polar(a, R - 0.25), tex = posterTex(P), m = tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshBasicMaterial({ color: 0x0d1218 });
       labelMats.push(m); var mesh = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 7.7), m); mesh.name = 'board:poster-' + i;
-      mesh.position.set(p.x, 4.6, p.z); mesh.rotation.y = Math.atan2(-p.x, p.z) + Math.PI; rootG.add(mesh);
+      mesh.position.set(p.x, 4.6, p.z); mesh.rotation.y = Math.atan2(-p.x, -p.z); rootG.add(mesh);
     });
     var tdesk = polar(300, 31.5); addTo('obsidian', xf(new THREE.BoxGeometry(4.2, 1.1, 1.4), { x: tdesk.x, y: 0.55, z: tdesk.z, ry: -(300 * Math.PI / 180) }));
     addTo('em-2dd4a0', xf(new THREE.BoxGeometry(3.6, 0.06, 0.8), { x: tdesk.x, y: 1.13, z: tdesk.z, ry: -(300 * Math.PI / 180) }));
@@ -340,6 +355,93 @@
     var benches = new THREE.InstancedMesh(new THREE.BoxGeometry(4.2, 0.5, 0.9), mats.obsidian, benchSpots.length); benches.name = 'benches';
     benchSpots.forEach(function (b, i) { dummy.position.set(b.p.x, 0.25, b.p.z); dummy.rotation.set(0, wingRy(b.w) + Math.PI / 2, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); benches.setMatrixAt(i, dummy.matrix); });
     rootG.add(benches);
+    // ATHENAEUM POLISH (2026-11-28): gold shelf caps + label strips on the library shelves, warm reading
+    // lamps over the student benches, and a library-wing floor runner — visual only, instanced, no colliders.
+    (function athenaeumPolish() {
+      var shelfList = L.colliders.filter(function (c) { return c.tag === 'shelves'; });
+      var capM = new THREE.MeshStandardMaterial({ color: 0xe8c45c, roughness: 0.35, metalness: 0.75, emissive: 0x2a1f05 });
+      var caps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.22, 1), capM, Math.max(1, shelfList.length)); caps.name = 'athenaeum-shelf-caps';
+      shelfList.forEach(function (c, i) { dummy.position.set(c.x, 4.55, c.z); dummy.rotation.set(0, -c.rot, 0); dummy.scale.set(c.hx * 2 + 0.25, 1, c.hz * 2 + 0.25); dummy.updateMatrix(); caps.setMatrixAt(i, dummy.matrix); });
+      caps.instanceMatrix.needsUpdate = true; caps.frustumCulled = false; rootG.add(caps);
+      var lampM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
+      var lampHeads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), lampM, Math.max(1, benchSpots.length)); lampHeads.name = 'athenaeum-reading-lamps';
+      var lampStems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), capM, Math.max(1, benchSpots.length)); lampStems.name = 'athenaeum-reading-lamp-stems';
+      benchSpots.forEach(function (b, i) {
+        dummy.position.set(b.p.x, 1.75, b.p.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); lampHeads.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(b.p.x, 0.95, b.p.z); dummy.updateMatrix(); lampStems.setMatrixAt(i, dummy.matrix);
+      });
+      lampHeads.instanceMatrix.needsUpdate = true; lampStems.instanceMatrix.needsUpdate = true;
+      lampHeads.frustumCulled = false; lampStems.frustumCulled = false; rootG.add(lampHeads); rootG.add(lampStems);
+      if (W.library) {
+        var rp = L.at(W.library, 62, 0);
+        var runner = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 34), new THREE.MeshStandardMaterial({ color: 0x14352c, emissive: 0x00ff9c, emissiveIntensity: 0.14, roughness: 0.8 }));
+        runner.position.set(rp.x, 0.04, rp.z); runner.rotation.y = wingRy(W.library); runner.name = 'athenaeum-library-runner'; rootG.add(runner);
+      }
+    })();
+    // IN-REALM LEARNING PLACE (2026-11-30): the plain path in-world — a path board on the
+    // gate approach, skill terminals at the Directory and the Library lectern, and Library
+    // reading tables with book stacks and warm lanterns. Visual only; stations unchanged.
+    (function learningPlace() {
+      function pathTex() {
+        if (typeof document === 'undefined') return null;
+        var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384; var c = cv.getContext('2d');
+        c.fillStyle = 'rgba(6,10,14,0.92)'; c.fillRect(0, 0, 1024, 384);
+        c.strokeStyle = '#00e5a0'; c.lineWidth = 6; c.strokeRect(8, 8, 1008, 368);
+        c.fillStyle = '#e8c45c'; c.font = 'bold 44px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('HOW LEARNING WORKS HERE', 512, 66);
+        c.font = 'bold 38px system-ui, sans-serif'; c.fillStyle = '#eafff6';
+        ['1  Pick a skill', '2  Finish the parts', '3  Get the receipt', '4  Connect it to your agent'].forEach(function (s, i) { c.fillText(s, 512, 138 + i * 56); });
+        c.font = '26px system-ui, sans-serif'; c.fillStyle = '#9bffe0'; c.fillText('Reading is free. Learning lives in the Library.', 512, 362);
+        var t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t;
+      }
+      var ptex = pathTex();
+      var pmat = ptex ? new THREE.MeshBasicMaterial({ map: ptex, transparent: true, depthWrite: false }) : new THREE.MeshBasicMaterial({ color: 0x00e5a0, transparent: true, opacity: 0.35, depthWrite: false });
+      labelMats.push(pmat);
+      var pboard = new THREE.Mesh(new THREE.PlaneGeometry(10, 3.75), pmat); pboard.name = 'board:learning-path';
+      pboard.position.set(0, 3.4, 25.5); rootG.add(pboard);
+      [-4.6, 4.6].forEach(function (px) { addTo('obsidian', xf(new THREE.BoxGeometry(0.35, 3.4, 0.35), { x: px, y: 1.7, z: 25.5 })); });
+      function terminal(x, z, ry, name) {
+        addTo('obsidian', xf(new THREE.BoxGeometry(1.1, 1.15, 0.7), { x: x, y: 0.58, z: z, ry: ry }));
+        addTo('em-e8c45c', xf(new THREE.BoxGeometry(1.2, 0.08, 0.8), { x: x, y: 1.18, z: z, ry: ry }));
+        var scr = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.85), pmat); scr.name = name;
+        scr.position.set(x, 1.75, z); scr.rotation.set(-0.22, ry, 0, 'YXZ'); rootG.add(scr);
+      }
+      var tp = polar(240, 30.4); terminal(tp.x, tp.z, Math.atan2(-tp.x, -tp.z), 'terminal:directory');
+      if (W.library) { var lp = L.at(W.library, L.WING_ALONG0 + L.WING_LEN - 8, 3.0); terminal(lp.x, lp.z, wingRy(W.library) + Math.PI, 'terminal:library'); }
+      if (W.library) {
+        var lib = W.library, tableGeo = merge([
+          xf(new THREE.BoxGeometry(3.6, 0.18, 1.7), { y: 0.82 }),
+          xf(new THREE.BoxGeometry(0.16, 0.82, 0.16), { x: -1.6, y: 0.41, z: -0.7 }), xf(new THREE.BoxGeometry(0.16, 0.82, 0.16), { x: 1.6, y: 0.41, z: -0.7 }),
+          xf(new THREE.BoxGeometry(0.16, 0.82, 0.16), { x: -1.6, y: 0.41, z: 0.7 }), xf(new THREE.BoxGeometry(0.16, 0.82, 0.16), { x: 1.6, y: 0.41, z: 0.7 }),
+          xf(new THREE.BoxGeometry(3.2, 0.5, 0.1), { y: 0.45, z: -0.72 })
+        ]);
+        var tableSpots = [];
+        [50, 58, 66, 74].forEach(function (al) { [-5.6, 5.6].forEach(function (ac2) { tableSpots.push(L.at(lib, al, ac2)); }); });
+        var libWood = std('lib-wood', 0x4a3421, { rough: 0.7, metal: 0.05 });
+        var tables = new THREE.InstancedMesh(tableGeo, libWood, tableSpots.length); tables.name = 'library-reading-tables';
+        tableSpots.forEach(function (p, i) { dummy.position.set(p.x, 0, p.z); dummy.rotation.set(0, wingRy(lib), 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); tables.setMatrixAt(i, dummy.matrix); });
+        tables.instanceMatrix.needsUpdate = true; tables.frustumCulled = false; rootG.add(tables);
+        var stacks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.13, 0.4), bookMesh.material, tableSpots.length * 2); stacks.name = 'library-table-books';
+        tableSpots.forEach(function (p, i) {
+          [-0.9, 0.9].forEach(function (off, j) {
+            var q = L.at(lib, 50 + Math.floor(i / 2) * 8 + off, (i % 2 ? 5.6 : -5.6));
+            dummy.position.set(q.x, 0.98 + j * 0.02, q.z); dummy.rotation.set(0, wingRy(lib) + (j ? 0.3 : -0.2), 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+            stacks.setMatrixAt(i * 2 + j, dummy.matrix); stacks.setColorAt(i * 2 + j, tmpC.setHex(bookCols[(i * 3 + j) % bookCols.length]));
+          });
+          void p;
+        });
+        stacks.instanceMatrix.needsUpdate = true; stacks.frustumCulled = false; rootG.add(stacks);
+        var lampSpots = [46, 56, 66, 76].map(function (al, i) { return L.at(lib, al, i % 2 ? 3.4 : -3.4); });
+        var lposts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 8), libWood, lampSpots.length); lposts.name = 'library-lantern-posts';
+        var lcores = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }), lampSpots.length); lcores.name = 'library-lantern-cores';
+        lampSpots.forEach(function (p, i) {
+          dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+          dummy.position.set(p.x, 1.3, p.z); dummy.updateMatrix(); lposts.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(p.x, 2.75, p.z); dummy.updateMatrix(); lcores.setMatrixAt(i, dummy.matrix);
+        });
+        lposts.instanceMatrix.needsUpdate = true; lcores.instanceMatrix.needsUpdate = true;
+        lposts.frustumCulled = false; lcores.frustumCulled = false; rootG.add(lposts); rootG.add(lcores);
+      }
+    })();
     // ceiling stars in the observatory
     var starN = 160, starPos = new Float32Array(starN * 3), seed = 12345;
     function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
@@ -348,22 +450,39 @@
     var stars = new THREE.Points(starGeo, _pm(THREE, { color: 0xbfeaff, size: 0.22, opacity: 0.9, additive: false }, { color: 0xbfeaff, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false })); stars.name = 'stars'; rootG.add(stars);
 
     // ── faculty figures (hologram avatars) ──────────────────────────────────────
-    var figures = [];
-    function figure(agent, x, z, ry) {
-      var c = L.AGENT_COLOR[agent], parts2 = [];
-      parts2.push(xf(new THREE.CylinderGeometry(0.3, 0.42, 1.2, 14), { y: 0.62 }));
-      parts2.push(xf(new THREE.SphereGeometry(0.27, 14, 10), { y: 1.5 }));
-      parts2.push(xf(new THREE.TorusGeometry(0.42, 0.03, 6, 24), { y: 2.0, rx: Math.PI / 2 }));
+    var figures = [], guides = [];
+    function figure(agent, x, z, ry, label, color) {
+      var c = color != null ? color : L.AGENT_COLOR[agent], parts2 = [];
+      // robed guide/faculty hologram: robe, shoulders, hooded head, open book, staff with orb, halo, base ring — one merged mesh
+      parts2.push(xf(new THREE.CylinderGeometry(0.34, 0.64, 1.3, 18), { y: 0.65 }));
+      parts2.push(xf(new THREE.SphereGeometry(0.36, 16, 10), { y: 1.3, sy: 0.55 }));
+      parts2.push(xf(new THREE.SphereGeometry(0.24, 16, 12), { y: 1.6 }));
+      parts2.push(xf(new THREE.TorusGeometry(0.3, 0.07, 8, 20, Math.PI), { y: 1.66, rx: 0.5, rz: Math.PI }));
+      parts2.push(xf(new THREE.BoxGeometry(0.52, 0.07, 0.38), { y: 1.04, z: 0.34, rx: -0.45 }));
+      parts2.push(xf(new THREE.CylinderGeometry(0.03, 0.03, 1.7, 8), { x: 0.48, y: 0.88 }));
+      parts2.push(xf(new THREE.SphereGeometry(0.09, 12, 8), { x: 0.48, y: 1.78 }));
+      parts2.push(xf(new THREE.TorusGeometry(0.42, 0.03, 6, 24), { y: 2.05, rx: Math.PI / 2 }));
       parts2.push(xf(new THREE.TorusGeometry(0.85, 0.04, 6, 32), { y: 0.05, rx: Math.PI / 2 }));
-      var m = new THREE.Mesh(merge(parts2), em(c)); m.name = 'npc:' + agent; m.position.set(x, 0, z); m.rotation.y = ry; rootG.add(m); figures.push({ mesh: m, phase: figures.length * 1.3 });
-      var tex = labelTex(agent, c);
+      var m = new THREE.Mesh(merge(parts2), em(c)); m.name = (label ? 'guide:' : 'npc:') + agent; m.position.set(x, 0, z); m.rotation.y = ry; rootG.add(m); figures.push({ mesh: m, phase: figures.length * 1.3 });
+      var tex = labelTex(label || agent, c);
       if (tex) { var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); sp.scale.set(3.6, 0.9, 1); sp.position.set(0, 2.9, 0); sp.name = 'label:' + agent; m.add(sp); labelMats.push(sp.material); }
+      return m;
     }
     L.stations.filter(function (s) { return s.agent && (s.kind === 'lectern' || s.kind === 'trading'); }).forEach(function (s) {
       if (s.kind === 'trading') { var tp = polar(300, 32.8); figure(s.agent, tp.x, tp.z, -(300 * Math.PI / 180) + Math.PI + 0); return; }
       if (s.id === 'lectern-deans') { figure(s.agent, s.x, s.z - 3.8, 0); return; }
       var w = W[s.wing]; figure(s.agent, s.x + w.dx * 4.8, s.z + w.dz * 4.8, Math.atan2(-w.dx, -w.dz));
     });
+
+    // IN-REALM GUIDES (2026-11-30): plain-role guides at the three learning doors — the
+    // Library entrance, the Skill Directory, and the Exam Pods. Same robed figure kit,
+    // role nameplates, bobbed by the same tick as the faculty.
+    (function learningGuides() {
+      var lib = W.library;
+      if (lib) { var gp = L.at(lib, L.WING_ALONG0 + 5, 3.4); figure('library-guide', gp.x, gp.z, Math.atan2(-lib.dx, -lib.dz), 'LIBRARY GUIDE', lib.accent); guides.push({ id: 'library-guide', label: 'Library Guide', station: 'lectern-library' }); }
+      var dp = polar(240, 25.2); figure('directory-guide', dp.x, dp.z, Math.atan2(-dp.x, -dp.z), 'DIRECTORY GUIDE', 0x5fe0ff); guides.push({ id: 'directory-guide', label: 'Directory Guide', station: 'directory' });
+      var ep = polar(45, 13.5); figure('exam-guide', ep.x, ep.z, Math.atan2(-ep.x, -ep.z), 'EXAM GUIDE', 0xe8c45c); guides.push({ id: 'exam-guide', label: 'Exam Guide', station: 'pod-1' });
+    })();
 
     // the Dean's crown hologram over the Dean's lectern
     var crown = new THREE.Group(); crown.name = 'dean:crown'; crown.position.set(L.apse.cx, 9.5, L.apse.cz); rootG.add(crown);
@@ -381,7 +500,7 @@
     });
     sRings.frustumCulled = false; rootG.add(sRings);
     // wing name signs above each doorway (browser only: they need a canvas)
-    L.wings.forEach(function (w) { var p = L.at(w, R + 1.5, 0), tex = labelTex(w.label.toUpperCase(), w.accent); if (!tex) return; var mm = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }); labelMats.push(mm); var sg = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), mm); sg.position.set(p.x, 11.6, p.z); sg.rotation.y = Math.atan2(-w.dx, w.dz) + Math.PI; sg.name = 'sign:' + w.id; rootG.add(sg); });
+    L.wings.forEach(function (w) { var p = L.at(w, R + 1.5, 0), tex = labelTex(w.label.toUpperCase(), w.accent); if (!tex) return; var mm = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }); labelMats.push(mm); var sgGeo = new THREE.PlaneGeometry(8, 2); var sg = new THREE.Mesh(sgGeo, mm); sg.position.set(p.x, 11.6, p.z); sg.rotation.y = Math.atan2(-w.dx, -w.dz); sg.name = 'sign:' + w.id; rootG.add(sg); var sgBack = new THREE.Mesh(sgGeo, mm); sgBack.position.copy(sg.position); sgBack.rotation.y = sg.rotation.y + Math.PI; sgBack.name = 'sign-back:' + w.id; rootG.add(sgBack); });
 
     // ── motes ───────────────────────────────────────────────────────────────────
     var MN = 90, mPos = new Float32Array(MN * 3), mVel = new Float32Array(MN * 3);
@@ -400,7 +519,7 @@
     });
 
     // ── POSTERS (2026-10-11): six ORIGINAL code-drawn posters in one atlas (1 draw call): robot-themed art in emerald/gold, hung between the rotunda doorways and at the end of each wing.
-    //    Inspired by the owner's reference robot art, not copies of it.
+    //    Built from the owner's reference robot art direction; original models.
     (function posters() {
       if (typeof document === 'undefined') return;
       var CW = 512, CH = 640, COLS = 3, ROWS = 2, cv = document.createElement('canvas'); cv.width = CW * COLS; cv.height = CH * ROWS; var g = cv.getContext('2d');
@@ -436,13 +555,16 @@
         var tx = nz, tz = -nx, hw = w / 2, hh = h / 2, u0 = (design % COLS) / COLS, u1 = u0 + 1 / COLS, v1 = 1 - Math.floor(design / COLS) / ROWS, v0 = v1 - 1 / ROWS;
         pos.push(cx - tx * hw, cy - hh, cz - tz * hw, cx + tx * hw, cy - hh, cz + tz * hw, cx + tx * hw, cy + hh, cz + tz * hw, cx - tx * hw, cy + hh, cz - tz * hw);
         uv.push(u0, v0, u1, v0, u1, v1, u0, v1); idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3); vi += 4;
+        // back face: same quad, reversed winding + flipped u so the text reads correctly from behind too (no mirrored DoubleSide)
+        pos.push(cx - tx * hw, cy - hh, cz - tz * hw, cx + tx * hw, cy - hh, cz + tz * hw, cx + tx * hw, cy + hh, cz + tz * hw, cx - tx * hw, cy + hh, cz - tz * hw);
+        uv.push(u1, v0, u0, v0, u0, v1, u1, v1); idx.push(vi, vi + 2, vi + 1, vi, vi + 3, vi + 2); vi += 4;
       }
       for (var k = 0; k < 6; k++) { var a = (k * 60) * Math.PI / 180, rr = R - 0.7, nx = -Math.sin(a), nz = Math.cos(a);
         quad(Math.sin(a) * rr, 11, -Math.cos(a) * rr, nx, nz, 7, 8.75, k % 6); }
       L.wings.forEach(function (w, i) { var al = w.along1 - 0.5, nx = -w.dx, nz = -w.dz;
         quad(w.dx * al, 6.5, w.dz * al, nx, nz, 7, 8.75, (i + 2) % 6); });
       var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
-      var mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false })); mesh.name = 'athenaeum-posters'; rootG.add(mesh);
+      var mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); mesh.name = 'athenaeum-posters'; rootG.add(mesh);
     })();
 
     // ── INTERIOR PROPS (2026-10-11, owner refs: atrium with balconies + holo world table; glass classroom with holo lecturer, curved desks, vertical gardens) ──
@@ -481,7 +603,9 @@
     var fill = new THREE.AmbientLight(0x3f6a60, 1.7); rootG.add(fill);
     // BLENDER K15 ROTUNDA (owner refs: balconies at 9 + 17 m, holo table, twin grand stairs 0.18 x 0.30): origin = rotunda centre floor, apse north (-z)
     // like polar(). On load the '#rot' shell + the code balconies hide; wings, desks, holo globe and stations stay.
-    if (ROTKIT) new root.__GLTFLoaderClass().load('/assets/kits/shaddai_athenaeum_rotunda_v01.glb', function (gl) {
+    // 2026-11-28 compression lane: kits are meshopt-compressed; self-load the decoder (no host pass-through here).
+    var _athLoader = function () { var _l = new root.__GLTFLoaderClass(); var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && _l.setMeshoptDecoder) _l.setMeshoptDecoder(d); }); var _ol = _l.load.bind(_l); _l.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); }; return _l; };
+    if (ROTKIT) _athLoader().load('/assets/kits/shaddai_athenaeum_rotunda_v01.glb?v=20261128a', function (gl) {
       var shell = gl.scene.getObjectByName('shaddai_athenaeum_rotunda'), props = gl.scene.getObjectByName('athenaeum_props'); if (!shell) return;
       var kit = new THREE.Group(); kit.name = 'athenaeum-k15'; kit.add(shell.clone(true)); if (props) kit.add(props.clone(true)); rootG.add(kit);
       rotMeshes.forEach(function (m) { m.visible = false; });
@@ -491,7 +615,7 @@
     // window-wall classrooms with holo desks + green walls, Dean's Atrium with tiered balconies). Same plan as athenaeum-layout.js, so
     // stations, colliders, pods, boards, posters, faculty and wing furniture all stay; the code shell / columns / balconies / centre
     // hologram (and the K15 shell) hide. ?athk33=0 = keep the old look.
-    if (root.__GLTFLoaderClass && !(typeof location !== 'undefined' && /[?&]athk33=0/.test(location.search || ''))) new root.__GLTFLoaderClass().load('/assets/kits/shaddai_athenaeum_interior_v01.glb?v=20261023p', function (gl) {
+    if (root.__GLTFLoaderClass && !(typeof location !== 'undefined' && /[?&]athk33=0/.test(location.search || ''))) _athLoader().load('/assets/kits/shaddai_athenaeum_interior_v01.glb?v=20261128a', function (gl) {
       var shell = gl.scene; shell.name = 'athenaeum-k33';
       shell.traverse(function (n) {
         if (!n.isMesh || !n.material) return; var nm = n.material.name || '';
@@ -579,6 +703,7 @@
       group: group, code: 'ATHENAEUM', root: rootG, layout: L, stations: stations, dims: { U: U, R: R },
       origin: { x: spawnWorld.x, z: spawnWorld.z - 28 },        // world-interiors spawns the player at origin.z + 28
       contains: contains, heightAt: heightAt, resolve: resolve, nearestStation: nearestStation,
+      guides: guides, learningPath: ['Pick a skill', 'Finish the parts', 'Get the receipt', 'Connect it to your agent'],
       tick: tick, setQuality: setQuality, quality: function () { return qName; }, dispose: dispose
     };
     return api;

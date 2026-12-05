@@ -31,9 +31,15 @@
  *     (heightAt sampled under each body at build time) instead of the depth buffer, so objects standing
  *     in the water don't shorten it (Tidewater's "pylons shorten the path" term is dropped).
  *   - Sky: an analytic zenith/horizon gradient driven by setTimeOfDay() replaces the atmosphere LUTs.
- *     No SSR / planar reflection (terrain & buildings are not mirrored), no ShoreWaves breakers / swash
- *     simulation (replaced by depth-driven surf bands + a swash bead), no foam persistence (stateless),
- *     no caustics, no cloud / terrain shadows on the water.
+ *     No SSR / planar reflection (terrain & buildings are not mirrored); reflections stay cheap:
+ *     analytic sky + sun glitter + shallow shore/structure occlusion. No ShoreWaves breakers / swash
+ *     simulation (replaced by depth-driven surf bands + a swash bead), no foam persistence (stateless).
+ *     Shallow caustics/refraction use Jacobian area-ratio focusing (screen-space derivatives of
+ *     the refracted landing map) with RGB dispersion taps and multi-depth volumetric shaft taps:
+ *     pass 1 modulates framebuffer transmittance so submerged terrain/objects shimmer, pass 2
+ *     adds the focused caustic light and the shaft glow through the water column.
+ *     No cloud / terrain shadows on the water. Quality tiers scale detail/caustics/refraction/glitter
+ *     only — wave heights, levels and CPU mirrors never change with quality.
  *
  * UNITS: game units (1 m = 7/1.8 = 3.889 u). All physics (spectrum, absorption, foam) runs in metres;
  * conversion happens at the boundaries (uPM uniform, *_u fields).
@@ -107,8 +113,8 @@
   function buildWaveSet(o) {
     var rand = mulberry(o.seed), waves = [];
     var loc = {}, k; for (k in LOCAL_SYS) loc[k] = LOCAL_SYS[k];
-    if (o.windSpeed != null) loc.windSpeed = o.windSpeed;
-    if (o.windDirection != null) loc.windDirection = o.windDirection;
+    if (o.windSpeed != null && isFinite(o.windSpeed)) loc.windSpeed = o.windSpeed;   // finite guard: a NaN wind NaNs every wave amplitude
+    if (o.windDirection != null && isFinite(o.windDirection)) loc.windDirection = o.windDirection;
     var LMIN = 9, LMAX = 260;   // metres; < 9 m is carried by the detail textures (overlap 4–11 m)
     function omegaOfLambda(l) { var kk = TWO_PI / l; return Math.sqrt(G * kk * Math.tanh(Math.min(kk * SEA_DEPTH, 20))); }
     var systems = [
@@ -303,7 +309,15 @@
   // 7 vertices across. Each vertex carries flow (tangent·speed, m/s), across-coordinate (−1..1, for bank
   // foam) and water depth (m) below it — rivers don't need a depth texture.
   function buildRiver(THREE, b, heightAt) {
-    var pts = b.path.map(function (p) { return [p[0], p[1]]; }), lv = Array.isArray(b.level) ? b.level.slice() : null;
+    // Finite guard (2026-12-04): a NaN/Infinity path point must not erase or NaN the
+    // ribbon — bad points drop out (their per-point levels drop with them); fewer
+    // than 2 finite points means no river body at all.
+    var rawPts = Array.isArray(b.path) ? b.path : [], lvRaw = Array.isArray(b.level) ? b.level : null;
+    var pts = [], lv = lvRaw ? [] : null;
+    rawPts.forEach(function (p, i) {
+      if (p && isFinite(p[0]) && isFinite(p[1])) { pts.push([p[0], p[1]]); if (lv) lv.push(lvRaw[i]); }
+    });
+    if (pts.length < 2) return null;
     for (var it = 0; it < 2 && pts.length > 2; it++) {   // Chaikin: rounded bends, no kinks in the strip
       var np = [pts[0]], nl = lv ? [lv[0]] : null;
       for (var i = 0; i < pts.length - 1; i++) {
@@ -315,7 +329,8 @@
       pts = np; lv = nl;
     }
     var cum = [0]; for (i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    var total = cum[cum.length - 1], W = b.width || 10 * PM, step = Math.min(W * 0.5, 8 * PM), n = Math.max(2, Math.ceil(total / step) + 1);
+    // Finite guard: a non-finite/non-positive width reads as the standard channel.
+    var total = cum[cum.length - 1], W = (isFinite(b.width) && b.width > 0) ? b.width : 10 * PM, step = Math.min(W * 0.5, 8 * PM), n = Math.max(2, Math.ceil(total / step) + 1);
     var sec = [], seg = 0;
     for (i = 0; i < n; i++) {
       var s = total * i / (n - 1); while (seg < pts.length - 2 && cum[seg + 1] < s) seg++;
@@ -332,12 +347,15 @@
         var bank = Math.min(heightAt(x + bx, z + bz), heightAt(x - bx, z - bz));
         level = Math.max(heightAt(x, z) + 0.3 * PM, bank - 0.25 * PM);
       }
+      // Finite guard: a bad explicit/array/auto level holds the previous section's
+      // level (0 at the source) instead of NaNing every vertex downstream.
+      if (!isFinite(level)) level = sec.length ? sec[sec.length - 1].level : 0;
       sec.push({ x: x, z: z, level: level });
     }
     // water never flows uphill: levels are clamped non-increasing downstream (path[0] = source)
     for (i = 1; i < n; i++) sec[i].level = Math.min(sec[i].level, sec[i - 1].level);
     var A = 6, nv = n * (A + 1), pos = new Float32Array(nv * 3), flow = new Float32Array(nv * 2), across = new Float32Array(nv), depth = new Float32Array(nv), spc = new Float32Array(nv), idx = [];
-    var base = b.flowSpeed || 1.2;
+    var base = (isFinite(b.flowSpeed) && b.flowSpeed > 0) ? b.flowSpeed : 1.2;   // finite guard: bad flow reads as the standard current
     for (i = 0; i < n; i++) {
       var pa = sec[Math.max(0, i - 1)], pb = sec[Math.min(n - 1, i + 1)], tx = pb.x - pa.x, tz = pb.z - pa.z, tl = Math.hypot(tx, tz) || 1;
       tx /= tl; tz /= tl; sec[i].tx = tx; sec[i].tz = tz;
@@ -349,7 +367,8 @@
         // flow slows toward the banks (friction), like the real velocity profile across a channel
         var prof = speed * (1 - 0.6 * u * u);
         flow[v * 2] = tx * prof; flow[v * 2 + 1] = tz * prof;
-        across[v] = u; depth[v] = (sec[i].level - heightAt(vx, vz)) / PM; spc[v] = step;
+        var dv = (sec[i].level - heightAt(vx, vz)) / PM;
+        across[v] = u; depth[v] = isFinite(dv) ? dv : 0; spc[v] = step;   // finite guard: unknown ground reads as surface depth, never NaN
       }
     }
     for (i = 0; i < n - 1; i++) for (j = 0; j < A; j++) {
@@ -383,7 +402,10 @@
       for (var i = 0; i < res; i++) {
         var x = minX + (i + 0.5) * sx, k = j * res + i, m;
         if (cr) { while (p < cr.length && cr[p] <= x) p++; m = (cr.length - p) & 1; } else m = inside(x, z) ? 1 : 0;
-        var d = Math.max(-60, Math.min(400, (level - heightAt(x, z)) / PM));
+        // Finite guard (2026-12-04): unknown ground (NaN heightAt) bakes dry (-60,
+        // the land floor) — a NaN texel would poison the shader and the CPU mirror.
+        var dRaw = (level - heightAt(x, z)) / PM;
+        var d = isFinite(dRaw) ? Math.max(-60, Math.min(400, dRaw)) : -60;
         dep[k] = d; msk[k] = m;
         hf[k * 2] = THREE.DataUtils.toHalfFloat(d); hf[k * 2 + 1] = m ? H1 : H0;
       }
@@ -485,7 +507,7 @@
     '#include <common>',
     '#include <fog_pars_fragment>',
     '#include <logdepthbuf_pars_fragment>',
-    'uniform float uTime, uPM, uFoamBias, uFoamIntensity, uRoughness, uWindSpeed, uBackscatter, uSSS, uScatterGain, uReflection, uDetail, uShoreFoam;',
+    'uniform float uTime, uPM, uFoamBias, uFoamIntensity, uRoughness, uWindSpeed, uBackscatter, uSSS, uScatterGain, uReflection, uDetail, uShoreFoam, uQualityDetail, uCausticGain, uRefractionGain, uGlitterGain;',
     'uniform vec3 uSunDir, uSunColor, uSkyZenith, uSkyHorizon, uSkyIrr, uAbsorption, uScattering;',
     'uniform sampler2D uDepthTex, uDetailA, uDetailB, uFoamTex; uniform vec4 uDepthBounds;',
     'uniform vec4 uDetailScale;   // tile size A (m), tile size B (m), slope scale band A, band B',
@@ -521,6 +543,39 @@
     '  d += w_rot(w_detail(uDetailA, p2, uDetailOmega.z, uDetailScale.z) + w_detail(uDetailB, p2 + vec2(0.37, 0.11), uDetailOmega.w, uDetailScale.w), -0.63) * 0.55;',
     '  return d;',
     '}',
+    // shallow caustic web: warped two-scale Voronoi-edge filaments (F2-F1), focused by
+    // w_causticFocus below. Procedural (hash-based, no new textures or draws); the same
+    // value drives pass-2 light and the pass-1 refraction shimmer.
+    'vec2 w_chash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }',
+    'float w_cnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(w_chash2(i).x, w_chash2(i + vec2(1.0, 0.0)).x, f.x), mix(w_chash2(i + vec2(0.0, 1.0)).x, w_chash2(i + vec2(1.0, 1.0)).x, f.x), f.y); }',
+    'float w_cfbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * w_cnoise(p); p *= 2.03; a *= 0.5; } return v; }',
+    'float w_voroEdge(vec2 p, float t) {',
+    '  vec2 ip = floor(p), fp = fract(p); float f1 = 8.0, f2 = 8.0;',
+    '  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {',
+    '    vec2 g = vec2(float(i), float(j)); vec2 o = w_chash2(ip + g);',
+    '    o = 0.5 + 0.42 * sin(t * 0.7 + 6.2831 * o);',
+    '    vec2 r = g + o - fp; float d = dot(r, r);',
+    '    if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }',
+    '  }',
+    '  return sqrt(f2) - sqrt(f1);',
+    '}',
+    'float w_causticWeb(vec2 p, float t) {',
+    '  vec2 warp = vec2(w_cfbm(p * 0.55 + vec2(t * 0.05, 0.0)), w_cfbm(p * 0.55 + vec2(4.2, -t * 0.04))) - 0.5;',
+    '  vec2 pw = p + warp * 1.35;',
+    '  float e1 = w_voroEdge(pw * 1.15, t);',
+    '  float e2 = w_voroEdge(w_rot(pw, 0.63) * 2.05 + 3.1, t * 1.23);',
+    '  float web = pow(clamp(1.0 - e1 * 2.2, 0.0, 1.0), 4.0) * 0.80 + pow(clamp(1.0 - e2 * 2.7, 0.0, 1.0), 6.0) * 0.45;',
+    '  return clamp(web, 0.0, 1.0);',
+    '}',
+    // Jacobian area-ratio focusing: refracted rays land at lag + slopes*depth*bend; where that
+    // landing map compresses (small Jacobian determinant vs the flat map), light concentrates.
+    'float w_causticFocus(vec2 lag, vec2 slopes, float depthM, float footprint) {',
+    '  vec2 land = lag + slopes * (min(depthM, 6.0) * 0.28);',
+    '  vec2 lx = dFdx(land), ly = dFdy(land); vec2 bx = dFdx(lag), by = dFdy(lag);',
+    '  float detL = abs(lx.x * ly.y - lx.y * ly.x); float detB = abs(bx.x * by.y - bx.y * by.x);',
+    '  float focus = clamp(detB / max(detL, detB * 0.22), 0.0, 2.2);',
+    '  return mix(1.0, focus, 1.0 - smoothstep(0.35, 1.4, footprint));   // derivatives alias at distance: relax to flat',
+    '}',
     'void main() {',
     '  #include <logdepthbuf_fragment>',
     '  vec3 pos = vWorldPos;',
@@ -547,14 +602,17 @@
     '  float P = 2.0; float p0 = fract(uTime / P), p1 = fract(uTime / P + 0.5); float w0 = 1.0 - abs(1.0 - 2.0 * p0);',
     '  vec2 flow = vFlow;',
     '  vec2 dA = w_detailAll(lag - flow * p0 * P), dB = w_detailAll(lag - flow * p1 * P + vec2(4.1, 2.3));',
-    '  slopes += (dA * w0 + dB * (1.0 - w0)) * uDetail * rough;',
+    '  slopes += (dA * w0 + dB * (1.0 - w0)) * uDetail * uQualityDetail * rough;',
     '  vec2 fuv = lag * 0.09;',
     '  vec4 fA = texture(uFoamTex, (lag - flow * p0 * P) * 0.09), fB = texture(uFoamTex, (lag - flow * p1 * P) * 0.09 + 0.5);',
     '  vec4 p1f = fA * w0 + fB * (1.0 - w0); vec4 p2f = p1f;',
     '  float spd = length(flow);',
     '  foamSum += smoothstep(0.7, 1.0, abs(vAcross)) * 0.6 + smoothstep(3.0, 4.2, spd) * 0.4 + smoothstep(0.4, 0.05, depthM) * 0.6;   // banks + rapids + riffles over the bed',
     '#else',
-    '  slopes += w_detailAll(lag) * uDetail * rough * mix(0.5, 1.0, smoothstep(0.0, 0.6, depthM));',
+    '  slopes += w_detailAll(lag) * uDetail * uQualityDetail * rough * mix(0.5, 1.0, smoothstep(0.0, 0.6, depthM));',
+    '  float nearK = 1.0 - smoothstep(0.06, 0.5, footprint);   // near-field wave-normal detail: same slope textures, smaller tile, faded out with distance',
+    '  slopes += w_rot(w_detail(uDetailB, w_rot(lag, -0.41) / 2.3, uDetailOmega.w * 1.7, uDetailScale.w), 0.41) * (0.35 * nearK) * uDetail * uQualityDetail;',
+    '  slopes += vec2(sin(lag.x * 2.7 + uTime * 1.4), cos(lag.y * 2.3 - uTime * 1.1)) * 0.028 * smoothstep(1.4, 0.0, depthM);   // shallow micro-ripple: the waterline stays alive',
     '  vec2 fuv = lag * 0.09;   // WaterSurface foamScale',
     '  vec4 p1f = texture(uFoamTex, fuv);',
     '  vec2 r2 = vec2(fuv.x * 0.8 - fuv.y * 0.6, fuv.x * 0.6 + fuv.y * 0.8);',
@@ -563,7 +621,11 @@
     '  foamSum += clamp((uFoamBias - 0.15 - vJac) * 2.0, 0.0, 1.0) * mix(0.5, 1.5, gust);',
     // shore: surf bands marching up the depth gradient + the swash bead (stand-in for ShoreWaves/ShoreSim)
     '  float surf = 0.5 + 0.5 * sin(depthM * 2.6 + uTime * 1.3 + p1f.b * 6.0);',
-    '  foamSum += uShoreFoam * (smoothstep(2.4, 0.0, depthM) * (0.25 + 0.75 * surf * surf) + smoothstep(0.35, 0.02, depthM));',
+    '  float dGrad = fwidth(depthM);   // steep depth change = waterline / submerged obstacle edge',
+    '  float edgeFoam = smoothstep(0.20, 0.02, depthM) * (0.55 + 0.45 * sin(uTime * 2.4 - depthM * 18.0 + p1f.b * 9.0));',
+    '  float laceFoam = smoothstep(0.45, 0.92, p1f.r * 0.62 + p2f.r * 0.38) * smoothstep(0.75, 0.05, depthM) * smoothstep(0.75, 0.05, depthM);   // Loop 3: squared depth falloff so lace dies off before mid-depth',
+    '  float shoreK = pow(smoothstep(3.0, 0.0, depthM), 1.7);   // Loop 3 foam balance: bead stays full at the waterline, surf band falls off faster with depth so shallows stop reading foam-heavy vs deeper water',
+    '  foamSum += uShoreFoam * (shoreK * (0.2 + 0.8 * surf * surf) + smoothstep(0.35, 0.02, depthM) + 0.8 * smoothstep(0.12, 0.0, depthM) * (0.6 + 0.4 * sin(uTime * 2.2 + p1f.b * 12.0)) + edgeFoam * 0.75 + laceFoam * 0.35 + clamp(dGrad * 1.6, 0.0, 0.35) * smoothstep(0.55, 0.05, depthM));   // surf bands + pulsing bead + lacy obstacle edges',
     '#endif',
     '  vec3 N = normalize(vec3(-slopes.x, 1.0, -slopes.y));',
     '  float coverage = clamp(foamSum, 0.0, 1.0);',
@@ -573,6 +635,18 @@
     '  float foamD = smoothstep(thresh - soft, thresh + soft, pattern) * (p1f.g * 0.25 + 0.8);',
     '  float foam = clamp(mix(foamD, coverage * 0.85, smoothstep(0.15, 1.2, footprint)) * uFoamIntensity, 0.0, 1.0);',
     '  foam *= smoothstep(-0.05, 0.05, depthM);   // the bead ends at the waterline',
+    '  float focusK = clamp(0.35 + 0.55 * w_causticFocus(lag, slopes, depthM, footprint), 0.0, 1.35);',
+    '  vec3 Ls0 = -refract(-L, vec3(0.0, 1.0, 0.0), 1.0 / 1.333);   // refracted sun ray: dispersion splits along its azimuth, not a fixed axis',
+    '  vec2 sunAz = Ls0.xz / max(length(Ls0.xz), 0.001);',
+    '  vec2 disp = sunAz * 0.014 * min(depthM, 4.0);   // dispersion: subtle RGB split along the refracted sun azimuth, growing with depth',
+    '  vec3 causticRGB = vec3(w_causticWeb(lag + disp, uTime), w_causticWeb(lag, uTime), w_causticWeb(lag - disp, uTime));',
+    '  float foamK = 1.0 - foam * 0.85;   // foam-lace: caustics dim under the foam core instead of cutting off',
+    '  float foamLace = foam * (1.0 - foam) * 4.0;   // ...and bleed back at the lace edges',
+    '  float causticAtten = exp(-max(depthM, 0.0) * 0.34);   // exponential depth attenuation: gradual falloff, no hard cutoff',
+    '  causticRGB *= focusK * causticAtten * smoothstep(0.0, 0.25, L.y) * foamK * uCausticGain;',
+    '  causticRGB += vec3(0.10) * foamLace * causticAtten * smoothstep(0.0, 0.25, L.y) * uCausticGain;   // lace-edge bleed',
+    '  causticRGB *= mix(0.35, 1.0, 1.0 - smoothstep(0.35, 1.4, footprint));   // fade the web out before it aliases at distance',
+    '  float caustic = dot(causticRGB, vec3(0.3333));',
     // viewer side of the interface; facets tilted away are bent to grazing, never flipped
     '  bool below = !gl_FrontFacing;',
     '  vec3 Ns = below ? -N : N;',
@@ -592,6 +666,9 @@
     '    float Rup = max(Rraw.y, 0.004) + sigmaUnres * 1.3 * (1.0 - max(Rraw.y, 0.0));',
     '    vec3 R = normalize(vec3(Rraw.x, Rup, Rraw.z));',
     '    vec3 refl = mix(uSkyHorizon * 0.35, w_sky(R), smoothstep(-0.12, 0.08, Rraw.y)) * uReflection;',
+    '    refl *= 1.0 - smoothstep(1.2, 0.05, depthM) * 0.25;   // cheap shore/structure occlusion: shallow reflections darken toward the bank',
+    '    float glit = pow(clamp(dot(R, L) * 0.5 + 0.5, 0.0, 1.0), 24.0) * pow(clamp(pattern * 0.6 + p2f.g * 0.4, 0.0, 1.0), 2.0) * uGlitterGain;',
+    '    refl += uSunColor * glit * 0.35 * smoothstep(-0.02, 0.08, L.y);   // sun glitter path on the reflected sky',
     '    vec3 H = normalize(L + V); float NdL = max(dot(Nv, L), 0.0), NdH = max(dot(Nv, H), 0.0), VdH = max(dot(V, H), 0.0);',
     '    float spec = w_dGGX(NdH, alpha2) * w_vSmith(NdL, NdV, alpha2) * w_fresnel(VdH, 1.333) * NdL;',
     '    vec3 sunSpec = uSunColor * min(spec, 400.0) * smoothstep(-0.02, 0.04, L.y);',
@@ -599,7 +676,8 @@
     '    vec3 Tr = refract(-V, Nv, 1.0 / 1.333);',
     '    vec3 Tv = normalize(vec3(Tr.x, min(Tr.y, -0.08), Tr.z)); float tDown = max(-Tv.y, 0.04);',
     '    float pathLen = clamp(max(depthM, 0.0) / tDown, 0.0, 400.0);',
-    '    vec3 Tview = exp(-sigT * pathLen);',
+    '    float fishClarity = mix(0.62, 1.0, smoothstep(0.15, 1.8, depthM));   // shallow water stays clear enough to read fish under the surface; scatter keeps the physical path',
+    '    vec3 Tview = exp(-sigT * pathLen * fishClarity);',
     '    vec3 Ls = -refract(-L, vec3(0.0, 1.0, 0.0), 1.0 / 1.333);',
     '    float muS = max(Ls.y, 0.1), muV = max(-Tv.y, 0.15);',
     '    vec3 sunIn = uSunColor * (1.0 - w_fresnel(max(L.y, 0.02), 1.333));',
@@ -613,10 +691,17 @@
     '    float crest = clamp(vHeightM * 0.9 + 0.1, 0.0, 1.0) * (clamp((1.0 - Nv.y) * 4.0, 0.0, 1.0) + 0.25);',
     '    vec3 sss = uSunColor * vec3(0.12, 0.55, 0.45) * 0.06 * back * crest * uSSS * smoothstep(0.0, 0.25, L.y);',
     '    vec3 scatter = (inSun + inAmb) * uScatterGain + sss;',
+    '    float shallowK = smoothstep(4.2, 0.15, depthM); float causticMove = 0.75 + 0.25 * sin(uTime * 1.7 + lag.x * 0.35 - lag.y * 0.28);',
+    '    scatter += uSunColor * vec3(0.14, 0.22, 0.18) * pow(clamp(pattern * 0.7 + p2f.g * 0.3, 0.0, 1.0), 3.0) * shallowK * causticMove * smoothstep(0.0, 0.25, L.y) * foamK;   // shallow depth-tint caustic sparkle (approximation, not a caustics sim)',
+    '    scatter += uSunColor * vec3(0.16, 0.24, 0.20) * causticRGB * (0.35 + 0.65 * shallowK);   // focused caustic web over the shallows',
+    '    float shaft = 0.0;   // volumetric shafts: caustic web tapped at three depths along the refracted sun ray',
+    '    if (uCausticGain > 0.4) { vec2 so = Ls.xz / max(muS, 0.2); float dpt = min(depthM, 7.0); shaft = (w_causticWeb(lag - so * dpt * 0.3, uTime) * 0.5 + w_causticWeb(lag - so * dpt * 0.6, uTime) * 0.33 + w_causticWeb(lag - so * dpt * 0.9, uTime) * 0.22) * focusK; }',
+    '    scatter += uSunColor * vec3(0.09, 0.15, 0.13) * shaft * smoothstep(7.0, 1.2, depthM) * smoothstep(0.0, 0.25, L.y) * foamK * uCausticGain;',
     '    vec3 foamLit = (uSunColor * (max(dot(Nv, L), 0.0) * 0.75 + 0.25) * RECIPROCAL_PI + uSkyIrr * 0.95) * 0.85;',
     // Tidewater: water = mix(scene·T + scatter, refl, F) + spec ; shaded = mix(water, foam, foam)
     // → framebuffer·[T(1-F)(1-foam)]  (pass 1)   +   [scatter(1-F) + refl·F + spec](1-foam) + foam·foamLit (pass 2)
-    '    transmit = Tview * (1.0 - F) * (1.0 - foam);',
+    '    vec3 refr = vec3(1.0) + (causticRGB - vec3(0.35)) * 0.18 * uRefractionGain * smoothstep(2.5, 0.1, depthM);   // refraction shimmer: submerged pixels brighten/darken per channel with the focused web',
+    '    transmit = clamp(Tview * refr, 0.0, 1.0) * (1.0 - F) * (1.0 - foam);',
     '    col = (scatter * (1.0 - F) + refl * F + sunSpec) * (1.0 - foam) + (foamLit + sunSpec * 0.05) * foam;',
     '  } else {',
     // looking up from under the water: Snell window of sky, total internal reflection of the lit water body
@@ -628,8 +713,11 @@
     '    vec3 kS = sigT * (1.0 - min(Rr.y, 0.0) / muU), kA = sigT * (1.0 - min(Rr.y, 0.0) / 0.8);',
     '    vec3 eSunU = uSunColor * (1.0 - w_fresnel(max(L.y, 0.02), 1.333));',
     '    vec3 deepCol = (eSunU * (sigS * phR + albedoMS * sigT * RECIPROCAL_PI) / kS + uSkyIrr * PI * (sigS * (1.0 / (4.0 * PI)) + albedoMS * sigT * RECIPROCAL_PI) / kA) * uScatterGain;',
+    '    skyT += vec3(1.0, 0.99, 0.92) * causticRGB * 0.55;   // caustic web dances inside the Snell window',
+    '    deepCol += vec3(0.5, 0.8, 0.8) * causticRGB * 0.18;   // faint reflected web in the total-internal-reflection surround',
     '    vec3 foamUnder = (uSkyIrr + uSunColor * 0.5) * 0.25;',
     '    col = mix(skyT * (1.0 - F) + deepCol * F, foamUnder, foam * 0.7);',
+    '    col += uSunColor * 0.03 * pow(max(dot(Td, L), 0.0), 8.0) * (0.7 + 0.3 * sin(uTime * 0.9 + lag.x * 0.2));   // underwater sun shimmer through the Snell window',
     '    transmit = vec3(0.0);',
     '  }',
     '  float fogF = 0.0;',
@@ -662,6 +750,7 @@
 
   // ───────────────────────────── time of day ──
   function sunDirectionForTime(f, out) {   // f: 0 midnight · 0.25 sunrise · 0.5 noon · 0.75 sunset
+    if (!isFinite(f)) f = 0.42;   // finite guard: a NaN phase must never NaN the sun direction
     var el = Math.sin((f - 0.25) * TWO_PI), az = f * TWO_PI + 0.6, ea = el * 1.2;   // noon ≈ 69° high
     var c = Math.cos(ea);
     out = out || [0, 0, 0]; out[0] = Math.cos(az) * c; out[1] = Math.sin(ea); out[2] = Math.sin(az) * c;
@@ -675,11 +764,26 @@
     { e: 0.3, zen: [0.12, 0.3, 0.7], hor: [0.6, 0.7, 0.8], sun: [1.25, 1.2, 1.1], irr: [0.3, 0.4, 0.6] }
   ];
 
+  // Quality profiles (2026-11-30 water-realism lane): the host FPS governor scales only
+  // presentation terms — detail slopes, caustics, refraction shimmer, glitter, reflection and
+  // foam intensity. Wave set, levels, tide and CPU mirrors are identical at every tier.
+  var QUALITY_PROFILES = {
+    POTATO: { name: 'POTATO', detail: 0.45, caustic: 0.25, refraction: 0.25, glitter: 0.30, reflection: 0.75, foam: 0.70 },
+    LOW: { name: 'LOW', detail: 0.65, caustic: 0.50, refraction: 0.50, glitter: 0.55, reflection: 0.85, foam: 0.85 },
+    MEDIUM: { name: 'MEDIUM', detail: 1.0, caustic: 1.0, refraction: 1.0, glitter: 1.0, reflection: 1.0, foam: 1.0 },
+    HIGH: { name: 'HIGH', detail: 1.15, caustic: 1.25, refraction: 1.15, glitter: 1.20, reflection: 1.05, foam: 1.05 },
+    ULTRA: { name: 'ULTRA', detail: 1.25, caustic: 1.40, refraction: 1.25, glitter: 1.35, reflection: 1.10, foam: 1.10 }
+  };
+  function qualityProfile(name) {
+    var p = QUALITY_PROFILES[String(name || 'MEDIUM').toUpperCase()] || QUALITY_PROFILES.MEDIUM;
+    return { name: p.name, detail: p.detail, caustic: p.caustic, refraction: p.refraction, glitter: p.glitter, reflection: p.reflection, foam: p.foam };
+  }
+
   window.buildWorldWater = function (opts) {
     var THREE = opts.THREE, scene = opts.scene, camera = opts.camera, renderer = opts.renderer;
     var heightAt = opts.heightAt || function () { return -1e4; };
     var t0 = performance.now();
-    var waves = buildWaveSet({ seed: opts.seed || 1337, waveScale: opts.waveScale != null ? opts.waveScale : 1, windSpeed: opts.windSpeed, windDirection: opts.windDirection });
+    var waves = buildWaveSet({ seed: opts.seed || 1337, waveScale: (opts.waveScale != null && isFinite(opts.waveScale)) ? opts.waveScale : 1, windSpeed: opts.windSpeed, windDirection: opts.windDirection });
     var NW = waves.length;
     var group = new THREE.Group(); group.name = 'world-water'; scene.add(group);
 
@@ -691,7 +795,8 @@
     // detail = 128 grey with scale ~0 (flat, no ripples), foam = 0 (no foam). Results fill the same textures in place.
     var dcA = detailComps(lp, TILE1, 3, 8, rand), dcB = detailComps(lp, TILE1, 8, 20, rand);
     var bandA = { scale: 1e-6, omega: dcA.omega }, bandB = { scale: 1e-6, omega: dcB.omega };
-    var aniso = renderer && renderer.capabilities ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+    var anisoRaw = renderer && renderer.capabilities ? renderer.capabilities.getMaxAnisotropy() : 4;
+    var aniso = isFinite(anisoRaw) ? Math.max(1, Math.min(8, anisoRaw)) : 4;   // finite guard: a NaN anisotropy must never reach the textures
     function repTex(data, size) {
       var t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -726,11 +831,12 @@
       uSunColor: { value: new THREE.Vector3(1.4, 1.32, 1.18) },   // brighter star glints on the swell
       uSkyZenith: { value: new THREE.Vector3(0.12, 0.3, 0.7) }, uSkyHorizon: { value: new THREE.Vector3(0.6, 0.7, 0.8) },
       uSkyIrr: { value: new THREE.Vector3(0.3, 0.4, 0.6) },
-      uAbsorption: { value: new THREE.Vector3(0.46, 0.05, 0.085) },    // 2026-10-23 owner ref (emerald sparkle water): green carries, blue is absorbed (was 0.42, 0.075, 0.035)
-      uScattering: { value: new THREE.Vector3(0.010, 0.030, 0.022) },  // emerald in-scatter, lit-from-within (was 0.012, 0.018, 0.024)
-      uBackscatter: { value: 0.035 }, uSSS: { value: 1.0 }, uRoughness: { value: 0.022 }, uWindSpeed: { value: opts.windSpeed || 7 },
+      uAbsorption: { value: new THREE.Vector3(0.46, 0.05, 0.085) },    // 2026-10-23 owner ref (emerald sparkle water): green carries, blue is absorbed — restored 2026-11-28 after the Colosseum-teal shift read "off looking" in the full realm (Colosseum keeps its own teal shader)
+      uScattering: { value: new THREE.Vector3(0.010, 0.030, 0.022) },  // emerald in-scatter, lit-from-within
+      uBackscatter: { value: 0.035 }, uSSS: { value: 1.0 }, uRoughness: { value: 0.022 }, uWindSpeed: { value: (opts.windSpeed && isFinite(opts.windSpeed)) ? opts.windSpeed : 7 },
       uFoamBias: { value: 0.58 }, uFoamIntensity: { value: 1.0 }, uReflection: { value: 1.0 },
-      uScatterGain: { value: opts.scatterGain != null ? opts.scatterGain : 1.4 }   // >1 lifts the physically dark deep sea a touch for a game camera
+      uQualityDetail: { value: 1.0 }, uCausticGain: { value: 1.0 }, uRefractionGain: { value: 1.0 }, uGlitterGain: { value: 1.0 },
+      uScatterGain: { value: (opts.scatterGain != null && isFinite(opts.scatterGain)) ? opts.scatterGain : 1.4 }   // >1 lifts the physically dark deep sea a touch for a game camera; finite guard: bad gains read as standard
     };
     var dummyDepth = new THREE.DataTexture(new Uint16Array([0, 0]), 1, 1, THREE.RGFormat, THREE.HalfFloatType); dummyDepth.needsUpdate = true;
 
@@ -762,12 +868,19 @@
       });
       order += 2; return ms;
     }
-    var farR = opts.farRadius || (camera && camera.far) || 20000;
+    // Finite guard (2026-12-04): an Infinity far radius fed radialGrid an unbounded
+    // ring loop (million-float geometry ending in NaN) — bad radii read as camera.far.
+    var farR = (isFinite(opts.farRadius) && opts.farRadius > 0) ? opts.farRadius
+      : ((camera && isFinite(camera.far) && camera.far > 0) ? camera.far : 20000);
 
-    (opts.bodies || []).forEach(function (b) {
-      var level = typeof b.level === 'number' ? b.level : 0;
+    (Array.isArray(opts.bodies) ? opts.bodies : []).forEach(function (b) {
+      if (!b || typeof b !== 'object') return;
+      // Finite guard: a non-finite numeric level reads as 0 (the missing-level
+      // default) instead of NaNing the mesh Y and every sampled height.
+      var level = (typeof b.level === 'number' && isFinite(b.level)) ? b.level : 0;
       if (b.type === 'river') {
         var rv = buildRiver(THREE, b, heightAt);
+        if (!rv) return;   // fewer than 2 finite path points: no river body
         var mats = makeMaterials(2, {
           uAmp: { value: 0 }, uMaxLambda: { value: 1 }, uDepthTex: { value: dummyDepth }, uDepthBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
           uDetail: { value: 0.7 }, uShoreFoam: { value: 0.0 }
@@ -776,28 +889,43 @@
         return;
       }
       // ocean / lake: bounds + inside test + depth bake
+      // Finite guards (2026-12-04): bad polygon points drop out (fewer than 3
+      // finite points = no body), a bad centre coordinate reads as 0, and a
+      // non-finite/non-positive radius reads as the standard 1000 — NaN bounds
+      // otherwise NaN the bake, the bounds uniform, and the mesh position.
       var inside, bounds, pad;
       if (b.polygon) {
-        var xs = b.polygon.map(function (p) { return p[0]; }), zs = b.polygon.map(function (p) { return p[1]; });
+        if (!Array.isArray(b.polygon)) return;
+        var poly = b.polygon.filter(function (p) { return p && isFinite(p[0]) && isFinite(p[1]); });
+        if (poly.length < 3) return;
+        var xs = poly.map(function (p) { return p[0]; }), zs = poly.map(function (p) { return p[1]; });
         bounds = [Math.min.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, xs), Math.max.apply(null, zs)];
-        inside = function (x, z) { return pointInPoly(b.polygon, x, z); };
-        inside.row = function (z) { return polyRowCrossings(b.polygon, z); };
+        inside = function (x, z) { return pointInPoly(poly, x, z); };
+        inside.row = function (z) { return polyRowCrossings(poly, z); };
       } else {
-        var c = b.center || [0, 0], R = b.radius || 1000;
+        var cRaw = b.center || [0, 0];
+        var c = [isFinite(cRaw[0]) ? cRaw[0] : 0, isFinite(cRaw[1]) ? cRaw[1] : 0];
+        var R = (isFinite(b.radius) && b.radius > 0) ? b.radius : 1000;
         bounds = [c[0] - R, c[1] - R, c[0] + R, c[1] + R];
         inside = function (x, z) { return (x - c[0]) * (x - c[0]) + (z - c[1]) * (z - c[1]) <= R * R; };
       }
       var ext = Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]);
+      if (!isFinite(ext) || ext <= 0) return;   // degenerate shape: no body (bounds uniform would be Infinity)
       var isLake = b.type === 'lake';
-      var res = b.depthRes || Math.max(32, Math.min(isLake ? 256 : (opts.depthRes || 1024), Math.ceil(ext / (1.5 * PM))));
+      // Finite guard: depthRes Infinity threw on the bake allocation — direct
+      // resolutions clamp to the 32..2048 budget, bad values take the computed res.
+      var capRes = isLake ? 256 : ((isFinite(opts.depthRes) && opts.depthRes > 0) ? Math.floor(opts.depthRes) : 2048);
+      var res = (isFinite(b.depthRes) && b.depthRes > 0)
+        ? Math.max(32, Math.min(2048, Math.floor(b.depthRes)))
+        : Math.max(32, Math.min(capRes, Math.ceil(ext / (1.5 * PM))));   // 2026-11-28: ocean 1024→2048 halves shore texel (~9.4 m→4.7 m on the realm sector) so the waterline/foam stop stepping
       pad = 2 * ext / res;   // 2 texels outside the shape so ClampToEdge reads mask = 0 beyond the bounds
       bounds = [bounds[0] - pad, bounds[1] - pad, bounds[2] + pad, bounds[3] + pad];
       var tb = performance.now();
       var bk = bakeDepth(THREE, heightAt, bounds, res, level, inside);
       timings.bodies.push(b.type + ' ' + res + '² ' + Math.round(performance.now() - tb) + 'ms');
-      var R0 = isLake ? (b.radius || 200) : 0;
+      var R0 = isLake ? ((isFinite(b.radius) && b.radius > 0) ? b.radius : 200) : 0;   // finite guard: bad lake radius reads as the standard 200
       var per = {
-        uAmp: { value: (b.waveScale != null ? b.waveScale : 1) * (isLake ? 0.3 : 1) },
+        uAmp: { value: ((b.waveScale != null && isFinite(b.waveScale)) ? b.waveScale : 1) * (isLake ? 0.3 : 1) },
         // lakes: only waves shorter than a quarter of the lake (≤ 12 m) — no ocean swell in a pond
         uMaxLambda: { value: isLake ? Math.min(R0 * 0.25, 12 * PM) : 1e9 },
         uDepthTex: { value: bk.tex }, uDepthBounds: { value: bk.boundsU },
@@ -805,7 +933,8 @@
       };
       var mats2 = makeMaterials(0, per), geo, meshes;
       if (isLake) {
-        var cc = b.center || [0, 0];
+        var ccRaw = b.center || [0, 0];
+        var cc = [isFinite(ccRaw[0]) ? ccRaw[0] : 0, isFinite(ccRaw[1]) ? ccRaw[1] : 0];   // finite guard: bad centre reads as origin, never a NaN mesh position
         geo = radialGrid(THREE, R0 * 1.02, 96, Math.max(1.2 * PM, R0 / 60));
         geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R0 * 1.05 + 10);
         meshes = addPair(geo, mats2, { type: 'lake', pos: [cc[0], level, cc[1]] });
@@ -855,21 +984,59 @@
     }
 
     var curT = 0, todSet = false;
+    // Finite-time guard (2026-12-03): a NaN/Infinity clock sample must never propagate — NaN heights pass the
+    // host's `w != null ? w : fallback` checks and poison boat/reef placement, and NaN mesh Y erases the water.
+    // Bad times fall back to the last finite time, mirroring terrain-v4's meshHeightAt guard. Valid times untouched.
+    function finT(t) { return (t == null || !isFinite(t)) ? curT : t; }
+    // Tide (2026-11-28 owner: "different tides and boats moving with the water"): a slow level oscillation
+    // applied to ocean/lake surfaces AND to waterHeightAt, so anything sampling the surface (boats,
+    // swimmers, reef stations) rides the tide with no extra wiring. Default ±0.3 m over 5 min.
+    var tideAmpM = 0.3, tidePeriodS = 300;
+    function tideY(t) { return tideAmpM * PM * Math.sin(TWO_PI * t / tidePeriodS); }
+    // Tide states (2026-11-28 tides lane): named states + presets on the same sine, so the mesh,
+    // waterHeightAt and every sampler stay in agreement. phase 0.25 = high water, 0.75 = low water.
+    var TIDE_PRESETS = { calm: [0.15, 420], normal: [0.3, 300], spring: [0.55, 300], storm: [0.8, 180] };
+    function tideStateAt(t) {
+      t = finT(t);
+      var ph = ((t / tidePeriodS) % 1 + 1) % 1, lvl = tideAmpM * Math.sin(TWO_PI * ph);
+      var dH = Math.abs(ph - 0.25), dL = Math.abs(ph - 0.75);
+      var state = dH < 0.08 ? 'high' : dL < 0.08 ? 'low' : (Math.cos(TWO_PI * ph) > 0 ? 'rising' : 'falling');
+      return { state: state, levelM: lvl, phase: ph, ampM: tideAmpM, periodS: tidePeriodS };
+    }
+    var _sunP = new THREE.Vector3(), _sunQ = new THREE.Vector3(), _camP = new THREE.Vector3();   // preallocated: update() runs every frame
     var api = {
-      group: group, uniforms: U, waves: waves,
+      group: group, uniforms: U, waves: waves, quality: 'MEDIUM',
+      // Governor hook: presentation gains only; heights/levels/tide/CPU mirror are untouched.
+      setQuality: function (name) {
+        var p = qualityProfile(name);
+        U.uQualityDetail.value = p.detail; U.uCausticGain.value = p.caustic;
+        U.uRefractionGain.value = p.refraction; U.uGlitterGain.value = p.glitter;
+        U.uReflection.value = p.reflection; U.uFoamIntensity.value = p.foam;
+        api.quality = p.name; return p;
+      },
+      qualityProfile: qualityProfile,
+      setTide: function (ampM, periodS) { if (ampM != null && isFinite(ampM)) tideAmpM = ampM; if (isFinite(periodS) && periodS > 0) tidePeriodS = periodS; },
+      setTidePreset: function (name) { var p = TIDE_PRESETS[name]; if (!p) return false; tideAmpM = p[0]; tidePeriodS = p[1]; return true; },
+      tidePresets: function () { return Object.keys(TIDE_PRESETS); },
+      tideAt: function (t) { return tideY(finT(t)); },
+      tideStateAt: tideStateAt,
       update: function (t, dt) {
-        curT = t; U.uTime.value = t;
+        if (isFinite(t)) curT = t; U.uTime.value = curT;
         if (opts.sun && opts.sun.isDirectionalLight) {   // the world owns the light: follow it
-          var p = new THREE.Vector3(), q = new THREE.Vector3();
-          opts.sun.getWorldPosition(p); opts.sun.target.getWorldPosition(q);
-          U.uSunDir.value.copy(p.sub(q).normalize());
+          opts.sun.getWorldPosition(_sunP); opts.sun.target.getWorldPosition(_sunQ);
+          U.uSunDir.value.copy(_sunP.sub(_sunQ).normalize());
         } else if (opts.sun && opts.sun.isVector3 && !todSet) U.uSunDir.value.copy(opts.sun).normalize();
+        var ty = tideY(curT);
+        bodies.forEach(function (B) { if (B.type !== 'river') B.meshes.forEach(function (m) { m.position.y = B.level + ty; }); });
         if (camera) {
-          var cp = new THREE.Vector3(); camera.getWorldPosition(cp);
-          bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = cp.x; m.position.z = cp.z; }); });
+          camera.getWorldPosition(_camP);
+          // Finite-camera guard (2026-12-04): a NaN/Infinity camera sample must never NaN the follow
+          // meshes (a NaN mesh position erases the ocean); keep the last finite follow position.
+          if (isFinite(_camP.x) && isFinite(_camP.z)) bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = _camP.x; m.position.z = _camP.z; }); });
         }
       },
       setTimeOfDay: function (f) {
+        if (!isFinite(f)) return;   // keep the last sun/colours: a NaN phase would NaN every water uniform
         f = ((f % 1) + 1) % 1;
         var d = sunDirectionForTime(f), e = d[1], night = e < 0;
         // below the horizon the moon (opposite side) lights the water
@@ -883,13 +1050,64 @@
       // Surface height (game units) at world x,z — the SAME Gerstner sum as the vertex shader, inverted
       // for the horizontal (choppy) displacement by fixed-point iteration. null when not over water.
       waterHeightAt: function (x, z, t) {
-        if (t == null) t = curT;
+        t = finT(t);
         var hit = bodyAt(x, z); if (!hit) return null;
         var B = hit.B; if (B.type === 'river') return hit.level;
         var px = x, pz = z;
         for (var i = 0; i < 4; i++) { dispAt(B, px, pz, t, _d); px = x - _d[0]; pz = z - _d[2]; }
         dispAt(B, px, pz, t, _d);
-        return B.level + _d[1];
+        return B.level + tideY(t) + _d[1];   // surface includes the tide, matching the rendered mesh
+      },
+      // Boat-physics sample (2026-11-28): surface height + analytic normal + depth at x,z, from the same
+      // Gerstner sum as the vertex shader (derivatives accumulated exactly like VERT). Buoyancy code
+      // samples this at hull points: height for lift, normal for pitch/roll torque. null off water.
+      waterSampleAt: function (x, z, t) {
+        t = finT(t);
+        var hit = bodyAt(x, z); if (!hit) return null;
+        var B = hit.B; if (B.type === 'river') return { height: hit.level, normal: [0, 1, 0], depth: null };
+        var px = x, pz = z, i;
+        for (i = 0; i < 4; i++) { dispAt(B, px, pz, t, _d); px = x - _d[0]; pz = z - _d[2]; }
+        sampleBake(B.bk, px, pz, _s);
+        var mask = _s.mask >= 0.5 ? 1 : 0, depth = _s.depth, amp = B.per.uAmp.value, maxL = B.per.uMaxLambda.value;
+        var dXdx = 1, dXdz = 0, dZdz = 1, dYdx = 0, dYdz = 0, hy = 0;
+        if (mask) for (i = 0; i < NW; i++) {
+          var w = waves[i], lamU = w.lambda * PM;
+          var lk = 1 - smooth(0.6, 1.0, lamU / maxL);
+          var sh = (w.floor * smooth(0, 0.6, depth)) + (1 - w.floor * smooth(0, 0.6, depth)) * smooth(0, w.d0, depth);
+          var att = sh * lk * amp; if (att <= 0) continue;
+          var ku = w.k / PM, th = ku * (w.dx * px + w.dz * pz) - w.omega * t + w.phase, s = Math.sin(th), c = Math.cos(th);
+          var a = w.amp * PM * att, qq = w.chop * PM * att;
+          hy += a * c;
+          var wa = ku * a * s, wq = ku * qq * c;
+          dYdx -= w.dx * wa; dYdz -= w.dz * wa;
+          dXdx -= w.dx * w.dx * wq; dZdz -= w.dz * w.dz * wq; dXdz -= w.dx * w.dz * wq;
+        }
+        var nx = dYdz * dXdz - dZdz * dYdx, ny = dZdz * dXdx - dXdz * dXdz, nz = dXdz * dYdx - dYdz * dXdx;
+        var nl = Math.hypot(nx, ny, nz) || 1;
+        return { height: B.level + tideY(t) + hy, normal: [nx / nl, ny / nl, nz / nl], depth: depth };
+      },
+      // Shared wave-field current (water mechanics pass 2026-12-02): orbital particle
+      // velocity from the SAME Gerstner set the surface renders, attenuated with depth
+      // (exp(-k·d)). Boats, fish and swimmers all read this one field. Game units/s.
+      // null off water. depthM = metres below the surface.
+      currentAt: function (x, z, t, depthM) {
+        t = finT(t);
+        var hit = bodyAt(x, z); if (!hit) return null;
+        var B = hit.B; if (B.type === 'river') return { vx: 0, vy: 0, vz: 0 };
+        sampleBake(B.bk, x, z, _s);
+        if (_s.mask < 0.5) return null;
+        var d = Math.max(0, +depthM || 0), amp = B.per.uAmp.value, maxL = B.per.uMaxLambda.value;
+        var vx = 0, vy = 0, vz = 0;
+        for (var i = 0; i < NW; i++) {
+          var w = waves[i], lamU = w.lambda * PM;
+          var lk = 1 - smooth(0.6, 1.0, lamU / maxL);
+          var sh = (w.floor * smooth(0, 0.6, _s.depth)) + (1 - w.floor * smooth(0, 0.6, _s.depth)) * smooth(0, w.d0, _s.depth);
+          var att = sh * lk * amp * Math.exp(-w.k * d); if (att <= 0) continue;
+          var th = (w.k / PM) * (w.dx * x + w.dz * z) - w.omega * t + w.phase;
+          var u = w.amp * PM * w.omega * att;
+          vx += w.dx * u * Math.sin(th); vz += w.dz * u * Math.sin(th); vy += u * Math.cos(th);
+        }
+        return { vx: vx, vy: vy, vz: vz };
       },
       isWater: function (x, z) { return !!bodyAt(x, z); },
       dispose: function () {
@@ -899,12 +1117,17 @@
       },
       buildMs: 0, timings: timings
     };
+    api.setQuality(opts.quality || (typeof window !== 'undefined' && window.__quality) || 'MEDIUM');
     api.setTimeOfDay(0.42);
     todSet = false;   // a Vector3 sun passed in wins until setTimeOfDay is called explicitly
     api.update(0, 0);
     api.buildMs = Math.round(performance.now() - t0);
     return api;
   };
+  // pure mirror of the shader's shallow fish-clarity factor (water-fish pass 2026-12-02)
+  function shallowClarityK(depthM) { var d = Math.max(0, +depthM || 0), x = Math.max(0, Math.min(1, (d - 0.15) / 1.65)); return 0.62 + 0.38 * (x * x * (3 - 2 * x)); }
   window.buildWorldWater.sunDirectionForTime = sunDirectionForTime;
+  window.buildWorldWater.shallowClarityK = shallowClarityK;
+  window.buildWorldWater.qualityProfile = qualityProfile;
   window.buildWorldWater.PM = PM;
 })();
