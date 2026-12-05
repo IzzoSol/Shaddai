@@ -238,8 +238,8 @@ function simToks(str) {
 // Safe, lossless-enough prompt compressor.
 // Applied on EVERY miss so tokensSaved increments on 100% of uses.
 // Transforms: collapse whitespace, cap blank lines, deduplicate repeated
-// punctuation, strip trailing spaces before newlines, dedup repeated phrases.
-// None of these alter semantic meaning.
+// punctuation, strip trailing spaces before newlines. Word sequence is
+// preserved (no phrase dedup — repeated phrases can carry meaning).
 // Returns { compressed, savedByCompression, originalTokens, compressedTokens }
 // ---------------------------------------------------------------------------
 function compressPrompt(prompt) {
@@ -252,8 +252,6 @@ function compressPrompt(prompt) {
       .replace(/([!?.,-])\1{2,}/g, '$1$1') // "!!!" → "!!" (keep at most 2)
       .replace(/[ \t]+\n/g, '\n')       // trailing spaces before newline
       .trim();
-    // Dedup immediately repeated phrase blocks (>= 8 chars)
-    c = c.replace(/\b(.{8,}?)\s+\1\b/gi, '$1');
     const origTokens  = estTokens(original);
     const compTokens  = estTokens(c);
     const saved = Math.max(0, origTokens - compTokens);
@@ -2012,7 +2010,7 @@ function _selectForCall(prompt, tools, max) {
  *
  * Never throws. Always increments stats.uses (via misses or hits).
  */
-function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null, history = [] } = {}) {
+function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null, history = [], applyHistory = false } = {}) {
   try {
     const p       = String(prompt || '');
     const sys     = String(system || '');
@@ -2022,7 +2020,7 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
 
     // ── Estimate BEFORE tokens ─────────────────────────────────────
     const ownToolTok  = _toolTokens(own);
-    const histTok     = hist.length ? estTokens(JSON.stringify(hist.map(m => ({ role: m.role, content: String(m.content || '').slice(0, 200) })))) : 0;
+    const histTok     = hist.length ? estTokens(JSON.stringify(hist.map(m => ({ role: m.role, content: String(m.content || '') })))) : 0;
     const estBefore   = estTokens(p) + estTokens(sys) + ownToolTok + histTok;
 
     // ── 1. CACHE HIT — avoid the entire call ───────────────────────
@@ -2098,13 +2096,18 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
       const older  = hist.slice(0, -6);
       const summary = older.map(m => `${m.role}: ${String(m.content || '').slice(0, 40)}`).join(' | ');
       compactHistory = [{ role: 'system', content: `[Earlier context: ${summary}]` }, ...recent];
-      const oldHistTok = estTokens(JSON.stringify(hist.map(m => ({ role: m.role, content: String(m.content || '').slice(0, 200) }))));
-      const newHistTok = estTokens(JSON.stringify(compactHistory.map(m => ({ role: m.role, content: String(m.content || '').slice(0, 200) }))));
+      const oldHistTok = estTokens(JSON.stringify(hist.map(m => ({ role: m.role, content: String(m.content || '') }))));
+      const newHistTok = estTokens(JSON.stringify(compactHistory.map(m => ({ role: m.role, content: String(m.content || '') }))));
       historySaved = Math.max(0, oldHistTok - newHistTok);
     }
 
     // ── Tally & persist ───────────────────────────────────────────
-    const totalSaved = compressSaved + toolsSaved + historySaved;
+    // History compaction is NOT counted as saved unless the caller opts in
+    // (applyHistory) — the 40-char-prefix summary can drop facts, so counting
+    // it before a caller actually sends the compacted history would sell
+    // savings that never reach the wire. It stays available as a diagnostic.
+    const countedHistorySaved = applyHistory ? historySaved : 0;
+    const totalSaved = compressSaved + toolsSaved + countedHistorySaved;
     const estAfter   = Math.max(0, estBefore - totalSaved);
 
     bumpStats(s => {
@@ -2115,7 +2118,7 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
         s.recentSaves = s.recentSaves || [];
         s.recentSaves.unshift({
           ts: Date.now(), method: 'forCall', snippet: p.slice(0, 60), tokens: totalSaved,
-          breakdown: { compress: compressSaved, tools: toolsSaved, history: historySaved }
+          breakdown: { compress: compressSaved, tools: toolsSaved, history: countedHistorySaved, historyDiagnostic: historySaved }
         });
         if (s.recentSaves.length > MAX_RECENT_SAVES) s.recentSaves.length = MAX_RECENT_SAVES;
       }
@@ -2128,7 +2131,7 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
       system: compSys,
       tools: finalTools,
       history: compactHistory,
-      saved: { total: totalSaved, cache: 0, compress: compressSaved, tools: toolsSaved, history: historySaved },
+      saved: { total: totalSaved, cache: 0, compress: compressSaved, tools: toolsSaved, history: countedHistorySaved, historyDiagnostic: historySaved },
       estBefore,
       estAfter
     };
@@ -2145,8 +2148,61 @@ function forCall({ prompt = '', system = '', ownTools = [], selectedTools = null
   }
 }
 
+// ── Miss-path wire application ─────────────────────────────────────────────
+// applyMissCompression({ system, messages, fc }) — put forCall()'s miss-path
+// compression onto the actual provider payload, safely:
+//   * prompt: fc.prompt replaces the last user message ONLY when the word
+//     sequence is unchanged (whitespace/punctuation-only change) and the
+//     prompt has no code fence (punctuation there can be syntax).
+//   * system: fc.system replaces the system text under the same gate, and
+//     never when the system carries [TOOL:...] schema lines (byte-exact
+//     tool syntax outranks a few whitespace tokens).
+//   * history: returned untouched. Compaction stays off the wire until a
+//     fact-preserving compactor passes a needle test.
+// Returns { system, messages, applied: { prompt, system, promptSaved,
+// systemSaved, historyApplied: false } } with estimator-token deltas for the
+// changes actually applied. Never throws; never mutates the inputs.
+function _wordSeq(text) { return tokens(String(text || '')).join(' '); }
+function _safeCompressed(original, compressed) {
+  const orig = String(original || '');
+  const comp = String(compressed || '');
+  if (!comp || comp === orig) return orig;
+  if (orig.includes('```')) return orig;
+  if (_wordSeq(orig) !== _wordSeq(comp)) return orig;
+  return comp;
+}
+function applyMissCompression({ system = '', messages = [], fc = null } = {}) {
+  try {
+    const sysIn = String(system || '');
+    const msgsIn = Array.isArray(messages) ? messages : [];
+    const sysOut = sysIn.includes('[TOOL:') ? sysIn : _safeCompressed(sysIn, fc && fc.system);
+    const msgsOut = msgsIn.map(m => ({ ...m }));
+    let promptApplied = false, promptSaved = 0;
+    for (let i = msgsOut.length - 1; i >= 0; i--) {
+      const m = msgsOut[i];
+      if (m && m.role === 'user' && typeof m.content === 'string') {
+        const out = _safeCompressed(m.content, fc && fc.prompt);
+        if (out !== m.content) {
+          promptSaved = Math.max(0, estTokens(m.content) - estTokens(out));
+          msgsOut[i] = { ...m, content: out };
+          promptApplied = promptSaved > 0;
+        }
+        break;
+      }
+    }
+    const systemSaved = sysOut !== sysIn ? Math.max(0, estTokens(sysIn) - estTokens(sysOut)) : 0;
+    return {
+      system: sysOut,
+      messages: msgsOut,
+      applied: { prompt: promptApplied, system: systemSaved > 0, promptSaved, systemSaved, historyApplied: false }
+    };
+  } catch (_) {
+    return { system: String(system || ''), messages: Array.isArray(messages) ? messages : [], applied: { prompt: false, system: false, promptSaved: 0, systemSaved: 0, historyApplied: false } };
+  }
+}
+
 module.exports = {
-  route, recordAnswer, creditDeterministic, recordDistill, isVolatile, stats, forCall, router: buildRouter(),
+  route, recordAnswer, creditDeterministic, recordDistill, isVolatile, stats, forCall, applyMissCompression, router: buildRouter(),
   // A5 additions (all optional / additive — existing behavior unchanged):
   registerAdapter,   // register a host fn for 'adapter'/'chain' skills
   loadSkills,        // load + validate the declarative skill registry (aura-skills.json)
