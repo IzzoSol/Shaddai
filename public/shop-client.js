@@ -63,7 +63,7 @@
   }
   function safeTimeout(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
   function jget(u) {
-    return fetch(u, { signal: safeTimeout(7000) })
+    return fetch(u, { signal: safeTimeout(5000) })   /* P1-11 (2026-11-21): 7000 → 5000 so a hung catalog/balance/inventory settles as an honest error inside the <5 s bar */
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; });
   }

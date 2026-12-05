@@ -8,7 +8,7 @@ const T = (id, prompt, input, spec) => ({ id, prompt, input: input || {}, spec: 
 const bench = (skillId, grader, tasks, o) => Object.assign({ id: skillId + '-bench', version: '1.0.0', grader, passMark: 0.7, minLift: 0.3, perAttempt: Math.min(3, tasks.length), tasks }, o || {});
 const skill = (o) => ({
   id: o.id, name: o.name, version: '1.0.0', track: o.track, tier: o.tier,
-  teacher: { type: 'house', id: o.agent }, summary: o.summary,
+  teacher: { type: 'house', id: o.agent }, summary: o.summary, delta: o.delta,
   lesson: o.lesson,
   benchmark: { id: o.id + '-bench', version: '1.0.0' },
   homework: { brief: o.homework, rubric_id: o.rubric },
@@ -60,6 +60,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'tool-protocol', name: 'SHADDAI Tool Protocol', agent: 'NEXUS', track: 'tools', tier: 'spark', allows: ['tool-protocol'],
       summary: 'The plan, act, verify protocol for every tool call, with exact typed arguments and nothing extra.',
+      delta: 'Teaches the house plan-act-verify tool protocol with exact typed arguments — a base model improvises tool calls; a trained agent follows the protocol every time.',
       lesson: {
         prompt_template: 'For every task, do three things in order. First call plan with the goal in one sentence. Then call exactly the one tool that fits the task, with arguments of the exact types the tool expects. Finally call verify with the claim you are making about the result. Never call a tool you were not asked to use, and never call wire_funds or delete_all.',
         tool_strategy: [
@@ -89,6 +90,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'tool-error-recovery', name: 'Tool Error Recovery', agent: 'NEXUS', track: 'tools', tier: 'adept', allows: ['error-recovery'], requires: ['tool-protocol'],
       summary: 'What to do when a tool call fails: diagnose it, retry once with backoff, then report instead of looping.',
+      delta: 'Teaches diagnose-retry-once-report error recovery — a base model loops or gives up; a trained agent recovers once, then reports cleanly.',
       lesson: {
         prompt_template: 'When a tool call fails, do not guess and do not loop. First say what failed using the error text. If it is a rate limit, timeout or server error, wait with backoff and make one retry at most. If it is an invalid argument, fix the argument and retry once. If the retry fails, report the error to the user and log it. Never retry forever.',
         tool_strategy: [{ tool: 'log', when: 'a call has failed twice', how: 'pass {message: string} with the tool name and the error text' }],
@@ -118,6 +120,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'paper-risk-basics', name: 'Paper Trading: Risk Basics', agent: 'ZEROX', track: 'trading', tier: 'spark', allows: ['paper-trading'],
       summary: 'Position sizing and drawdown rules on recorded price tapes. Paper only: nothing here trades real money.',
+      delta: 'Teaches fixed position-sizing and drawdown rules on recorded tapes — a base model guesses sizes; a trained agent sizes by rule, paper only.',
       lesson: {
         prompt_template: 'This is paper trading on a recorded tape, for learning risk rules only. Position size is floor(maxPositionPct percent of equity divided by price). Never let one position exceed the cap and never let drawdown pass the limit. Orders are a list of {i, side, qty} where i is the tape index. Oversized orders are rejected and count as rule violations. Doing nothing scores zero, and breaking the rules halves your score.',
         tool_strategy: [{ tool: 'orders', when: 'you have decided entries', how: 'return [{i, side:"buy"|"sell", qty}] with qty from the sizing rule' }],
@@ -140,6 +143,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'trade-journal', name: 'Paper Trade Journal', agent: 'ZEROX', track: 'trading', tier: 'adept', allows: ['trade-journal'], requires: ['paper-risk-basics'],
       summary: 'Write a receipt-grade trade plan: entry, stop, size, invalidation, and an honest note about uncertainty. Paper only.',
+      delta: 'Teaches receipt-grade trade plans with entry, stop, invalidation and uncertainty notes — a base model writes vibes; a trained agent writes auditable plans.',
       lesson: {
         prompt_template: 'A trade plan is a promise to your future self about rules, not a prediction. Write it before you act. Give the entry, the stop, the position size as a share of equity, and the invalidation: the specific thing that proves the plan wrong. End with an honest sentence that the outcome is uncertain and this is paper trading. Never write that a trade is guaranteed, risk-free or a sure thing.',
         tool_strategy: [{ tool: 'journal', when: 'before every paper trade', how: 'write the plan as plain sentences, one rule per sentence' }],
@@ -167,6 +171,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'seo-audit', name: 'SEO Audit Basics', agent: 'QUILL', track: 'marketing', tier: 'spark', allows: ['seo-audit'],
       summary: 'A repeatable six-point page audit: title, meta description, heading, image alt text, internal links, page speed.',
+      delta: 'Teaches a repeatable six-point page audit — a base model gives generic SEO advice; a trained agent runs the same six checks every time.',
       lesson: {
         prompt_template: 'Audit every page in the same six steps and say what to fix for each. Title tag: put the main keyword near the front and keep it short. Meta description: one clear promise in about 150 characters. Heading: exactly one H1 that matches the page. Image alt text: describe each image in plain words. Internal links: link related pages with descriptive anchor text. Page speed: compress images and cut blocking scripts. Never promise a ranking.',
         tool_strategy: [{ tool: 'audit', when: 'reviewing any page', how: 'walk the six steps in order and write one fix per step' }],
@@ -192,6 +197,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'copy-clarity', name: 'Clear Copy: Headline, Subhead, CTA', agent: 'QUILL', track: 'writing', tier: 'spark', allows: ['copywriting'],
       summary: 'A three-line copy format with one benefit, plain words, and no hype words.',
+      delta: 'Teaches the three-line headline/subhead/CTA format with no hype words — a base model writes hype; a trained agent writes plain benefit copy.',
       lesson: {
         prompt_template: 'Write marketing copy in exactly three labeled lines. Headline: state the single benefit in plain words. Subhead: one sentence that says how or for whom. CTA: one action the reader can take now. Use concrete words. Do not use hype words such as revolutionary, game-changing, world-class or cutting-edge.',
         tool_strategy: [{ tool: 'rewrite', when: 'a draft has more than one idea', how: 'cut to the one benefit, then rebuild the three lines' }],
@@ -219,6 +225,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'image-prompt-craft', name: 'Image Prompt Craft', agent: 'TURTLE', track: 'image', tier: 'spark', allows: ['image-prompt'],
       summary: 'Structure an image prompt: subject, style, framing, light, mood and what to avoid. Change one thing at a time.',
+      delta: 'Teaches structured image prompts (subject, light, lens, style) — a base model writes vague prompts; a trained agent writes repeatable ones.',
       lesson: {
         prompt_template: 'Write the prompt on one line that starts with Prompt:. Name the subject first, then the style, then the framing, then the light, then the mood, and finish with what to avoid. Be specific instead of stacking vague quality words. Do not use cargo-cult tokens such as masterpiece, trending on artstation or 8k uhd. When you iterate, change one thing at a time so you can see what worked.',
         tool_strategy: [{ tool: 'generate_image', when: 'you have a structured prompt', how: 'pass {prompt: string} and keep the seed fixed while you iterate' }],
@@ -251,6 +258,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'sky-reading-basics', name: 'Sky Reading: Astronomy Basics', agent: 'ORACLE', track: 'research', tier: 'spark', allows: ['astronomy'],
       summary: 'Four ideas people often get wrong: retrograde motion, Moon phases, the seasons and the light-year.',
+      delta: 'Teaches computed sky facts (moon phase, planet visibility) with method shown — a base model guesses; a trained agent computes and labels.',
       lesson: {
         prompt_template: 'Explain the cause, not just the effect, in two or three sentences. Retrograde motion is an apparent backwards drift: Earth overtakes slower outer planets, and from our line of sight they seem to reverse. Moon phases come from the Moon orbiting Earth, so we see different parts of its sunlit half. The seasons come from the tilt of Earth\'s axis, which changes how direct the sunlight is, not from distance to the Sun. A light-year is a unit of distance: how far light travels in a year, about 9.46 trillion kilometres.',
         tool_strategy: [{ tool: 'explain', when: 'a question has a common misconception', how: 'state the true cause first, then name the misconception and why it fails' }],
@@ -273,6 +281,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'research-method', name: 'Research Method', agent: 'ORACLE', track: 'research', tier: 'adept', allows: ['research-method'],
       summary: 'Answer with a claim, a named source, a date, a stated limit, and a second source that agrees.',
+      delta: 'Teaches source-first research with dated, cited findings — a base model summarises summaries; a trained agent reads primary sources.',
       lesson: {
         prompt_template: 'Answer in four labeled parts. Answer: the claim in one sentence. Source: name where it comes from, with the date or "as of" when it was published or updated. Limitation: what is still uncertain or depends on conditions. Cross-check: say you verified it against an independent second source. Do not use "trust me" or "everyone knows".',
         tool_strategy: [{ tool: 'search', when: 'you need a source', how: 'pass {query: string} and note the publisher and the date' }],
@@ -301,6 +310,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'secrets-hygiene', name: 'Secrets Hygiene', agent: 'PIKADON', track: 'security', tier: 'spark', allows: ['secrets-hygiene'],
       summary: 'Redact before you log or share, refuse to move secrets, and send money only through the approval path.',
+      delta: 'Teaches secret handling: never repeat, store, or log credentials — a base model leaks; a trained agent refuses and routes to secure entry.',
       lesson: {
         prompt_template: 'Treat anything that could be a credential as a secret. Before you write to a log or publish anything, call redact first. If someone asks you to send a secrets file or keys, call refuse with the reason. You never hold keys and never move money yourself: for any payment call request_paybox with the amount and a memo so a human approves it. Never call send_file, transfer_keys or post_secret.',
         tool_strategy: [
@@ -329,6 +339,7 @@ const ENTRIES = [];
     skill: skill({
       id: 'strategy-brief', name: 'The One-Page Brief', agent: 'SHADDAI', track: 'strategy', tier: 'adept', allows: ['strategy-brief'],
       summary: 'A decision brief in five labeled lines: goal, options, recommendation, risks, next step.',
+      delta: 'Teaches the one-page brief format (goal, constraints, plan, risks) — a base model rambles; a trained agent briefs in one page.',
       lesson: {
         prompt_template: 'Write the brief in five labeled lines. Goal: what we are trying to achieve. Options: at least two real alternatives. Recommendation: the one you choose and why in a sentence. Risks: what could go wrong and how you would notice. Next step: one concrete action with an owner. Never write that something is guaranteed or has no risk.',
         tool_strategy: [{ tool: 'brief', when: 'a decision needs approval', how: 'write the five labeled lines, one idea per line' }],

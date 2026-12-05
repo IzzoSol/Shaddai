@@ -91,6 +91,22 @@ function owned(req, owner) {
   return null;
 }
 
+// G1 SEV-4 S3 2026-11-22: shared signed-in gate for the eco creation routes
+// (M2, A10, A12, A13, A16, A17) — same predicate as the SEV-12 subagents.spawn
+// fix above and the Forge: req.isAuthenticated + a userId other than the
+// anonymous 'local' bucket, else 401. Identity for created records always
+// comes from the verified session; body-supplied owner/creator/userId is
+// ignored. EcoUI.api attaches the Bearer token when signed in, so signed-in
+// dashboard flows (directory publish, plot claim, workflow builder) keep
+// working; signed-out creation 401s.
+function _requireSignedIn(req, res) {
+  if (!req.isAuthenticated || !req.userId || req.userId === 'local') {
+    fail(res, new Error('sign in required'), 401);
+    return false;
+  }
+  return true;
+}
+
 function saneHttpsUrl(raw) {
   const u = String(raw || '');
   if (!/^https:\/\//i.test(u)) return 'url must be https';
@@ -244,11 +260,14 @@ function buildRouter() {
   r.post('/api/eco/paybox/quote', (req, res) => { const b = bodyOf(req); ok(res, { tool: b.tool, price_usdc: paybox.quote(b.tool) }); });
   r.post('/api/eco/paybox/create-intent', softAuth, wrap(async (req, res) => {
     const b = bodyOf(req);
+    if (!_requireSignedIn(req, res)) return;
     if (!b.tool) return fail(res, new Error('tool required'));
     if (isFinite(Number(b.amount_usdc)) && Number(b.amount_usdc) > MAX_CALL_USDC) return fail(res, new Error('amount exceeds per-call cap ' + MAX_CALL_USDC), 400);
-    const out = paybox.createIntent(b.tool, b.userId || req.userId, b.amount_usdc);
+    // G1 SEV-4 S3: intent user_id comes from the verified session — anon
+    // created intents as 'local' (probe M2: anon 200, $0.25 intent).
+    const out = paybox.createIntent(b.tool, req.userId, b.amount_usdc);
     if (guard(out)) return fail(res, new Error(guard(out)));
-    audit(req, 'paybox.create-intent', { tool: b.tool, userId: b.userId || req.userId });
+    audit(req, 'paybox.create-intent', { tool: b.tool, userId: req.userId });
     ok(res, out);
   }));
   r.post('/api/eco/paybox/confirm', softAuth, wrap(async (req, res) => {
@@ -266,20 +285,34 @@ function buildRouter() {
   r.get('/api/eco/ledger/summary', (req, res) => { ok(res, ledger.summary()); });
   r.get('/api/eco/ledger/owed', (req, res) => { ok(res, { owed: ledger.owed() }); });
   r.post('/api/eco/ledger/receipt', softAuth, wrap(async (req, res) => {
+    // G1 FIX 2026-11-24: anon receipt forged under ANY caller (live-proven
+    // 2026-11-24 ~14:55 EST in deployed posture, NODE_ENV=production
+    // REQUIRE_AUTH=false, port 8981): POST {"caller":"victim-uid-g1probe",
+    // "amount_usdc":0.01} -> 200, persisted RXmwv45ufsv91n to
+    // eco-ledger.json + an eco-audit.log line as user=local. softAuth +
+    // owned() did NOT stop it — owned() only fires when req.userId is a
+    // real uid, and anon 'local' passes it. Signed-in only; caller is the
+    // verified session uid, never the body. No dashboard caller exists.
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     if (isFinite(Number(b.amount_usdc)) && Number(b.amount_usdc) > MAX_CALL_USDC) return fail(res, new Error('amount exceeds per-call cap ' + MAX_CALL_USDC), 400);
-    const errOwn = owned(req, b.caller);
-    if (errOwn) return fail(res, new Error(errOwn), 403);
+    b.caller = req.userId;
     const out = ledger.logReceipt(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
     audit(req, 'ledger.receipt', { caller: b.caller, instance_id: b.instance_id, amount: b.amount_usdc });
     ok(res, { receipt: out });
   }));
-  r.post('/api/eco/ledger/pay', wrap(async (req, res) => {
+  // G1 VALID-PAYLOAD FIX 2026-11-24: anon payout receipts persisted to
+  // eco-ledger.json + audit (live-proven 2026-11-23). Signed-in only; the
+  // payout is audited under the verified session uid. No dashboard caller
+  // exists. (The sibling receipt route above was fixed the same day —
+  // its old softAuth + owned() did not stop anon callers.)
+  r.post('/api/eco/ledger/pay', softAuth, wrap(async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     if (!b.instance_id || !b.amount_usdc) return fail(res, new Error('instance_id and amount_usdc required'));
     const out = ledger.pay(b.instance_id, b.amount_usdc, b.tx_signature);
-    audit(req, 'ledger.pay', { instance_id: b.instance_id, amount: b.amount_usdc });
+    audit(req, 'ledger.pay', { instance_id: b.instance_id, amount: b.amount_usdc, userId: req.userId });
     ok(res, { payout: out });
   }));
 
@@ -334,7 +367,18 @@ function buildRouter() {
   r.get('/api/directory/search', (req, res) => { ok(res, { instances: directory.search(req.query.q || '') }); });
   r.get('/api/directory/template/:id', (req, res) => { ok(res, { instances: directory.byTemplate(req.params.id) }); });
   r.post('/api/directory/register', softAuth, wrap(async (req, res) => {
-    const out = directory.register(bodyOf(req));
+    if (!_requireSignedIn(req, res)) return;
+    const b = bodyOf(req);
+    // G1 SEV-4 S3: anon registered directory instances (probe A10: anon 200).
+    // Owner is forced from the verified session (dashboard sends a
+    // client-supplied owner — ignored). register() overwrites by id, so an
+    // existing instance owned by someone else is a 403, not an overwrite.
+    const existing = b.id ? directory.get(b.id) : null;
+    if (existing && existing.owner && String(existing.owner) !== String(req.userId)) {
+      return fail(res, new Error('instance already owned by another user'), 403);
+    }
+    b.owner = req.userId;
+    const out = directory.register(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
     ok(res, { instance: out });
   }));
@@ -347,6 +391,13 @@ function buildRouter() {
   r.get('/api/eco/subagents/status', (req, res) => { ok(res, { roles: subagents.ROLES }); });
   r.post('/api/eco/subagents/spawn', softAuth, wrap(async (req, res) => {
     const b = bodyOf(req);
+    // G1 LIVE-REPROOF FIX 2026-11-24: anon spawn persisted subagent records
+    // to shaddai-mcp/data/eco-subagents.json (live-proven 2026-11-21 + again
+    // 2026-11-24 in deployed posture, NODE_ENV=production REQUIRE_AUTH=false).
+    // Signed-in only, same _requireSignedIn predicate as ledger/pay above.
+    // The old _requireSignedIn comment claiming a spawn fix existed was
+    // stale — this IS the fix. EcoUI attaches the Bearer when signed in.
+    if (!_requireSignedIn(req, res)) return;
     if (!b.parent_id) b.parent_id = req.userId;
     const errOwn = owned(req, b.parent_id);
     if (errOwn) return fail(res, new Error(errOwn), 403);
@@ -358,15 +409,41 @@ function buildRouter() {
   r.post('/api/eco/subagents/delegate', softAuth, wrap(async (req, res) => {
     const b = bodyOf(req);
     if (!b.sub_id || !b.tasks) return fail(res, new Error('sub_id and tasks required'));
+    // G1 FIX 2026-11-24: anon delegate queued work on ANY sub (live-proven
+    // 2026-11-24 ~14:54 EST in deployed posture, NODE_ENV=production
+    // REQUIRE_AUTH=false, port 8981): POST {"sub_id":"<victim sub>",
+    // "tasks":["g1-probe-task"],"est_usd":1.00} -> 200, persisted work
+    // wk-65d3776bdb09 to eco-subagents.json and flipped the victim sub to
+    // 'working'. softAuth only, no owner check. Signed-in only, and only
+    // the sub's own parent may delegate to it. No dashboard caller exists;
+    // the scheduler calls the lib in-process, not this route.
+    if (!_requireSignedIn(req, res)) return;
+    const sub = subagents.getSub(b.sub_id);
+    // Uniform 404, same message for missing vs not-yours — no
+    // existence/ownership oracle for signed-in callers guessing a sub_id.
+    if (!sub || String(sub.parent_id) !== String(req.userId)) return fail(res, new Error('sub-agent not found: ' + b.sub_id), 404);
     const out = subagents.delegate(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
+    audit(req, 'subagents.delegate', { sub_id: b.sub_id, tasks: (b.tasks || []).length });
     ok(res, out);
   }));
-  r.post('/api/eco/subagents/complete', wrap(async (req, res) => {
+  r.post('/api/eco/subagents/complete', softAuth, wrap(async (req, res) => {
     const b = bodyOf(req);
     if (!b.work_id) return fail(res, new Error('work_id required'));
+    // G1 FIX 2026-11-24: complete had NO auth middleware at all
+    // (live-proven 2026-11-24 ~14:55 EST in deployed posture, port 8981):
+    // anon POST {"work_id":"wk-65d3776bdb09"} -> 200, marked the victim's
+    // work done with forged results and credited the victim sub
+    // calls_done 0->1, earned_usd 0->1. Signed-in only, and only the work
+    // item's own parent may complete it. No dashboard caller exists.
+    if (!_requireSignedIn(req, res)) return;
+    const w = subagents.getWork(b.work_id);
+    // Uniform 404, same message for missing vs not-yours — no
+    // existence/ownership oracle for signed-in callers guessing a work_id.
+    if (!w || String(w.parent_id) !== String(req.userId)) return fail(res, new Error('work item not found'), 404);
     const out = subagents.complete(b.work_id, b.results || {});
     if (guard(out)) return fail(res, new Error(guard(out)));
+    audit(req, 'subagents.complete', { work_id: b.work_id, sub_id: w.sub_id });
     ok(res, out);
   }));
   r.get('/api/eco/subagents/queue/:parentId', (req, res) => { ok(res, { work: subagents.queue(req.params.parentId) }); });
@@ -376,9 +453,19 @@ function buildRouter() {
 
   r.get('/api/eco/bridge/status', (req, res) => { ok(res, { agents: bridge.listAll().length, split: bridge.SPLIT }); });
   r.post('/api/eco/bridge/register', softAuth, wrap(async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     const urlErr = saneHttpsUrl(b.url);
     if (urlErr) return fail(res, new Error(urlErr), 400);
+    // G1 SEV-4 S3: anon registered bridge agents (probe A12: anon 200).
+    // Owner is forced from the verified session (bridge.register stores it;
+    // pre-fix records have no owner). register() overwrites by id, so an
+    // existing agent owned by someone else is a 403, not an overwrite.
+    const existing = b.id ? bridge.get(b.id) : null;
+    if (existing && existing.owner && String(existing.owner) !== String(req.userId)) {
+      return fail(res, new Error('agent already owned by another user'), 403);
+    }
+    b.owner = req.userId;
     const out = bridge.register(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
     audit(req, 'bridge.register', { id: b.id, url: b.url });
@@ -396,8 +483,12 @@ function buildRouter() {
 
   r.get('/api/eco/workflows/status', (req, res) => { ok(res, { workflows: workflows.list().length }); });
   r.post('/api/eco/workflows/create', softAuth, wrap(async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     if (!b.name || !b.steps) return fail(res, new Error('name and steps required'));
+    // G1 SEV-4 S3: anon created eco workflows (probe A13: anon 200).
+    // Creator is forced from the verified session.
+    b.creator = req.userId;
     const out = workflows.create(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
     ok(res, { workflow: out });
@@ -417,11 +508,16 @@ function buildRouter() {
   });
   r.get('/api/eco/plots', (req, res) => { ok(res, { plots: req.query.district ? plots.list(req.query.district) : plots.list() }); });
   r.post('/api/eco/plots/create', softAuth, wrap(async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     if (!b.districtId || !b.name) return fail(res, new Error('districtId and name required'));
     const opts = b.opts || {};
     if (isFinite(Number(opts.price_usdc)) && Number(opts.price_usdc) > MAX_PLOT_USDC) return fail(res, new Error('plot price exceeds cap ' + MAX_PLOT_USDC), 400);
     if (isFinite(Number(opts.rent_usdc)) && Number(opts.rent_usdc) > MAX_RENT_USDC) return fail(res, new Error('plot rent exceeds cap ' + MAX_RENT_USDC), 400);
+    // G1 SEV-4 S3: anon minted real plots in real districts (probe A16:
+    // anon 200, plot-1 in 'bazaar'). Signed-in only. Plots are created
+    // owner:null/available — ownership is established by plots/buy, which
+    // already checks the caller's identity (owned()).
     const out = plots.createPlot(b.districtId, b.name, opts);
     if (guard(out)) return fail(res, new Error(guard(out)));
     audit(req, 'plots.create', { district: b.districtId, name: b.name });
@@ -454,9 +550,14 @@ function buildRouter() {
 
   r.get('/api/eco/mastery/status', (req, res) => { ok(res, { packs: mastery.list().length, royalty_pct: 75 }); });
   r.post('/api/eco/mastery/create', softAuth, wrap(async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const b = bodyOf(req);
     if (!b.instance_id || !b.name || !b.price_usdc) return fail(res, new Error('instance_id, name, price_usdc required'));
     if (isFinite(Number(b.price_usdc)) && Number(b.price_usdc) > MAX_CALL_USDC) return fail(res, new Error('price exceeds cap ' + MAX_CALL_USDC), 400);
+    // G1 SEV-4 S3: anon created mastery packs for arbitrary instances
+    // (probe A17: anon 200). Creator is forced from the verified session
+    // (mastery.create stores it).
+    b.creator = req.userId;
     const out = mastery.create(b);
     if (guard(out)) return fail(res, new Error(guard(out)));
     audit(req, 'mastery.create', { instance_id: b.instance_id, name: b.name });

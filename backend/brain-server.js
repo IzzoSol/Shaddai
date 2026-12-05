@@ -19,6 +19,16 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const { softAuth } = require('./auth-guard');
+
+// G1 SEV-5(b) (iv) — transplanted 2026-11-24: /rooms/generate is a generation
+// surface (mounted WITHOUT softAuth in prod) — signed-in only now.
+// brain.html calls it with plain fetch and no auth shim, so it 401s there
+// until a shim is added (deviation).
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const brainIndex = require('./brain-index');
 const ragIndex = require('./rag-index');
@@ -797,7 +807,7 @@ router.get('/rooms/bulk', (req, res) => {
   res.json({ rooms, count: rooms.length });
 });
 
-router.get('/rooms/generate', (req, res) => {
+router.get('/rooms/generate', softAuth, _requireSignedIn, (req, res) => {
   const agent = String(req.query.agent || 'SHADDAI').trim().toUpperCase();
   const idx = Math.floor(Math.random() * 6);
   res.json(makeRoom(agent, idx));

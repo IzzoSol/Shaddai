@@ -741,7 +741,7 @@ function postScore(score){
   try{
     fetch('/api/leaderboard/basketball', {
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
       body:JSON.stringify({ game:'basketball', score:score, agent:selectedAgent.id, mode:selectedMode, ts:Date.now() })
     }).catch(function(){});
   }catch(e){}

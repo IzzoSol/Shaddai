@@ -10,6 +10,28 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const { softAuth } = require('../auth-guard');
+
+// G1 SEV-4 S4 2026-11-22: shared signed-in gate for the broadcast route —
+// same predicate as the Forge (req.isAuthenticated + a userId other than
+// the anonymous 'local' bucket, else 401). The router is mounted in prod
+// WITHOUT softAuth (server-production.js), so both are applied here, on the
+// route, matching the fixture's mount.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
+
+// IDENTITY SWEEP 2026-11-23 (G1): identity for feed/prefs comes from the
+// verified session (softAuth), never the raw x-user-id header — an anon
+// caller could otherwise read AND overwrite any named user's saved prefs
+// (live-proven 2026-11-23: GET /feed as victim returned strictness 99,
+// POST /prefs as victim overwrote the victim's entry on disk). Signed-in
+// users keep their uid-keyed prefs; signed-out users share the 'local'
+// bucket, exactly the identity softAuth already assigns them.
+function _sessionUid(req) {
+  return (req.userId && req.userId !== 'local') ? String(req.userId) : 'local';
+}
 
 const DATA_DIR = path.join(__dirname, '../data');
 
@@ -34,9 +56,14 @@ function loadUserPrefs(userId) {
 }
 
 // Save user preferences (only affects their dashboard, not TG)
+// G1 SEV-5(b) (iii) — transplanted 2026-11-24: the old read-then-write threw
+// (and silently saved nothing) when user-prefs.json did not exist yet — the
+// probe's 200 "success:true" persisted nothing. Tolerate a missing file so
+// the gated route actually works for its legitimate caller.
 function saveUserPrefs(userId, prefs) {
   try {
-    const all = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'user-prefs.json'), 'utf8')) || {};
+    let all = {};
+    try { all = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'user-prefs.json'), 'utf8')) || {}; } catch (_) { /* first prefs save */ }
     all[userId] = prefs;
     fs.writeFileSync(path.join(DATA_DIR, 'user-prefs.json'), JSON.stringify(all, null, 2));
   } catch (e) {
@@ -248,7 +275,7 @@ function filterDead(calls) {
 // â”€â”€â”€ API ENDPOINTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // GET /api/pro-signals/feed â€” filtered signals
-router.get('/feed', (req, res) => {
+router.get('/feed', softAuth, (req, res) => {
   try {
     const userId = req.userId || 'guest'; // verified identity only (global identityContext)
     const { strictness, riskFilter, showQuickXs } = req.query;
@@ -311,7 +338,11 @@ router.get('/feed', (req, res) => {
 });
 
 // POST /api/pro-signals/prefs â€” save user preferences
-router.post('/prefs', (req, res) => {
+// G1 SEV-5(b) (iii) — transplanted 2026-11-24: anon could write prefs under
+// the shared 'local' bucket; now signed-in only. Identity stays _sessionUid
+// (G1 2026-11-23 identity fix, kept verbatim): for a signed-in caller it is
+// exactly req.userId, so no regression vs the fix branch's req.userId.
+router.post('/prefs', softAuth, _requireSignedIn, (req, res) => {
   try {
     if (!req.userId) return res.status(401).json({ ok: false, error: 'authentication required' });
     const userId = req.userId;
@@ -345,7 +376,7 @@ router.get('/top-dex', async (req, res) => {
    POST because a 300-mint list does not belong in a query string. Enrichment
    is decoration: a failure returns nulls, never an error, so the signals
    still render when DexScreener is down. */
-router.post('/enrich', express.json({ limit: '32kb' }), async (req, res) => {
+router.post('/enrich', softAuth, _requireSignedIn, express.json({ limit: '32kb' }), async (req, res) => {
   try {
     const enrich = require('../lib/token-enrich');
     const mints = (req.body && req.body.mints) || [];
@@ -432,7 +463,13 @@ router.get('/hot', (req, res) => {
 });
 
 // POST /api/pro-signals/broadcast â€” broadcast signal to TG + store
-router.post('/broadcast', async (req, res) => {
+// G1 SEV-4 S4 2026-11-22: anon could broadcast to the Telegram channel (probe
+// E8: the write was attempted — it 500'd only because broadcasts.json was
+// absent; it would persist once the file exists). Signed-in only; the record
+// is stamped with the verified identity. The history load below used to throw
+// ENOENT when broadcasts.json was absent (a string has no .catch) — fixed to
+// a tolerant load so the gated route works for its legitimate caller.
+router.post('/broadcast', softAuth, _requireSignedIn, async (req, res) => {
   try {
     const { symbol, score, riskTier, action } = req.body;
 
@@ -464,13 +501,15 @@ Posted: ${new Date().toLocaleString()}`;
 
     const posted = await socialRes.json();
 
-    // Store broadcast in history
-    const broadcasts = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'broadcasts.json'), 'utf8').catch(() => '[]') || '[]');
+    // Store broadcast in history (tolerant load: the file may not exist yet)
+    let broadcasts = [];
+    try { broadcasts = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'broadcasts.json'), 'utf8') || '[]'); } catch (_) { broadcasts = []; }
     broadcasts.unshift({
       symbol,
       score,
       riskTier,
       action,
+      by: req.userId,
       posted: posted.status === 'sent',
       timestamp: Date.now()
     });
@@ -748,7 +787,7 @@ router.post('/zerox/pay-ask', express.json({ limit: '16kb' }), async (req, res) 
       symbol: symbol || (call && call.symbol) || null,
       proof,
       payer: payer || null,
-      proofKind: paidWith ? 'credit' : (looksLikeSolscan ? 'solscan' : 'txn'),
+      proofKind: paidWith ? 'credit' : (proof.indexOf('solscan.io') >= 0 ? 'solscan' : 'txn'),
       status: 'accepted',
       fee: paidWith ? '1 credit' : '1 USDC',
       submittedAt: Date.now(),
