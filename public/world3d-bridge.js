@@ -5,7 +5,7 @@
    '3d' → the return link back to /game.html restores your 2D position.
    SparX sync: the 2D wallet (shaddai.sparks) is the canonical balance. On arrival we
    pull it down into the 3D save (+ hud) the moment the world is up, then poll every
-   2.5s and push 3D spend/earn deltas back to the shared key + '3d-bazaar' sparklog.
+   2.5s and push 3D spend/earn deltas back to the shared key + '3d-marketplace' sparklog.
    One balance, two realms. Defensive. */
 (function () {
   if (window.__w3bLoaded) return; window.__w3bLoaded = true;
@@ -115,7 +115,7 @@
         localStorage.setItem(SPARKS_KEY, String(Math.max(0, cur)));
         try { localStorage.setItem('shd_sparks', String(Math.max(0, cur))); } catch (_) {}
         try { localStorage.setItem('shd_max_sparks', String(Math.max(Number(localStorage.getItem('shd_max_sparks') || 0), cur))); } catch (_) {}
-        sparkLog('3d-bazaar', d, d >= 0 ? 'earned in World 3D' : 'spent in World 3D');
+        sparkLog('3d-marketplace', d, d >= 0 ? 'earned in World 3D' : 'spent in World 3D');
         sparkMeta(d);
         buildCard();
       } catch (_) {}

@@ -18,11 +18,22 @@ const path = require('path');
 // becomes a fresh paid render) — so it must be admin-only.
 let rateLimit = () => (req, _res, next) => next();
 let requireAdmin = (req, res, next) => next();
+let softAuth = (req, _res, next) => next();
 try {
   const ag = require('../auth-guard');
   if (ag.rateLimit) rateLimit = ag.rateLimit;
   if (ag.requireAdmin) requireAdmin = ag.requireAdmin;
+  if (ag.softAuth) softAuth = ag.softAuth;
 } catch (_) {}
+
+// G1 SEV-5(b) (iv) — transplanted 2026-11-24: /generate triggers a REAL paid
+// HF render on a cache miss — signed-in only now (the file's own PIKADON
+// note already flags the paid-render + cache-bypass risk; this closes the
+// anon half of it).
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const DATA_DIR = path.join(__dirname, '../data');
 const CACHE_DIR = path.join(DATA_DIR, 'pnl-images');
@@ -118,7 +129,7 @@ async function generatePnLImage(data) {
  * POST /api/pnl-imagery/generate
  * Generate PnL image from signal data
  */
-router.post('/generate', rateLimit({ windowMs: 60000, max: 10 }), async (req, res) => {
+router.post('/generate', softAuth, _requireSignedIn, rateLimit({ windowMs: 60000, max: 10 }), async (req, res) => {
   try {
     const data = req.body;
     if (!data.symbol) {

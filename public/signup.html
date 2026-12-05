@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Shaddai — join the signup list</title>
+<meta name="description" content="Join the Shaddai signup list. Tell us what you want first — agent office, trading, worlds, or building — and we email you when your door opens." />
+<link rel="stylesheet" href="/shd-window-standard.css" />
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    min-height:100dvh;padding:18px 14px 34px;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    color:#eafff6;
+    background:
+      radial-gradient(560px 320px at 50% -60px, rgba(0,229,160,.16), transparent 65%),
+      radial-gradient(420px 260px at 90% 110%, rgba(255,212,94,.07), transparent 60%),
+      #04100c;
+    display:flex;justify-content:center;align-items:flex-start;
+  }
+  .wrap{width:min(560px,100%)}
+  .sim{display:inline-block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#ffd45e;border:1px solid rgba(255,212,94,.45);border-radius:999px;padding:4px 10px;margin-bottom:12px}
+  .shd-window{padding:22px 20px 20px}
+  h1{font-size:26px;line-height:1.2;margin:0 0 8px}
+  .lead{font-size:16px;line-height:1.55;color:#cfe9dc;margin:0 0 14px}
+  .plain{display:grid;gap:8px;margin:0 0 16px;padding:0;list-style:none}
+  .plain li{font-size:15px;line-height:1.5;color:#eafff6;background:rgba(0,229,160,.06);border:1px solid rgba(0,229,160,.22);border-radius:12px;padding:10px 12px}
+  .plain b{color:#00e5a0}
+  label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+  input[type=text],input[type=email],select{
+    width:100%;min-height:48px;font-size:16px;color:#eafff6;
+    background:rgba(4,16,12,.85);border:2px solid rgba(0,229,160,.4);border-radius:12px;padding:10px 12px;
+  }
+  input:focus,select:focus{outline:2px solid #ffd45e;outline-offset:1px}
+  .consent{display:flex;gap:10px;align-items:flex-start;margin:16px 0 4px;font-size:14px;line-height:1.5;color:#cfe9dc}
+  .consent input{width:22px;height:22px;margin-top:1px;accent-color:#00e5a0;flex:none}
+  button{
+    width:100%;min-height:52px;margin-top:16px;font-size:16px;font-weight:700;cursor:pointer;
+    color:#04140d;background:#00e5a0;border:2px solid #00e5a0;border-radius:14px;
+  }
+  button.secondary{background:transparent;color:#eafff6;border-color:rgba(0,229,160,.5)}
+  a.discord{display:flex;align-items:center;justify-content:center;min-height:52px;margin-top:12px;font-size:16px;font-weight:700;text-decoration:none;color:#04140d;background:#ffd45e;border:2px solid #ffd45e;border-radius:14px}
+  .errors{color:#ffb3b3;font-size:14px;line-height:1.5;margin-top:12px}
+  .done h2{font-size:22px;margin:0 0 8px}
+  .done p{font-size:15px;line-height:1.55;color:#cfe9dc}
+  .count{font-size:15px;margin-top:14px;color:#eafff6}
+  .count b{color:#ffd45e}
+  .local{margin-top:18px;border-top:1px solid rgba(0,229,160,.25);padding-top:14px}
+  .local h3{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#a9c8ba;margin:0 0 8px}
+  .local p{font-size:13px;line-height:1.55;color:#a9c8ba}
+  .foot{font-size:12px;color:#7fa695;text-align:center;margin-top:16px;line-height:1.6}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <span class="sim">SIM · Local preview</span>
+  <section class="shd-window" aria-labelledby="title">
+    <div id="formView">
+      <h1 id="title">Join the Shaddai signup list</h1>
+      <p class="lead">Shaddai gives your agent an office: skills, workflows, and receipts for the work it does. Join the list and we email you when your door opens.</p>
+      <ul class="plain">
+        <li><b>What you get:</b> one email when your pick opens, plus build updates.</li>
+        <li><b>When:</b> when it is ready. No date is promised here.</li>
+        <li><b>Cost to join:</b> nothing. Joining the list is free.</li>
+      </ul>
+      <form id="signupForm" novalidate>
+        <label for="name">Your name</label>
+        <input id="name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex Rivera" />
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
+        <label for="interest">What do you want first?</label>
+        <select id="interest" name="interest">
+          <option value="">Pick one</option>
+          <option value="agent-office">Agent office — give my bot an office</option>
+          <option value="trading">Trading — markets and signals</option>
+          <option value="worlds">Worlds — create and play worlds</option>
+          <option value="building">Building — build agents and tools</option>
+        </select>
+        <label class="consent" for="consent">
+          <input id="consent" name="consent" type="checkbox" />
+          <span>Email me about Shaddai access and build updates. No spam. Unsubscribe anytime.</span>
+        </label>
+        <div class="errors" id="errors" role="alert" aria-live="polite"></div>
+        <button type="submit">Join the list</button>
+      </form>
+    </div>
+
+    <div id="doneView" class="done" hidden>
+      <h2>You are on the list</h2>
+      <p id="doneText">We will email you when your door opens.</p>
+      <p class="count">On this device: <b id="doneCount">1</b> signup saved.</p>
+      <a class="discord" href="https://discord.gg/fnRfNKeft" target="_blank" rel="noopener">Join the Discord while you wait</a>
+      <button type="button" class="secondary" id="againBtn">Add another person</button>
+    </div>
+
+    <div class="local">
+      <h3>Local list</h3>
+      <p>Preview only: signups are saved in this browser on this device. A deployed list collects them for real after launch.</p>
+      <p class="count">Saved here: <b id="listCount">0</b></p>
+      <button type="button" class="secondary" id="exportBtn">Export CSV</button>
+    </div>
+  </section>
+  <p class="foot">Shaddai — bring your bot. Give it an office.</p>
+</main>
+<script src="/signup-core.js"></script>
+<script>
+(function () {
+  var store = window.ShdSignup.createStore(window.localStorage);
+  var form = document.getElementById('signupForm');
+  var errors = document.getElementById('errors');
+  var formView = document.getElementById('formView');
+  var doneView = document.getElementById('doneView');
+  var doneText = document.getElementById('doneText');
+  var doneCount = document.getElementById('doneCount');
+  var listCount = document.getElementById('listCount');
+
+  function refreshCount() { listCount.textContent = String(store.count()); }
+
+  function showDone(result) {
+    formView.hidden = true;
+    doneView.hidden = false;
+    var label = window.ShdSignup.INTEREST_LABELS[result.entry.interest] || result.entry.interest;
+    doneText.textContent = result.status === 'duplicate-updated'
+      ? 'That email was already on the list, so we updated it to: ' + label + '.'
+      : 'We will email you when ' + label + ' opens.';
+    doneCount.textContent = String(result.count);
+    refreshCount();
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var result = store.add({
+      name: document.getElementById('name').value,
+      email: document.getElementById('email').value,
+      interest: document.getElementById('interest').value,
+      consent: document.getElementById('consent').checked
+    });
+    if (!result.ok) {
+      errors.textContent = result.errors.join(' ');
+      return;
+    }
+    errors.textContent = '';
+    showDone(result);
+  });
+
+  document.getElementById('againBtn').addEventListener('click', function () {
+    form.reset();
+    doneView.hidden = true;
+    formView.hidden = false;
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', function () {
+    var blob = new Blob([store.toCsv()], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'shaddai-signup-list.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 500);
+  });
+
+  /* Proof states for local captures: ?seed=3 fills demo rows, ?state=done shows confirmation. */
+  var params = new URLSearchParams(window.location.search);
+  if (params.get('seed')) {
+    var demo = [
+      { name: 'Demo One', email: 'demo.one@example.com', interest: 'agent-office', consent: true },
+      { name: 'Demo Two', email: 'demo.two@example.com', interest: 'worlds', consent: true },
+      { name: 'Demo Three', email: 'demo.three@example.com', interest: 'building', consent: true }
+    ];
+    demo.slice(0, Number(params.get('seed')) || 0).forEach(function (d) { store.add(d); });
+  }
+  if (params.get('state') === 'done') {
+    var r = store.add({ name: 'Demo One', email: 'demo.one@example.com', interest: 'agent-office', consent: true });
+    if (r.ok) showDone(r);
+  }
+  refreshCount();
+})();
+</script>
+</body>
+</html>

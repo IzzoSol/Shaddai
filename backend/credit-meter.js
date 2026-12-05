@@ -157,4 +157,20 @@ async function debitForAction(userId, actionId, { byok = false, idempotencyKey }
   }
 }
 
-module.exports = { debitForAction, getActionCost, getPlatformFee, ensureAccount, MICROS_PER_BILLING_CREDIT, BILLING_CREDITS_PER_SPARK };
+/**
+ * refundForAction(userId, actionId, amountMicros) — return an exact prior
+ * action debit (micro-Sparks) to the ledger. Idempotent per call via a
+ * fresh key is NOT safe for retries, so callers pass opts.idempotencyKey
+ * when they have one; the grant itself is append-only either way.
+ */
+async function refundForAction(userId, actionId, amountMicros, opts = {}) {
+  const amount = Math.floor(Number(amountMicros) || 0);
+  if (!(amount > 0)) return { ok: true, refunded: 0 };
+  const ledger = _ledger();
+  const key = 'refund:action:' + actionId + ':' + userId + ':' + (opts.idempotencyKey || require('crypto').randomUUID());
+  const r = await ledger.grant(userId, amount, 'refund:action:' + actionId, key, { meta: { refundOf: actionId } });
+  try { require('./billing-service').credit(userId, amount / MICROS_PER_BILLING_CREDIT, 'refund:action:' + actionId); } catch (_) { /* display only */ }
+  return { ok: true, refunded: amount, replayed: !!r.replayed, balance: r.balance };
+}
+
+module.exports = { debitForAction, refundForAction, getActionCost, getPlatformFee, ensureAccount, MICROS_PER_BILLING_CREDIT, BILLING_CREDITS_PER_SPARK };

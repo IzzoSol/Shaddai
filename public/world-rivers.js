@@ -47,7 +47,9 @@
       var mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: 'uniform float uT; varying vec2 vUv; void main(){ float edge = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.88, vUv.y); float flow = 0.5 + 0.5 * sin(vUv.x * 18.0 - uT * 2.2 + sin(vUv.y * 9.0) * 1.3);' +
-          ' vec3 c = mix(vec3(0.03, 0.22, 0.32), vec3(0.18, 0.62, 0.78), flow * 0.45); c += vec3(0.6, 0.9, 1.0) * pow(flow, 12.0) * 0.25; gl_FragColor = vec4(c, 0.78 * edge + 0.1); }' });
+          ' vec3 c = mix(vec3(0.03, 0.22, 0.32), vec3(0.18, 0.62, 0.78), flow * 0.45); c += vec3(0.6, 0.9, 1.0) * pow(flow, 12.0) * 0.25;' +
+          ' float bankFoam = smoothstep(0.14, 0.02, min(vUv.y, 1.0 - vUv.y)) * (0.45 + 0.55 * pow(flow, 3.0)); float streaks = pow(0.5 + 0.5 * sin(vUv.x * 46.0 - uT * 3.4 + sin(vUv.y * 22.0) * 1.7), 8.0) * 0.18;' +   // bank foam + flow streaks
+          ' c = mix(c, vec3(0.9, 0.98, 1.0), clamp(bankFoam * 0.55 + streaks, 0.0, 0.75)); gl_FragColor = vec4(c, 0.78 * edge + 0.1 + bankFoam * 0.12); }' });
       var mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 2; group.add(mesh);
       var t0 = performance.now(); (function tick() { mat.uniforms.uT.value = (performance.now() - t0) / 1000; requestAnimationFrame(tick); })();
     }

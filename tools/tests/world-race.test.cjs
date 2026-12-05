@@ -46,4 +46,28 @@ t('after a hit a rider is immune for 1.2 s (no chain-stun), then hittable again;
   r.rider('a').ward = true; assert(r.hit('a', 5).blocked); r.update(1.3); r.hit('a', 999); assert(r.rider('a').grace > 1.4, 'immune through the respawn freeze');
 });
 
+t('seam seeded crates: crate rolls are reproducible from the seed with no Math.random fallback', () => {
+  const seq = (opts) => { const r = W.create(W.CIRCUITS['plaza-cup'], Object.assign({ riders: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, opts)); r.start(); const out = []; for (let i = 0; i < 12; i++) { const it = r.grabCrate('a', false); out.push(it.id); r.rider('a').item = null; } return out.join(','); };
+  assert.strictEqual(seq({ seed: 12345 }), seq({ seed: 12345 }), 'same seed, same crate sequence');
+  assert.strictEqual(seq({}), seq({ seed: 1 }), 'the default is the seeded stream (seed 1), not Math.random');
+  assert.strictEqual(seq({ rng: 12345 }), seq({ seed: 12345 }), 'a numeric rng is treated as a seed');
+  const s1 = W.seededRng(7), s2 = W.seededRng(7);
+  assert.strictEqual(s1(), s2()); assert.strictEqual(s1.state(), s2.state(), 'seededRng state is exportable and in lockstep');
+});
+t('seam snapshot: riders snapshot exports field copies that cannot mutate the race', () => {
+  const r = W.create(W.CIRCUITS['plaza-cup'], { riders: [{ id: 'a' }, { id: 'b' }], seed: 99 }); r.start(); r.update(2.5);
+  r.passGate('a', 0, { mode: 'pad', altM: 0.2 }); r.grabCrate('b', false);
+  const snap = r.snapshot();
+  assert.strictEqual(snap.started, true); assert(Math.abs(snap.t - 2.5) < 1e-9);
+  assert.strictEqual(snap.riders.length, 2);
+  const sa = snap.riders.find((x) => x.id === 'a'), sb = snap.riders.find((x) => x.id === 'b');
+  assert.strictEqual(sa.gate, 1); assert.strictEqual(sa.checkpoint, 0); assert.strictEqual(sb.item, r.rider('b').item);
+  assert.strictEqual(typeof snap.rngState, 'number', 'snapshot carries the RNG state');
+  assert.deepStrictEqual(snap.standings, r.standings());
+  sa.gate = 99; sb.item = 'blue'; snap.riders.length = 0;
+  assert.strictEqual(r.rider('a').gate, 1, 'mutating the snapshot does not reach the race');
+  assert.notStrictEqual(r.rider('b').item, 'blue');
+  assert.strictEqual(r.snapshot().riders.length, 2, 'a fresh snapshot is unaffected');
+});
+
 console.log(pass + ' passed');

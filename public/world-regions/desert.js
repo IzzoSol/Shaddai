@@ -109,7 +109,7 @@ window.RegionGen['desert'] = function(api){
     if (api.get(pads[pd][0],pads[pd][1]) !== T.WATER) api.prop('rock', pads[pd][0], pads[pd][1]);
   }
 
-  // ---- BAZAAR: striped stalls + crates near the oasis/ring ----
+  // ---- MARKETPLACE: striped stalls + crates near the oasis/ring ----
   var stallColors = ['#d94f4f','#4f7fd9','#d9b04f','#4fd98a','#b04fd9','#d9784f'];
   var stalls = [[20,30],[21,28],[31,28],[32,30],[22,36],[30,36]];
   for (var st=0;st<stalls.length;st++){
@@ -120,7 +120,7 @@ window.RegionGen['desert'] = function(api){
     api.prop('crate', bcrates[cc][0], bcrates[cc][1]);
   }
 
-  // ---- BAZAAR EXPANSION: livelier market along the ring road ----
+  // ---- MARKETPLACE EXPANSION: livelier market along the ring road ----
   // extra striped stalls in varied colors, hugging the ring
   var stalls2 = [[24,18],[28,18],[36,24],[36,32],[28,38],[24,38],[16,32],[16,24]];
   for (var st2=0;st2<stalls2.length;st2++){

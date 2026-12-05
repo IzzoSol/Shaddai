@@ -6,6 +6,15 @@
 
 const express = require('express');
 const router = express.Router();
+const { softAuth } = require('../auth-guard');
+
+// G1 SEV-5(b) (v) — transplanted 2026-11-24: this router is mounted WITHOUT
+// softAuth in prod — the gate is applied per route. /calculate runs a live
+// DexScreener fetch anon.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 /**
  * Calculate entry and exit levels for a signal
@@ -241,7 +250,7 @@ ${tpTargets[1]?.riskReward ? `• Best: 1:${tpTargets[1].riskReward}` : '• Cal
  * POST /api/signal-levels/calculate
  * Calculate entry/exit/SL for a signal
  */
-router.post('/calculate', async (req, res) => {
+router.post('/calculate', softAuth, _requireSignedIn, async (req, res) => {
   try {
     const { coin } = req.body;
     if (!coin || !coin.mint) {

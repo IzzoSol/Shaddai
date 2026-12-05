@@ -41,7 +41,7 @@
   function owned() { var u = me(); return S.sales.filter(function (s) { return s.buyer === u; }).map(function (s) { return find(s.item); }).filter(Boolean); }
 
   /* AD SPACE: slots on the Grid's ad pylons. Nothing draws until the image is APPROVED. */
-  var AD_SLOTS = [{ id: 'ad-grid-n', name: 'Grid North Avenue pylon' }, { id: 'ad-grid-s', name: 'Grid South Avenue pylon' }, { id: 'ad-bazaar', name: 'Bazaar arch' }, { id: 'ad-station', name: 'Central Station board' },
+  var AD_SLOTS = [{ id: 'ad-grid-n', name: 'Grid North Avenue pylon' }, { id: 'ad-grid-s', name: 'Grid South Avenue pylon' }, { id: 'ad-marketplace', name: 'Marketplace arch' }, { id: 'ad-station', name: 'Central Station board' },
     { id: 'ad-colo', name: 'Colosseum plaza screen' }, { id: 'ad-arcade', name: 'Arcade marquee' }, { id: 'ad-forum', name: 'Hoverskate Forum banner' }, { id: 'ad-harbor', name: 'Harbor pier sign' }];
   function adState(id) { var a = S.ads[id]; if (!a) return { free: true }; if (a.until < Date.now()) { return { free: true, expired: true }; } return { free: false, owner: a.owner, until: a.until, status: a.status, imageHash: a.imageHash }; }
   function buyAd(slotId, o, spend) {

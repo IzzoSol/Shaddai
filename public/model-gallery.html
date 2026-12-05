@@ -48,6 +48,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // Model inventory (agent slot models + backups). Sizes in MB (approx, updated at push time).
@@ -82,7 +83,7 @@ scene.add(new THREE.HemisphereLight(0xffe6b0,0x141018,1.15));
 scene.add(new THREE.AmbientLight(0xffffff,.5));
 const key=new THREE.DirectionalLight(0xffffff,1.6);key.position.set(2,5,3);scene.add(key);
 const rim=new THREE.DirectionalLight(0x54d6df,.6);rim.position.set(-4,2,-3);scene.add(rim);
-const loader=new GLTFLoader();
+const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
 let current=null,mixer=null,clock=new THREE.Clock();
 addEventListener('resize',()=>{camera.aspect=stage.clientWidth/stage.clientHeight;camera.updateProjectionMatrix();renderer.setSize(stage.clientWidth,stage.clientHeight);});
 (function loop(){requestAnimationFrame(loop);if(mixer)mixer.update(clock.getDelta());controls.update();renderer.render(scene,camera);})();

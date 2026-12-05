@@ -25,6 +25,15 @@
 // ============================================================================
 const express = require('express');
 const router = express.Router();
+const { softAuth } = require('./auth-guard');
+
+// G1 SEV-5(b) (iv) — transplanted 2026-11-24: /music spends the server HF key
+// pool, /video is a generation surface (BYOK fal key) — both signed-in only
+// now. Mounted WITHOUT softAuth in prod, so the gate is applied per route.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 // --- HF token source ---------------------------------------------------------
 // Prefer the shared pool in backend/lib/hf-keys.js. Fall back to reading
@@ -75,7 +84,7 @@ const MUSICGEN_URL = 'https://router.huggingface.co/hf-inference/models/facebook
 //   → { ok:false, error:'music model unavailable on free tier', suggestUpgrade:true }
 //   → { ok:false, error, needsKey:true }   (no HF token configured)
 // ----------------------------------------------------------------------------
-router.post('/music', express.json({ limit: '256kb' }), async (req, res) => {
+router.post('/music', softAuth, _requireSignedIn, express.json({ limit: '256kb' }), async (req, res) => {
   try {
     const prompt = (req.body && typeof req.body.prompt === 'string') ? req.body.prompt.trim() : '';
     if (!prompt) return res.json({ ok: false, error: 'prompt required' });
@@ -156,7 +165,7 @@ router.post('/music', express.json({ limit: '256kb' }), async (req, res) => {
 // ----------------------------------------------------------------------------
 const FAL_VIDEO_URL = 'https://fal.run/fal-ai/ltx-video';
 
-router.post('/video', express.json({ limit: '256kb' }), async (req, res) => {
+router.post('/video', softAuth, _requireSignedIn, express.json({ limit: '256kb' }), async (req, res) => {
   try {
     const body = req.body || {};
     const prompt = (typeof body.prompt === 'string') ? body.prompt.trim() : '';

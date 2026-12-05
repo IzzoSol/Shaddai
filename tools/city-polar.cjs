@@ -18,7 +18,15 @@ const inRed = (b) => RED.some(([a0, a1]) => (a0 < a1 ? b >= a0 && b <= a1 : b >=
 const blocked = (x, y, pad) => DIST.some((d) => Math.hypot(x - d.x, y - d.y) < d.r + pad) || Math.hypot(x - PARK.x, y - PARK.y) < PARK.r + pad;
 const items = [], roads = V8.roads.filter((r) => r.ring && r.district === 'ring');
 const add = (key, x, y, len, role, cl, yaw) => items.push({ key, x_m: +x.toFixed(1), y_m: +y.toFixed(1), len_m: len, yaw: +(((yaw != null ? yaw : brg(-x, -y)) % 360 + 360) % 360).toFixed(1), lift_m: 0, by_height: false, cluster: cl, role });
-const seg = (a, b, w, d) => { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (blocked(m[0], m[1], 4)) return; roads.push({ district: d, x0: +a[0].toFixed(1), y0: +a[1].toFixed(1), x1: +b[0].toFixed(1), y1: +b[1].toFixed(1), w }); };
+// seg: emit the parts of a segment outside blocked discs (district + park keep-outs).
+// Midpoint-drop erased the whole west radial (bearing 270) because its midpoint sat in the
+// park disc; splitting at disc boundaries keeps the avenue stubs that join ring to circle road.
+// Runs under 8 m are dropped as disc-tangent slivers (accepted tradeoff; the 106 m avenue stub is unaffected).
+const seg = (a, b, w, d) => { const dx = b[0] - a[0], dy = b[1] - a[1]; if (dx === 0 && dy === 0) return; const len = Math.hypot(dx, dy), cuts = [[0, 1]];
+  DIST.concat([PARK]).forEach((c) => { const R = c.r + 4, fx = a[0] - c.x, fy = a[1] - c.y, A = dx * dx + dy * dy, B = 2 * (fx * dx + fy * dy), C = fx * fx + fy * fy - R * R, disc = B * B - 4 * A * C;
+    if (disc < 0) return; const sq = Math.sqrt(disc), t0 = (-B - sq) / (2 * A), t1 = (-B + sq) / (2 * A);
+    for (let i = cuts.length - 1; i >= 0; i--) { const s0 = cuts[i][0], s1 = cuts[i][1]; if (t1 <= s0 || t0 >= s1) continue; cuts.splice(i, 1); if (t0 > s0) cuts.push([s0, t0]); if (t1 < s1) cuts.push([t1, s1]); } });
+  cuts.forEach(([t0, t1]) => { if ((t1 - t0) * len < 8) return; roads.push({ district: d, x0: +(a[0] + dx * t0).toFixed(1), y0: +(a[1] + dy * t0).toFixed(1), x1: +(a[0] + dx * t1).toFixed(1), y1: +(a[1] + dy * t1).toFixed(1), w }); }); };
 // ROADS: rings + radials (+ red-sector subdivisions)
 RINGS.forEach((r) => { for (let b = 0; b < 360; b += 2.5) seg(P(r, b), P(r, b + 2.5), r === 560 ? 30 : 22, 'grid'); });
 for (let b = 0; b < 360; b += STEP) seg(P(RINGS[0], b), P(RINGS[RINGS.length - 1], b), 22, 'grid');

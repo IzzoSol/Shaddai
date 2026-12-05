@@ -9,6 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const json = express.json();
+const { resolveGalleryView, resolveGalleryStatsUser, resolveGalleryWriteActor } = require('./lib/gallery-read-binding');
+const { galleryLanding, emptyState } = require('./lib/library-gallery-surface');
 
 const GAL = path.join(__dirname, 'data', 'gallery.json');
 const readGal = () => { try { const d = JSON.parse(fs.readFileSync(GAL, 'utf8')); if (!Array.isArray(d.items)) d.items = []; return d; } catch (e) { return { items: [] }; } };
@@ -37,8 +39,12 @@ const pub = (it) => ({ id: it.id, user: it.user, agent: it.agent, type: it.type,
 
 // ── SAVE — an agent's creation lands in its gallery (or the dashboard / OPERATOR) ──
 router.post('/api/gallery/save', json, (req, res) => {
-  const { user, agent, type, title, url, meta } = req.body || {};
-  if (!user) return res.status(400).json({ error: 'user required' });
+  // G1(iii) + lane 41 (2026-11-27): writes act for the VERIFIED session
+  // only (softAuth at the mount). Anonymous/guest/unverified -> 401;
+  // naming a foreign user -> 403. A body user field is never the actor.
+  const actor = resolveGalleryWriteActor(req, req.body && req.body.user);
+  if (!actor.ok) return res.status(actor.status).json({ error: actor.message });
+  const { agent, type, title, url, meta } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url required' });
   const t = TYPES.includes(String(type || '').toLowerCase()) ? String(type).toLowerCase() : 'image';
   const a = String(agent || 'OPERATOR').toUpperCase();
@@ -46,7 +52,7 @@ router.post('/api/gallery/save', json, (req, res) => {
   const db = readGal();
   const item = {
     id: 'gal_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    user: String(user).slice(0, 120),
+    user: actor.userId,
     agent: a,
     type: t,
     title: String(title || '(untitled)').slice(0, 300),
@@ -67,24 +73,33 @@ router.post('/api/gallery/save', json, (req, res) => {
 // SECURITY: this is a PER-USER gallery. Without a user we return NOTHING — never the
 // whole store — so leftover / other people's items can't surface in your gallery.
 router.get('/api/gallery', (req, res) => {
-  const user = String(req.query.user || '').trim();
+  // G1(iii) (2026-11-26): the public per-user view stays (bazaar), but
+  // only the verified owner sees unlisted items; everyone else naming
+  // a user gets that user's LISTED items only. No user + no verified
+  // session -> empty view, never the whole store.
+  const view = resolveGalleryView(req, req.query.user);
+  const user = view.userId;
   const agent = String(req.query.agent || '').trim().toUpperCase();
   const type = String(req.query.type || '').trim().toLowerCase();
-  if (!user) return res.json({ ok: true, count: 0, items: [] });
+  if (!user) return res.json({ ok: true, count: 0, items: [], landing: galleryLanding([], view), empty: emptyState('gallery') });
   const db = readGal();
-  let items = db.items.filter(it => it.user === user);
+  let items = db.items.filter(it => it.user === user && (view.owner || it.listed));
   if (agent) items = items.filter(it => it.agent === agent);
   if (type) items = items.filter(it => it.type === type);
+  const landing = galleryLanding(items, view);
   items = items.slice(0, 100).map(pub); // already newest-first; cap 100
-  res.json({ ok: true, count: items.length, items });
+  res.json({ ok: true, count: items.length, items, landing, empty: items.length === 0 ? emptyState('gallery') : null });
 });
 
 // ── STATS — quick rollup for the user's dashboard ──
 //   (declared before /:id routes so 'stats' isn't captured as an :id)
 router.get('/api/gallery/stats', (req, res) => {
-  const user = String(req.query.user || '').trim();
+  // G1(iii) (2026-11-26): stats are the verified owner's own rollup —
+  // anonymous -> 401, foreign ?user= -> 403; no global aggregate.
+  const actor = resolveGalleryStatsUser(req, req.query.user);
+  if (!actor.ok) return res.status(actor.status).json({ error: actor.message });
   const db = readGal();
-  const mine = user ? db.items.filter(it => it.user === user) : db.items;
+  const mine = db.items.filter(it => it.user === actor.userId);
   const byType = {}, byAgent = {};
   let listed = 0;
   mine.forEach(it => {
@@ -97,12 +112,13 @@ router.get('/api/gallery/stats', (req, res) => {
 
 // ── LIST — flag a gallery item for sale + record its price (bazaar wiring is separate) ──
 router.post('/api/gallery/:id/list', json, (req, res) => {
-  const { user, price } = req.body || {};
-  if (!user) return res.status(400).json({ error: 'user required' });
+  const actor = resolveGalleryWriteActor(req, req.body && req.body.user);
+  if (!actor.ok) return res.status(actor.status).json({ error: actor.message });
+  const { price } = req.body || {};
   const db = readGal();
   const item = db.items.find(it => it.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'item not found' });
-  if (item.user !== user) return res.status(403).json({ error: 'only the owner can list this item' });
+  if (item.user !== actor.userId) return res.status(403).json({ error: 'only the owner can list this item' });
   const p = Number(price);
   if (!Number.isFinite(p) || p < 0) return res.status(400).json({ error: 'price must be a non-negative number' });
   item.listed = true;
@@ -113,11 +129,12 @@ router.post('/api/gallery/:id/list', json, (req, res) => {
 
 // ── DELETE — only the owner can remove their item ──
 router.delete('/api/gallery/:id', (req, res) => {
-  const user = String(req.query.user || '').trim();
+  const actor = resolveGalleryWriteActor(req, req.query.user);
+  if (!actor.ok) return res.status(actor.status).json({ error: actor.message });
   const db = readGal();
   const idx = db.items.findIndex(it => it.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'item not found' });
-  if (!user || db.items[idx].user !== user) return res.status(403).json({ error: 'only the owner can delete this item' });
+  if (db.items[idx].user !== actor.userId) return res.status(403).json({ error: 'only the owner can delete this item' });
   db.items.splice(idx, 1);
   writeGal(db);
   res.json({ ok: true, deleted: req.params.id });
@@ -125,11 +142,12 @@ router.delete('/api/gallery/:id', (req, res) => {
 
 // ── MINT — flag an achieved/created item as minted (NFT hook for later) ──
 router.post('/api/gallery/:id/mint', json, (req, res) => {
-  const user = String((req.body && req.body.user) || '').trim();
+  const actor = resolveGalleryWriteActor(req, req.body && req.body.user);
+  if (!actor.ok) return res.status(actor.status).json({ error: actor.message });
   const db = readGal();
   const item = db.items.find(it => it.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'item not found' });
-  if (!user || item.user !== user) return res.status(403).json({ error: 'only the owner can mint this item' });
+  if (item.user !== actor.userId) return res.status(403).json({ error: 'only the owner can mint this item' });
   item.minted = true; item.mintedAt = Date.now();
   writeGal(db);
   res.json({ ok: true, item: pub(item) });

@@ -59,8 +59,8 @@ test('earn: only allow-listed game kinds, capped per call and per day (localStor
 
 test('death penalty (10% of Sparks, dangerous only) is a ledgered sink', async () => {
   const c = await spawn('user-d'); const db = rd(CH); db[c.characterId].currency.sparks = 1000; wr(CH, db);
-  const safe = await call('POST', '/character/die', { characterId: c.characterId, dangerous: false }); assert.equal(safe.body.sparksLost, 0);
-  const r = await call('POST', '/character/die', { characterId: c.characterId, dangerous: true }); assert.equal(r.body.sparksLost, 100);
+  const safe = await call('POST', '/character/die', { characterId: c.characterId, dangerous: false }, 'user-d'); assert.equal(safe.body.sparksLost, 0);
+  const r = await call('POST', '/character/die', { characterId: c.characterId, dangerous: true }, 'user-d'); assert.equal(r.body.sparksLost, 100);
   assert.equal(rd(CH)[c.characterId].currency.sparks, 900);
   const e = core.forCharacter(c.characterId).filter(x => x.kind === 'death-penalty'); assert.equal(e.length, 1);
   assert.equal(e[0].delta, -100); assert.equal(e[0].burned, 100); assert.equal(e[0].balanceAfter, 900);
@@ -80,8 +80,8 @@ test('market burn is no longer silent: buyer debit + seller credit + explicit ma
     wr(SK, Object.assign(rd(SK), { [s.characterId]: shape, [b.characterId]: shape })); if (tlOf(s.characterId) >= 10) { seeded = true; break; }
   }
   assert.ok(seeded, 'could not seed Total Level >= 10 (skills.json shape changed?)');
-  const l = await call('POST', '/market/listing', { ownerId: s.characterId, itemName: 'ore', price: 100 }); assert.equal(l.status, 200, JSON.stringify(l.body));
-  const done = await call('POST', '/market/complete', { listingId: l.body.listing.id, buyerId: b.characterId, sellerId: s.characterId });
+  const l = await call('POST', '/market/listing', { ownerId: s.characterId, itemName: 'ore', price: 100 }, 'seller'); assert.equal(l.status, 200, JSON.stringify(l.body));
+  const done = await call('POST', '/market/complete', { listingId: l.body.listing.id, buyerId: b.characterId, sellerId: s.characterId }, 'buyer');
   assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.commission, 5); assert.equal(done.body.softFee, 5); assert.equal(done.body.sellerNet, 90);
   const chars = rd(CH); assert.equal(chars[b.characterId].currency.sparks, 400); assert.equal(chars[s.characterId].currency.sparks, 190);
   const entries = core.readAll().filter(x => x.ref === l.body.listing.id);
@@ -93,22 +93,22 @@ test('market burn is no longer silent: buyer debit + seller credit + explicit ma
 
 test('plot faucet: ~72/day per plot (was 1,728), 3-plot cap, fractional accrual is never forfeited', async () => {
   const c = await spawn('landlord'); const db = rd(CH); db[c.characterId].currency.sparks = 1000; wr(CH, db);
-  for (const id of ['p1', 'p2', 'p3']) assert.equal((await call('POST', '/plot/buy', { characterId: c.characterId, plotId: id })).status, 200);
-  const cap = await call('POST', '/plot/buy', { characterId: c.characterId, plotId: 'p4' }); assert.equal(cap.status, 409); assert.equal(cap.body.code, 'PLOT_CAP');
+  for (const id of ['p1', 'p2', 'p3']) assert.equal((await call('POST', '/plot/buy', { characterId: c.characterId, plotId: id }, 'landlord')).status, 200);
+  const cap = await call('POST', '/plot/buy', { characterId: c.characterId, plotId: 'p4' }, 'landlord'); assert.equal(cap.status, 409); assert.equal(cap.body.code, 'PLOT_CAP');
   assert.equal(rd(CH)[c.characterId].currency.sparks, 700);
-  assert.equal((await call('POST', '/plot/assign', { characterId: c.characterId, plotId: 'p1', agentId: 'zerox' })).status, 200);
+  assert.equal((await call('POST', '/plot/assign', { characterId: c.characterId, plotId: 'p1', agentId: 'zerox' }, 'landlord')).status, 200);
   // 24 h of banked yield = 72
   let pl = rd(PL); pl.p1.lastCollectAt = Date.now() - 24 * 3600 * 1000; wr(PL, pl);
-  const day = await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' }); assert.equal(day.body.yieldAmount, 72);
+  const day = await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' }, 'landlord'); assert.equal(day.body.yieldAmount, 72);
   // 7 days away still only banks 24 h
   pl = rd(PL); pl.p1.lastCollectAt = Date.now() - 7 * 24 * 3600 * 1000; wr(PL, pl);
-  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' })).body.yieldAmount, 72);
+  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' }, 'landlord')).body.yieldAmount, 72);
   // fractional: 1000 s (0.83 Sparks) pays 0 but keeps the clock, so the remainder pays out later
   pl = rd(PL); const t0 = Date.now() - 1000 * 1000; pl.p1.lastCollectAt = t0; wr(PL, pl);
-  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' })).body.yieldAmount, 0);
+  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' }, 'landlord')).body.yieldAmount, 0);
   assert.ok(Math.abs(rd(PL).p1.lastCollectAt - t0) < 50, 'clock must not reset when nothing was paid');
   pl = rd(PL); pl.p1.lastCollectAt = Date.now() - 1300 * 1000; wr(PL, pl);
-  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' })).body.yieldAmount, 1);
+  assert.equal((await call('POST', '/plot/collect', { characterId: c.characterId, plotId: 'p1' }, 'landlord')).body.yieldAmount, 1);
   const kinds = core.forCharacter(c.characterId).map(x => x.kind); assert.ok(kinds.includes('plot-buy') && kinds.includes('plot-yield'));
 });
 

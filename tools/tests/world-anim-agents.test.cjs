@@ -37,7 +37,7 @@ const buildAgentAnimator = sandbox.window.buildAgentAnimator;
 
 let ESM, GLTFLoader, NodeIO, ALL_EXT, MESHOPT_ENC;
 const ab = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-const parse = (buf) => new Promise((res, rej) => new GLTFLoader().parse(ab(buf), '', res, rej));
+const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MESHOPT); l.parse(ab(buf), '', res, rej); });   // shipped GLBs + agent-clips.glb are EXT_meshopt_compression (MESHOPT set in setup below)
 // GLTFLoader builds ESM-three objects; re-create the clips on three.cjs so the mixer and clips share one THREE
 const toCjsClip = (c) => THREE.AnimationClip.parse(ESM.AnimationClip.toJSON(c));
 let MESHOPT = null;

@@ -128,5 +128,24 @@ test('GHOST WALLS: canon fabric solids with no live building are dropped; live b
   console.log('       removed ' + removed + ' of ' + solids.length + ' canon solids');
 });
 
+test('CITY DECLUTTER: fabricDeclutter clears roads, ring spill, apron and overlaps; idempotent', () => {
+  const W = path.join(ROOT, 'public', 'assets', 'world');
+  const F = JSON.parse(fs.readFileSync(path.join(W, 'grid-fabric-v4.json'), 'utf8'));
+  const L = JSON.parse(fs.readFileSync(path.join(W, 'grid-fabric-districts-v1.json'), 'utf8'));
+  const r = I.fabricDeclutter(F.items, L);
+  assert.strictEqual(r.kept.length + r.dropped.road + r.dropped.ring + r.dropped.apron + r.dropped.overlap, F.items.length, 'every item accounted for');
+  assert.ok(r.dropped.road > 1000 && r.dropped.ring > 1000 && r.dropped.apron > 0, 'declutter actually drops: ' + JSON.stringify(r.dropped));
+  const segDist = (px, py, s) => { const dx = s.x1 - s.x0, dy = s.y1 - s.y0, l2 = dx * dx + dy * dy || 1; let t = ((px - s.x0) * dx + (py - s.y0) * dy) / l2; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - (s.x0 + t * dx), py - (s.y0 + t * dy)); };
+  for (const it of r.kept) {
+    const rr = Math.hypot(it.x_m, it.y_m), hd = (it.len_m || 20) / 2;
+    assert.ok(rr >= 260 && rr <= 1350, 'kept item inside apron/ring band: ' + it.key + ' r=' + rr.toFixed(1));
+    for (const s of L.roads) assert.ok(segDist(it.x_m, it.y_m, s) >= s.w / 2 + hd * 0.6 + 2, 'kept item off roads: ' + it.key);
+  }
+  const r2 = I.fabricDeclutter(r.kept, L);
+  assert.strictEqual(r2.kept.length, r.kept.length, 'idempotent');
+  assert.deepStrictEqual({ ...r2.dropped }, { road: 0, ring: 0, apron: 0, overlap: 0 });
+  console.log('       ' + F.items.length + ' -> ' + r.kept.length + ' kept (road ' + r.dropped.road + ', ring ' + r.dropped.ring + ', apron ' + r.dropped.apron + ', overlap ' + r.dropped.overlap + ')');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

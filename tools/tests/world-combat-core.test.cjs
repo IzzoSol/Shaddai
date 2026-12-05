@@ -148,4 +148,20 @@ function duel(seed) {
   t('duel identical on two runs', JSON.stringify(a) === JSON.stringify(b));
   t('different seed differs', JSON.stringify(a) !== JSON.stringify(c));
 }
+{ // attacks/movesets 2026-12-03: non-finite hit/step inputs fail closed; valid hits unchanged
+  const f = CC.create(); const r = f.hit(HIT({ dir: { x: NaN, z: 0 } }));
+  t('NaN dir: dmg still applies, knockback is finite zero', r.applied === true && f.hp() === 90 && r.knockback.x === 0 && r.knockback.z === 0);
+  const g = CC.create(); const r2 = g.hit(HIT({ dir: { x: Infinity, z: 0 } }));
+  t('Infinity dir: knockback is finite zero', r2.applied === true && isFinite(r2.knockback.x) && isFinite(r2.knockback.z));
+  const h = CC.create(); const r3 = h.hit(HIT({ dmg: Infinity }));
+  t('Infinity dmg refused (no kill, no Infinity knockback)', r3.applied === false && h.hp() === 100 && h.state() !== 'dead' && isFinite(r3.knockback.x) && isFinite(r3.knockback.z));
+  const v = CC.create(); const r4 = v.hit(HIT());
+  t('valid hit unchanged (dmg 10, knockback 3.5 forward)', r4.applied === true && v.hp() === 90 && Math.abs(r4.knockback.x - 3.5) < 1e-9 && r4.knockback.z === 0);
+  const s = CC.create(); s.input('light'); s.step(Infinity);
+  t('step(Infinity) does not poison the state clock', isFinite(s.timeInState()) && s.state() === 'attack1');
+  run(s, 0.6); t('attack still completes after a refused Infinity step', s.state() === 'idle');
+  const rd = CC.create({ dodge: { CFG: { dur: Infinity, iFrom: 0.04, iTo: 0.42, cooldown: 0.9 }, trigger: () => true } });
+  rd.input('roll'); run(rd, 1.0);
+  t('Infinity roll duration falls back to the default (roll ends)', rd.state() === 'idle');
+}
 console.log(ok + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0);

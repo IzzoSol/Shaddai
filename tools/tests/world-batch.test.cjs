@@ -39,4 +39,27 @@ t('merged meshes live under the ORIGINAL owner: hiding the owner hides them, mov
   const rep = B.mergeMeshes(T, scene, B.collect(scene)); assert.strictEqual(rep.merged, 6); const bm = G.children.find(c => c.name.startsWith('batched:')); assert(bm && bm.parent === G); assert(lone.every(m => m.parent === scene), 'direct scene meshes untouched');
   G.visible = false; assert(!bm.visible || !G.visible); G.visible = true; G.position.x = 100; G.updateMatrixWorld(true); const c = new T.Vector3(); new T.Box3().setFromObject(bm).getCenter(c); assert(c.x > 100 && c.x < 108, 'follows the owner: ' + c.x);
 });
+t('venue tops are admitted past the DENY name test; dynamic subtrees, interiors and non-venue race tops stay out (lane 16)', () => {
+  const scene = new T.Scene();
+  const track = new T.Group(); track.name = 'race-track:dragon-gate'; scene.add(track);
+  const statics = []; for (let i = 0; i < 6; i++) { const b = box(matA, i, 0, 0); track.add(b); statics.push(b); }
+  const screen = box(matA, 0, 5, 0); screen.name = 'race-jumbotron-screen'; track.add(screen);
+  const gates = new T.Group(); gates.userData.noMerge = true; track.add(gates);
+  const gateParts = []; for (let i = 0; i < 3; i++) { const b = box(matA, i, 9, 0); gates.add(b); gateParts.push(b); }
+  const arena = new T.Group(); arena.name = 'interior_COLOSSEUM'; scene.add(arena); for (let i = 0; i < 4; i++) arena.add(box(matA, i, 0, 0));
+  const challenge = new T.Group(); challenge.name = 'race-challenge'; scene.add(challenge); for (let i = 0; i < 4; i++) challenge.add(box(matA, i, 0, 0));
+  const list = B.collect(scene); assert.deepStrictEqual(list.sort(), statics.sort(), 'only the static track boxes are candidates');
+  const rep = B.mergeMeshes(T, scene, list); assert.strictEqual(rep.merged, 6); assert.strictEqual(rep.after, 1);
+  assert.strictEqual(rep.byOwner['race-track:dragon-gate'].saved, 5, 'byOwner accounts the venue saving');
+  assert(screen.parent === track && gateParts.every(m => m.parent === gates), 'screen + rebuilt gates untouched');
+});
+t('normal-blended transparents are never merged (alpha sort order); additive transparents still merge (lane 16)', () => {
+  const scene = new T.Scene(), G = new T.Group(); G.name = 'hoverpark'; scene.add(G);
+  const glass = new T.MeshStandardMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.4 });
+  const glow = new T.MeshBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false });
+  for (let i = 0; i < 3; i++) G.add(box(glass, i, 0, 0));
+  const glows = []; for (let i = 0; i < 3; i++) { const b = box(glow, i, 4, 0); G.add(b); glows.push(b); }
+  const list = B.collect(scene); assert.deepStrictEqual(list.sort(), glows.sort(), 'only the additive boxes are candidates');
+  const rep = B.mergeMeshes(T, scene, list); assert.strictEqual(rep.merged, 3); assert.strictEqual(rep.drawCallsSaved, 2);
+});
 setTimeout(() => console.log(pass + ' passed'), 700);

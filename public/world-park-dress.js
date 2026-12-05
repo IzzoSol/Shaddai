@@ -65,7 +65,11 @@
     var THREE = o.THREE, base = o.base || '/assets/kits/', park = o.park;
     if (!park || !park.group || (root.location && /[?&]parkdress=0/.test(root.location.search || ''))) return Promise.resolve(null);
     var U = park.U || o.U || 7 / 1.8;
-    return Promise.all([load(new o.GLTFLoader(), base + 'shaddai_park_dress_v01.glb'), o.layout ? Promise.resolve(o.layout) : getJSON('/assets/world/park-dress-v2.json')]).then(function (r) {
+    var _pdLoader = new o.GLTFLoader();
+    // 2026-11-28 compression lane: kit is meshopt-compressed; decode via o.meshopt or a self-loaded decoder.
+    if (o.meshopt) _pdLoader.setMeshoptDecoder(o.meshopt);
+    else { var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && _pdLoader.setMeshoptDecoder) _pdLoader.setMeshoptDecoder(d); }); var _ol = _pdLoader.load.bind(_pdLoader); _pdLoader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); }; }
+    return Promise.all([load(_pdLoader, base + 'shaddai_park_dress_v01.glb?v=20261128a'), o.layout ? Promise.resolve(o.layout) : getJSON('/assets/world/park-dress-v2.json')]).then(function (r) {
       var gl = r[0], J = r[1]; if (!gl || !J) return null;
       var g = new THREE.Group(); g.name = 'park-dress'; g.scale.setScalar(U); park.group.add(g);
       var nodes = {}; gl.scene.updateMatrixWorld(true);
