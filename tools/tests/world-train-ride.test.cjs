@@ -37,10 +37,10 @@ function fakeDocument(stats) {
     createElement(tag) {
       stats.created++;
       if (tag === 'canvas') return { width: 0, height: 0, getContext: () => ctx2d };
-      const el = { style: {}, innerHTML: '', _l: {}, remove() { stats.removed++; }, addEventListener(t, f) { this._l[t] = f; } };
+      const el = { style: {}, innerHTML: '', _l: {}, remove() { stats.removed++; }, addEventListener(t, f) { this._l[t] = f; }, querySelectorAll() { return []; } };
       return el;
     },
-    body: { appendChild() { stats.appended++; } },
+    body: { appendChild(el) { stats.appended++; stats.els.push(el); } },
     exitPointerLock() { stats.unlocked++; },
   };
 }
@@ -48,7 +48,7 @@ function fakeDocument(stats) {
 function load(opts) {
   opts = opts || {};
   const THREE = opts.THREE || THREE_REAL;
-  const stats = { created: 0, appended: 0, removed: 0, unlocked: 0, toasts: [] };
+  const stats = { created: 0, appended: 0, removed: 0, unlocked: 0, toasts: [], els: [] };
   const listeners = [];
   const R = 1150;
   const window = {
@@ -67,6 +67,7 @@ function load(opts) {
   };
   if (opts.dragons) window.__dragons = opts.dragons;
   const ctx = { window, Math, console, location: { search: opts.search || '' }, document: fakeDocument(stats), addEventListener: (type, fn, cap) => listeners.push({ type, fn, cap }) };
+  if (opts.owner) window.__shdOwnerAccess = true;   // server-confirmed owner (owner-access.js sets this after /api/page-gate/status confirms; the old client PIN check is gone)
   vm.createContext(ctx);
   ['world-train-v2.js', 'world-transit.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', f), 'utf8'), ctx, { filename: f }));
   const scene = { add() {}, remove() {} };
@@ -293,6 +294,64 @@ function expectedWorld(W) {   // three.js ground truth: model point through the 
     assert.ok(W.stats.toasts.some((t) => /dragon guards/.test(t)));
   });
 
+  // ── lane 17R7: destination-menu lock badge (visible in soft AND hard; gate behavior unchanged) ──
+  const badgeDragons = () => ({ isOpen: (id) => id !== 'north', dragons: [{ station: 'north', defeated: false }, { station: 'west', defeated: true }] });
+  function menuHtml(W) {   // stand on the east pad, press E, return the menu element's HTML
+    const e = W.station('east'); W.P.x = e.x; W.P.z = e.z; W.key('KeyE');
+    const el = W.stats.els[W.stats.els.length - 1];
+    assert.ok(el && /RINGED REALM MAGLEV/.test(el.innerHTML), 'menu opened');
+    return el.innerHTML;
+  }
+  const btnHtml = (html, id) => html.split('data-to="' + id + '"')[1].split('</button>')[0];
+
+  test('gate badge (soft default): guarded shows dragon-guarded, defeated shows defeated, no-dragon shows none', () => {
+    const W = load({ dragons: badgeDragons() }), B = W.api._debug.gateBadge;
+    assert.ok(/data-gate="guarded"/.test(B(W.station('north'))) && /rides anyway/.test(B(W.station('north'))));
+    assert.ok(/data-gate="defeated"/.test(B(W.station('west'))) && /dragon defeated/.test(B(W.station('west'))));
+    assert.strictEqual(B(W.station('central')), '', 'no dragon → no badge');
+    assert.strictEqual(B(W.station('east')), '', 'no dragon entry → no badge');
+    assert.ok(W.api._debug.gateGuarded('north') && !W.api._debug.gateLocked('north'), 'guarded but not locked in soft mode');
+  });
+
+  test('gate badge (hard ?dragongates=1): guarded shows locked, defeated still shows defeated', () => {
+    const W = load({ search: '?dragongates=1', dragons: badgeDragons() }), B = W.api._debug.gateBadge;
+    assert.ok(/data-gate="locked"/.test(B(W.station('north'))) && /defeat its dragon first/.test(B(W.station('north'))));
+    assert.ok(/data-gate="defeated"/.test(B(W.station('west'))));
+    assert.strictEqual(B(W.station('central')), '');
+    assert.ok(W.api._debug.gateLocked('north') && !W.api._debug.gateLocked('west'));
+  });
+
+  test('gate badge (owner access): hard mode shows guarded/owner, never locked, ride still proceeds', () => {
+    const W = load({ search: '?dragongates=1', owner: true, dragons: badgeDragons() }), B = W.api._debug.gateBadge;
+    assert.ok(/data-gate="guarded"/.test(B(W.station('north'))) && /owner access/.test(B(W.station('north'))));
+    assert.ok(!W.api._debug.gateLocked('north'));
+    W.api.ride(W.station('east'), W.station('north'));
+    assert.ok(W.api.aboard() || W.api.status() !== null, 'owner rides in hard mode');
+    assert.ok(!W.stats.toasts.some((t) => /dragon guards/.test(t)));
+  });
+
+  test('destination menu HTML carries the lock badge + legend in soft mode', () => {
+    const W = load({ dragons: badgeDragons() }), html = menuHtml(W);
+    assert.ok(/data-gate="guarded"/.test(btnHtml(html, 'north')), 'north button badged');
+    assert.ok(/data-gate="defeated"/.test(btnHtml(html, 'west')), 'west button badged');
+    assert.ok(!/data-gate=/.test(btnHtml(html, 'central')), 'central button unbadged');
+    assert.ok(/data-gate-legend="soft"/.test(html), 'soft legend shown');
+  });
+
+  test('destination menu HTML carries the lock badge + legend in hard mode', () => {
+    const W = load({ search: '?dragongates=1', dragons: badgeDragons() }), html = menuHtml(W);
+    assert.ok(/data-gate="locked"/.test(btnHtml(html, 'north')), 'north button locked');
+    assert.ok(/data-gate="defeated"/.test(btnHtml(html, 'west')), 'west button badged');
+    assert.ok(!/data-gate=/.test(btnHtml(html, 'central')), 'central button unbadged');
+    assert.ok(/data-gate-legend="hard"/.test(html), 'hard legend shown');
+  });
+
+  test('no dragons API: no badge and no legend (gate inert, menu unchanged)', () => {
+    const W = load(), html = menuHtml(W);
+    assert.strictEqual(W.api._debug.gateBadge(W.station('north')), '');
+    assert.ok(!/data-gate/.test(html), 'no gate markup without the dragons API');
+  });
+
   test('downloaded-GLB fallback (no interior) keeps the legacy camera-follow ride', () => {
     const W = load({ glb: true });
     W.api.ride(W.station('east'), W.station('north'));
@@ -313,6 +372,26 @@ function expectedWorld(W) {   // three.js ground truth: model point through the 
     assert.ok(Math.abs(W.P.x) < 1e-6 && Math.abs(W.P.z + 900) < 1e-6 && W.P.y === -8);
     assert.ok(W.api.removeStation('colosseum') && !W.station('colosseum'));
     assert.ok(!W.api.removeStation('east'), 'built-in stations cannot be removed');
+  });
+
+  test('inner parapet gaps at ring stations so boarding crosses no wall (lane10)', () => {
+    const W = load(); const R = 1150, rP = R - 5 * PM, deckY = W.api.deckY;
+    const bearings = [0, Math.PI / 2, Math.PI];   // east, north, west in the fake layout
+    let parapetVerts = 0, inGap = 0;
+    W.api.group.updateMatrixWorld(true);
+    W.api.group.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position, v = new THREE_REAL.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        if (Math.abs(Math.hypot(v.x, v.z) - rP) > 0.6 || v.y <= deckY + 0.55 * PM || v.y > deckY + 1.15 * PM) continue;   // parapet wall/trim band only (platform edge furniture sits below 0.12 m)
+        parapetVerts++;
+        const a = Math.atan2(v.z, v.x);
+        for (const b of bearings) { let d = Math.abs(a - b); if (d > Math.PI) d = Math.PI * 2 - d; if (d < 20 * PM / R) inGap++; }
+      }
+    });
+    assert.ok(parapetVerts > 100, 'inner parapet still built between stations: ' + parapetVerts);
+    assert.strictEqual(inGap, 0, 'no parapet vertices within the station platform arcs');
   });
 })();
 

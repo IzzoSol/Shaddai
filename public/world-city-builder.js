@@ -21,14 +21,16 @@
  *
  * API:
  *   WorldCityBuilder.planDistrict(plan, { U?, radiusM? })
- *     -> { boxes: [{x, z, y0, w, d, h, rotY, type, kind, accent}], lamps: [{x, z}], stats }   (PURE, no THREE)
+ *     -> { boxes: [{x, z, y0, w, d, h, rotY, type, kind, accent}], lamps: [{x, z}],
+ *          plazas: [{x, z, w, d, rotY, fountainR}], parks: [{x, z, w, d, rotY}], trees: [{x, z, r}], stats }   (PURE, no THREE)
  *   WorldCityBuilder.build({ THREE, scene, plan, U?, heightAt, radiusM? })
- *     -> { group, stats: { buildings, tiers, lamps, meshes, drawCalls, naiveDrawCalls }, dispose() }
- *   WorldCityBuilder.planCells(plan, { U?, cellM? })   (V2 / C-5, PURE, no THREE)
- *     -> { cells: [{ key, cx, cz, boundsM, centreM, boxes, lamps, proxies, maxTopM }], stats }
- *   WorldCityBuilder.buildCells({ THREE, scene, plan, U?, heightAt, cellM?, fullM?, proxyM?, hyst? })
- *     -> { group, cells (per-cell bounds/maxTop/band — the C-6 PVS-lite input), stats, update(x, z), dispose() }
- * Node: require() exposes { planDistrict, build, planCells, buildCells } for the structural tests.
+ *     -> { group, stats: { buildings, tiers, lamps, plazas, parks, trees, meshes, drawCalls, naiveDrawCalls }, dispose() }
+ *
+ * INNER-REALM COMPLETENESS (2026-11-28): v1 built only buildings + lamps and silently dropped the plan's
+ * plazas (with fountain ponds) and parks (with trees) — the inner rings around the council core read as
+ * empty lots. planDistrict/build now instantiate them too: plaza pads + fountain pond discs/rims, park
+ * pads + instanced trees, all inside the same radiusM district and the same O(archetypes) draw budget.
+ * Node: require() exposes { planDistrict, build } for the structural test.
  */
 (function (root) {
   'use strict';
@@ -41,16 +43,88 @@
     var U = o.U || (plan && plan.units_per_m) || 7 / 1.8;
     var radiusM = o.radiusM != null ? o.radiusM : 700;
     var B = (plan && plan.buildings) || [], L = (plan && plan.lamps) || [];
-    var boxes = [], lamps = [], byKind = {}, i, k;
+    var PZ = (plan && plan.plazas) || [], PK = (plan && plan.parks) || [];
+    var boxes = [], lamps = [], plazas = [], parks = [], trees = [], byKind = {}, i, k;
+    // CITY ORGANIZE (2026-11-28): the plan predates the designed district layout (roads/plots/fabric
+    // items in grid-fabric-districts-v1.json), so 134 plan buildings stand on its roads and 38 overlap
+    // fabric items. When the host passes o.clearance {roads, plots, obstacles}, a building that
+    // encroaches is re-seated by a deterministic spiral search (same ring band/sector, tangent
+    // rotation recomputed) to the nearest clear spot. No building is added or removed; without
+    // clearance the plan is built exactly as before.
+    var CL = o.clearance || null, reseated = 0, reseatMaxM = 0, unresolved = [], placed = [], roadCells = {};
+    function segDist(px, py, r) {
+      var dx = r.x1 - r.x0, dy = r.y1 - r.y0, l2 = dx * dx + dy * dy || 1;
+      var t = ((px - r.x0) * dx + (py - r.y0) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(px - (r.x0 + t * dx), py - (r.y0 + t * dy));
+    }
+    if (CL) {
+      (CL.roads || []).forEach(function (r) {
+        var cx0 = Math.floor(Math.min(r.x0, r.x1) / 200) - 1, cx1 = Math.floor(Math.max(r.x0, r.x1) / 200) + 1;
+        var cy0 = Math.floor(Math.min(r.y0, r.y1) / 200) - 1, cy1 = Math.floor(Math.max(r.y0, r.y1) / 200) + 1;
+        for (var cx = cx0; cx <= cx1; cx++) for (var cy = cy0; cy <= cy1; cy++) {
+          var key = cx + ',' + cy; (roadCells[key] = roadCells[key] || []).push(r);
+        }
+      });
+    }
+    function clearAt(x, y, hd) {
+      var r = Math.hypot(x, y);
+      if (r < 185 || r > radiusM) return false;
+      if (Math.hypot(x + 880, y) < 172 + hd) return false;
+      var cell = roadCells[Math.floor(x / 200) + ',' + Math.floor(y / 200)] || [];
+      for (var j = 0; j < cell.length; j++) if (segDist(x, y, cell[j]) < cell[j].w / 2 + hd * 0.6 + 2) return false;
+      var pl = CL.plots || [];
+      for (j = 0; j < pl.length; j++) if (Math.hypot(x - pl[j].x_m, y - pl[j].y_m) < pl[j].size_m / 2 + hd * 0.5) return false;
+      var ob = CL.obstacles || [];
+      for (j = 0; j < ob.length; j++) if (Math.hypot(x - ob[j].x_m, y - ob[j].y_m) < (hd + ob[j].hd) * 0.8) return false;
+      for (j = 0; j < placed.length; j++) if (Math.hypot(x - placed[j].x, y - placed[j].y) < (hd + placed[j].hd) * 0.8) return false;
+      return true;
+    }
     for (i = 0; i < B.length; i++) {
       var b = B[i];
       if (Math.hypot(b.x_m || 0, b.y_m || 0) > radiusM) continue;
+      // HOVERSKATE PARK KEEP-OUT (2026-11-28): same rule the fabric loader and canon clip already apply —
+      // no building may stand inside the park deck (r 172 m at the PLAZA_SKATE marker, -880,0 m). The
+      // full-plan radius (1600 m) would otherwise place b563 (78 m tower, 131 m from the marker) through
+      // the deck. Half the footprint diagonal keeps the whole building clear of the rim.
+      if (Math.hypot((b.x_m || 0) + 880, b.y_m || 0) < 172 + 0.5 * Math.hypot(b.w_m || 0, b.d_m || 0)) continue;
       byKind[b.kind] = (byKind[b.kind] || 0) + 1;
-      var rho = (b.rot_deg || 0) * Math.PI / 180, c = Math.cos(rho), s = Math.sin(rho);
+      var bx = b.x_m || 0, by = b.y_m || 0, rho = (b.rot_deg || 0) * Math.PI / 180;
+      if (CL) {
+        var hd = 0.5 * Math.hypot(b.w_m || 0, b.d_m || 0);
+        if (!clearAt(bx, by, hd)) {
+          var r0 = Math.hypot(bx, by), th0 = Math.atan2(by, bx), found = null;
+          for (var step = 1; step <= 60 && !found; step++) {
+            var cands = [[step * 4, 0], [-step * 4, 0], [0, step * 4 / Math.max(r0, 60)], [0, -step * 4 / Math.max(r0, 60)],
+              [step * 3, step * 3 / Math.max(r0, 60)], [-step * 3, -step * 3 / Math.max(r0, 60)],
+              [step * 3, -step * 3 / Math.max(r0, 60)], [-step * 3, step * 3 / Math.max(r0, 60)]];
+            for (var ci = 0; ci < cands.length; ci++) {
+              var nr = r0 + cands[ci][0], nth2 = th0 + cands[ci][1];
+              var nx = nr * Math.cos(nth2), ny = nr * Math.sin(nth2);
+              if (clearAt(nx, ny, hd)) { found = [nx, ny]; break; }
+            }
+          }
+          if (!found) {   // fallback: widening sweep, azimuth kept within ±20° so the building stays in its sector
+            for (var dr2 = 0; dr2 <= 240 && !found; dr2 += 12) {
+              for (var da = -20; da <= 20 && !found; da += 5) {
+                var nr3 = r0 + (da % 10 === 0 ? dr2 : -dr2), nth3 = th0 + da * Math.PI / 180;
+                var nx3 = nr3 * Math.cos(nth3), ny3 = nr3 * Math.sin(nth3);
+                if (clearAt(nx3, ny3, hd)) found = [nx3, ny3];
+              }
+            }
+          }
+          if (found) {
+            var mv = Math.hypot(found[0] - bx, found[1] - by);
+            bx = found[0]; by = found[1]; rho = Math.atan2(by, bx) + Math.PI / 2;
+            reseated++; if (mv > reseatMaxM) reseatMaxM = mv;
+          } else unresolved.push(b.id);
+        }
+        placed.push({ x: bx, y: by, hd: hd });
+      }
+      var c = Math.cos(rho), s = Math.sin(rho);
       var tiers = b.tiers && b.tiers.length ? b.tiers : [[b.w_m, b.d_m, 0, b.h_m || 0, 0, 0, 0]];
       for (k = 0; k < tiers.length; k++) {
         var t = tiers[k], ox = t[4] || 0, oy = t[5] || 0;
-        var e = b.x_m + ox * c - oy * s, nth = b.y_m + ox * s + oy * c;
+        var e = bx + ox * c - oy * s, nth = by + ox * s + oy * c;
         boxes.push({
           x: e * U, z: -nth * U, y0: (t[2] || 0) * U,
           w: t[0] * U, d: t[1] * U, h: t[3] * U,
@@ -58,22 +132,63 @@
         });
       }
     }
+    // CITY DECLUTTER (2026-11-28): the plan's 1,301 lamps line its own avenues/rings (576/992 m), not the
+    // designed district roads — 482 rendered inside the district, 96 of them scattered across the open
+    // ground inside 320 m where Israel's clean photos show a quiet apron and no poles at all. With
+    // clearance, a lamp renders only when it reads as street furniture: centre within 15 m of a district
+    // road's edge (on the road or its kerb), and never inside the 260 m centre apron. Without clearance
+    // the plan is built exactly as before. stats.lamps counts rendered lamps; stats.lampsTotal the plan's.
     for (i = 0; i < L.length; i++) {
-      var l = L[i];
-      if (Math.hypot(l.x_m || 0, l.y_m || 0) > radiusM) continue;
-      lamps.push({ x: l.x_m * U, z: -l.y_m * U });
+      var l = L[i], lx = l.x_m || 0, ly = l.y_m || 0;
+      if (Math.hypot(lx, ly) > radiusM) continue;
+      if (CL) {
+        if (Math.hypot(lx, ly) < 260) continue;
+        var lcell = roadCells[Math.floor(lx / 200) + ',' + Math.floor(ly / 200)] || [], lkerb = false;
+        for (var lj = 0; lj < lcell.length; lj++) if (segDist(lx, ly, lcell[lj]) - lcell[lj].w / 2 <= 15) { lkerb = true; break; }
+        if (!lkerb) continue;
+      }
+      lamps.push({ x: lx * U, z: -ly * U });
+    }
+    for (i = 0; i < PZ.length; i++) {
+      var pz = PZ[i];
+      if (Math.hypot(pz.x_m || 0, pz.y_m || 0) > radiusM) continue;
+      plazas.push({ x: pz.x_m * U, z: -pz.y_m * U, w: (pz.w_m || 0) * U, d: (pz.d_m || 0) * U,
+        rotY: (pz.rot_deg || 0) * Math.PI / 180, fountainR: (pz.fountain_r_m || 0) * U, id: pz.id });
+    }
+    for (i = 0; i < PK.length; i++) {
+      var pk = PK[i];
+      if (Math.hypot(pk.x_m || 0, pk.y_m || 0) > radiusM) continue;
+      parks.push({ x: pk.x_m * U, z: -pk.y_m * U, w: (pk.w_m || 0) * U, d: (pk.d_m || 0) * U,
+        rotY: (pk.rot_deg || 0) * Math.PI / 180, id: pk.id });
+      var tr = pk.trees || [];
+      for (k = 0; k < tr.length; k++) {
+        if (Math.hypot(tr[k][0] + 880, tr[k][1]) < 172 + (tr[k][2] || 3)) continue;   // park keep-out: no canopy through the skate deck
+        trees.push({ x: tr[k][0] * U, z: -tr[k][1] * U, r: (tr[k][2] || 3) * U });
+      }
     }
     return {
-      boxes: boxes, lamps: lamps,
+      boxes: boxes, lamps: lamps, plazas: plazas, parks: parks, trees: trees,
       stats: { buildings: Object.keys(byKind).reduce(function (n, k2) { return n + byKind[k2]; }, 0), byKind: byKind,
-        tiers: boxes.length, lamps: lamps.length, buildingsTotal: B.length, lampsTotal: L.length, radiusM: radiusM, U: U }
+        tiers: boxes.length, lamps: lamps.length, plazas: plazas.length, parks: parks.length, trees: trees.length,
+        buildingsTotal: B.length, lampsTotal: L.length, plazasTotal: PZ.length, parksTotal: PK.length, radiusM: radiusM, U: U,
+        reseated: reseated, reseatMaxM: reseatMaxM, unresolved: unresolved }
     };
   }
 
   function build(o) {
     var THREE = o.THREE, scene = o.scene, U = o.U || (o.plan && o.plan.units_per_m) || 7 / 1.8;
     var heightAt = typeof o.heightAt === 'function' ? o.heightAt : function () { return 0; };
-    var D = planDistrict(o.plan, { U: U, radiusM: o.radiusM });
+    var D = planDistrict(o.plan, { U: U, radiusM: o.radiusM, clearance: o.clearance || null });
+    // CLEAN-CITY (2026-11-28): plaza/park pads, fountain ponds and trees are dressing, off by
+    // default — main's builder renders buildings + lamps only, and Israel's clean city photos
+    // show clean plots, not scattered park pads. planDistrict still plans them (stats/tests
+    // unchanged); o.dressing === true renders them.
+    var dressing = o.dressing === true;
+    // REAL BUILDINGS ONLY (2026-11-29, Israel: the plan tiers "don't look like buildings...
+    // just like blocks... delete those"): the procedural plan-block tiers no longer render by
+    // default. The city's buildings are the GLB-backed designed district items (clusters layer).
+    // Plan data still plans (stats/tests unchanged); o.planBlocks === true restores the blocks.
+    var planBlocks = o.planBlocks === true;
     var group = new THREE.Group(); group.name = 'grid-city-district';
 
     var boxTiers = D.boxes.filter(function (t) { return t.type !== 1 && t.type !== 4; });
@@ -100,13 +215,13 @@
     }
 
     var meshes = 0;
-    if (boxTiers.length) {
+    if (planBlocks && boxTiers.length) {
       var boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0);   // origin at the tier's base
       var boxMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.1 });
       var boxIM = new THREE.InstancedMesh(boxGeo, boxMat, boxTiers.length); boxIM.name = 'city-tiers-box';
       fill(boxIM, boxTiers); meshes++;
     }
-    if (taperTiers.length) {
+    if (planBlocks && taperTiers.length) {
       // 4-sided prism rotated 45° so its faces align with the local axes; radii chosen so the scaled
       // footprint is w×d at the base narrowing to ~0.6·w×0.6·d at the top (taper/needle silhouette).
       var tapGeo = new THREE.CylinderGeometry(0.424, 0.707, 1, 4); tapGeo.rotateY(Math.PI / 4); tapGeo.translate(0, 0.5, 0);
@@ -133,11 +248,119 @@
       group.add(poleIM); group.add(headIM); meshes += 2;
     }
 
+    // ENTRYWAYS (2026-11-29, owner: "perfect entry ways and accents"): every plan building gets a
+    // finished entry on its centre-facing side (the radial road direction): a stone apron slab, a
+    // threshold step at the footprint edge, and a gold trim bar — three instanced meshes total,
+    // visual only (buildings unmoved, no colliders, ground heights unchanged). The apron sits
+    // outside the rotated footprint's support radius along the inward direction, so it never
+    // clips the building and always lines up with the ring/spoke roads.
+    var baseById = {}, entryList = [];
+    for (var bi = 0; bi < D.boxes.length; bi++) {
+      var bb = D.boxes[bi];
+      if (bb.y0 === 0 && bb.id && !baseById[bb.id]) { baseById[bb.id] = bb; entryList.push(bb); }
+    }
+    var entriesBuilt = 0;
+    if (planBlocks && entryList.length) {
+      var apronGeo = new THREE.BoxGeometry(1, 1, 1); apronGeo.translate(0, 0.5, 0);
+      var apronIM = new THREE.InstancedMesh(apronGeo, new THREE.MeshStandardMaterial({ color: 0x39414f, roughness: 0.92, metalness: 0.05 }), entryList.length);
+      apronIM.name = 'city-entry-aprons';
+      var stepGeo = new THREE.BoxGeometry(1, 1, 1); stepGeo.translate(0, 0.5, 0);
+      var stepIM = new THREE.InstancedMesh(stepGeo, new THREE.MeshStandardMaterial({ color: 0x4a5263, roughness: 0.85, metalness: 0.08 }), entryList.length);
+      stepIM.name = 'city-entry-steps';
+      var trimGeo = new THREE.BoxGeometry(1, 1, 1); trimGeo.translate(0, 0.5, 0);
+      var trimIM = new THREE.InstancedMesh(trimGeo, new THREE.MeshStandardMaterial({ color: 0x2a2205, metalness: 0.82, roughness: 0.30, emissive: 0xffcf4a, emissiveIntensity: 0.35 }), entryList.length);
+      trimIM.name = 'city-entry-trim';
+      for (var ei = 0; ei < entryList.length; ei++) {
+        var eb = entryList[ei], er = Math.hypot(eb.x, eb.z);
+        var edx = er > 1 ? -eb.x / er : 0, edz = er > 1 ? -eb.z / er : 1;
+        var ec = Math.cos(eb.rotY), es = Math.sin(eb.rotY);
+        var elx = edx * ec - edz * es, elz = edx * es + edz * ec;   // inward dir in building-local axes
+        var support = (Math.abs(elx) * eb.w + Math.abs(elz) * eb.d) / 2;
+        var ew2 = Math.min(Math.max(eb.w * 0.35, 4 * U), 10 * U);
+        var eyaw = Math.atan2(edx, edz);
+        var egy = heightAt(eb.x, eb.z);
+        dummy.rotation.set(0, eyaw, 0);
+        dummy.position.set(eb.x + edx * (support + 1.7 * U), egy + 0.05 * U, eb.z + edz * (support + 1.7 * U));
+        dummy.scale.set(ew2, 0.16 * U, 3.4 * U); dummy.updateMatrix(); apronIM.setMatrixAt(ei, dummy.matrix);
+        dummy.position.set(eb.x + edx * (support + 0.35 * U), egy + 0.05 * U, eb.z + edz * (support + 0.35 * U));
+        dummy.scale.set(ew2, 0.30 * U, 0.7 * U); dummy.updateMatrix(); stepIM.setMatrixAt(ei, dummy.matrix);
+        dummy.position.set(eb.x + edx * (support + 0.78 * U), egy + 0.05 * U, eb.z + edz * (support + 0.78 * U));
+        dummy.scale.set(ew2, 0.36 * U, 0.16 * U); dummy.updateMatrix(); trimIM.setMatrixAt(ei, dummy.matrix);
+        entriesBuilt++;
+      }
+      apronIM.instanceMatrix.needsUpdate = true; stepIM.instanceMatrix.needsUpdate = true; trimIM.instanceMatrix.needsUpdate = true;
+      apronIM.frustumCulled = false; stepIM.frustumCulled = false; trimIM.frustumCulled = false;
+      group.add(apronIM); group.add(stepIM); group.add(trimIM); meshes += 3;
+    }
+
+    // Plazas + parks (inner-realm dressing): pads, fountain ponds, trees — instanced like everything else.
+    function padIM(items, color, name) {
+      if (!items.length) return;
+      var g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0);
+      var im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: color, roughness: 0.95, metalness: 0 }), items.length);
+      im.name = name;
+      for (var i = 0; i < items.length; i++) {
+        var p = items[i];
+        dummy.position.set(p.x, heightAt(p.x, p.z), p.z);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(p.w, 0.35 * U, p.d);
+        dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
+      group.add(im); meshes++;
+    }
+    if (dressing) {
+      padIM(D.plazas, 0x9aa3ad, 'city-plaza-pads');
+      padIM(D.parks, 0x3f7a3a, 'city-park-pads');
+    }
+    var ponds = D.plazas.filter(function (p) { return p.fountainR > 0; });
+    if (dressing && ponds.length) {
+      var pondGeo = new THREE.CylinderGeometry(1, 1, 1, 24); pondGeo.translate(0, 0.5, 0);
+      var pondIM = new THREE.InstancedMesh(pondGeo, new THREE.MeshStandardMaterial({ color: 0x1e7f8c, roughness: 0.15, metalness: 0, emissive: 0x0a3d46, emissiveIntensity: 0.6 }), ponds.length);
+      pondIM.name = 'city-fountain-ponds';
+      var rimGeo = new THREE.TorusGeometry(1, 0.07, 6, 28); rimGeo.rotateX(Math.PI / 2);
+      var rimIM = new THREE.InstancedMesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xc9cfd6, roughness: 0.6, metalness: 0.1 }), ponds.length);
+      rimIM.name = 'city-fountain-rims';
+      for (var pi = 0; pi < ponds.length; pi++) {
+        var pp = ponds[pi], gy = heightAt(pp.x, pp.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(pp.x, gy + 0.2 * U, pp.z); dummy.scale.set(pp.fountainR, 0.35 * U, pp.fountainR);
+        dummy.updateMatrix(); pondIM.setMatrixAt(pi, dummy.matrix);
+        dummy.position.set(pp.x, gy + 0.45 * U, pp.z); dummy.scale.set(pp.fountainR, pp.fountainR, pp.fountainR);
+        dummy.updateMatrix(); rimIM.setMatrixAt(pi, dummy.matrix);
+      }
+      pondIM.instanceMatrix.needsUpdate = true; rimIM.instanceMatrix.needsUpdate = true;
+      pondIM.frustumCulled = false; rimIM.frustumCulled = false;
+      group.add(pondIM); group.add(rimIM); meshes += 2;
+    }
+    if (dressing && D.trees.length) {
+      var trunkH = 2.2 * U;
+      var trunkGeo = new THREE.CylinderGeometry(0.12 * U, 0.18 * U, trunkH, 5); trunkGeo.translate(0, trunkH / 2, 0);
+      var trunkIM = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3421, roughness: 1 }), D.trees.length);
+      trunkIM.name = 'city-tree-trunks';
+      var canGeo = new THREE.IcosahedronGeometry(1, 0);
+      var canIM = new THREE.InstancedMesh(canGeo, new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.9, flatShading: true }), D.trees.length);
+      canIM.name = 'city-tree-canopies';
+      for (var ti = 0; ti < D.trees.length; ti++) {
+        var t = D.trees[ti], ty = heightAt(t.x, t.z);
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+        dummy.position.set(t.x, ty, t.z); dummy.updateMatrix(); trunkIM.setMatrixAt(ti, dummy.matrix);
+        dummy.position.set(t.x, ty + trunkH + t.r * 0.7, t.z); dummy.scale.set(t.r, t.r * 0.85, t.r);
+        dummy.updateMatrix(); canIM.setMatrixAt(ti, dummy.matrix);
+      }
+      trunkIM.instanceMatrix.needsUpdate = true; canIM.instanceMatrix.needsUpdate = true;
+      trunkIM.frustumCulled = false; canIM.frustumCulled = false;
+      group.add(trunkIM); group.add(canIM); meshes += 2;
+    }
+
     if (scene) scene.add(group);
     return {
       group: group,
-      stats: { buildings: D.stats.buildings, tiers: D.stats.tiers, lamps: D.stats.lamps, byKind: D.stats.byKind,
-        meshes: meshes, drawCalls: meshes, naiveDrawCalls: D.stats.tiers + D.stats.lamps * 2, radiusM: D.stats.radiusM },
+      stats: { buildings: D.stats.buildings, buildingsRendered: planBlocks ? D.stats.buildings : 0, planBlocksRendered: planBlocks, entries: entriesBuilt, tiers: D.stats.tiers, lamps: D.stats.lamps, plazas: D.stats.plazas,
+        parks: D.stats.parks, trees: D.stats.trees, byKind: D.stats.byKind,
+        meshes: meshes, drawCalls: meshes,
+        naiveDrawCalls: D.stats.tiers + D.stats.lamps * 2 + D.stats.plazas * 3 + D.stats.parks + D.stats.trees * 2, radiusM: D.stats.radiusM,
+        reseated: D.stats.reseated, reseatMaxM: D.stats.reseatMaxM, unresolved: D.stats.unresolved },
       dispose: function () {
         group.traverse(function (m) { if (m.isInstancedMesh) { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); } });
         if (group.parent) group.parent.remove(group);
@@ -145,213 +368,7 @@
     };
   }
 
-  /* ================= V2 — 250 m CELLS + PER-TIER INSTANCED SETS (C-5) =================
-   * The v1 pattern (one district-wide set, frustumCulled = false) is correct at 700 m and wrong as a
-   * template for the whole 1,600 m city: nothing off-frustum ever culls. v2 partitions the FULL plan
-   * into 250 m cells (the world-clusters-v4 preset that keeps LOD bands honest). Per cell it builds
-   * per-tier instanced sets in two representations:
-   *   FULL  — the v1 construction, per cell: box-tier IM, taper-tier IM, lamp-pole IM, lamp-head IM.
-   *   PROXY — one box per building (footprint x full height): the silhouette set for the mid band.
-   * Every InstancedMesh gets computeBoundingSphere() (radius x SPHERE_MARGIN for edge safety) and
-   * frustumCulled = true, so the renderer culls per cell — the structural fix aimed at the 4-5 FPS
-   * street-level context (FPS_RESEARCH_2 C-5). Bands (full / proxy / hidden) are reassigned by
-   * update(x, z) on the clusters cadence (~6.7x/s from the host) with HYST hysteresis on the band
-   * edges, the same anti-pop pattern clusters uses.
-   * C-6 PVS-LITE CONSUMES THIS: the returned handle's `cells` array carries, per cell,
-   * { key, cx, cz, boundsM, boundsU, centreU, maxTopU, band } — everything a per-cell-pair
-   * visibility precompute needs (pair it with the WorldCityHeights raster). planCells() is the
-   * pure partition, exported for the same reason. Do not change the cell keying casually.
-   * C-6 REGISTRATION (live): buildCells also registers, per cell, the lamp pole/head
-   * InstancedMeshes and the cell group itself with window.WorldPVS when world-pvs-lite.js
-   * is loaded (guarded, so Node tests and ?pvslite=0 are unaffected). PVS's register()
-   * enforces the 15 m low cap — the tier/proxy building meshes are never registered, and
-   * PVS never writes fullGroup/proxyGroup.visible, so it composes with the band system.
-   */
-
-  function planCells(plan, o) {
-    o = o || {};
-    var U = o.U || (plan && plan.units_per_m) || 7 / 1.8;
-    var cellM = o.cellM || 250;
-    var D = planDistrict(plan, { U: U, radiusM: 1e9 });   // full plan, v1 placement math verbatim
-    var byKey = {}, cells = [], i;
-    function cellFor(eM, nthM) {
-      var cx = Math.floor(eM / cellM), cz = Math.floor(nthM / cellM), key = cx + ',' + cz;
-      var c = byKey[key];
-      if (!c) {
-        c = byKey[key] = {
-          key: key, cx: cx, cz: cz,
-          boundsM: { minX: cx * cellM, minY: cz * cellM, maxX: (cx + 1) * cellM, maxY: (cz + 1) * cellM },
-          centreM: { x: (cx + 0.5) * cellM, y: (cz + 0.5) * cellM },
-          boxes: [], lamps: [], proxies: [], maxTopM: 0
-        };
-        cells.push(c);
-      }
-      return c;
-    }
-    for (i = 0; i < D.boxes.length; i++) {
-      var t = D.boxes[i], c1 = cellFor(t.x / U, -t.z / U);
-      c1.boxes.push(t);
-      var topM = (t.y0 + t.h) / U;
-      if (topM > c1.maxTopM) c1.maxTopM = topM;
-    }
-    for (i = 0; i < D.lamps.length; i++) {
-      var l = D.lamps[i];
-      cellFor(l.x / U, -l.z / U).lamps.push(l);
-    }
-    var B = (plan && plan.buildings) || [];
-    for (i = 0; i < B.length; i++) {
-      var b = B[i], c2 = cellFor(b.x_m || 0, b.y_m || 0);
-      var rho = (b.rot_deg || 0) * Math.PI / 180;
-      c2.proxies.push({
-        x: (b.x_m || 0) * U, z: -(b.y_m || 0) * U, w: (b.w_m || 0) * U, d: (b.d_m || 0) * U,
-        h: (b.h_m || 0) * U, rotY: rho, kind: b.kind || 'tower', accent: b.accent || null, id: b.id
-      });
-      if ((b.h_m || 0) > c2.maxTopM) c2.maxTopM = b.h_m || 0;
-    }
-    cells.sort(function (a, b2) { return a.cx - b2.cx || a.cz - b2.cz; });
-    return {
-      cells: cells, cellM: cellM, U: U,
-      stats: { cells: cells.length, buildings: B.length, tiers: D.boxes.length, lamps: D.lamps.length, cellM: cellM }
-    };
-  }
-
-  function buildCells(o) {
-    var THREE = o.THREE, scene = o.scene, U = o.U || (o.plan && o.plan.units_per_m) || 7 / 1.8;
-    var heightAt = typeof o.heightAt === 'function' ? o.heightAt : function () { return 0; };
-    var cellM = o.cellM || 250;
-    var fullM = o.fullM != null ? o.fullM : 550, proxyM = o.proxyM != null ? o.proxyM : 1250;
-    var hyst = o.hyst != null ? o.hyst : 0.12, sphereMargin = o.sphereMargin != null ? o.sphereMargin : 1.25;
-    var P = planCells(o.plan, { U: U, cellM: cellM });
-    var group = new THREE.Group(); group.name = 'grid-city-cells';
-
-    // Shared geometry/material set for every cell (v1 shapes, built once): per-cell cost is only
-    // the instance buffers, so the whole city stays cheap to hold while bands stream visibility.
-    var boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0);
-    var tapGeo = new THREE.CylinderGeometry(0.424, 0.707, 1, 4); tapGeo.rotateY(Math.PI / 4); tapGeo.translate(0, 0.5, 0);
-    var poleH = 5 * U;
-    var poleGeo = new THREE.CylinderGeometry(0.09 * U, 0.12 * U, poleH, 5); poleGeo.translate(0, poleH / 2, 0);
-    var headGeo = new THREE.SphereGeometry(0.32 * U, 8, 6); headGeo.translate(0, poleH, 0);
-    var boxMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.1 });
-    var tapMat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0.15 });
-    var poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.7, metalness: 0.4 });
-    var headMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
-    var proxyMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05 });
-
-    var dummy = new THREE.Object3D(), tint = new THREE.Color(), acc = new THREE.Color();
-    function colourFor(kind, accent) {
-      tint.set(KIND_TINT[kind] || 0x8a93a6);
-      if (accent && ACCENT[accent]) { acc.set(ACCENT[accent]); tint.lerp(acc, 0.25); }
-      return tint;
-    }
-    function finishIM(im) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.castShadow = false; im.receiveShadow = false;
-      im.frustumCulled = true;                       // the v2 point: cull per cell, not per district
-      if (im.computeBoundingSphere) { im.computeBoundingSphere(); if (im.boundingSphere) im.boundingSphere.radius *= sphereMargin; }
-      return im;
-    }
-    function tierIM(geo, mat, name, tiers, withColour) {
-      var im = new THREE.InstancedMesh(geo, mat, tiers.length); im.name = name;
-      for (var i = 0; i < tiers.length; i++) {
-        var t = tiers[i];
-        dummy.position.set(t.x, heightAt(t.x, t.z) + (t.y0 || 0), t.z);
-        dummy.rotation.set(0, t.rotY || 0, 0);
-        dummy.scale.set(t.w, t.h, t.d);
-        dummy.updateMatrix();
-        im.setMatrixAt(i, dummy.matrix);
-        if (withColour) im.setColorAt(i, colourFor(t.kind, t.accent));
-      }
-      return finishIM(im);
-    }
-
-    var cells = [], meshesTotal = 0;
-    for (var ci = 0; ci < P.cells.length; ci++) {
-      var pc = P.cells[ci];
-      var cg = new THREE.Group(); cg.name = 'grid-city-cell-' + pc.key;
-      var fullG = new THREE.Group(); fullG.name = 'cell-full';
-      var proxyG = new THREE.Group(); proxyG.name = 'cell-proxy';
-      var boxT = pc.boxes.filter(function (t) { return t.type !== 1 && t.type !== 4; });
-      var tapT = pc.boxes.filter(function (t) { return t.type === 1 || t.type === 4; });
-      var nFull = 0;
-      if (boxT.length) { fullG.add(tierIM(boxGeo, boxMat, 'city-tiers-box', boxT, true)); nFull++; }
-      if (tapT.length) { fullG.add(tierIM(tapGeo, tapMat, 'city-tiers-taper', tapT, true)); nFull++; }
-      if (pc.lamps.length) {
-        var poleIM = new THREE.InstancedMesh(poleGeo, poleMat, pc.lamps.length); poleIM.name = 'city-lamp-poles';
-        var headIM = new THREE.InstancedMesh(headGeo, headMat, pc.lamps.length); headIM.name = 'city-lamp-heads';
-        for (var li = 0; li < pc.lamps.length; li++) {
-          var lp = pc.lamps[li];
-          dummy.position.set(lp.x, heightAt(lp.x, lp.z), lp.z);
-          dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-          poleIM.setMatrixAt(li, dummy.matrix); headIM.setMatrixAt(li, dummy.matrix);
-        }
-        fullG.add(finishIM(poleIM)); fullG.add(finishIM(headIM)); nFull += 2;
-        if (root && root.WorldPVS) { root.WorldPVS.register(poleIM, { low: true, THREE: THREE }); root.WorldPVS.register(headIM, { low: true, THREE: THREE }); }   // C-6 PVS-lite: lamps are this cell's LOW dressing
-      }
-      var nProxy = 0;
-      if (pc.proxies.length) { proxyG.add(tierIM(boxGeo, proxyMat, 'city-proxy', pc.proxies, true)); nProxy = 1; }
-      cg.add(fullG); cg.add(proxyG); group.add(cg);
-      if (root && root.WorldPVS) root.WorldPVS.register(cg, { low: true, THREE: THREE });   // C-6 PVS-lite: register() itself keeps only genuinely low cells (15 m cap) — tall cells stay exempt forever
-      meshesTotal += nFull + nProxy;
-      cells.push({
-        key: pc.key, cx: pc.cx, cz: pc.cz, boundsM: pc.boundsM,
-        boundsU: { minX: pc.boundsM.minX * U, maxX: pc.boundsM.maxX * U, minZ: -pc.boundsM.maxY * U, maxZ: -pc.boundsM.minY * U },
-        centreU: { x: pc.centreM.x * U, z: -pc.centreM.y * U },
-        maxTopU: pc.maxTopM * U, maxTopM: pc.maxTopM,
-        tiers: pc.boxes.length, lamps: pc.lamps.length, buildings: pc.proxies.length,
-        meshesFull: nFull, meshesProxy: nProxy, band: 0, fullGroup: fullG, proxyGroup: proxyG
-      });
-    }
-
-    var stats = { cells: cells.length, buildings: P.stats.buildings, tiers: P.stats.tiers, lamps: P.stats.lamps,
-      meshes: meshesTotal, drawCallsMax: meshesTotal, naiveDrawCalls: P.stats.tiers + P.stats.lamps * 2,
-      cellM: cellM, fullM: fullM, proxyM: proxyM, bands: { full: 0, proxy: 0, hidden: 0 }, visibleDrawCalls: 0 };
-
-    function setBand(c, b) {
-      c.band = b;
-      c.fullGroup.visible = (b === 2);
-      c.proxyGroup.visible = (b === 1);
-    }
-    function recount() {
-      var f = 0, p = 0, h = 0, dc = 0;
-      for (var i = 0; i < cells.length; i++) {
-        var c = cells[i];
-        if (c.band === 2) { f++; dc += c.meshesFull; } else if (c.band === 1) { p++; dc += c.meshesProxy; } else h++;
-      }
-      stats.bands = { full: f, proxy: p, hidden: h }; stats.visibleDrawCalls = dc;
-    }
-    // Band reassignment with hysteresis (clusters pattern): a cell keeps its band unless the
-    // camera is clearly past the band edge — (1 - hyst) to promote, (1 + hyst) to demote.
-    function update(x, z) {
-      var changed = 0;
-      for (var i = 0; i < cells.length; i++) {
-        var c = cells[i];
-        var dM = Math.hypot(x - c.centreU.x, z - c.centreU.z) / U, want;
-        if (c.band === 2) want = dM <= fullM * (1 + hyst) ? 2 : (dM <= proxyM * (1 + hyst) ? 1 : 0);
-        else if (c.band === 1) want = dM <= fullM * (1 - hyst) ? 2 : (dM <= proxyM * (1 + hyst) ? 1 : 0);
-        else want = dM <= fullM * (1 - hyst) ? 2 : (dM <= proxyM * (1 - hyst) ? 1 : 0);
-        if (want !== c.band) { setBand(c, want); changed++; }
-      }
-      if (changed) recount();
-      return changed;
-    }
-    for (var i2 = 0; i2 < cells.length; i2++) setBand(cells[i2], 0);
-    update(0, 0); recount();   // spawn state: origin cells start full, as v1's district did
-
-    if (scene) scene.add(group);
-    return {
-      group: group, cells: cells, stats: stats, update: update,
-      visibleDrawCalls: function () { return stats.visibleDrawCalls; },
-      dispose: function () {
-        var seen = [], mats = [];
-        group.traverse(function (m) { if (m.isInstancedMesh) { if (seen.indexOf(m.geometry) < 0) seen.push(m.geometry); if (mats.indexOf(m.material) < 0) mats.push(m.material); if (m.dispose) m.dispose(); } });
-        seen.forEach(function (g) { g.dispose(); }); mats.forEach(function (m2) { m2.dispose(); });
-        if (group.parent) group.parent.remove(group);
-      }
-    };
-  }
-
-  var api = { planDistrict: planDistrict, build: build, planCells: planCells, buildCells: buildCells };
+  var api = { planDistrict: planDistrict, build: build };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.WorldCityBuilder = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

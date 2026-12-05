@@ -18,6 +18,7 @@ const { PerformanceObserver } = require('perf_hooks');
 const ROOT = path.join(__dirname, '..', '..');
 const NM = path.join(ROOT, 'tools', 'ual', 'node_modules');
 const THREE = require(path.join(NM, 'three', 'build', 'three.cjs'));
+const { MeshoptDecoder } = require(path.join(NM, 'meshoptimizer'));   // agent-clips.glb is EXT_meshopt_compression
 const META = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/anim/agent-clips.json'), 'utf8'));
 const GLB = path.join(ROOT, 'public/assets/anim/agent-clips.glb');
 const BONES = META.skeleton.bones;
@@ -37,7 +38,7 @@ const buildAgentAnimator = sandbox.window.buildAgentAnimator;
 
 let ESM, GLTFLoader, NodeIO;
 const ab = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-const parse = (buf) => new Promise((res, rej) => new GLTFLoader().parse(ab(buf), '', res, rej));
+const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.parse(ab(buf), '', res, rej); });   // shipped GLBs + agent-clips.glb are EXT_meshopt_compression
 // GLTFLoader builds ESM-three objects; re-create the clips on three.cjs so the mixer and clips share one THREE
 const toCjsClip = (c) => THREE.AnimationClip.parse(ESM.AnimationClip.toJSON(c));
 async function loadRig(file) {
@@ -54,6 +55,7 @@ const wpos = (o, v = new THREE.Vector3()) => { o.updateWorldMatrix(true, false);
   ESM = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
   ({ GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href));
   ({ NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href));
+  await MeshoptDecoder.ready;
   const lib = await parse(fs.readFileSync(GLB));
   const clips = lib.animations.map(toCjsClip);
   const clipBy = Object.fromEntries(clips.map((c) => [c.name, c]));
@@ -180,6 +182,20 @@ const wpos = (o, v = new THREE.Vector3()) => { o.updateWorldMatrix(true, false);
     assert.ok(Array.isArray(anim.rootMotion('Roll')) && anim.rootMotion('Roll')[1] > 0.5, 'roll root motion forward');
   });
 
+  await test('r3 landing weight: jumpLand timeScale grows with air time (hop soft, long fall hard)', () => {
+    const landTs = (airFrames) => {
+      const anim = buildAgentAnimator({ THREE, model: makeLibModel(), clips, meta: META });
+      settle(anim, 0, true, 0.3); anim.jump();
+      for (let i = 0; i < airFrames; i++) { anim.setLocomotion(0, false); anim.update(1 / 60); }
+      anim.setLocomotion(0, true); anim.update(1 / 60);
+      const a = anim.mixer._actions.find((x) => x.getClip().name === META.actions.jumpLand);
+      return a ? a.getEffectiveTimeScale() : 0;
+    };
+    const hop = landTs(12), fall = landTs(150);
+    assert.ok(hop >= 1.15 && hop < 1.3, 'hop landing ts ' + hop);
+    assert.ok(fall > hop + 0.3 && fall <= 1.75, 'long-fall landing ts ' + fall);
+  });
+
   await test('update() allocates nothing: no THREE objects over a 20k-frame speed sweep; 0 heap per steady frame outside the three mixer', async () => {
     const counts = {}; const T = Object.assign({}, THREE);
     for (const k of ['Vector3', 'Quaternion', 'Matrix4', 'Euler', 'AnimationClip', 'AnimationAction']) { counts[k] = 0; T[k] = new Proxy(THREE[k], { construct(t, a, nt) { counts[k]++; return Reflect.construct(t, a, nt); } }); }
@@ -273,6 +289,58 @@ const wpos = (o, v = new THREE.Vector3()) => { o.updateWorldMatrix(true, false);
       console.log(`       ${label}: retargeted=${anim.retargeted}`);
     });
   }
+
+  await test('attack phase (pass11): windup/strike/recovery windows end at the contact frame; weapon states map charge/attack/drawn', () => {
+    const anim = buildAgentAnimator({ THREE, model: makeLibModel(), clips, meta: META });
+    // Sword_Regular_B: duration 0.533, hit at 0.267 -> strike window [0.134, 0.327]
+    let p = anim.attackPhase('Sword_Regular_B', 0.05);
+    assert.strictEqual(p.phase, 'windup'); assert.strictEqual(p.weaponState, 'charge'); assert.ok(Math.abs(p.windup - 0.134) < 0.01, 'windup ' + p.windup);
+    p = anim.attackPhase('Sword_Regular_B', 0.267);
+    assert.strictEqual(p.phase, 'strike'); assert.strictEqual(p.hitIndex, 0); assert.strictEqual(p.weaponState, 'attack');
+    p = anim.attackPhase('Sword_Regular_B', 0.5);
+    assert.strictEqual(p.phase, 'recover'); assert.strictEqual(p.weaponState, 'drawn');
+    // combo: between hit windows reads as recovery, second window carries hitIndex 1
+    p = anim.attackPhase('Sword_Regular_Combo', 0.767); assert.strictEqual(p.phase, 'strike'); assert.strictEqual(p.hitIndex, 1);
+    p = anim.attackPhase('Sword_Regular_Combo', 0.55); assert.strictEqual(p.phase, 'recover');
+    // recovery clip and non-attack clip
+    assert.strictEqual(anim.attackPhase('Sword_Regular_A_Rec', 0.5).phase, 'recover');
+    assert.strictEqual(anim.attackPhase('Walking', 0.5).phase, 'idle');
+    assert.strictEqual(anim.weaponStateFor('Sword_Heavy_Combo', 0.1), 'charge');
+    // standalone lookup for baked-clip hosts agrees
+    assert.strictEqual(sandbox.window.attackPhaseFor(META, 'Sword_Regular_B', 0.267).phase, 'strike');
+    assert.strictEqual(sandbox.window.attackPhaseFor(META, 'Nope', 0.1).phase, 'idle');
+    // live overlay phase follows the playing clip
+    anim.play('Sword_Regular_B', { layer: 'full' });
+    for (let i = 0; i < 4; i++) anim.update(1 / 60);
+    assert.strictEqual(anim.activeAttackPhase().phase, 'windup', 'live windup at ' + anim.activeAttackPhase().phaseT);
+  });
+
+  await test('attack fade cap (pass11): short-clip windup reaches full weight before contact', () => {
+    const anim = buildAgentAnimator({ THREE, model: makeLibModel(), clips, meta: META });
+    anim.play('Sword_Regular_A', { layer: 'full', fade: 0.15 });   // hit at 0.333 -> fade capped to ~0.10
+    anim.update(1 / 60); anim.update(1 / 60);
+    assert.ok(anim.debug.full > 0.3, 'full weight after 2 frames ' + anim.debug.full.toFixed(3) + ' (uncapped 0.15 fade would be ~0.22)');
+  });
+
+  await test('looping attack hits refire each pass (pass11)', () => {
+    const anim = buildAgentAnimator({ THREE, model: makeLibModel(), clips, meta: META });
+    let hits = 0;
+    anim.play('Sword_Regular_B', { layer: 'full', once: false, onHit: () => hits++ });
+    for (let i = 0; i < 90; i++) anim.update(1 / 60);   // 1.5 s > 2 loops of the 0.533 s clip
+    assert.ok(hits >= 2, 'hits fired ' + hits);
+  });
+
+  await test('combat r3: combat animation coverage is complete (attack/block/hit/death/get-up)', () => {
+    const cov = sandbox.window.combatAnimCoverage(META);
+    assert.strictEqual(cov.complete, true, 'missing ' + cov.missing.join(','));
+    ['attack1', 'attack2', 'heavy', 'kick', 'combo', 'block', 'shieldLoop', 'shieldBreak', 'hit', 'death', 'getUp'].forEach(a => {
+      assert.strictEqual(cov[a].present, true, a + ' -> ' + cov[a].clip);
+    });
+    assert.strictEqual(cov.block.clip, 'Sword_Block');
+    assert.strictEqual(cov.hit.clip, 'Hit_Knockback');
+    assert.strictEqual(cov.death.clip, 'Lie_Down');
+    assert(cov.heavy.hitTimes.length >= 1, 'heavy carries hit frames');
+  });
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

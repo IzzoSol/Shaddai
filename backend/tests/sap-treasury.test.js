@@ -1,3 +1,5 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 /**
  * SAP green-initiative tests — treasury accounting, fee-routing policy,
  * on-chain settlement intents, tree payments, and the HIP-1 deployment planner.

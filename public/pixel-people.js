@@ -136,7 +136,19 @@ window.PixelPeople = (function () {
     const VS = isVoxel ? 1.15 : 1;                              // blockier torso/limb width — same walk math
     const VO = isVoxel ? { edge:true, voxel:true } : E;         // flat, harder-shaded faces for the voxel kit
     const [cx,cy]=iso(0,0);
-    ctx.fillStyle='rgba(0,0,0,0.28)';ctx.beginPath();ctx.ellipse(cx,cy+3,14,6,0,0,7);ctx.fill();
+    // ── sprite-stack grounding (2026-11-22 upgrade): two stacked base discs —
+    // a dark contact disc + an accent-rimmed lift disc — so the character reads
+    // as a stacked figure standing ON the world, not a flat cutout floating.
+    const accCol = rig.emblem || rig.led || rig.logo || null;
+    ctx.fillStyle='rgba(0,0,0,0.34)';ctx.beginPath();ctx.ellipse(cx,cy+3,15,6.4,0,0,7);ctx.fill();
+    ctx.fillStyle='rgba(0,0,0,0.22)';ctx.beginPath();ctx.ellipse(cx,cy+1.4,13,5.2,0,0,7);ctx.fill();
+    if(accCol){ ctx.strokeStyle=accCol; ctx.globalAlpha=0.5; ctx.lineWidth=1.1;
+      ctx.beginPath();ctx.ellipse(cx,cy+1.4,13,5.2,0,0,7);ctx.stroke(); ctx.globalAlpha=1;
+      // soft accent aura behind the body (rim halo)
+      const ag=ctx.createRadialGradient(cx,cy-24,4,cx,cy-24,30);
+      ag.addColorStop(0,accCol); ag.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.save(); ctx.globalAlpha=0.13; ctx.fillStyle=ag; ctx.fillRect(cx-30,cy-56,60,62); ctx.restore();
+    }
     if(rig.accessories && _catalog) overlayAccessories(ctx, rig, -(47 + L), 3, 0, 50 + L*0.2, ['wings']);
     armPart(col+0.18+str,row-0.18+str,sleeve,skin,L,{short:rig.short,watch:rig.watch,vox:isVoxel});
     if(rig.dress){shoePart(col-0.02,row+0.02,'heel',shoe,L,isVoxel);shoePart(col+0.02,row-0.02,'heel',shoe,L,isVoxel);boxL(col,row,0.5*VS,0.4*VS,13,rig.dress,3+L,VO);boxL(col,row,0.36*VS,0.26*VS,12,rig.dress,16+L,VO);}
@@ -180,6 +192,20 @@ window.PixelPeople = (function () {
       ctx.fillStyle=shade(skin,-0.34);ctx.fillRect(fx-2,ey+7,4,1);ctx.fillRect(fx-3,ey+6,1,1);ctx.fillRect(fx+2,ey+6,1,1); // mouth corners turn the flat line into a slight smile
       if(rig.glasses){ctx.strokeStyle='#0e1116';ctx.lineWidth=1.4;ctx.strokeRect(fx-6,ey-1,5,5);ctx.strokeRect(fx+2,ey-1,5,5);ctx.beginPath();ctx.moveTo(fx-1,ey+1);ctx.lineTo(fx+2,ey+1);ctx.stroke();}
     }
+    // ── RIM LIGHT pass (2026-11-22 upgrade): a bright key-light edge along the
+    // top diamond of the head + a shoulder rim across the torso top, so stacked
+    // boxes read as lit figures (light from upper-left, matching interiors.js).
+    { const topCol = rig.robot ? (rig.cap||'#9aa4ad') : (cap || hair || skin);
+      const rim = shade(topCol, 0.5), rimT = shade(top, 0.38);
+      const hy = cy-(40+L), hx1 = (0.46*VS+0.37*VS)*TW/4, hy1 = (0.46*VS+0.37*VS)*TH/4;
+      ctx.strokeStyle=rim; ctx.lineWidth=1.4; ctx.lineJoin='round'; ctx.beginPath();
+      ctx.moveTo(Math.round(cx-hx1), Math.round(hy)); ctx.lineTo(Math.round(cx), Math.round(hy-hy1)); ctx.lineTo(Math.round(cx+hx1), Math.round(hy)); ctx.stroke();
+      const ty2 = cy-(25+L), tx1 = (0.4*VS+0.3*VS)*TW/4, ty1 = (0.4*VS+0.3*VS)*TH/4;
+      ctx.strokeStyle=rimT; ctx.lineWidth=1.2; ctx.beginPath();
+      ctx.moveTo(Math.round(cx-tx1), Math.round(ty2)); ctx.lineTo(Math.round(cx), Math.round(ty2-ty1)); ctx.lineTo(Math.round(cx+tx1), Math.round(ty2)); ctx.stroke();
+      if(accCol){ ctx.strokeStyle=accCol; ctx.globalAlpha=0.65; ctx.lineWidth=1; ctx.beginPath();
+        ctx.moveTo(Math.round(cx-hx1), Math.round(hy)); ctx.lineTo(Math.round(cx), Math.round(hy+hy1)); ctx.stroke(); ctx.globalAlpha=1; }
+    }
     // ---- accessory image overlays — sized + anchored PROPORTIONALLY to the rig's live
     // body box (head-top .. feet, centre), so every cosmetic sits ON the forged character
     // (classic + voxel kits) instead of a fixed tiny author-scale float. Wings already drew
@@ -212,6 +238,17 @@ window.PixelPeople = (function () {
     _ctx.save(); _ctx.imageSmoothingEnabled = true; _ctx.imageSmoothingQuality = 'high';
     _ctx.translate(Math.round(sx), Math.round(sy));
     if (rig.flip) _ctx.scale(-1, 1);
+    // ── rim halo (2026-11-22 upgrade): one shadowed pass throws a coloured
+    // silhouette halo behind the painted sprite (rim light), then a clean pass
+    // on top keeps the art crisp; plus a stacked contact shadow at the feet.
+    const acc = rig.emblem || rig.led || '#27e0ff';
+    _ctx.save(); _ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    _ctx.beginPath(); _ctx.ellipse(0, 2 * scale, 15 * scale, 6.4 * scale, 0, 0, 7); _ctx.fill();
+    _ctx.strokeStyle = acc; _ctx.globalAlpha = 0.45; _ctx.lineWidth = 1.1;
+    _ctx.beginPath(); _ctx.ellipse(0, 1.4 * scale, 13 * scale, 5.2 * scale, 0, 0, 7); _ctx.stroke(); _ctx.restore();
+    _ctx.save(); _ctx.shadowColor = acc; _ctx.shadowBlur = 13 * scale;
+    _ctx.drawImage(clip, f * s.cell, 0, s.cell, s.cell, -s.centerX * k, -s.footY * k + bob, dw, dh);
+    _ctx.restore();
     _ctx.drawImage(clip, f * s.cell, 0, s.cell, s.cell, -s.centerX * k, -s.footY * k + bob, dw, dh);
     // painted sprites carry accessories too — anchored to the sprite's own body box
     // (feet=0, head-top = -footY*k) so the same catalog sits ON the painted character.

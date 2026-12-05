@@ -1,41 +1,12 @@
 /* world-riders.js — ONE generic rider system: agents RIDE boards, bikes, cars, ships, beasts and dragons (2026-09-28).
- *
- * Owner rule (FAL-MODEL-MAP "Riders on mounts"): never generate agent+mount combos. Every vehicle exposes a SEAT
- * SOCKET, every agent is on the shared 24-bone Meshy skeleton (Hips, Spine02, Spine01, Spine, neck, Head,
- * Left/Right Shoulder/Arm/ForeArm/Hand/UpLeg/Leg/Foot/ToeBase; Armature scaled 0.01), and ONE stance per seat type
- * works on all 7 agents. $0 per combination.
- *
- *   var riders = window.buildRiders({ THREE, scene,
- *     loadCharacter: function (NAME) → Promise<gltf>,   // optional (host: _pcPreload) — else loader + characterUrl
- *     loader, characterUrl: function (NAME) → url,      // default '/assets/agents/NAME.glb?v=12'
- *     cloneSkinned,                                     // SkeletonUtils.clone (needed to reuse a cached gltf)
- *     bodyHeight: 7,                                    // world units (1.8 m)
- *     animLib: { clips, meta },                         // optional: /assets/anim/agent-clips.glb animations + .json → world-anim.js
- *     animatorFor: function (model, gltf) → {play(name), update(dt)} | null   // optional custom clip source
- *   });
- *   riders.mount(rider, vehicle, { seat: 'seat'|'stand'|'saddle', socket: 'seat'|'seat2'|…, visible: fn|bool })
- *   riders.dismount(rider [, instant])
- *   riders.sync(rider, on, vehicle, seat)      // edge-triggered mount/dismount (one line of host glue per vehicle)
- *   riders.update(dt)                          // after vehicles have placed themselves for the frame
- *   riders.setInput(rider, lean, crouch)       // lean −1..1 (right +), crouch 0..1 — blended into the stance
- *   riders.spawnCompanion('ORACLE', vehicle, 'seat2', {seat:'seat'}) → handle (placeholder capsule until the GLB lands)
- *   riders.isMounted(rider), riders.handle(rider), riders.count()
- *
- * VEHICLES — anything with a socket:
- *   • an Object3D with descendants named 'seat' / 'seat2' / 'stand' / 'saddle' (riders.addSocket helps). Optional
- *     limb targets as Object3Ds on socket.userData: pegL, pegR, gripL, gripR; overrides: lean (rad), hipUpM.
- *   • riders.poseVehicle(src, {yaw:'yaw', pitch:'pitch', bank:'bank', pitchSign, bankSign, seats:{name:[x,y,z] m}})
- *     for pure-data vehicles (the dragon ride's saddle(), sky-traffic ship states).
- *   • riders.bikeVehicle(gridBike, veh.bike.points), riders.dragonVehicle(dragonRide), riders.skyShipVehicle(ship)
- *   • or your own {socket(name, outPos, outQuat) → bool, lean?() , crouch?()}.
- *
- * POSES: a stance clip plays when an animator exists (world-anim.js buildAgentAnimator / animatorFor: 'ride_sit',
- * 'ride_stand', 'ride_saddle'); either way the limbs are then solved PROCEDURALLY on the rider's own bones with
- * window.WorldRiderPose (world-actions.js: world-space aim + analytic two-bone IK, rig-agnostic) — feet on pegs /
- * straddling the saddle / along the deck, hands on grips or reins, spine lean + crouch from vehicle input. With no
- * skeleton (placeholder capsule) the root alone is seated.
- *
- * update() allocates nothing (all scratch is preallocated per handle / module).
+ * Every vehicle exposes a SEAT SOCKET; every agent is on the shared 24-bone skeleton; ONE stance per seat
+ * type works on all agents. buildRiders({THREE, scene, loadCharacter?, loader, characterUrl?, cloneSkinned,
+ * bodyHeight: 7, animLib?, animatorFor?}) -> mount/dismount/sync/update/setInput/spawnCompanion/isMounted.
+ * Vehicles: an Object3D with 'seat'/'seat2'/'stand'/'saddle' descendants (optional pegL/pegR/gripL/gripR
+ * userData, lean/hipUpM overrides), poseVehicle for pure-data vehicles, bikeVehicle/dragonVehicle/
+ * skyShipVehicle, or any {socket(name,outPos,outQuat)}. Mount-points registry feet (world-mounts) override
+ * saddle ankle targets per mount. Poses: stance clip when an animator exists, limbs always solved
+ * procedurally with WorldRiderPose (world-actions.js). update() allocates nothing.
  */
 (function (root) {
   'use strict';
@@ -131,6 +102,7 @@
       var off = new V3(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
       return {
         src: src,
+        feet: o.feet || null,   // optional (socketName) -> [[x,y,z],[x,y,z]] ankle targets in socket-frame metres (mount-points registry)
         socket: function (name, outP, outQ) {
           var p = typeof src === 'function' ? src() : src;
           var sd = seats[name] || (name === o.defaultSeat ? seats[o.defaultSeat] : null);
@@ -149,7 +121,7 @@
     function bikeVehicle(mesh, pts, bike) {
       if (!mesh) return null;
       if (!findSocket(mesh, 'seat')) {
-        var P = pts || { seat: [0, 1.1, -0.62], gripL: [0.3, 1.15, 0.4], gripR: [-0.3, 1.15, 0.4], pegL: [0.3, 0.35, -1.2], pegR: [-0.3, 0.35, -1.2] };
+        var P = pts || { seat: [0, 1.1, -0.62], gripL: [0.3, 1.22, 0.18], gripR: [-0.3, 1.22, 0.18], pegL: [0.3, 0.35, -1.2], pegR: [-0.3, 0.35, -1.2] };
         var mk = function (n, a) { var q = new THREE.Object3D(); q.name = n; q.position.set(a[0], a[1], a[2]); mesh.add(q); return q; };
         addSocket(mesh, 'seat', P.seat[0], P.seat[1], P.seat[2], {
           pegL: mk('pegL', P.pegL), pegR: mk('pegR', P.pegR), gripL: mk('gripL', P.gripL), gripR: mk('gripR', P.gripR),
@@ -166,22 +138,47 @@
       var v = poseVehicle(function () { return ride.saddle(); }, { pitchSign: -1, bankSign: -1,
         seats: { saddle: [0, 0, 0], seat: [0, 0, 0], seat2: [0, 0.05, -1.2] } });
       v.crouch = function () { return ride.boosting && ride.boosting() ? 1 : 0; };
+      // per-mount ankle targets from the mount-points registry (world-mounts MOUNT_POINTS.feet, measured barrel
+      // profiles): one fixed saddle stance put feet inside wide barrels (bull clearance -0.18 m, 2026-11-28).
+      v.feet = function () {
+        var mp = ride.mountPoint ? ride.mountPoint() : (root.WorldMounts && root.WorldMounts.mountPoint ? root.WorldMounts.mountPoint('dragon-rigged') : null);
+        return mp && mp.feet ? mp.feet : null;
+      };
       return v;
     }
-    // Sky-traffic ship state (world-sky-traffic.js): {x,y,z,heading,bank,type:{def:{scale},mesh}}; seat on the hull top
+    // Sky-traffic ship state (world-sky-traffic.js): {x,y,z,heading,bank,type:{def:{scale},mesh}}.
+    // Seat is INSIDE the hull (2026-11-28, owner: rider in the ship, not on it): geometry-metre seat point
+    // measured from the centre column of the ship geometry - feet above the hull floor, seated head below
+    // the hull top at that column. Seats are in geometry metres; poseVehicle scale = def.scale.
     function skyShipVehicle(ship) {
-      var topM = 1;
-      function top() {
-        var m = ship.type && ship.type.mesh;
-        if (m && m.geometry && topM === 1 && !ship.__riderTop) {
-          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-          topM = Math.max(0.3, m.geometry.boundingBox.max.y * 0.85); ship.__riderTop = true;
-        }
-        return topM;
+      var SEATS = { seat: [0, 0.4, 0], seat2: [0, 0.4, -0.8], stand: [0, 0.4, 0] }, done = false;
+      function ensure() {
+        if (done) return; done = true;
+        var m = ship.type && ship.type.mesh, ds = (ship.type && ship.type.def && ship.type.def.scale) || 1;
+        if (!m || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
+        var pos = m.geometry.attributes.position, bb = m.geometry.boundingBox;
+        if (!bb) { m.geometry.computeBoundingBox(); bb = m.geometry.boundingBox; }
+        var cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+        // hull surfaces by raycast (vertex sampling under-reads sloped faces): floor = highest hull
+        // underside under the seat/feet, ceiling = lowest hull top over the head. Geometry-metre rays.
+        var probe = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        var rc = new THREE.Raycaster(), org = new THREE.Vector3(), dirUp = new THREE.Vector3(0, 1, 0), dirDn = new THREE.Vector3(0, -1, 0);
+        function surfY(x, z, fromY, dir) { org.set(x, fromY, z); rc.set(org, dir); var h = rc.intersectObject(probe, false); return h.length ? h[0].point.y : null; }
+        var topC = Infinity, botC = -Infinity, fx = 0.2 / ds, fz = 0.38 / ds;
+        [[cx, cz], [cx - fx, cz + fz], [cx + fx, cz + fz], [cx - fx, cz + fz * 0.5], [cx + fx, cz + fz * 0.5]].forEach(function (q) {
+          var lo = surfY(q[0], q[1], bb.min.y - 1, dirUp); if (lo != null && lo > botC) botC = lo;
+        });
+        [[cx, cz], [cx, cz + 0.25 / ds], [cx - fx, cz + 0.15 / ds], [cx + fx, cz + 0.15 / ds]].forEach(function (q) {
+          var hi = surfY(q[0], q[1], bb.max.y + 1, dirDn); if (hi != null && hi < topC) topC = hi;
+        });
+        if (!isFinite(topC) || !isFinite(botC)) { topC = bb.max.y; botC = bb.min.y; }
+        var slack = Math.max(0, (topC - botC) * ds - 1.37);   // interior height beyond a seated rider (feet 0.42 below seat, head 0.9 above, 0.05 margin)
+        var seatY = botC + (0.42 + 0.3 * slack) / ds;
+        SEATS.seat[1] = seatY; SEATS.seat2[1] = seatY; SEATS.stand[1] = seatY;
       }
       return poseVehicle(ship, { yaw: 'heading', pitch: null, bank: 'bank',
-        scale: function (p) { return (p.type && p.type.def ? p.type.def.scale : 1) * top(); },
-        seats: { seat: [0, 1, 0], seat2: [0, 1, -0.6], stand: [0, 1, 0.3] } });
+        scale: function (p) { ensure(); return (p.type && p.type.def ? p.type.def.scale : 1); },
+        seats: SEATS });
     }
 
     // ── handles ──
@@ -191,7 +188,7 @@
         on: false, w: 0, lean: 0, crouch: 0, visible: true, companion: false, restored: true,
         rp: root.WorldRiderPose ? root.WorldRiderPose.create(THREE) : null, animator: null,
         sp: new V3(), sq: new Q(), standP: new V3(), standQ: new Q(),
-        T: { spineDir: new V3(), neckDir: new V3(), footL: new V3(), footR: new V3(), kneePoleL: new V3(), kneePoleR: new V3(),
+        T: { spineDir: new V3(), neckDir: new V3(), footL: new V3(), footR: new V3(), footDirL: null, footDirR: null, footUp: null, kneePoleL: new V3(), kneePoleR: new V3(),
              handL: null, handR: null, elbowPoleL: new V3(), elbowPoleR: new V3(), armDirL: new V3(), armDirR: new V3(),
              foreDirL: new V3(), foreDirR: new V3() },
         _hL: new V3(), _hR: new V3(),
@@ -287,12 +284,22 @@
       var lr = (ud && ud.lean !== undefined ? ud.lean : st.leanRad) + crouch * st.crouchRad;
       T.spineDir.copy(_Up).multiplyScalar(Math.cos(lr)).addScaledVector(_ch, Math.sin(lr)).addScaledVector(_L, -lean * 0.35).normalize();
       T.neckDir.copy(_Up).multiplyScalar(0.88).addScaledVector(_F, 0.5).normalize();   // eyes down the line of travel
-      // feet: pegs when the vehicle has them, else the stance table
+      // feet: pegs when the vehicle has them, else registry ankle targets (mounts), else the stance table.
+      // Pegs/stand/registry targets are sole contacts or authored ankle points: full ankle height, sole laid
+      // flat (the old 0.6x factor sank soles ~7 cm through bike pegs, measured 2026-11-28).
+      var ovFeet = (!ud || !ud.pegL) && v.feet ? v.feet(h.socket) : null;
       if (ud && ud.pegL) { ud.pegL.updateWorldMatrix(true, false); T.footL.setFromMatrixPosition(ud.pegL.matrixWorld); }
+      else if (ovFeet) vec(T.footL, ovFeet[0], _P, _F, _Up, _L);
       else vec(T.footL, st.feet[0], _P, _F, _Up, _L);
       if (ud && ud.pegR) { ud.pegR.updateWorldMatrix(true, false); T.footR.setFromMatrixPosition(ud.pegR.matrixWorld); }
+      else if (ovFeet) vec(T.footR, ovFeet[1], _P, _F, _Up, _L);
       else vec(T.footR, st.feet[1], _P, _F, _Up, _L);
-      T.footL.addScaledVector(_Up, fh); T.footR.addScaledVector(_Up, fh);
+      var fhL = (ud && ud.pegL) || h.stanceId === 'stand' ? (rig.footHL || rig.footH) : (ovFeet ? 0 : fh);
+      var fhR = (ud && ud.pegR) || h.stanceId === 'stand' ? (rig.footHR || rig.footH) : (ovFeet ? 0 : fh);
+      T.footL.addScaledVector(_Up, fhL); T.footR.addScaledVector(_Up, fhR);
+      if (ovFeet || (ud && ud.pegL)) { T.footDirL = _F; T.footDirR = _F; T.footUp = _Up; }
+      else if (h.stanceId === 'stand') { T.footDirL = _ch; T.footDirR = _ch; T.footUp = _Up; }
+      else { T.footDirL = null; T.footDirR = null; T.footUp = null; }
       if (h.stanceId === 'stand') {
         T.footL.addScaledVector(_upR, 0); T.footR.addScaledVector(_upR, 0);
         T.kneePoleL.copy(_ch).addScaledVector(_F, 0.4).addScaledVector(_Up, 0.1);
@@ -393,3 +400,4 @@
   };
   root.WorldRiders = { STANCES: STANCES, U: U };
 })(typeof window !== 'undefined' ? window : globalThis);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          

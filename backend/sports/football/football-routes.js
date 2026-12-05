@@ -6,6 +6,9 @@
 //
 // Routes:
 //   POST /api/football/sim              — run a full match, return match record
+//   POST /api/football/lab              — batch lab (persist + full runs: verified only)
+//   POST /api/football/lab/compare      — loadout compare (same binding)
+//   GET  /api/football/lab/recent       — persisted lab summaries
 //   GET  /api/football/meta             — roles, abilities, playbook, agent priors
 //   GET  /api/football/lineup           — preview auto-built lineups (no sim)
 //   GET  /api/football/agent-kit/:id    — abilities + role derived from real skills
@@ -192,7 +195,14 @@ const {
   recentLabResults,
 } = require('./lab');
 
-const LAB_RUNS_CAP     = 2000;
+// Lab binding: persistence and the full 2,000-run cap require a
+// verified session (mount carries softAuth); guests keep a
+// 200-match total budget and never write the shared store.
+const { shouldPersistFootballLab, labRunsCapFor } = require('../../lib/football-lab-binding');
+// Batch sims are CPU-heavy: cap lab posts like the preview funnels (10/min/IP).
+let labLimit = (req, _res, next) => next();
+try { labLimit = require('../../auth-guard').rateLimit({ windowMs: 60000, max: 10 }); } catch (_) {}
+
 const LAB_RUNS_DEFAULT = 200;
 
 // ── POST /lab ─────────────────────────────────────────────────────────────────
@@ -204,15 +214,18 @@ const LAB_RUNS_DEFAULT = 200;
  *   lineupB {Array}   — pre-built team B
  *   hero    {Object}  — { name, skills? } — auto-build lineups around this hero
  *   seed    {number}  — base seed (default: 1)
- *   runs    {number}  — capped at 2000, default 200
+ *   runs    {number}  — capped at 2000 verified / 200 guest, default 200
+ *   persist {boolean} — false opts out; persistence needs a verified session
  *
- * Returns: aggregate metrics from runLab.
+ * Returns: aggregate metrics from runLab, plus persisted + runsCap.
  */
-router.post('/lab', (req, res) => {
+router.post('/lab', labLimit, (req, res) => {
   try {
     const body = req.body || {};
 
-    const runs     = Math.min(LAB_RUNS_CAP, Math.max(1, Number(body.runs) || LAB_RUNS_DEFAULT));
+    const runsCap  = labRunsCapFor(req);
+    const runs     = Math.min(runsCap, Math.max(1, Number(body.runs) || LAB_RUNS_DEFAULT));
+    const persisted = shouldPersistFootballLab(req, body.persist);
     const baseSeed = parseSeed(body.seed) ?? 1;
 
     const rawA = normalizeLineup(body.lineupA);
@@ -240,8 +253,8 @@ router.post('/lab', (req, res) => {
     }
     // If neither, runLab will auto-build internally.
 
-    const metrics = runLab({ lineupA, lineupB, runs, baseSeed });
-    return res.json({ ok: true, metrics });
+    const metrics = runLab({ lineupA, lineupB, runs, baseSeed, persist: persisted });
+    return res.json({ ok: true, persisted, runsCap, metrics });
   } catch (err) {
     console.error('[football-routes] /lab error:', err);
     return res.status(500).json({ ok: false, error: err.message });
@@ -257,11 +270,12 @@ router.post('/lab', (req, res) => {
  *   role     {string}   — offensive role (QB | RB | WR | OL)
  *   loadoutX {string[]} — skill array for loadout X
  *   loadoutY {string[]} — skill array for loadout Y
- *   runs     {number}   — capped at 2000, default 200
+ *   runs     {number}   — per loadout; capped 2000 verified / 100 guest, default 200
+ *   persist  {boolean}  — false opts out; persistence needs a verified session
  *
- * Returns: { x: metrics, y: metrics, verdict, deltaWinRate }
+ * Returns: { x: metrics, y: metrics, verdict, deltaWinRate, persisted, runsCap }
  */
-router.post('/lab/compare', (req, res) => {
+router.post('/lab/compare', labLimit, (req, res) => {
   try {
     const body = req.body || {};
 
@@ -272,7 +286,9 @@ router.post('/lab/compare', (req, res) => {
       return res.status(400).json({ ok: false, error: 'loadoutX and loadoutY must be arrays' });
     }
 
-    const runs     = Math.min(LAB_RUNS_CAP, Math.max(1, Number(body.runs) || LAB_RUNS_DEFAULT));
+    const runsCap  = labRunsCapFor(req, 2);
+    const runs     = Math.min(runsCap, Math.max(1, Number(body.runs) || LAB_RUNS_DEFAULT));
+    const persisted = shouldPersistFootballLab(req, body.persist);
     const baseSeed = parseSeed(body.seed) ?? 1;
 
     const result = compareLoadouts({
@@ -282,9 +298,10 @@ router.post('/lab/compare', (req, res) => {
       loadoutY:     body.loadoutY,
       runs,
       baseSeed,
+      persist: persisted,
     });
 
-    return res.json({ ok: true, ...result });
+    return res.json({ ok: true, ...result, persisted, runsCap });
   } catch (err) {
     console.error('[football-routes] /lab/compare error:', err);
     return res.status(500).json({ ok: false, error: err.message });

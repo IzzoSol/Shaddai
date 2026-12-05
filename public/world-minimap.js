@@ -361,13 +361,13 @@
       ctx.fillText(sec.code[0], sp[0], ly0);
     }
 
-    /* ── Bazaar landmark (teal filled square with 'B' label) ──────────── */
-    var bazaar = layout.landmark('bazaar');
-    if (bazaar) {
-      var bp = w2c(bazaar.pos[0], bazaar.pos[1]);
-      ctx.shadowColor = hex2rgba(bazaar.color, 0.8);
+    /* ── Marketplace landmark (teal filled square with 'B' label) ──────────── */
+    var marketplace = layout.landmark('bazaar');
+    if (marketplace) {
+      var bp = w2c(marketplace.pos[0], marketplace.pos[1]);
+      ctx.shadowColor = hex2rgba(marketplace.color, 0.8);
       ctx.shadowBlur  = 4;
-      ctx.fillStyle   = hex2rgba(bazaar.color, 0.9);
+      ctx.fillStyle   = hex2rgba(marketplace.color, 0.9);
       ctx.fillRect  (bp[0] - 3.2, bp[1] - 3.2, 6.4, 6.4);
       ctx.shadowBlur  = 0;
       ctx.strokeStyle = 'rgba(255,255,255,0.6)';
