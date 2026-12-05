@@ -24,9 +24,17 @@
  *   detail-normal repeat), castShadow (false).
  *
  * Seams: every patch carries a SKIRT (a curtain hanging below its 4 edges) so the T-junction cracks between
- * neighbours at different LODs are hidden without stitching/index permutations. Popping: a split only shows the
- * 4 children once ALL are built (the parent stays up meanwhile), a merge keeps the children up until the parent
- * is built — no holes, and builds are budgeted per frame so flying fast never hitches.
+ * neighbours at different LODs are hidden without stitching/index permutations. P1-9 (2026-11-20): the skirt
+ * alone could NOT cover upward gaps (fine edge above the coarse chord), so refresh() also STITCHES each
+ * edge dynamically (applyStitch) — a patch's odd edge vertices take the parent-level chord ONLY while its
+ * displayed neighbour across that edge is exactly one level coarser, and are raw ground truth otherwise —
+ * and update() caps neighbour LOD difference at 1 by force-splitting a too-coarse neighbour (enforceLodCap).
+ * Together the shared edge coincides exactly in the settled state (crack = 0, verified by the built-mesh
+ * harness). Lesson recorded 2026-11-20: stitching EVERY patch's edges unconditionally bent the coarse side's
+ * edge too and left a residual (g[m+2]-g[m])/4 crack, worst 339.6u = 87.3 m at the map-edge cliff — the
+ * stitch must be one-sided (fine side only) and driven by the live displayed neighbours.
+ * Popping: a split only shows the 4 children once ALL are built (the parent stays up meanwhile), a merge keeps
+ * the children up until the parent is built — no holes, and builds are budgeted per frame so flying fast never hitches.
  */
 (function () {
   var PM = 7 / 1.8;
@@ -120,6 +128,7 @@
     var base = opts.base || '/assets/terrain/';
     if (base.charAt(base.length - 1) !== '/') base += '/';
     var _t0 = (performance || Date).now();
+    var colorP = loadColor(THREE, base);   // start the colour map now, in parallel with terrain.json + height16.bin (it used to wait for the 8 MB heightfield, serialising the ENTER-critical chain); loadColor never rejects
 
     return fetchOk(base + 'terrain.json', 'json').then(function (meta) {
       // height: raw .bin first (zero decode cost, exact), PNG decode as fallback
@@ -136,7 +145,7 @@
         });
       });
     }).then(function (hm) {
-      return loadColor(THREE, base).then(function (colorTex) { hm.colorTex = colorTex; return hm; });
+      return colorP.then(function (colorTex) { hm.colorTex = colorTex; return hm; });
     }).then(function (hm) {
       // RIVER CHANNEL (owner 2026-10-24: the city river "needs to be ACTUAL terrain water"): carve the city river loop + its links into the
       // heightfield before the mesh is built - 4 m deep across 32 m, banks easing out to 30 m from the centre line. world-rivers.js then sits
@@ -170,19 +179,8 @@
   function loadColor(THREE, base) {
     var loader = new THREE.TextureLoader();
     function load(url) { return new Promise(function (res, rej) { loader.load(url, res, undefined, function () { rej(new Error('404 ' + url)); }); }); }
-    // LOADING STAGE 7b: bind the 512² placeholder (34,508 B) immediately; swap the full
-    // 2048² map's image into the SAME Texture object when it lands — every material
-    // already holding the texture picks it up on needsUpdate. ?colorlow=0 = the old chain.
-    return load(base + 'color-low.jpg').catch(function () { return null; }).then(function (lowTex) {
-      if (!lowTex || /[?&]colorlow=0/.test(location.search)) {
-        return load(base + 'color.jpg').catch(function () { return load(base + 'color.png'); }).catch(function (e) {
-          console.warn('[terrain-v4] no colour map (' + e.message + ') — flat grey ground'); return null;
-        });
-      }
-      load(base + 'color.jpg').then(function (fullTex) {
-        lowTex.image = fullTex.image; lowTex.needsUpdate = true;
-      }).catch(function () { /* keep the low-res map; it is a valid colour map */ });
-      return lowTex;
+    return load(base + 'color.jpg').catch(function () { return load(base + 'color.png'); }).catch(function (e) {
+      console.warn('[terrain-v4] no colour map (' + e.message + ') — flat grey ground'); return null;
     });
   }
 
@@ -204,10 +202,11 @@
     var RIDE = [];
     function heightAt(x, z) {
       var h = meshHeightAt(x, z);
-      for (var ri = 0; ri < RIDE.length; ri++) { var e = RIDE[ri](x, z); if (e !== null && e > h) h = e; }
+      for (var ri = 0; ri < RIDE.length; ri++) { var e = RIDE[ri](x, z); if (e !== null && isFinite(e) && e > h) h = e; }   // finite guard: an Infinity extra must never raise the ground to Infinity
       return h;
     }
     function meshHeightAt(x, z) {
+      if (!isFinite(x) || !isFinite(z)) return SEA_U;   // a NaN/Infinity sample must never propagate into grounding, flight floors, or placement
       var u = (x + HALF) * INV_CELL, v = (z + HALF) * INV_CELL;
       if (u < 0) u = 0; else if (u > NM1) u = NM1;
       if (v < 0) v = 0; else if (v > NM1) v = NM1;
@@ -218,7 +217,7 @@
       var h00 = HD[k], h10 = HD[k + 1], h01 = HD[k + N], h11 = HD[k + N + 1];
       var top = h00 + (h10 - h00) * fx, bot = h01 + (h11 - h01) * fx;
       var hb = HA + HB * (top + (bot - top) * fy);
-      if (EXTRA.fn !== null) { var ex = EXTRA.fn(x, z); if (ex !== null && ex > hb) return ex; }
+      if (EXTRA.fn !== null) { var ex = EXTRA.fn(x, z); if (ex !== null && isFinite(ex) && ex > hb) return ex; }   // finite guard: same contract as the sample guard above
       return hb;
     }
     // normalAt: central differences; eps defaults to one heightmap cell (the data's own resolution)
@@ -240,18 +239,12 @@
     while (MAX_LEVEL < 12 && ROOT / Math.pow(2, MAX_LEVEL) / G > LEAF_SPACING * 1.001) MAX_LEVEL++;
     var DETAIL_TILE = opts.detailTile || 5 * PM;   // 8 m per detail repeat
 
-    // C-9 per-tier anisotropy (FPS_RESEARCH_2.md): AF is the live terrain anisotropy (default 8 =
-    // current behaviour). The host quality tier drives it via api.setAnisotropy() (?af=N pins one
-    // value — see world-main _applyTerrainAF). Layer textures load async, so their callbacks read
-    // AF at load time rather than a hardcoded 8. Detail normal map stays at 4 (out of scope).
-    var AF = 8;
-
     // ── shared material ──────────────────────────────────────────────────────────────────────────────────────
     var colorTex = hm.colorTex;
     if (colorTex) {
       colorTex.colorSpace = THREE.SRGBColorSpace;
       colorTex.wrapS = colorTex.wrapT = THREE.ClampToEdgeWrapping;
-      colorTex.anisotropy = AF; colorTex.needsUpdate = true;
+      colorTex.anisotropy = 8; colorTex.needsUpdate = true;
     }
     var detail = makeDetailNormal(THREE, 256);
     detail.channel = 1;   // WHY channel 1: normal map tiles on the 'uv1' attribute (world/DETAIL_TILE); colour on 'uv' (0..1 footprint)
@@ -269,13 +262,13 @@
     // Two value-noise lookups + a few mixes: no textures, no extra draws. ?tsplat=0 = old flat look.
     var SPLAT = !(typeof location !== 'undefined' && /[?&]tsplat=0\b/.test(location.search));
     if (SPLAT) {
-      // up to 8 round openings (x, z, radius, on) cut into the ground: the Underground Bazaar's capstone gap + its six glass oculi (2026-11-05;
+      // up to 8 round openings (x, z, radius, on) cut into the ground: the Underground Marketplace's capstone gap + its six glass oculi (2026-11-05;
       // was a single 145 m shaft that swallowed the whole Grid centre). setHole(x, z, r) = one opening, setHoles([[x, z, r], ...]) = several.
       var HOLES = []; for (var hi = 0; hi < 8; hi++) HOLES.push(new THREE.Vector4(0, 0, 0, 0));
       var SU = { uHoles: { value: HOLES },
 
         uSnowLo: { value: (opts.snowLoM != null ? opts.snowLoM : 430) * PM }, uSnowHi: { value: (opts.snowHiM != null ? opts.snowHiM : 520) * PM },
-        uSea: { value: SEA_U }, uRock: { value: opts.rockMix != null ? opts.rockMix : 1.0 }
+        uSea: { value: SEA_U }, uWater: { value: (meta.water_level_m != null ? +meta.water_level_m : (+meta.sea_level_m || 0)) * PM }, uRock: { value: opts.rockMix != null ? opts.rockMix : 1.0 }
       };
       // REALM SURFACE LAYERS (2026-10-15, owner: "get the terrains done"): each realm wedge from terrain.json realms[]
       // gets its own tiled material (the previously unused assets/terrain/*.webp set); Emberfall gets glowing crust cracks
@@ -287,31 +280,31 @@
         while (RA.length < 10) { RA.push(new THREE.Vector4(0, 0, 0, 0)); RB.push(0); }
         SU.uRA = { value: RA.slice(0, 10) }; SU.uRB = { value: RB.slice(0, 10) }; SU.uTime = { value: 0 };
         var white = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1); white.needsUpdate = true;
-        var LTEX = { tLava: 'lava-crust.webp', tDune: 'dunes.webp', tMoss: 'root-moss-floor.webp', tFrost: 'frost-plates.webp', tRego: 'red-regolith.webp', tObs: 'obsidian-plaza.webp', tHarv: 'harvest-field.webp', tGrass: 'emerald-grass.webp' };
+        var LTEX = { tLava: 'ground-lava-crust.webp', tDune: 'ground-sand.webp', tMoss: 'ground-forest-floor.webp', tFrost: 'ground-frost.webp', tRego: 'ground-regolith.webp', tObs: 'ground-obsidian.webp', tHarv: 'ground-harvest.webp', tGrass: 'ground-meadow-grass.webp', tRock: 'ground-rock.webp', tSnow: 'ground-snow.webp' };   // 2026-12-02 ground rework: seamless periodic textures (old set measured 8–41 edge discontinuity; root-moss was a macro mushroom photo at 12 m tiles)
         var tl = new THREE.TextureLoader(), lbase = opts.base || '/assets/terrain/';
         ['tRipN', 'tRipH'].forEach(function (k) {   // K23 sand ripples (Blender-previewed, kits/_src/k23_sand_ripples.py): 6 m tile, linear data
           SU[k] = { value: white };
-          tl.load(lbase + (k === 'tRipN' ? 'sand_ripple_n.webp' : 'sand_ripple_h.webp'), function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = AF; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] ripple map missing', k); });
+          tl.load(lbase + (k === 'tRipN' ? 'ground-ripple-n.webp' : 'ground-ripple-h.webp'), function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] ripple map missing', k); });
         });
         Object.keys(LTEX).forEach(function (k) {
           SU[k] = { value: white };
-          tl.load(lbase + LTEX[k], function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = AF; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] layer texture missing', LTEX[k]); });
+          tl.load(lbase + LTEX[k], function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] layer texture missing', LTEX[k]); });
         });
       }
-      material.customProgramCacheKey = function () { return LAYERS ? 'tv4-splat-layers' : 'tv4-splat'; };
+      material.customProgramCacheKey = function () { return LAYERS ? 'tv4-splat-layers-v2' : 'tv4-splat-v2'; };
       material.onBeforeCompile = function (sh) {
         for (var k in SU) sh.uniforms[k] = SU[k];
         sh.vertexShader = 'varying vec3 vTWP; varying vec3 vTWN;\n' + sh.vertexShader.replace('#include <begin_vertex>',
           '#include <begin_vertex>\n  vTWP = (modelMatrix * vec4(position, 1.0)).xyz; vTWN = normalize(mat3(modelMatrix) * objectNormal);');
         sh.fragmentShader = [
-          'varying vec3 vTWP; varying vec3 vTWN; uniform float uSnowLo, uSnowHi, uSea, uRock; uniform vec4 uHoles[8];',
-          (LAYERS ? '#define TV_LAYERS\nuniform vec4 uRA[10]; uniform float uRB[10]; uniform float uTime;\nuniform sampler2D tLava, tDune, tMoss, tFrost, tRego, tObs, tHarv, tGrass, tRipN, tRipH;' : ''),
-          'vec3 tvEmit = vec3(0.0); float tvRough = -1.0; float tvRip = 0.0;',
+          'varying vec3 vTWP; varying vec3 vTWN; uniform float uSnowLo, uSnowHi, uSea, uWater, uRock; uniform vec4 uHoles[8];',
+          (LAYERS ? '#define TV_LAYERS\nuniform vec4 uRA[10]; uniform float uRB[10]; uniform float uTime;\nuniform sampler2D tLava, tDune, tMoss, tFrost, tRego, tObs, tHarv, tGrass, tRock, tSnow, tRipN, tRipH;' : ''),
+          'vec3 tvEmit = vec3(0.0); float tvRough = -1.0; float tvRip = 0.0; float tvVolc = 0.0;',
           'float tvH(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.5); return fract(p.x * p.y); }',
           'float tvN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
           '  return mix(mix(tvH(i), tvH(i + vec2(1.0, 0.0)), f.x), mix(tvH(i + vec2(0.0, 1.0)), tvH(i + vec2(1.0, 1.0)), f.x), f.y); }',
           '#ifdef TV_LAYERS',
-          'vec3 tvTx(sampler2D t, float tileM){ vec2 u = vTWP.xz / (tileM * 3.8889); return mix(texture2D(t, u).rgb, texture2D(t, u * 0.29 + 0.37).rgb, 0.35); }',
+          'vec3 tvTx(sampler2D t, float tileM){ float sc = 1.0 / (tileM * 3.8889); vec2 u = vTWP.xz * sc; float w = tvN(vTWP.xz * 0.006); vec2 warp = (vec2(tvN(vTWP.xz * 0.011), tvN(vTWP.xz * 0.011 + 7.0)) - 0.5) * 0.85; vec3 c = texture2D(t, u + warp).rgb; vec2 ur = mat2(0.7648, -0.6442, 0.6442, 0.7648) * (u * 0.31) + 0.37; c = mix(c, texture2D(t, ur).rgb, 0.30 + 0.22 * w); c = mix(c, texture2D(t, u * 2.9 + 0.13).rgb, 0.16); float side = smoothstep(0.18, 0.55, 1.0 - clamp(vTWN.y, 0.0, 1.0)); if (side > 0.001) { vec2 us = (abs(vTWN.x) > abs(vTWN.z)) ? vTWP.zy * sc : vTWP.xy * sc; c = mix(c, texture2D(t, us + warp * 0.5).rgb, side * 0.85); } return c; }',   // 2026-12-02: slope-aware side projection kills XZ smear on steep ground; rotated macro sample + wider warp break tile repetition
           '#endif'
         ].join('\n') + '\n' + sh.fragmentShader.replace('#include <map_fragment>', [
           '#include <map_fragment>',
@@ -326,38 +319,56 @@
           '    base = mix(base, base * mix(vec3(0.78, 0.86, 0.72), vec3(1.16, 1.12, 0.86), n2), green * 0.85);',
           '#ifdef TV_LAYERS',
           '    {',
-          '      vec2 Pm = vec2(vTWP.x, -vTWP.z); float rad = length(Pm), cmp = atan(Pm.x, Pm.y); if (cmp < 0.0) cmp += 6.2831853;',
+          '      vec2 Pm = vec2(vTWP.x, -vTWP.z); float rad0 = length(Pm), cmp0 = atan(Pm.x, Pm.y); if (cmp0 < 0.0) cmp0 += 6.2831853;',
+          '      float cmp = cmp0 + (tvN(Pm * 0.0016) - 0.5) * 0.11 + (tvN(Pm * 0.005 + 3.0) - 0.5) * 0.045;',   // 2026-12-02: noise-warped wedge edges — boundaries wobble like real biome edges, no straight radial seams
+          '      float rad = rad0 + (tvN(Pm * 0.0011 + 13.0) - 0.5) * 460.0;',
           '      float w1 = 0.0, w2 = 0.0, w3 = 0.0, w4 = 0.0, w5 = 0.0, w6 = 0.0, w7 = 0.0, w8 = 0.0;',
           '      for (int i = 0; i < 10; i++) {',
           '        vec4 R = uRA[i]; int id = int(uRB[i] + 0.5); if (id == 0) continue;',
           '        float span = R.y - R.x; if (span < 0.0) span += 6.2831853;',
           '        float d = cmp - R.x; if (d < 0.0) d += 6.2831853; if (d > 6.2831853 - 0.05) d -= 6.2831853;',
-          '        float ww = smoothstep(-0.05, 0.05, d) * (1.0 - smoothstep(span - 0.05, span + 0.05, d));',
-          '        ww *= smoothstep(R.z - 160.0, R.z + 160.0, rad) * (1.0 - smoothstep(R.w - 260.0, R.w + 260.0, rad));',
+          '        float ww = smoothstep(-0.20, 0.20, d) * (1.0 - smoothstep(span - 0.20, span + 0.20, d));',   // wider biome blend (2026-12-02: ±0.20 rad over noise-warped edges)
+          '        ww *= smoothstep(R.z - 420.0, R.z + 420.0, rad) * (1.0 - smoothstep(R.w - 520.0, R.w + 520.0, rad));',
           '        if (id == 1) w1 = max(w1, ww); else if (id == 2) w2 = max(w2, ww); else if (id == 3) w3 = max(w3, ww); else if (id == 4) w4 = max(w4, ww);',
           '        else if (id == 5) w5 = max(w5, ww); else if (id == 6) w6 = max(w6, ww); else if (id == 7) w7 = max(w7, ww); else w8 = max(w8, ww);',
           '      }',
           '      float sw = w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8;',
           '      if (sw > 0.001) {',
           '        float flat0 = clamp(vTWN.y, 0.0, 1.0); vec3 lay = vec3(0.0); vec3 lavaT = vec3(0.0);',
-          '        if (w1 > 0.0) lay += tvTx(tObs, 20.0) * vec3(0.55, 0.5, 0.78) * w1;',
-          '        if (w2 > 0.0) lay += mix(tvTx(tDune, 30.0), tvTx(tRego, 22.0), smoothstep(0.1, 0.3, 1.0 - flat0)) * w2;',
-          '        if (w3 > 0.0) { lavaT = tvTx(tLava, 24.0); lay += vec3(dot(lavaT, vec3(0.3, 0.4, 0.3))) * vec3(0.5, 0.46, 0.46) * w3; }',
-          '        if (w4 > 0.0) lay += tvTx(tMoss, 12.0) * 0.85 * w4;',
-          '        if (w5 > 0.0) lay += mix(tvTx(tHarv, 10.0), tvTx(tGrass, 8.0), smoothstep(0.35, 0.65, n1)) * w5;',
-          '        if (w6 > 0.0) lay += tvTx(tDune, 26.0) * vec3(1.06, 1.03, 0.97) * w6;',
-          '        if (w7 > 0.0) lay += tvTx(tMoss, 12.0) * vec3(0.42, 0.48, 0.55) * w7;',
-          '        if (w8 > 0.0) lay += tvTx(tFrost, 16.0) * w8;',
+          '        if (w1 > 0.0) lay += tvTx(tObs, 24.0) * vec3(0.55, 0.5, 0.78) * w1;',
+          '        if (w2 > 0.0) lay += mix(tvTx(tDune, 34.0), tvTx(tRego, 26.0), smoothstep(0.1, 0.3, 1.0 - flat0)) * w2;',
+          '        if (w3 > 0.0) { lavaT = tvTx(tLava, 28.0); lay += vec3(dot(lavaT, vec3(0.3, 0.4, 0.3))) * vec3(0.5, 0.46, 0.46) * w3; }',
+          '        if (w4 > 0.0) lay += tvTx(tMoss, 18.0) * 0.85 * w4;',
+          '        if (w5 > 0.0) lay += mix(tvTx(tHarv, 14.0) * vec3(0.9, 0.97, 0.8), tvTx(tGrass, 10.0), smoothstep(0.22, 0.55, n1)) * mix(0.88, 1.12, n2) * w5;',   // meadow reads green-first, harvest as accent (2026-11-28 r2)
+          '        if (w5 > 0.0) { float gNear = 1.0 - smoothstep(40.0, 380.0, distance(vTWP, cameraPosition)); float blade = tvN(vTWP.xz * vec2(2.4, 0.7)) * 0.55 + tvN(vTWP.xz * vec2(0.7, 2.4) + 31.0) * 0.45; base *= mix(1.0, 0.82 + 0.36 * blade, gNear * w5 * 0.8); float dry = smoothstep(0.6, 0.85, tvN(vTWP.xz * 0.008 + 83.0)) * smoothstep(0.85, 0.97, flat0); base = mix(base, base * vec3(1.12, 1.05, 0.72), dry * w5 * 0.45); float flw = smoothstep(0.82, 0.92, tvN(vTWP.xz * 0.35 + 71.0)) * smoothstep(0.85, 0.97, flat0); base = mix(base, mix(vec3(0.95, 0.82, 0.32), vec3(0.94, 0.9, 0.94), step(0.5, tvN(vTWP.xz * 0.5 + 5.0))), flw * w5 * 0.55); float lush = smoothstep(0.45, 0.75, tvN(vTWP.xz * 0.012 + 37.0)); base = mix(base, base * vec3(0.9, 1.12, 0.85), lush * w5 * 0.4); }',   // meadow flower speckle + lush green drifts (2026-11-28 r4)
+          '        if (w6 > 0.0) lay += tvTx(tDune, 30.0) * vec3(1.06, 1.03, 0.97) * w6;',
+          '        if (w7 > 0.0) lay += tvTx(tMoss, 16.0) * vec3(0.34, 0.44, 0.5) * w7;',   // swamp base darker/bluer than forest moss: biomes not confusable (2026-11-28 r2)
+          '        if (w8 > 0.0) lay += tvTx(tFrost, 20.0) * w8;',
           '        float far = smoothstep(900.0, 7000.0, distance(vTWP, cameraPosition));',
-          '        base = mix(base, lay / sw, clamp(sw, 0.0, 1.0) * mix(0.82, 0.45, far));',
-          '        if (w2 + w6 > 0.0) {',                                                                // wind ripples (desert + beaches): fade by 600 u, none on slip faces
-          '          tvRip = (w2 + w6 * 0.6) * (1.0 - smoothstep(80.0, 600.0, distance(vTWP, cameraPosition))) * smoothstep(0.78, 0.95, flat0);',
-          '          float rh = texture2D(tRipH, vTWP.xz / 23.3333).r; base *= mix(1.0, 0.95 + 0.08 * rh, tvRip);',
+          '        base = mix(base, lay / sw, smoothstep(0.02, 0.4, sw) * mix(0.97, 0.6, far));',   // 2026-12-02: normalized coverage — color map is macro tint only, its hard painted bands no longer show through at boundaries
+          '        float rockM = smoothstep(0.22, 0.55, 1.0 - flat0); base = mix(base, base * vec3(0.7, 0.68, 0.66) + vec3(0.03), rockM * 0.4);',   // slope rock breakup on every biome (2026-11-28 r2)
+          '        base *= mix(1.0, 0.9 + 0.2 * n2, (w4 + w7) * 0.7);',   // forest-floor litter patchiness (2026-11-28 r2)
+          '        if (w2 + w6 > 0.0) {',                                                                // wind ripples (desert + beaches): fade by 1400 u, none on slip faces (2026-11-28: longer read + dune crest shading)
+          '          tvRip = (w2 + w6 * 0.6) * (1.0 - smoothstep(120.0, 1400.0, distance(vTWP, cameraPosition))) * smoothstep(0.78, 0.95, flat0);',
+          '          float rh = texture2D(tRipH, vTWP.xz / 23.3333).r; base *= mix(1.0, 0.88 + 0.24 * rh, tvRip);',   // stronger ripple read (2026-11-28 r3)
+          '          float crest = clamp(dot(normalize(vec3(vTWN.x, 0.0, vTWN.z) + vec3(0.0001)), normalize(vec3(0.8, 0.0, 0.6))), -1.0, 1.0);',   // windward faces catch light, slip faces fall into shade
+          '          base *= mix(1.0, 0.94 + 0.10 * crest, (w2 + w6 * 0.6) * smoothstep(0.05, 0.35, 1.0 - flat0));',
+          '          float moist = smoothstep(0.55, 0.8, tvN(vTWP.xz * 0.004 + 31.0)) * smoothstep(0.9, 0.98, flat0); base = mix(base, base * vec3(0.82, 0.76, 0.68), moist * (w2 + w6 * 0.6) * 0.5);',   // damp hollows read darker than dry crests
+          '          float duneBand = sin(dot(vTWP.xz, vec2(0.8, 0.6)) * 0.012 + tvN(vTWP.xz * 0.003) * 9.0); float duneBand2 = sin(dot(vTWP.xz, vec2(0.8, 0.6)) * 0.031 + tvN(vTWP.xz * 0.008 + 5.0) * 7.0); float duneBand3 = sin(dot(vTWP.xz, vec2(0.8, 0.6)) * 0.075 + tvN(vTWP.xz * 0.02 + 9.0) * 5.0); float duneRidge = duneBand * 0.6 + duneBand2 * 0.28 + duneBand3 * 0.12; base *= mix(1.0, 0.84 + 0.26 * duneRidge, w2 * smoothstep(0.5, 0.95, flat0)); base = mix(base, base * vec3(1.18, 1.12, 1.02), smoothstep(0.6, 0.95, duneRidge) * w2 * 0.65); float duneLee = sin(dot(vTWP.xz + vec2(0.8, 0.6) * 14.0, vec2(0.8, 0.6)) * 0.012 + tvN((vTWP.xz + vec2(0.8, 0.6) * 14.0) * 0.003) * 9.0); base *= mix(1.0, 0.92 + 0.1 * clamp(duneBand - duneLee, -1.0, 1.0), w2 * smoothstep(0.5, 0.95, flat0));',   // three-scale wind-carved dune ridges: stronger lit crests, lee faces in shade (2026-11-28 r4)
+          '          float grain2 = tvN(vTWP.xz * 0.4) * 0.6 + tvN(vTWP.xz * 1.3) * 0.4; base *= mix(1.0, 0.94 + 0.12 * grain2, (w2 + w6 * 0.6) * (1.0 - smoothstep(200.0, 1600.0, distance(vTWP, cameraPosition))));',   // sand grain speckle at play distance (2026-11-28 r2)
+          '          float peb2 = smoothstep(0.78, 0.9, tvN(vTWP.xz * 0.16 + 13.0)); base = mix(base, base * vec3(0.72, 0.62, 0.52), peb2 * w2 * 0.5);',
+          '          float sNear = 1.0 - smoothstep(30.0, 320.0, distance(vTWP, cameraPosition)); float grain3 = tvN(vTWP.xz * 3.1) * 0.5 + tvN(vTWP.xz * 7.0 + 9.0) * 0.5; base *= mix(1.0, 0.9 + 0.2 * grain3, sNear * (w2 + w6 * 0.6) * 0.85); float shell = smoothstep(0.93, 0.98, tvN(vTWP.xz * 1.7 + 47.0)) * sNear; base = mix(base, vec3(0.93, 0.9, 0.84), shell * (w2 + w6) * 0.5);',   // pebble/dark-sand patches break the flat read (2026-11-28 r2)
           '        }',
           '        if (w3 > 0.0) {',
           '          float crack = clamp((lavaT.r - lavaT.g) * 2.4, 0.0, 1.0);',
           '          float pulse = 0.72 + 0.28 * sin(uTime * 1.6 + tvN(vTWP.xz * 0.01) * 6.2831853);',
           '          tvEmit += vec3(1.0, 0.32, 0.04) * crack * pulse * w3 * 1.3;',
+          '          tvVolc = w3; float alt = smoothstep(466.0, 1478.0, vTWP.y); base = mix(base, vec3(0.07, 0.035, 0.025), alt * w3 * 0.55);',
+          '          tvEmit += vec3(1.0, 0.36, 0.05) * crack * pulse * w3 * alt * 1.4; float crater = smoothstep(2050.0, 2250.0, vTWP.y); tvEmit += vec3(1.0, 0.45, 0.08) * crater * (0.15 + 0.85 * crack) * pulse * w3 * 1.2;',
+          '          float slp = 1.0 - flat0;',                                                                                 // mountain magma: hot core + downhill streaks on slopes
+          '          tvEmit += vec3(1.0, 0.55, 0.12) * pow(crack, 3.0) * pulse * w3 * 1.6;',
+          '          float streak = smoothstep(0.55, 0.85, tvN(vec2(vTWP.x * 0.02, vTWP.z * 0.004) + tvN(vTWP.xz * 0.006) * 2.0)) * smoothstep(0.18, 0.45, slp);',
+          '          tvEmit += vec3(1.0, 0.38, 0.05) * streak * crack * pulse * w3 * 2.2;',
           '          float rv = 1.0 - smoothstep(0.012, 0.045, abs(tvN(vTWP.xz * 0.0011) - 0.5));',
           '          rv *= smoothstep(0.86, 0.96, flat0) * w3;',
           '          float flow = 0.65 + 0.35 * tvN(vTWP.xz * 0.05 + vec2(uTime * 0.3, uTime * 0.11));',
@@ -368,27 +379,63 @@
           '          float pn = tvN(vTWP.xz * 0.006 + 11.0), fl = smoothstep(0.9, 0.97, flat0) * w4;',
           '          float mud = smoothstep(0.5, 0.56, pn) * fl, pud = smoothstep(0.57, 0.62, pn) * fl;',
           '          base = mix(base, base * vec3(0.55, 0.45, 0.32), mud * 0.8);',
-          '          base = mix(base, vec3(0.04, 0.08, 0.07), pud); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.06, pud);',
+          '          float pudD = smoothstep(0.57, 0.72, pn) * fl; base = mix(base, mix(vec3(0.06, 0.12, 0.1), vec3(0.015, 0.05, 0.05), pudD), pud); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.06, pud);',
+          '          vec3 vDir4 = normalize(cameraPosition - vTWP); float fres4 = pow(1.0 - clamp(vDir4.y, 0.0, 1.0), 2.0); base = mix(base, vec3(0.35, 0.45, 0.42), fres4 * pud * 0.35); float rip4 = sin(pn * 90.0 - uTime * 1.4 + tvN(vTWP.xz * 0.4) * 4.0) * 0.5 + 0.5; base *= mix(1.0, 0.92 + 0.16 * rip4, pud * 0.6); float rim4 = pud * (1.0 - pud) * 4.0; base = mix(base, vec3(0.55, 0.6, 0.5), rim4 * 0.25);',
+          '          float dapple = smoothstep(0.58, 0.85, tvN(vTWP.xz * 0.03 + 17.0)) * smoothstep(0.5, 0.8, tvN(vTWP.xz * 0.11 + 3.0)) * fl; base = mix(base, base * vec3(1.35, 1.3, 0.95), dapple * 0.5); float litter = smoothstep(0.6, 0.85, tvN(vTWP.xz * 0.07 + 29.0)) * fl; base = mix(base, base * vec3(0.85, 0.72, 0.5), litter * 0.45);',   // canopy light dapple + leaf-litter patches on the forest floor (2026-11-28 r4)
+          '        }',
+          '        if (w7 > 0.0) {',   // darkforest swamp: flat ground pools into murky dark-teal water, mud darkens the rim (REFILL-2 2026-12-01: pool diffuse/emissive darkened from neon-teal so pools read murky, w7 terms only)
+          '          float pn7 = tvN(vTWP.xz * 0.005 + 23.0), fl7 = smoothstep(0.86, 0.96, flat0) * w7;',
+          '          float mud7 = smoothstep(0.38, 0.47, pn7) * fl7, pud7 = smoothstep(0.47, 0.55, pn7) * fl7;',   // bigger, more frequent pools + wider mud (2026-11-28 r3)
+          '          base = mix(base, base * vec3(0.32, 0.34, 0.3), mud7 * 0.9); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.35, mud7 * 0.6);',   // wide wet mud rims with sheen (2026-11-28 r2)
+          '          base = mix(base, vec3(0.015, 0.11, 0.09), pud7); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.05, pud7);',
+          '          float alg7 = smoothstep(0.55, 0.78, tvN(vTWP.xz * 0.09 + 7.0)) * pud7; base = mix(base, vec3(0.05, 0.16, 0.08), alg7 * 0.7);',   // algae speckle on pool surfaces, stronger (2026-11-28 r3)
+          '          float deep7 = smoothstep(0.62, 0.8, pn7) * pud7; base = mix(base, vec3(0.01, 0.1, 0.1), deep7 * 0.7); float shal7 = smoothstep(0.5, 0.62, tvN(vTWP.xz * 0.02 + 53.0)) * mud7 * (1.0 - pud7); base = mix(base, vec3(0.03, 0.13, 0.09), shal7 * 0.55); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.08, shal7);',   // pool variety: deep dark centres, shallow bright pans in the mud (2026-11-28 r4)
+          '          tvEmit += vec3(0.0, 0.07, 0.05) * pud7 * (0.45 + 0.5 * tvN(vTWP.xz * 0.05));',
+          '          vec3 vDir7 = normalize(cameraPosition - vTWP); float fres7 = pow(1.0 - clamp(vDir7.y, 0.0, 1.0), 2.0); base = mix(base, vec3(0.3, 0.42, 0.4), fres7 * pud7 * 0.3); float rip7 = sin(pn7 * 110.0 - uTime * 1.1 + tvN(vTWP.xz * 0.3 + 3.0) * 5.0) * 0.5 + 0.5; base *= mix(1.0, 0.9 + 0.2 * rip7, pud7 * 0.55); float reed7 = smoothstep(0.75, 0.92, tvN(vec2(vTWP.x * 2.6, vTWP.z * 0.25) + 61.0)) * mud7 * (1.0 - pud7); base = mix(base, vec3(0.1, 0.22, 0.08), reed7 * 0.6); float rim7b = pud7 * (1.0 - pud7) * 4.0; base = mix(base, vec3(0.5, 0.58, 0.48), rim7b * 0.22);',
+          '          float mist7 = smoothstep(0.38, 0.7, tvN(vTWP.xz * 0.002 + 41.0)) * fl7; base = mix(base, vec3(0.32, 0.42, 0.4), mist7 * 0.2); tvEmit += vec3(0.03, 0.05, 0.04) * mist7; float rim7 = pud7 * (1.0 - deep7) * mud7; base = mix(base, vec3(0.05, 0.16, 0.11), rim7 * 0.35);',   // mist lightens ground in daylight + pale pool rims so water reads at distance (2026-11-29 lane13)
           '        }',
           '        if (w1 > 0.0) { float vein = 1.0 - smoothstep(0.0, 0.03, abs(tvN(vTWP.xz * 0.0016 + 5.0) - 0.5)); tvEmit += vec3(0.55, 0.25, 1.0) * vein * w1 * 0.9; }',
           '      }',
           '    }',
           '#endif',
           '    float slope = 1.0 - clamp(vTWN.y, 0.0, 1.0);',
-          '    float rock = smoothstep(0.24, 0.46, slope + (n2 - 0.5) * 0.14) * uRock;',
-          '    vec3 grey = mix(vec3(0.16, 0.15, 0.15), vec3(0.52, 0.50, 0.47), smoothstep(0.04, 0.30, lum));',   // bright realm = light rock, volcano/void = dark rock
-          '    vec3 rockCol = mix(grey, base, 0.25) * (0.80 + 0.40 * n2);',                          // a little realm hue kept, grainy
-          '    base = mix(base, rockCol, rock);',
-          '    float snow = smoothstep(uSnowLo, uSnowHi, vTWP.y + (n1 - 0.5) * (uSnowHi - uSnowLo)) * (1.0 - smoothstep(0.38, 0.62, slope));',
+          '    float rock = smoothstep(0.20, 0.50, slope + (n2 - 0.5) * 0.16) * uRock;',
+          '#ifdef TV_LAYERS',
+          '    vec3 rockCol = tvTx(tRock, 26.0) * mix(vec3(0.7, 0.68, 0.66), vec3(1.06, 1.0, 0.94), smoothstep(0.04, 0.30, lum));',   // 2026-12-02: real rock texture, slope-projected; bright realm = light rock, volcano/void = dark
+          '#else',
+          '    vec3 grey = mix(vec3(0.16, 0.15, 0.15), vec3(0.52, 0.50, 0.47), smoothstep(0.04, 0.30, lum));',
+          '    vec3 rockCol = mix(grey, base, 0.25) * (0.80 + 0.40 * n2);',
+          '#endif',
+          '    base = mix(base, rockCol, rock); base = mix(base, vec3(0.04, 0.02, 0.01), tvVolc * smoothstep(466.0, 1478.0, vTWP.y) * 0.90);',
+          '    float snow = smoothstep(uSnowLo, uSnowHi, vTWP.y + (n1 - 0.5) * (uSnowHi - uSnowLo)) * (1.0 - smoothstep(0.38, 0.62, slope)) * (1.0 - tvVolc);',   // no snow cap on the magma mountain (Emberfall wedge)
+          '#ifdef TV_LAYERS',
+          '    base = mix(base, tvTx(tSnow, 18.0) * (0.94 + 0.06 * n2), snow);',
+          '#else',
           '    base = mix(base, vec3(0.90, 0.93, 0.97) * (0.94 + 0.06 * n2), snow);',
-          '    float wet = 1.0 - smoothstep(uSea + 2.0, uSea + 14.0, vTWP.y);',                         // shoreline band
-          '    base = mix(base, base * 0.68, wet * 0.8);',
+          '#endif',
+          '    float depthW = uWater - vTWP.y;',   // 2026-12-02: shoreline at the real water level (water_level_m), not sea_level_m
+          '    float shoreWob = (tvN(vTWP.xz * 0.06) - 0.5) * 4.0 + (tvN(vTWP.xz * 0.3 + 7.0) - 0.5) * 1.2;',
+          '    float wet = 1.0 - smoothstep(uWater + 1.0 + shoreWob, uWater + 10.0 + shoreWob, vTWP.y); float wet2 = 1.0 - smoothstep(uWater + 0.2 + shoreWob, uWater + 3.0 + shoreWob, vTWP.y);',
+          '    base = mix(base, base * vec3(0.62, 0.58, 0.5), wet * 0.85); base = mix(base, base * vec3(0.5, 0.47, 0.42), wet2 * 0.5); tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.45, wet2 * 0.7);',   // wet sand darkens and desaturates
+          '    if (depthW > 0.0) {',   // submerged bed: shallow sand → deep teal, so the water edge reads as water from the ground side too
+          '      vec3 bed = mix(base * vec3(0.85, 0.8, 0.62), vec3(0.05, 0.16, 0.16), smoothstep(0.0, 14.0, depthW));',
+          '      bed = mix(bed, vec3(0.02, 0.07, 0.1), smoothstep(10.0, 60.0, depthW));',
+          '      base = mix(base, bed, smoothstep(0.0, 2.5, depthW));',
+          '      tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.25, smoothstep(0.0, 6.0, depthW));',
+          '      float caust = pow(tvN(vTWP.xz * 0.55 + vec2(uTime * 0.22, uTime * 0.13)) * tvN(vTWP.xz * 0.4 - vec2(uTime * 0.17, uTime * 0.1) + 5.0), 2.0) * 3.2; base += vec3(0.35, 0.5, 0.45) * caust * smoothstep(0.5, 3.0, depthW) * (1.0 - smoothstep(8.0, 26.0, depthW)) * 0.5;',
+          '    }',
+          '    float foamBand = (1.0 - smoothstep(0.0, 3.2, abs(depthW + 0.6 + shoreWob * 0.5))) * smoothstep(0.45, 0.75, tvN(vTWP.xz * 0.32 + tvN(vTWP.xz * 0.05) * 3.0));',
+          '    base = mix(base, vec3(0.92, 0.96, 0.97), foamBand * 0.55);',
           '    float near = 1.0 - smoothstep(60.0, 420.0, distance(vTWP, cameraPosition));',          // fine grain only where you can see it
           '    if (near > 0.0) { float n3 = tvN(vTWP.xz * 0.9) * 0.6 + tvN(vTWP.xz * 2.3) * 0.4; base *= mix(1.0, 0.80 + 0.40 * n3, near * 0.9); }',
+          '    float dirt = smoothstep(0.55, 0.8, tvN(vTWP.xz * 0.02 + 51.0)) * (1.0 - slope); base = mix(base, base * vec3(0.78, 0.68, 0.55), dirt * 0.35);',   // 2026-12-02: worn dirt patches on flat ground, every biome
+          '    float peb = smoothstep(0.8, 0.92, tvN(vTWP.xz * 0.5 + 23.0)); base = mix(base, base * vec3(0.75, 0.74, 0.72) + vec3(0.04), peb * near * 0.5);',
+          '    float pathN = tvN(vTWP.xz * 0.006 + 97.0) + (tvN(vTWP.xz * 0.02 + 3.0) - 0.5) * 0.12; float path = (1.0 - smoothstep(0.0, 0.035, abs(pathN - 0.5))) * (1.0 - smoothstep(0.25, 0.5, slope)) * smoothstep(0.0, 3.0, depthW + 6.0); float pathEdge = (1.0 - smoothstep(0.035, 0.09, abs(pathN - 0.5))) * (1.0 - smoothstep(0.25, 0.5, slope)); base = mix(base, base * vec3(0.8, 0.7, 0.55), pathEdge * 0.35); base = mix(base, vec3(0.42, 0.35, 0.26) * (0.85 + 0.3 * n2), path * 0.55);',   // near-camera pebble speckle
+          '    tvRough = mix(tvRough < 0.0 ? 0.94 : tvRough, 0.86 + 0.14 * n2, 0.3);',   // roughness breakup so light stops reading as one flat sheet
           '    diffuseColor.rgb = base;',
           '  }'
         ].join('\n'))
-          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef TV_LAYERS\n  if (tvRip > 0.001) { vec3 rn = texture2D(tRipN, vTWP.xz / 23.3333).xyz * 2.0 - 1.0; vec3 nW = normalize(vTWN + vec3(rn.x, 0.0, rn.y) * 1.1); normal = normalize(mix(normal, normalize((viewMatrix * vec4(nW, 0.0)).xyz), tvRip)); }\n#endif')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef TV_LAYERS\n  if (tvRip > 0.001) { vec3 rn = texture2D(tRipN, vTWP.xz / 23.3333).xyz * 2.0 - 1.0; vec3 nW = normalize(vTWN + vec3(rn.x, 0.0, rn.y) * 0.8); float ripK = tvRip * smoothstep(0.08, 0.4, abs(normal.z)); normal = normalize(mix(normal, normalize((viewMatrix * vec4(nW, 0.0)).xyz), ripK)); }\n#endif')   // 2026-12-02: ripple normal fades at grazing view angles (moiré)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += tvEmit;')
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (tvRough >= 0.0) roughnessFactor = tvRough;');
       };
@@ -473,6 +520,15 @@
       }
       // skirt depth: must exceed the worst mismatch vs a neighbour one LOD coarser — scales with spacing & relief
       var skirt = Math.max(2, sp * 1.2 + (hmax - hmin) * 0.12);
+      nd.skirt = skirt; nd.stitchMask = 0;   // P1-9: edges are built at raw ground truth; applyStitch()
+      // (end of refresh) stitches an edge only while its DISPLAYED neighbour is exactly one level coarser.
+      // WHY not at build time: stitching every patch's edges unconditionally ALSO bends the coarse side's
+      // edge away from the chord the fine side targets — measured residual (g[m+2]-g[m])/4, worst 339.6u =
+      // 87.3 m (confirm-79m.cjs, 2026-11-20). A static build-time stitch can never be right for both
+      // neighbours: the same vertex must be the chord average (neighbour coarser) and ground truth
+      // (neighbour same level), so the stitch is applied per frame from the live displayed set instead.
+      // Trade-off (unchanged): meshHeightAt/heightAt still return the raw heightmap, so objects seated by
+      // heightAt can float/sink vs a stitched edge by up to the local chord curvature.
       for (var e2 = 0; e2 < 4; e2++) for (var k2 = 0; k2 < GV; k2++) {
         var t = edgeTop(e2, k2), s = GRID_V + e2 * GV + k2;
         P[s * 3] = P[t * 3]; P[s * 3 + 1] = P[t * 3 + 1] - skirt; P[s * 3 + 2] = P[t * 3 + 2];
@@ -501,7 +557,7 @@
       var dy = Math.max(nd.hmin - cam.y, 0, cam.y - nd.hmax);
       return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
-    function wantSplit(nd) { return nd.lvl < MAX_LEVEL && distTo(nd) < nd.size * SPLIT_K; }
+    function wantSplit(nd) { return nd.lvl < MAX_LEVEL && (nd.forceFrame === frame || distTo(nd) < nd.size * SPLIT_K); }   // P1-9: forceFrame = LOD-cap forced split (see enforceLodCap)
     function kidsOf(nd) {
       if (!nd.kids) { var h = nd.size / 2, L = nd.lvl + 1; nd.kids = [makeNode(L, nd.x0, nd.z0, h), makeNode(L, nd.x0 + h, nd.z0, h), makeNode(L, nd.x0, nd.z0 + h, h), makeNode(L, nd.x0 + h, nd.z0 + h, h)]; }
       return nd.kids;
@@ -533,7 +589,7 @@
       return !!(nd.kids && readyCover(nd, out));   // merging: finer patches stay until this one is built
     }
 
-    var shown = [], stats_ = { chunks: 0, tris: 0, lodCounts: {}, built: 0, pooled: 0, queued: 0, updateMs: 0, maxLevel: MAX_LEVEL, maxBuildMs: 0, builds: 0 };
+    var shown = [], stats_ = { chunks: 0, tris: 0, lodCounts: {}, built: 0, pooled: 0, queued: 0, updateMs: 0, maxLevel: MAX_LEVEL, maxBuildMs: 0, builds: 0, lodCapForced: 0 };
     function runBuilds(maxN, maxMs) {
       if (!queue.length) return;
       queue.sort(function (a, b) { return a.lvl - b.lvl || a.prio - b.prio; });   // coarse first = fills holes fastest
@@ -556,13 +612,89 @@
       builtList = keep;
     }
     function refresh() {
-      for (var q = 0; q < shown.length; q++) if (shown[q].mesh) shown[q].mesh.visible = false;
+      for (var q = 0; q < shown.length; q++) { if (shown[q].mesh) shown[q].mesh.visible = false; shown[q].shown = false; }
       var out = [];
       select(root, out);
       var lc = {}, tris = 0;
-      for (var r = 0; r < out.length; r++) { var nd = out[r]; nd.mesh.visible = true; nd.usedFrame = frame; lc[nd.lvl] = (lc[nd.lvl] || 0) + 1; tris += TRIS; }
+      for (var r = 0; r < out.length; r++) { var nd = out[r]; nd.mesh.visible = true; nd.usedFrame = frame; nd.shown = true; lc[nd.lvl] = (lc[nd.lvl] || 0) + 1; tris += TRIS; }
       shown = out;
       stats_.chunks = out.length; stats_.tris = tris; stats_.lodCounts = lc;
+      applyStitch();
+    }
+
+    // P1-9 DYNAMIC STITCH (2026-11-20, replaces the unconditional build-time stitch): after each
+    // selection, every displayed patch stitches an edge ONLY while the displayed neighbour across
+    // that edge is exactly one level coarser — odd edge vertices take the average of their two even
+    // neighbours (ground truth at the coarse vertices), so the fine edge lies exactly on the coarse
+    // neighbour's rendered edge (crack = 0). When the neighbour is the same level or finer (or the
+    // map edge: no neighbour), the edge is restored to raw ground truth, so same-level neighbours
+    // agree exactly. Per-edge bitmask on the node; geometry is touched only when a bit flips (a few
+    // vertices per flip — no per-frame upload). Skirt tops follow the edge vertex (nd.skirt depth).
+    // Corners (k = 0, G) are even on both edges, so the rule is orientation-independent (G = 32 is
+    // even). Normals stay as built (same approximation the old build-time stitch made). Transient
+    // note: while an enforceLodCap forced split is still building, the displayed neighbour can be 2
+    // levels coarser and the stitch targets the 1-level chord — a residual crack for those few frames
+    // until the child builds; the settled state (what the harness measures) is exact.
+    function applyStitch() {
+      for (var i = 0; i < shown.length; i++) {
+        var nd = shown[i];
+        if (!nd.mesh) continue;
+        var eps = 1, want = 0;
+        // nb[] is indexed by the edgeTop convention: 0 N(z-), 1 E(x+), 2 S(z+), 3 W(x-).
+        var nb = [displayedAt(nd.cx, nd.z0 - eps), displayedAt(nd.x0 + nd.size + eps, nd.cz),
+                  displayedAt(nd.cx, nd.z0 + nd.size + eps), displayedAt(nd.x0 - eps, nd.cz)];
+        for (var e = 0; e < 4; e++) {
+          var n2 = nb[e];
+          if (n2 && n2 !== nd && n2.lvl === nd.lvl - 1) want |= (1 << e);
+        }
+        var mask = nd.stitchMask || 0;
+        if (want === mask) continue;
+        var geo = nd.mesh.geometry, P = geo.attributes.position.array, sk = nd.skirt || 0;
+        for (var e2 = 0; e2 < 4; e2++) {
+          var bit = 1 << e2, on = !!(want & bit), was = !!(mask & bit);
+          if (on === was) continue;
+          for (var k = 1; k < G; k += 2) {
+            var v = edgeTop(e2, k), s = GRID_V + e2 * GV + k, ny;
+            if (on) ny = (P[edgeTop(e2, k - 1) * 3 + 1] + P[edgeTop(e2, k + 1) * 3 + 1]) / 2;
+            else ny = meshHeightAt(P[v * 3], P[v * 3 + 2]);
+            P[v * 3 + 1] = ny;
+            P[s * 3 + 1] = ny - sk;
+          }
+        }
+        nd.stitchMask = want;
+        geo.attributes.position.needsUpdate = true;
+      }
+    }
+
+    // P1-9 LOD CAP (2026-11-20): the stitch is exact only when neighbours differ by at most 1 level, so after
+    // each selection, any displayed patch whose edge neighbour is >1 level coarser forces that neighbour to
+    // split (frame-stamped, recomputed every frame — no sticky state). select() falls back to the parent while
+    // children are still building, so a forced split can never open a hole. Bounded to 6 passes; a pass that
+    // forces nothing new ends the loop. Neighbours are found by walking the tree along the displayed path.
+    function displayedAt(x, z) {
+      if (x < -HALF || x >= HALF || z < -HALF || z >= HALF) return null;
+      var nd = root;
+      while (nd.kids && !nd.shown) {
+        var h = nd.size / 2, q = (x >= nd.x0 + h ? 1 : 0) + (z >= nd.z0 + h ? 2 : 0);
+        nd = nd.kids[q];
+      }
+      return nd.shown ? nd : null;
+    }
+    function enforceLodCap() {
+      for (var iter = 0; iter < 6; iter++) {
+        var forcedAny = false;
+        for (var i = 0; i < shown.length; i++) {
+          var nd = shown[i], eps = 1;
+          var nb = [displayedAt(nd.cx, nd.z0 - eps), displayedAt(nd.cx, nd.z0 + nd.size + eps),
+                    displayedAt(nd.x0 - eps, nd.cz), displayedAt(nd.x0 + nd.size + eps, nd.cz)];
+          for (var e = 0; e < 4; e++) {
+            var n2 = nb[e];
+            if (n2 && n2 !== nd && n2.lvl < nd.lvl - 1 && n2.forceFrame !== frame) { n2.forceFrame = frame; stats_.lodCapForced++; forcedAny = true; }
+          }
+        }
+        if (!forcedAny) return;
+        refresh();   // re-select with the forced splits (unbuilt children fall back to the parent: no holes)
+      }
     }
 
     function update(/* t, dt */) {
@@ -575,6 +707,7 @@
       refresh();
       var t1 = performance.now();
       if (queue.length) { runBuilds(MAX_BUILDS, BUILD_MS); refresh(); }   // WHY re-select: newly built patches show this frame
+      enforceLodCap();   // P1-9: cap neighbour LOD difference at 1 (forced splits + re-select; see enforceLodCap)
       var t2 = performance.now();
       evict();
       var t3 = performance.now();
@@ -582,31 +715,17 @@
       stats_.updateMs = t3 - t0; stats_.phaseMs = [t1 - t0, t2 - t1, t3 - t2];   // [select, build+reselect, evict]
     }
 
-    // C-9: set the live terrain anisotropy (colour map + splat layer textures, incl. ones that
-    // load later — their callbacks read AF). Idempotent: a repeat call with the same value is a
-    // no-op, so per-resize tier re-applies never re-upload textures. Returns the applied value.
-    function setAnisotropy(n) {
-      n = Math.max(1, Math.min(16, +n || 8));
-      if (n === AF) return AF;
-      AF = n;
-      var apply = function (tx) { if (tx && tx.isTexture) { tx.anisotropy = n; tx.needsUpdate = true; } };
-      apply(colorTex);
-      if (typeof SU !== 'undefined' && SU) for (var k in SU) apply(SU[k] && SU[k].value);
-      return AF;
-    }
-
     var api = {
       ready: false, mesh: group, material: material, meta: meta, seaLevel: SEA_U, half: HALF, source: hm.src,
-      setAnisotropy: setAnisotropy,   // C-9: per-tier anisotropy, driven by the host quality tier
       setHole: function (x, z, r) { if (!HOLES) return; HOLES.forEach(function (v, i) { if (i === 0) v.set(x, z, r || 0, r ? 1 : 0); else v.set(0, 0, 0, 0); }); },   // one opening (world units); r = 0 closes all
       setHoles: function (list) { if (!HOLES) return; HOLES.forEach(function (v, i) { var h = list && list[i]; if (h && h[2] > 0) v.set(h[0], h[1], h[2], 1); else v.set(0, 0, 0, 0); }); },   // up to 8 [x, z, r]
       heightAt: heightAt, setHeightExtra: function (f) { EXTRA.fn = typeof f === 'function' ? f : null; },
       meshHeightAt: meshHeightAt,   // ground the terrain mesh shows (no ride extras) — for builders that sit things ON the ground under a deck
-      groundAt: function (x, z) { var u = (x + HALF) * INV_CELL, v = (z + HALF) * INV_CELL; u = u < 0 ? 0 : (u > NM1 ? NM1 : u); v = v < 0 ? 0 : (v > NM1 ? NM1 : v); var i = Math.min(u | 0, NM1 - 1), j = Math.min(v | 0, NM1 - 1), fx = u - i, fy = v - j, k = j * N + i, t = HD[k] + (HD[k + 1] - HD[k]) * fx, b = HD[k + N] + (HD[k + N + 1] - HD[k + N]) * fx; return HA + HB * (t + (b - t) * fy); },   // raw heightmap only
+      groundAt: function (x, z) { if (!isFinite(x) || !isFinite(z)) return SEA_U; var u = (x + HALF) * INV_CELL, v = (z + HALF) * INV_CELL; u = u < 0 ? 0 : (u > NM1 ? NM1 : u); v = v < 0 ? 0 : (v > NM1 ? NM1 : v); var i = Math.min(u | 0, NM1 - 1), j = Math.min(v | 0, NM1 - 1), fx = u - i, fy = v - j, k = j * N + i, t = HD[k] + (HD[k + 1] - HD[k]) * fx, b = HD[k + N] + (HD[k + N + 1] - HD[k + N]) * fx; return HA + HB * (t + (b - t) * fy); },   // raw heightmap only
       addRideExtra: function (f) { if (typeof f === 'function') RIDE.push(f); return function () { var i = RIDE.indexOf(f); if (i >= 0) RIDE.splice(i, 1); }; },
       normalAt: function (x, z, out) { return normalAt(x, z, out); },
       update: update,
-      stats: function () { var s = {}; for (var k in stats_) s[k] = stats_[k]; s.lodCounts = JSON.parse(JSON.stringify(stats_.lodCounts)); s.anisotropy = AF; return s; },
+      stats: function () { var s = {}; for (var k in stats_) s[k] = stats_[k]; s.lodCounts = JSON.parse(JSON.stringify(stats_.lodCounts)); return s; },
       dispose: function () {
         api.ready = false;
         if (group.parent) group.parent.remove(group);

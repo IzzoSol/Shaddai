@@ -1,49 +1,17 @@
 /* world-actions.js — HOVERBOARD + TRICKS + SPARKS (2026-09-21).
- *
- * The playability layer: ride the hoverboard (E near it), SPACE = ollie,
- * SHIFT mid-air = kickflip, spin with the mouse/A-D for 180s/360s — land clean
- * to bank Sparks. Boards park at the plaza + the Crystal Sea dock, and the board
- * hovers OVER water too (wave-riding). Sparks persist in localStorage and show
- * in a HUD chip; every landed trick pops a gold nameplate.
- *
- * Plugs into the host's existing veh hooks (speed/baseY/flyControl/update/mode):
- *   let veh = window.buildWorldActions ? window.buildWorldActions({...}) : stub;
- *   veh.update(dt, fwd) is already called each frame by the host.
- *
- * 2026-09-26 VEHICLES V2 (docs/VEHICLES-V2.md):
- *   • window.WorldRiderPose — a rig-agnostic procedural RIDER POSE (seated bike tuck, surf
- *     stance…) solved with world-space aim + analytic two-bone IK on the avatar's own bones.
- *     Shared by the Grid Bike below and public/world-hoverboard.js.
- *   • veh.bike — Grid Bike physics + visuals (accel/brake/drag, terrain pitch/roll, banking,
- *     collider slide, smooth mount/dismount, seated rider). Host calls veh.bike.step() in the
- *     movement block and veh.bike.pose() where the old bikeMode block placed the mesh.
- */
+ * buildWorldActions({THREE, scene, loader, playerPosGetter, isShift, bikeMesh, avatar, heightAt,
+ * getColliders}) -> { veh (bike physics + rider pose), boards, update, dispose }. WorldRiderPose:
+ * rig-agnostic world-space two-bone IK used by every rider system. */
 
-/* ════════════════════════════════════════════════════════════════════════════════════
- * WorldRiderPose — procedural riding poses for ANY humanoid rig.
- *
- * WHY world-space aiming instead of "add 1.2 rad to the knee's rotation.x": every rig ships
- * different bone-local axes (Mixamo, Meshy, UE-style, Blender .L/.R …) and a different rest
- * pose (T vs A). A fixed local offset bends one rig correctly and folds the next one
- * backwards. Instead we ask for a WORLD result — "this joint's child should sit THERE" —
- * and compute the minimal rotation that gets it there, converted back into the bone's
- * local frame. Same code, any rig, no per-model tuning.
- *
- * WHY analytic two-bone IK for limbs: the hands must land on the handlebars and the feet on
- * the pegs / deck regardless of the character's proportions (short QUILL vs tall ZEROX).
- * Law of cosines gives the elbow/knee position in closed form — no iterations, no allocs.
- *
- * Blending: the host's AnimationMixer may (or may not) write these bones each frame. We
- * detect that by remembering what we wrote last frame: if a bone still holds our value,
- * nothing else drives it, so the blend base is its REST pose (captured at bind); if it
- * changed, the mixer wrote it this frame, so the blend base is the mixer's pose. That
- * makes mount/dismount fade from/to whatever the body was doing — never a T-pose flash.
- * ════════════════════════════════════════════════════════════════════════════════════ */
+/* WorldRiderPose: bind(avatar) finds bones by limb word + geometry side (chains via descendants),
+ * apply(w,T) solves spine/neck aim + two-bone IK for legs/arms + foot-flat orientation, blended
+ * from the mixer's pose. Rest foot data is read pose-invariantly from skeleton bind matrices. */
 window.WorldRiderPose = window.WorldRiderPose || (function () {
   function create(THREE) {
     var V = THREE.Vector3, Q = THREE.Quaternion;
     var _a = new V(), _b = new V(), _d = new V(), _t = new V(), _q = new Q(), _wq = new Q(), _pq = new Q();
     var _S = new V(), _E = new V(), _F = new V(), _dir = new V(), _p = new V(), _el = new V(), _tg = new V(), _tmp = new V();
+    var _bx = new V(), _by = new V(), _bz = new V(), _m4 = new THREE.Matrix4(), _q2 = new Q();
 
     var rig = null;          // bound bones for the current avatar model
     var boundModel = null;   // the avatar child we bound to (hero switch swaps it → rebind)
@@ -112,15 +80,51 @@ window.WorldRiderPose = window.WorldRiderPose || (function () {
       // Now fore/hand and leg/foot are taken from the DESCENDANTS of their own upper bone (geometry only picks the root).
       ['L', 'R'].forEach(function (s) {
         var up = b['arm' + s]; if (up) { b['fore' + s] = descKind(up, 'fore') || firstBoneChild(up); if (b['fore' + s]) b['hand' + s] = descKind(b['fore' + s], 'hand') || firstBoneChild(b['fore' + s]); }
-        var ul = b['upleg' + s]; if (ul) { b['leg' + s] = descKind(ul, 'leg') || firstBoneChild(ul); if (b['leg' + s]) b['foot' + s] = descKind(b['leg' + s], 'foot') || firstBoneChild(b['leg' + s]); }
+        var ul = b['upleg' + s]; if (ul) { b['leg' + s] = descKind(ul, 'leg') || firstBoneChild(ul); if (b['leg' + s]) b['foot' + s] = descKind(b['leg' + s], 'foot') || firstBoneChild(b['leg' + s]); if (b['foot' + s]) b['toe' + s] = toeOf(b['foot' + s]); }
       });
       rig.b = b;
       // posed bones in PARENT-FIRST order (blend + matrix updates rely on this)
-      [b.spine, b.neck, b.uplegL, b.legL, b.uplegR, b.legR, b.armL, b.foreL, b.armR, b.foreR]
+      [b.spine, b.neck, b.uplegL, b.legL, b.footL, b.toeL, b.uplegR, b.legR, b.footR, b.toeR, b.armL, b.foreL, b.armR, b.foreR]
         .forEach(function (o) { if (o) { rig.bones.push(o); rig.rest.set(o, o.quaternion.clone()); } });
       rig.hasBones = !!(b.uplegL && b.legL && b.footL && b.uplegR && b.legR && b.footR);
-      rig.hipH = b.hips ? avatar.worldToLocal(wpos(b.hips, _tmp)).y : rig.height * 0.52;
-      rig.footH = b.footL ? Math.max(0, avatar.worldToLocal(wpos(b.footL, _tmp)).y) : rig.height * 0.05;
+      // WORLD UNITS (2026-11-28 R2): hipH/footH are spent as world offsets by pose()/riders/bike pegs,
+      // but worldToLocal returns avatar-LOCAL units. Root-scaled avatars (league bots: scale ~4) sank
+      // soles by ankleH*(1-1/scale) (~13 cm measured); group avatars (player, scale 1) were unaffected.
+      var avScaleY = avatar.getWorldScale(new V()).y || 1;
+      rig.hipH = b.hips ? avatar.worldToLocal(wpos(b.hips, _tmp)).y * avScaleY : rig.height * 0.52;
+      rig.footH = b.footL ? Math.max(0, avatar.worldToLocal(wpos(b.footL, _tmp)).y) * avScaleY : rig.height * 0.05;
+      rig.footHL = rig.footH;
+      rig.footHR = b.footR ? Math.max(0, avatar.worldToLocal(wpos(b.footR, _tmp)).y) * avScaleY : rig.footH;
+      // FOOT-FLAT rest capture: ankle height + rest foot/toe orientation for apply()'s sole-flat solve.
+      // POSE-INVARIANT (2026-11-28): a posed capture misreads ankle height by up to 4 cm (VANGUARD soles
+      // sunk 3.3 cm, ZEROX floated 1.1 cm); read rest data from skeleton bind matrices + skinned sole
+      // geometry (exact to 1 mm on 6 rigs while posed), posed capture only as fallback.
+      avatar.updateMatrixWorld(true);
+      ['L', 'R'].forEach(function (sd) {
+        var f = b['foot' + sd], t = b['toe' + sd];
+        var te = t ? firstBoneChild(t) : null;
+        var rf = (f && t) ? restFoot(f, t, te) : null;
+        if (rf) {
+          rig['footRestQ' + sd] = rf.q; rig['toeDir0' + sd] = rf.dir;
+          rig['toeRestQ' + sd] = rf.toeQ; rig['toeSegDir0' + sd] = rf.toeSegDir || rf.dir;
+          if (sd === 'L') { rig.footHL = rf.h; rig.footH = rf.h; } else rig.footHR = rf.h;
+        } else {
+          rig['footRestQ' + sd] = f ? f.getWorldQuaternion(new Q()) : null;
+          rig['toeDir0' + sd] = (f && t) ? wpos(t, new V()).sub(wpos(f, new V())).normalize() : null;
+          rig['toeRestQ' + sd] = t ? t.getWorldQuaternion(new Q()) : null;
+          rig['toeSegDir0' + sd] = (t && te) ? wpos(te, new V()).sub(wpos(t, new V())).normalize() : rig['toeDir0' + sd];
+        }
+        // SOLE-VERTEX cross-check (2026-11-28 R2): restFoot's bone-axis sole drop overreads ORACLE's
+        // high-heel boot by 10 cm (she floated in league); posed capture reads height above the avatar
+        // ORIGIN, also wrong when the origin sits below the soles. Ankle→lowest skinned sole vert near
+        // the foot (world units) is the ground truth orientFoot preserves — override only on real
+        // disagreement (>1.5% of height), so rigs where restFoot is exact keep its value untouched.
+        var sh = f ? soleHeightWorld(f, t) : null;
+        if (sh != null && sh > rig.height * 0.03 && sh < rig.height * 0.2) {
+          var cur = sd === 'L' ? rig.footHL : rig.footHR;
+          if (Math.abs(sh - cur) > rig.height * 0.015) { if (sd === 'L') { rig.footHL = sh; rig.footH = sh; } else rig.footHR = sh; }
+        }
+      });
       rig.full = rig.bones.map(function () { return new Q(); });
       rig.base = rig.bones.map(function () { return new Q(); });
       return rig;
@@ -131,6 +135,118 @@ window.WorldRiderPose = window.WorldRiderPose || (function () {
       var q = o.children.slice();
       while (q.length) { var c = q.shift(); if (!c.isBone) continue; if (kindOf(limbWord(c.name)) === kind) return c; for (var i = 0; i < c.children.length; i++) q.push(c.children[i]); }
       return null;
+    }
+
+    // Rest foot data from bind-pose sources (boneInverses + skinned vertices), avatar-local; null when
+    // unavailable. Bind-time only (bind() caches per body).
+    function restFoot(foot, toe, toeEnd) {
+      var sm = null;
+      boundModel.traverse(function (o) { if (!sm && o.isSkinnedMesh && o.skeleton && o.skeleton.bones && o.skeleton.bones.indexOf(foot) >= 0) sm = o; });
+      if (!sm) return null;
+      var sk = sm.skeleton, fi = sk.bones.indexOf(foot), ti = sk.bones.indexOf(toe);
+      if (fi < 0 || ti < 0 || !sk.boneInverses || !sk.boneInverses[fi] || !sk.boneInverses[ti]) return null;
+      var geo = sm.geometry, pa = geo && geo.attributes && geo.attributes.position, si = geo && geo.attributes.skinIndex, sw = geo && geo.attributes.skinWeight;
+      if (!pa || !si || !sw) return null;
+      var invF = new THREE.Matrix4().copy(sk.boneInverses[fi]).invert(), invT = new THREE.Matrix4().copy(sk.boneInverses[ti]).invert();
+      var pF = boundAvatar.worldToLocal(sm.localToWorld(new V().setFromMatrixPosition(invF)));
+      var pT = boundAvatar.worldToLocal(sm.localToWorld(new V().setFromMatrixPosition(invT)));
+      var dir = pT.clone().sub(pF); if (dir.lengthSq() < 1e-10) return null; dir.normalize();
+      var qSm = sm.getWorldQuaternion(new Q()), qAv = boundAvatar.getWorldQuaternion(new Q());
+      var qInvF = new Q().setFromRotationMatrix(new THREE.Matrix4().extractRotation(invF));
+      var q = qAv.clone().invert().multiply(qSm).multiply(qInvF);
+      var qInvT = new Q().setFromRotationMatrix(new THREE.Matrix4().extractRotation(invT));
+      var toeQ = qAv.clone().invert().multiply(qSm).multiply(qInvT);
+      var toeSegDir = null;
+      if (toeEnd) {
+        var ei = sk.bones.indexOf(toeEnd);
+        if (ei >= 0 && sk.boneInverses[ei]) {
+          var invE = new THREE.Matrix4().copy(sk.boneInverses[ei]).invert();
+          var pE = boundAvatar.worldToLocal(sm.localToWorld(new V().setFromMatrixPosition(invE)));
+          var sd2 = pE.sub(pT); if (sd2.lengthSq() > 1e-10) toeSegDir = sd2.normalize();
+        }
+      }
+      var nMesh = new V(0, 1, 0).applyQuaternion(qAv).applyQuaternion(qSm.clone().invert()).normalize();
+      var avScale = boundAvatar.getWorldScale(new V()).y || 1;
+      function soleDrop(bi) {
+        var m = sk.boneInverses[bi];
+        var nB = nMesh.clone().applyMatrix4(new THREE.Matrix4().extractRotation(m)).normalize();
+        var mx = -Infinity, v = new V();
+        for (var i = 0; i < pa.count; i++) {
+          var bIdx = -1, bw = -1;
+          for (var k = 0; k < 4; k++) { var w = sw.getComponent(i, k); if (w > bw) { bw = w; bIdx = si.getComponent(i, k); } }
+          if (bIdx !== bi) continue;
+          v.set(pa.getX(i), pa.getY(i), pa.getZ(i)).applyMatrix4(m);
+          var d = -v.dot(nB); if (d > mx) mx = d;
+        }
+        if (!isFinite(mx)) return null;
+        return mx * (sk.bones[bi].getWorldScale(new V()).y / avScale);
+      }
+      var dF = soleDrop(fi), dT = soleDrop(ti);
+      if (dF == null || dT == null) return null;
+      var lat = boundAvatar.worldToLocal(wpos(toe, new V())).distanceTo(boundAvatar.worldToLocal(wpos(foot, new V())));
+      var h = Math.max(dF, lat * (-dir.y) + dT) * avScale;   // avatar-local -> world units (see bind(); rig.height is world)
+      if (!isFinite(h) || h < rig.height * 0.03 || h > rig.height * 0.2) return null;
+      return { h: h, q: q, dir: dir, toeQ: toeQ, toeSegDir: toeSegDir };
+    }
+
+    // Ankle height above the lowest skinned sole vertex near the foot (world units); null when unavailable.
+    function soleHeightWorld(foot, toe) {
+      var fp = wpos(foot, new V()), tp = toe ? wpos(toe, new V()) : fp;
+      var fwd = tp.clone().sub(fp); fwd.y = 0; if (fwd.lengthSq() < 1e-10) fwd.set(0, 0, 1); fwd.normalize();
+      var footLen = fp.distanceTo(tp), v = new V(), acc = new V(), tmp = new V(), m4 = new THREE.Matrix4();
+      var minY = Infinity, found = false;
+      (boundAvatar || boundModel).traverse(function (sm) {   // ALL skinned meshes — boot geometry may not be in the first, nor under children[0] (ORACLE)
+        if (!sm.isSkinnedMesh || !sm.skeleton || !sm.skeleton.bones) return;
+        if (!sm.geometry || !sm.geometry.attributes.position) return;
+        var sk = sm.skeleton, fi = sk.bones.indexOf(foot), ti = toe ? sk.bones.indexOf(toe) : -1;
+        // bind() may pick a foot-kind helper bone that is not in the skinning skeleton (ORACLE) — resolve by name
+        if (fi < 0) { for (var bi2 = 0; bi2 < sk.bones.length; bi2++) if (sk.bones[bi2].name === foot.name) { fi = bi2; break; } }
+        if (fi < 0) { var bestD = Infinity; for (var bi3 = 0; bi3 < sk.bones.length; bi3++) { if (kindOf(limbWord(sk.bones[bi3].name)) !== 'foot') continue; var d3 = wpos(sk.bones[bi3], new V()).distanceTo(fp); if (d3 < bestD) { bestD = d3; fi = bi3; } } }
+        if (fi < 0) return;
+        if (ti < 0 && toe) { for (var bj = 0; bj < sk.bones.length; bj++) if (sk.bones[bj].name === toe.name) { ti = bj; break; } }
+        var pa = sm.geometry.attributes.position, si = sm.geometry.attributes.skinIndex, sw = sm.geometry.attributes.skinWeight;
+        if (!si || !sw) return;
+        sk.update(); var bm = sk.boneMatrices;
+        for (var i = 0; i < pa.count; i++) {
+          var wsum = 0;
+          for (var k = 0; k < 4; k++) { var bi = si.getComponent(i, k); if (bi === fi || bi === ti) wsum += sw.getComponent(i, k); }
+          if (wsum < 0.5) continue;
+          v.set(pa.getX(i), pa.getY(i), pa.getZ(i)).applyMatrix4(sm.bindMatrix); acc.set(0, 0, 0);
+          for (var k2 = 0; k2 < 4; k2++) { var w = sw.getComponent(i, k2); if (!w) continue; m4.fromArray(bm, si.getComponent(i, k2) * 16); tmp.copy(v).applyMatrix4(m4); acc.addScaledVector(tmp, w); }
+          acc.applyMatrix4(sm.bindMatrixInverse).applyMatrix4(sm.matrixWorld);
+          var rel = acc.clone().sub(fp), along = rel.dot(fwd), lat = Math.hypot(rel.x - fwd.x * along, rel.z - fwd.z * along);
+          if (along < -0.08 * rig.height || along > footLen + 0.06 * rig.height || lat > 0.09 * rig.height) continue;
+          found = true;
+          if (acc.y < minY) minY = acc.y;
+        }
+      });
+      if (!found || !isFinite(minY)) return null;
+      return fp.y - minY;
+    }
+
+    function toeOf(o) {
+      var q = o.children.slice();
+      while (q.length) { var c = q.shift(); if (!c.isBone) continue; if (/toe/.test(String(c.name || '').toLowerCase())) return c; for (var i = 0; i < c.children.length; i++) q.push(c.children[i]); }
+      return null;
+    }
+    // Lay a foot flat: rotate it so its toe direction matches `dir` and its sole normal matches `up`,
+    // preserving the foot's rest orientation relative to that basis (rig-agnostic, allocation-free).
+    function orientFoot(foot, restQ, restToeDir, dir, up) {
+      if (!foot || !restQ || !restToeDir || !dir || !up) return;
+      _bz.copy(dir).normalize();
+      _by.copy(up).addScaledVector(_bz, -up.dot(_bz)); if (_by.lengthSq() < 1e-8) return; _by.normalize();
+      _bx.crossVectors(_by, _bz);
+      _m4.makeBasis(_bx, _by, _bz); _q.setFromRotationMatrix(_m4);            // desired basis
+      // rest basis = SOLE frame (z = rest toe dir projected flat): mapping toe-dir level pitched toe
+      // tips through the deck by the 34-56 deg rest pitch; the sole frame preserves it.
+      _bz.copy(restToeDir); _bz.y = 0; if (_bz.lengthSq() < 1e-8) return; _bz.normalize();
+      _by.set(0, 1, 0);
+      _bx.crossVectors(_by, _bz);
+      _m4.makeBasis(_bx, _by, _bz); _q2.setFromRotationMatrix(_m4);           // rest basis
+      _q.multiply(_q2.invert()).multiply(restQ);                               // desired world orientation
+      if (foot.parent) { foot.parent.getWorldQuaternion(_pq).invert(); _q.premultiply(_pq); }
+      foot.quaternion.copy(_q);
+      foot.updateMatrixWorld(true);
     }
 
     // rotate `bone` (minimal rotation) so the joint `tip` moves onto the ray toward `target`
@@ -166,12 +282,8 @@ window.WorldRiderPose = window.WorldRiderPose || (function () {
       aimAt(lower, end, _tg);
     }
 
-    /* apply(w, T): T is a world-space target set (all optional):
-     *   spineDir, neckDir           — unit directions for hips→neck / neck→head
-     *   footL, footR, kneePoleL/R   — ankle targets + knee bend directions
-     *   handL, handR, elbowPoleL/R  — wrist targets + elbow bend directions (IK)
-     *   armDirL/R, foreDirL/R       — OR plain directions for arms (no IK target)
-     * Caller must have placed + updateMatrixWorld()'d the avatar root first. */
+    /* apply(w,T): world-space targets (spineDir, neckDir, footL/R + kneePole, footDir/footUp,
+     * handL/R + elbowPole or armDir/foreDir). Caller places + updates the avatar root first. */
     function apply(w, T) {
       if (!rig || !rig.bones.length || w <= 0.0005) return;
       var bs = rig.bones, i;
@@ -188,6 +300,8 @@ window.WorldRiderPose = window.WorldRiderPose || (function () {
       if (T.neckDir && b.neck && b.head) aimDir(b.neck, b.head, T.neckDir);
       if (T.footL) twoBone(b.uplegL, b.legL, b.footL, T.footL, T.kneePoleL);
       if (T.footR) twoBone(b.uplegR, b.legR, b.footR, T.footR, T.kneePoleR);
+      if (T.footDirL) { orientFoot(b.footL, rig.footRestQL, rig.toeDir0L, T.footDirL, T.footUp); orientFoot(b.toeL, rig.toeRestQL, rig.toeSegDir0L, T.footDirL, T.footUp); }
+      if (T.footDirR) { orientFoot(b.footR, rig.footRestQR, rig.toeDir0R, T.footDirR, T.footUp); orientFoot(b.toeR, rig.toeRestQR, rig.toeSegDir0R, T.footDirR, T.footUp); }
       if (T.handL) twoBone(b.armL, b.foreL, b.handL, T.handL, T.elbowPoleL);
       else if (T.armDirL) { aimDir(b.armL, b.foreL, T.armDirL); if (T.foreDirL) aimDir(b.foreL, b.handL, T.foreDirL); }
       if (T.handR) twoBone(b.armR, b.foreR, b.handR, T.handR, T.elbowPoleR);
@@ -243,6 +357,37 @@ window.buildWorldActions = function (opts) {
     toast.style.opacity = '1'; toast.style.transform = 'translateX(-50%) translateY(-8px)';
     clearTimeout(toastT);
     toastT = setTimeout(function () { toast.style.opacity = '0'; toast.style.transform = 'translateX(-50%)'; }, 1100);
+  }
+
+  // ── BOAT UI (2026-11-28): sh-ui style panel — glass, emerald rim, gold accent.
+  //    Shows near a vessel / while sailing; buttons mirror the E key. ──
+  var boatUI = document.createElement('div');
+  boatUI.style.cssText = 'position:fixed;left:50%;bottom:12%;transform:translateX(-50%);z-index:71;display:none;flex-direction:column;gap:8px;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(10,14,13,.82);border:2px solid rgba(0,229,160,.55);box-shadow:0 0 18px rgba(0,229,160,.25),0 8px 24px rgba(0,0,0,.5);backdrop-filter:blur(6px);font-family:Rajdhani,Inter,system-ui,sans-serif';
+  boatUI.innerHTML = '<div id="boatUITitle" style="font-weight:700;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#00e5a0"></div>'
+    + '<div style="display:flex;gap:8px">'
+    + '<button id="boatUIBoard" style="min-height:44px;padding:0 18px;border-radius:8px;border:1px solid transparent;background:#00e5a0;color:#04120c;font:600 12px Rajdhani,Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer">Board [E]</button>'
+    + '<button id="boatUIDeck" style="min-height:44px;padding:0 18px;border-radius:8px;border:1px solid rgba(232,196,92,.5);background:rgba(232,196,92,.12);color:#e8c45c;font:600 12px Rajdhani,Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer">Deck spots</button>'
+    + '</div>';
+  document.body.appendChild(boatUI);
+  boatUI.querySelector('#boatUIBoard').addEventListener('click', function () {
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }));
+  });
+  boatUI.querySelector('#boatUIDeck').addEventListener('click', function () {
+    var O = ocAPI();
+    if (st.mode === 'boat' && O && st.boatCfg) {
+      var spots = O.deckSpots(st.boatCfg.id);
+      pop('DECK: ' + spots.map(function (s) { return s.id.toUpperCase(); }).join(' · '), '#5fe0ff');
+    } else pop('BOARD A VESSEL FIRST', '#5fe0ff');
+  });
+  function boatUISync() {
+    var near = !st.mode ? nearBoard() : null;
+    var show = st.mode === 'boat' || (near && near.kind === 'boat');
+    boatUI.style.display = show ? 'flex' : 'none';
+    if (show) {
+      var nm = st.mode === 'boat' ? ((st.boat && st.boat.name) || 'VESSEL') : (near.b.name || 'VESSEL');
+      boatUI.querySelector('#boatUITitle').textContent = (st.mode === 'boat' ? 'SAILING · ' : '') + nm;
+      boatUI.querySelector('#boatUIBoard').textContent = st.mode === 'boat' ? 'Dock [E]' : 'Board [E]';
+    }
   }
 
   // ── BOARDS — GLB (hoverboard.glb, shipped 2026-09-21) with procedural fallback ──
@@ -550,12 +695,7 @@ window.buildWorldActions = function (opts) {
     else if (!_doorArmed && d > 14) _doorArmed = true;
   }, 300);
 
-  /* ══════════════════════════════════════════════════════════════════════════════════
-   * GRID BIKE V2 (2026-09-26) — owner: "the bike riding and the models not right" (rider
-   * T-posed, standing OVER a toy-sized bike that snapped to the camera and floated flat on
-   * hills). Everything here is data-driven by BIKE_TUNE; units in the table are REAL metres
-   * and converted with U (world units per metre) so the numbers read like a spec sheet.
-   * ══════════════════════════════════════════════════════════════════════════════════ */
+  /* GRID BIKE V2 (2026-09-26): data-driven by BIKE_TUNE (metres, converted with U). */
   var U = 7 / 1.8;                    // 1 m = 3.889 world units (characters are 7 u = 1.8 m)
   var BIKE_TUNE = {
     lengthM: 2.4,        // real light-cycle length; the host's primitive bike is ~1.0 m → rescaled on attach
@@ -583,7 +723,7 @@ window.buildWorldActions = function (opts) {
   // rider contact points in the host gridBike's OWN (unscaled) coordinates, bike faces +Z
   var BIKE_PTS = {
     seat:  [0, 1.10, -0.62],   // top of the cockpit's rear half
-    gripL: [0.30, 1.15, 0.40], gripR: [-0.30, 1.15, 0.40],
+    gripL: [0.30, 1.22, 0.18], gripR: [-0.30, 1.22, 0.18],   // within arm reach of the seat (was z 0.40/y 1.15: shoulder->grip 0.52 m vs 0.42 m arm, hands missed by 10-25 cm)
     pegL:  [0.30, 0.35, -1.20], pegR: [-0.30, 0.35, -1.20],   // rear-set pegs → sport tuck, legs clear the rear wheel
   };
   var bike = (function () {
@@ -639,11 +779,7 @@ window.buildWorldActions = function (opts) {
     function ease(t) { return t * t * (3 - 2 * t); }
     function local(p, out) { return mesh.localToWorld(out.set(p[0], p[1], p[2])); }
 
-    /* step(dt, input) — PHYSICS. Call in the host movement block INSTEAD of the walk velocity
-     * code while the bike is mounted (and once on the frame B toggles it off, so the
-     * dismount step-off happens). input = { riding, throttle(-1..1), steer(-1..1, +1 = right),
-     * camYaw, pos (host playerPos, mutated), vel ({x,z} units/s — optional, carried in on mount) }.
-     * Returns { speedMS, vx, vz } (vx/vz in world units/s so the host can sync its _vel). */
+    /* step(dt,input): physics in the host movement block; input {riding, throttle, steer, camYaw, pos, vel}. */
     function step(dt, inp) {
       attach();
       var pos = inp.pos; if (!pos) return s.out;
@@ -767,8 +903,9 @@ window.buildWorldActions = function (opts) {
       var lean = (B.leanDeg + 8 * Math.min(1, Math.abs(s.v) / B.topMS)) * Math.PI / 180;   // tuck deeper at speed
       T.spineDir.copy(_up).multiplyScalar(Math.cos(lean)).addScaledVector(_fw, Math.sin(lean));
       T.neckDir.copy(_up).multiplyScalar(0.9).addScaledVector(_fw, 0.45).normalize();         // chin up, eyes on the road
-      local(BIKE_PTS.pegL, T.footL).addScaledVector(_up, rig.footH * 0.6);
-      local(BIKE_PTS.pegR, T.footR).addScaledVector(_up, rig.footH * 0.6);
+      local(BIKE_PTS.pegL, T.footL).addScaledVector(_up, rig.footHL || rig.footH);
+      local(BIKE_PTS.pegR, T.footR).addScaledVector(_up, rig.footHR || rig.footH);
+      T.footDirL = _fw; T.footDirR = _fw; T.footUp = _up;   // soles flat on the pegs
       local(BIKE_PTS.gripL, T.handL); local(BIKE_PTS.gripR, T.handR);
       T.kneePoleL.copy(_fw).addScaledVector(_lf, 0.35).addScaledVector(_up, -0.2);
       T.kneePoleR.copy(_fw).addScaledVector(_lf, -0.35).addScaledVector(_up, -0.2);
@@ -815,6 +952,7 @@ window.buildWorldActions = function (opts) {
         if (gy > 0.2) return gy + 0.35;                  // beached on the shelf — fine, futuristic hull
         var O = ocAPI();
         var nm = (st.boat && st.boat.name) || '';
+        if (O && O.deckWorld && st.boatCfg) { var dw = O.deckWorld(st.boatCfg.id, 'helm'); if (dw) return dw.y; }
         var seat = /YACHT/i.test(nm) ? 1.6 : /SUB/i.test(nm) ? 1.25 : /CATAMARAN/i.test(nm) ? 0.85 : 0.55;
         return 0.05 + (O && O.waveH ? O.waveH(p.x, p.z, performance.now() / 1000) * 0.6 : 0) + seat;
       }
@@ -838,9 +976,11 @@ window.buildWorldActions = function (opts) {
       }
       if (!st.mode) {
         var nb = nearBoard();
+        boatUISync();
         if (nb && t - lastT > 1.2) { pop('[E] RIDE ' + (nb.kind === 'boat' ? (nb.b.name || 'VESSEL') : 'HOVERBOARD'), '#5fe0ff'); lastT = t + 0.6; }
         return;
       }
+      boatUISync();
       var p = P();
       var yaw = Math.atan2(fwd ? fwd.x : 0, fwd ? fwd.z : 1);
       if (st.mode === 'boat' && st.boat) {
@@ -875,7 +1015,8 @@ window.buildWorldActions = function (opts) {
     dispose: function () {
       scene.remove(group);
       disposables.forEach(function (d) { if (d.geometry) d.geometry.dispose(); if (d.material) d.material.dispose(); });
-      chip.remove(); toast.remove();
+      chip.remove(); toast.remove(); boatUI.remove();
     },
   };
 };
+                                                                              

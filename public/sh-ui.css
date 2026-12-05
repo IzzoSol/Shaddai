@@ -1,0 +1,1518 @@
+/* ==========================================================================
+   SH-UI v2 — the dashboard's holo design system.
+   One control vocabulary for the whole dashboard: a token layer, the
+   shui-* component set, and a bridge layer that paints the dashboard's
+   older class names with the same system. This sheet is linked last, so
+   its bridge rules refine the earlier sheets without removing them.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Tokens. Every component below reads from these custom properties, so a
+   skin only has to retokenise this block to restyle the whole system.
+   --h is the shared hue dial (registered by the holo sheet); the conic
+   gradient built from it is the signature iridescent edge.
+   -------------------------------------------------------------------------- */
+:root {
+  --shui-accent: var(--accent, #00e5a0);
+  --shui-accent-ink: #04120c;
+  --shui-gold: #e7b958;
+  --shui-gold-hi: #ffe9a8;
+  --shui-gold-lo: #9a742a;
+  --shui-gold-ink: #1d1403;
+  --shui-danger: #ff6b81;
+  --shui-bg: var(--bg-card, #0a0e13);
+  --shui-glass: linear-gradient(165deg, rgba(16, 24, 40, .72), rgba(7, 11, 20, .82));
+  --shui-raised: rgba(255, 255, 255, .045);
+  --shui-line: var(--border, rgba(120, 150, 140, .22));
+  --shui-line-strong: rgba(140, 170, 190, .42);
+  --shui-ink: var(--text-primary, #e9efe9);
+  --shui-muted: var(--text-muted, #8a99a6);
+  --shui-radius: 9px;
+  --shui-focus: 0 0 0 3px color-mix(in srgb, var(--shui-accent) 30%, transparent);
+  --shui-font: 'Share Tech Mono', ui-monospace, monospace;
+  --shui-display: 'Orbitron', sans-serif;
+  --shui-conic: conic-gradient(from 210deg,
+      hsl(var(--h) 100% 65% / .85),
+      var(--shui-gold) 30%,
+      hsl(calc(var(--h) + 60) 100% 68% / .85) 55%,
+      rgba(255, 255, 255, .25) 78%,
+      hsl(var(--h) 100% 65% / .85));
+}
+
+/* --------------------------------------------------------------------------
+   Buttons. The base button carries a --glow dial: idle at 0, hover turns
+   it to 1, and the shadow's blur and spread are computed from it, so the
+   halo swells instead of snapping on. Variants only repaint; sizes only
+   rescale the box and the type.
+   -------------------------------------------------------------------------- */
+.shui-btn {
+  --glow: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: var(--shui-radius);
+  background: var(--shui-accent);
+  color: var(--shui-accent-ink);
+  font: 600 12px var(--shui-font);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 0 calc(var(--glow) * 22px) calc(var(--glow) * 4px)
+    color-mix(in srgb, var(--shui-accent) 55%, transparent);
+  transition: --glow .25s, filter .15s, background .15s, border-color .15s, color .15s, transform .12s;
+}
+.shui-btn:hover {
+  --glow: 1;
+  filter: brightness(1.07);
+}
+.shui-btn:active {
+  transform: translateY(1px);
+}
+.shui-btn:focus-visible {
+  outline: 0;
+  box-shadow: var(--shui-focus);
+}
+.shui-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: none;
+  box-shadow: none;
+}
+.shui-btn.soft {
+  background: color-mix(in srgb, var(--shui-accent) 13%, transparent);
+  color: var(--shui-accent);
+  border-color: color-mix(in srgb, var(--shui-accent) 38%, transparent);
+}
+.shui-btn.ghost {
+  background: rgba(255, 255, 255, .03);
+  color: var(--shui-ink);
+  border-color: var(--shui-line-strong);
+  backdrop-filter: blur(6px);
+}
+.shui-btn.ghost:hover {
+  border-color: var(--shui-accent);
+  color: var(--shui-accent);
+  filter: none;
+}
+.shui-btn.danger {
+  background: rgba(255, 107, 129, .08);
+  color: var(--shui-danger);
+  border-color: color-mix(in srgb, var(--shui-danger) 45%, transparent);
+}
+.shui-btn.sm {
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+.shui-btn.lg {
+  min-height: 44px;
+  padding: 0 22px;
+  font-size: 13px;
+}
+.shui-btn .ic {
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* The primary call-to-action: a dark glass face inside a conic gold rim,
+   drawn with two background layers — the face clipped to the padding box,
+   the rim showing through the border box around a transparent border. */
+.shui-btn-gold {
+  --glow: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 20px;
+  border: 1.5px solid transparent;
+  border-radius: 11px;
+  background:
+    linear-gradient(170deg, rgba(24, 19, 6, .92), rgba(10, 9, 5, .94)) padding-box,
+    var(--shui-conic) border-box;
+  color: var(--shui-gold-hi);
+  font: 700 12.5px var(--shui-font);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 0 calc(var(--glow) * 26px) calc(var(--glow) * 3px) rgba(231, 185, 88, .45),
+    inset 0 1px 0 rgba(255, 233, 168, .18);
+  transition: --glow .25s, transform .12s, filter .15s;
+}
+.shui-btn-gold:hover {
+  --glow: 1;
+  filter: brightness(1.1);
+}
+.shui-btn-gold:active {
+  transform: translateY(1px);
+}
+.shui-btn-gold:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(231, 185, 88, .35);
+}
+.shui-btn-gold:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* Square icon-only button. */
+.shui-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: var(--shui-radius);
+  background: rgba(255, 255, 255, .03);
+  color: var(--shui-muted);
+  font-size: 15px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.shui-btn-icon:hover {
+  color: var(--shui-accent);
+  border-color: var(--shui-accent);
+}
+.shui-btn-icon:focus-visible {
+  outline: 0;
+  box-shadow: var(--shui-focus);
+}
+
+/* --------------------------------------------------------------------------
+   Tabs. A recessed rail of quiet buttons; the selected chip fills with
+   the accent and throws a soft halo so the current view reads as lit.
+   The gold rail fills its chip with the gold gradient instead. The rail
+   scrolls sideways on narrow screens with its scrollbar hidden.
+   -------------------------------------------------------------------------- */
+.shui-tabs {
+  display: inline-flex;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 1px solid var(--shui-line);
+  border-radius: 12px;
+  background: var(--shui-raised);
+}
+.shui-tabs::-webkit-scrollbar {
+  display: none;
+}
+.shui-tabs > button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--shui-muted);
+  font: 600 11.5px var(--shui-font);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.shui-tabs > button:hover {
+  color: var(--shui-ink);
+}
+.shui-tabs > button.on,
+.shui-tabs > button[aria-selected="true"] {
+  background: var(--shui-accent);
+  color: var(--shui-accent-ink);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--shui-accent) 45%, transparent);
+}
+.shui-tabs > button:focus-visible {
+  outline: 0;
+  box-shadow: var(--shui-focus);
+}
+.shui-tabs.gold > button.on,
+.shui-tabs.gold > button[aria-selected="true"] {
+  background: linear-gradient(170deg, var(--shui-gold-hi), var(--shui-gold) 55%, var(--shui-gold-lo));
+  color: var(--shui-gold-ink);
+  box-shadow: 0 0 14px rgba(231, 185, 88, .4);
+}
+
+/* --------------------------------------------------------------------------
+   Fields. One box for text inputs and selects: deep glass fill, hairline
+   border, and on focus the border takes the accent while a ring and a
+   low under-glow gather beneath the field. A select draws its own
+   chevron from two small angled gradients because the native arrow is
+   removed. Labels sit above in small tracked capitals.
+   -------------------------------------------------------------------------- */
+.shui-field {
+  display: block;
+  width: 100%;
+  min-height: 37px;
+  padding: 8px 12px;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: var(--shui-radius);
+  background: rgba(4, 7, 12, .85);
+  color: var(--shui-ink);
+  font: 400 13.5px var(--shui-font);
+  outline: 0;
+  transition: border-color .15s, box-shadow .15s;
+}
+.shui-field::placeholder {
+  color: var(--shui-muted);
+}
+.shui-field:focus {
+  border-color: var(--shui-accent);
+  box-shadow: var(--shui-focus), 0 6px 18px -8px color-mix(in srgb, var(--shui-accent) 65%, transparent);
+}
+select.shui-field {
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--shui-muted) 50%),
+    linear-gradient(135deg, var(--shui-muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.shui-label {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--shui-muted);
+  font: 600 10.5px var(--shui-font);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+/* --------------------------------------------------------------------------
+   Switch. The checkbox itself is hidden; the .tr span is the track and
+   its ::after is the knob. Track width, height and knob size are custom
+   properties so one rule set serves every size. The knob travels with a
+   springy easing that overshoots slightly as it lands; when checked, the
+   track fills with accent and the knob turns gold.
+   Markup: <label class="shui-switch"><input type="checkbox"><span class="tr"></span></label>
+   -------------------------------------------------------------------------- */
+.shui-switch {
+  --sw-w: 46px;
+  --sw-h: 26px;
+  --knob: 20px;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.shui-switch input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+.shui-switch .tr {
+  position: relative;
+  display: block;
+  width: var(--sw-w);
+  height: var(--sw-h);
+  border: 1px solid var(--shui-line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.shui-switch .tr::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: linear-gradient(160deg, #fdfdfd, #b9c2cc);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .55);
+  transition: left .22s cubic-bezier(.27, .2, .25, 1.51), background .2s;
+}
+.shui-switch input:checked + .tr {
+  background: color-mix(in srgb, var(--shui-accent) 82%, #000);
+  border-color: var(--shui-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--shui-accent) 50%, transparent);
+}
+.shui-switch input:checked + .tr::after {
+  left: calc(var(--sw-w) - var(--knob) - 4px);
+  background: linear-gradient(160deg, #fff8e2, var(--shui-gold));
+}
+.shui-switch input:focus-visible + .tr {
+  box-shadow: var(--shui-focus);
+}
+.shui-switch input:disabled + .tr {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   Card, toolbar, badges. The card is a glass panel: a 1px conic thread
+   runs along its top edge, and a radial wash fades in under the pointer
+   on hover. The toolbar is a wrapping row whose .grow child soaks up the
+   free space. Badges are small tinted pills, one per status colour.
+   -------------------------------------------------------------------------- */
+.shui-card {
+  position: relative;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--shui-line);
+  border-radius: 14px;
+  background: var(--shui-glass);
+  backdrop-filter: blur(10px);
+}
+.shui-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 8%;
+  left: 8%;
+  height: 1px;
+  background: var(--shui-conic);
+  opacity: .55;
+  pointer-events: none;
+}
+.shui-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(420px circle at 50% 0%, hsl(var(--h) 100% 65% / .10), transparent 65%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+.shui-card:hover::after {
+  opacity: 1;
+}
+.shui-card > header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -2px 0 12px;
+}
+.shui-card > header h3 {
+  margin: 0;
+  color: var(--shui-accent);
+  font: 700 13px var(--shui-display);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.shui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.shui-toolbar .grow {
+  flex: 1;
+  min-width: 160px;
+}
+.shui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 9px;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .02);
+  color: var(--shui-muted);
+  font: 600 10px var(--shui-font);
+  letter-spacing: .07em;
+}
+.shui-badge.ok {
+  color: var(--shui-accent);
+  border-color: color-mix(in srgb, var(--shui-accent) 42%, transparent);
+}
+.shui-badge.gold {
+  color: var(--shui-gold-hi);
+  border-color: rgba(231, 185, 88, .45);
+}
+.shui-badge.warn {
+  color: #ffce63;
+  border-color: rgba(255, 206, 99, .4);
+}
+.shui-badge.bad {
+  color: var(--shui-danger);
+  border-color: color-mix(in srgb, var(--shui-danger) 42%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   Empty state, table, dialog. The empty state is a dashed invitation
+   panel centred on its icon. Table headers stick to the top of their
+   scroll area over a blurred ground. The dialog is a fixed scrim that
+   only displays when it carries .on; its panel caps at 560px wide.
+   -------------------------------------------------------------------------- */
+.shui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 34px 16px;
+  border: 1px dashed var(--shui-line-strong);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .015);
+  text-align: center;
+}
+.shui-empty .ic {
+  font-size: 28px;
+  line-height: 1;
+  opacity: .9;
+  filter: drop-shadow(0 0 10px hsl(var(--h) 100% 65% / .5));
+}
+.shui-empty h4 {
+  margin: 0;
+  color: var(--shui-ink);
+  font: 700 15px var(--shui-display);
+  letter-spacing: .07em;
+}
+.shui-empty p {
+  max-width: 44ch;
+  margin: 0;
+  color: var(--shui-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.shui-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 400 13px var(--shui-font);
+}
+.shui-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--shui-line-strong);
+  background: rgba(6, 9, 15, .82);
+  backdrop-filter: blur(6px);
+  color: var(--shui-muted);
+  font: 700 10.5px var(--shui-font);
+  letter-spacing: .11em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.shui-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--shui-line);
+  color: var(--shui-ink);
+  vertical-align: middle;
+}
+.shui-table tbody tr:hover {
+  background: var(--shui-raised);
+}
+.shui-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 5, 10, .78);
+  backdrop-filter: blur(6px);
+}
+.shui-dialog.on {
+  display: flex;
+}
+.shui-dialog > div {
+  width: min(560px, 94vw);
+  max-height: 90vh;
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: 16px;
+  background: #070b11;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+}
+
+/* --------------------------------------------------------------------------
+   Toast and note. Both enter with the same short pop: rise, a slight
+   overshoot past full size, then settle. The toast is a pill pinned to
+   the bottom centre of the viewport; a note is an in-flow card with a
+   3px status bar down its left edge.
+   -------------------------------------------------------------------------- */
+@keyframes shui-note-in {
+  0%   { opacity: 0; transform: translateY(10px) scale(.96); }
+  60%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.shui-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 100001;
+  padding: 10px 18px;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: 999px;
+  background: rgba(7, 11, 17, .92);
+  backdrop-filter: blur(8px);
+  color: var(--shui-ink);
+  font: 600 12px var(--shui-font);
+  letter-spacing: .05em;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .55);
+  transform: translateX(-50%);
+  animation: shui-note-in .35s cubic-bezier(.2, .9, .3, 1.2);
+}
+.shui-note {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  overflow: hidden;
+  border: 1px solid var(--shui-line);
+  border-radius: 12px;
+  background: var(--shui-glass);
+  color: var(--shui-ink);
+  font: 400 13px var(--shui-font);
+  animation: shui-note-in .35s cubic-bezier(.2, .9, .3, 1.2);
+}
+.shui-note::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--shui-accent);
+}
+.shui-note.gold::before {
+  background: linear-gradient(180deg, var(--shui-gold-hi), var(--shui-gold-lo));
+}
+.shui-note.bad::before {
+  background: var(--shui-danger);
+}
+.shui-note b {
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.shui-note p {
+  margin: 2px 0 0;
+  color: var(--shui-muted);
+  line-height: 1.45;
+}
+
+/* --------------------------------------------------------------------------
+   Tooltip. Any element with a data-tip attribute grows a floating label
+   above itself: held invisible and slightly lowered, it fades and rises
+   into place on hover or keyboard focus. No extra markup is needed.
+   -------------------------------------------------------------------------- */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  z-index: 9999;
+  padding: 6px 10px;
+  border: 1px solid var(--shui-line-strong);
+  border-radius: 7px;
+  background: rgba(5, 8, 14, .95);
+  backdrop-filter: blur(6px);
+  color: var(--shui-ink);
+  font: 600 10.5px var(--shui-font);
+  letter-spacing: .05em;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .5);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px);
+  transition: opacity .22s, transform .22s, visibility .22s;
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* --------------------------------------------------------------------------
+   Loaders. The spinner is a conic arc cut into a ring by a radial mask,
+   with a gold bead riding its top; it turns once a second, linearly.
+   The skeleton block sweeps a lighter band across itself while content
+   is on its way.
+   -------------------------------------------------------------------------- */
+.shui-loader {
+  position: relative;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 18%, hsl(var(--h) 100% 65%) 55%, var(--shui-gold) 82%, transparent 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: shui-spin 1s linear infinite;
+}
+.shui-loader::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--shui-gold-hi);
+  box-shadow: 0 0 9px var(--shui-gold);
+}
+@keyframes shui-spin {
+  to { transform: rotate(360deg); }
+}
+.shui-skel {
+  border-radius: var(--shui-radius);
+  background: linear-gradient(90deg, var(--shui-raised), rgba(255, 255, 255, .09), var(--shui-raised));
+  background-size: 200% 100%;
+  animation: shui-sk 1.2s linear infinite;
+}
+@keyframes shui-sk {
+  to { background-position: -200% 0; }
+}
+
+/* Touch targets grow on coarse pointers; motion stops for users who ask
+   the system for reduced motion. */
+@media (pointer: coarse) {
+  .shui-btn, .shui-tabs > button, .shui-field, .shui-btn-gold { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shui-skel, .shui-loader { animation: none; }
+  .shui-btn, .shui-btn-gold, .shui-tabs > button, .shui-toast, .shui-note { transition: none; animation: none; }
+}
+
+/* ==========================================================================
+   Bridge layer. The dashboard's older class names, painted with the same
+   system so legacy markup and shui-* markup read as one product. These
+   rules carry !important where an earlier important sheet or a later
+   inline style block would otherwise win the cascade; removing this
+   whole layer returns the dashboard to its previous appearance.
+   ========================================================================== */
+
+/* The shared button frame for the .btn family: a dark green glass body,
+   accent rim and lettering, a faint top highlight inside. */
+.btn, button.btn, .qa-btn, .qs-btn {
+  min-height: 34px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  padding: 6px 14px !important;
+  border-radius: 9px !important;
+  font-family: 'Share Tech Mono', monospace !important;
+  letter-spacing: .09em !important;
+  background: linear-gradient(180deg, rgba(14, 26, 20, .92), rgba(6, 10, 8, .94)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent, #00e5a0) 55%, transparent) !important;
+  color: var(--accent, #00e5a0) !important;
+  text-shadow: 0 0 6px color-mix(in srgb, var(--accent, #00e5a0) 40%, transparent) !important;
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent, #00e5a0) 18%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+  transition: box-shadow .15s ease, transform .1s ease, background .15s ease, color .15s ease, filter .15s ease !important;
+}
+.btn:hover, button.btn:hover, .qa-btn:hover, .qs-btn:hover {
+  transform: translateY(-1px) !important;
+  color: #fff !important;
+  background: linear-gradient(180deg, rgba(20, 38, 29, .95), rgba(9, 16, 12, .96)) !important;
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--accent, #00e5a0) 45%, transparent),
+    0 3px 12px rgba(0, 0, 0, .55),
+    inset 0 1px 0 color-mix(in srgb, var(--accent, #00e5a0) 35%, transparent) !important;
+}
+.btn:active, button.btn:active {
+  transform: translateY(1px) !important;
+}
+.btn:focus-visible, button.btn:focus-visible, .qa-btn:focus-visible, .qs-btn:focus-visible {
+  outline: none !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent, #00e5a0) 32%, transparent),
+    0 0 14px color-mix(in srgb, var(--accent, #00e5a0) 40%, transparent) !important;
+}
+.btn:disabled, button.btn:disabled {
+  opacity: .45 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+
+/* The accent members of the family wear the gold shell: bright gradient
+   face, dark lettering, warm halo, and a shaded lower inner edge. */
+.btn-accent, .btn.primary, button.btn.primary, .qa-btn {
+  background: linear-gradient(170deg, #ffe9a8, #e7b958 52%, #b98c34) !important;
+  color: #1d1403 !important;
+  border-color: #e7b958 !important;
+  text-shadow: none !important;
+  font-weight: 700 !important;
+  box-shadow:
+    0 0 12px rgba(231, 185, 88, .35),
+    inset 0 1px 0 rgba(255, 255, 255, .5),
+    inset 0 -8px 14px rgba(154, 116, 42, .35) !important;
+}
+.btn-accent:hover, .btn.primary:hover, button.btn.primary:hover, .qa-btn:hover {
+  color: #1d1403 !important;
+  background: linear-gradient(170deg, #fff3c4, #f2c766 52%, #c79a3d) !important;
+  box-shadow:
+    0 0 24px rgba(231, 185, 88, .6),
+    0 3px 12px rgba(0, 0, 0, .5),
+    inset 0 1px 0 rgba(255, 255, 255, .6) !important;
+}
+
+/* Ghost: bare glass with a hairline rim; the accent arrives on hover. */
+.btn-ghost {
+  background: rgba(255, 255, 255, .035) !important;
+  color: var(--text-primary, #e9efe9) !important;
+  border: 1px solid var(--border, rgba(140, 170, 190, .35)) !important;
+  text-shadow: none !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05) !important;
+  backdrop-filter: blur(6px) !important;
+}
+.btn-ghost:hover {
+  color: var(--accent, #00e5a0) !important;
+  border-color: var(--accent, #00e5a0) !important;
+  background: rgba(255, 255, 255, .06) !important;
+}
+
+/* Danger: the same glass, tinted red. */
+.btn-danger {
+  background: rgba(255, 107, 129, .09) !important;
+  color: #ff8296 !important;
+  border: 1px solid rgba(255, 107, 129, .5) !important;
+  text-shadow: none !important;
+}
+.btn-danger:hover {
+  background: rgba(255, 107, 129, .16) !important;
+  color: #ffb3bc !important;
+  border-color: #ff6b81 !important;
+}
+
+/* Runtime mini-buttons: small, but held to a floor size so they stay
+   tappable, with a quiet accent wash on hover. */
+.rt-btn {
+  min-height: 26px !important;
+  font-size: 10px !important;
+  padding: 5px 11px !important;
+  border-radius: 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  transition: border-color .15s, color .15s, background .15s !important;
+}
+.rt-btn:hover {
+  background: color-mix(in srgb, var(--accent, #00e5a0) 10%, transparent) !important;
+}
+
+/* Main navigation. The tab keeps its underline identity: the active tab
+   glows, washes down from the top, and draws its underline as a short
+   conic bar floating just below the button. */
+#mainNav .nav-btn {
+  min-height: 36px !important;
+  font-size: 10.5px !important;
+  padding: 7px 12px !important;
+  border-radius: 9px 9px 0 0 !important;
+  position: relative !important;
+  transition: color .15s, background .15s, text-shadow .15s !important;
+}
+#mainNav .nav-btn:hover {
+  background: rgba(255, 255, 255, .045) !important;
+  color: var(--accent, #00e5a0) !important;
+}
+#mainNav .nav-btn.active {
+  color: var(--accent, #00e5a0) !important;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent, #00e5a0) 65%, transparent) !important;
+  border-bottom: 2px solid transparent !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent, #00e5a0) 10%, transparent), transparent) !important;
+}
+#mainNav .nav-btn.active::after {
+  content: "" !important;
+  position: absolute !important;
+  left: 8px !important;
+  right: 8px !important;
+  bottom: -1px !important;
+  height: 2px !important;
+  background: var(--shui-conic) !important;
+  border-radius: 2px !important;
+  box-shadow: 0 0 10px hsl(var(--h) 100% 65% / .7) !important;
+  pointer-events: none !important;
+}
+#mainNav .nav-btn:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #00e5a0) 30%, transparent) !important;
+}
+
+/* In-view tab families, unified into one chip vocabulary: their bars
+   become glass rails, their buttons quiet chips, and the active chip is
+   the same accent fill the shui tabs use. */
+.panel-tabs, .sk-tabs, .soc-tabs, .wh-tab-bar {
+  background: rgba(255, 255, 255, .03) !important;
+  border: 1px solid var(--border, rgba(140, 170, 190, .25)) !important;
+  border-radius: 12px !important;
+  padding: 5px !important;
+  gap: 3px !important;
+  align-items: center !important;
+}
+.panel-tab, .sk-tab, .wc-tab, .soc-vtab, .proj-vtab, .proj-section-tab, .forge-tab, .mk-toggle button {
+  min-height: 31px !important;
+  padding: 6px 13px !important;
+  border-radius: 8px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--text-muted, #8a99a6) !important;
+  font-family: 'Share Tech Mono', monospace !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: .09em !important;
+  text-transform: uppercase !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  transition: background .15s, color .15s, box-shadow .15s !important;
+}
+.panel-tab:hover, .sk-tab:hover, .wc-tab:hover, .soc-vtab:hover, .proj-vtab:hover, .proj-section-tab:hover, .forge-tab:hover, .mk-toggle button:hover {
+  color: var(--text-primary, #e9efe9) !important;
+  background: rgba(255, 255, 255, .05) !important;
+}
+.panel-tab.active, .sk-tab.active, .wc-tab.active, .soc-vtab.active, .proj-vtab.active, .proj-section-tab.active, .forge-tab.active,
+.mk-toggle button.on, .mk-toggle button.active,
+.panel-tab[aria-selected="true"], .sk-tab[aria-selected="true"] {
+  background: var(--accent, #00e5a0) !important;
+  color: #04120c !important;
+  border-color: transparent !important;
+  box-shadow: 0 0 13px color-mix(in srgb, var(--accent, #00e5a0) 45%, transparent) !important;
+}
+.panel-tab:focus-visible, .sk-tab:focus-visible, .wc-tab:focus-visible, .soc-vtab:focus-visible, .proj-vtab:focus-visible, .proj-section-tab:focus-visible, .forge-tab:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #00e5a0) 30%, transparent) !important;
+}
+
+/* Fields. The .input class takes the component field's look; bare
+   selects and inputs living inside tab bars and toolbars get the same
+   dark paint so no browser-default control survives; every form control
+   earns a visible focus ring. */
+.input {
+  min-height: 37px !important;
+  border-radius: 9px !important;
+  background: rgba(4, 7, 12, .85) !important;
+  border: 1px solid var(--border, rgba(140, 170, 190, .4)) !important;
+  color: var(--text-primary, #e9efe9) !important;
+  font-family: 'Share Tech Mono', monospace !important;
+  transition: border-color .15s, box-shadow .15s !important;
+}
+.input:focus {
+  border-color: var(--accent, #00e5a0) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #00e5a0) 28%, transparent) !important;
+  outline: none !important;
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #00e5a0) 28%, transparent) !important;
+}
+.panel-tabs select, .panel-tabs input, .sk-tabs select, .toolbar select, .toolbar input, .shui-toolbar select {
+  background: rgba(4, 7, 12, .9) !important;
+  color: var(--text-primary, #e9efe9) !important;
+  border: 1px solid var(--border, rgba(140, 170, 190, .4)) !important;
+  border-radius: 8px !important;
+  min-height: 31px !important;
+  font-family: 'Share Tech Mono', monospace !important;
+  font-size: 11px !important;
+  padding: 4px 9px !important;
+}
+
+/* API toggles: the small script-generated switches in the API tiles keep
+   their geometry; the track turns to glass with an inset shade, and the
+   on state fills with accent and glows. */
+.api-toggle {
+  border: 1px solid var(--shui-line-strong) !important;
+  background: rgba(255, 255, 255, .07) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5) !important;
+}
+.api-toggle.on {
+  background: var(--accent, #00e5a0) !important;
+  border-color: var(--accent, #00e5a0) !important;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent, #00e5a0) 55%, transparent) !important;
+}
+
+/* Cards: paint only — rounder corners and a glass tint, with the border
+   warming and a soft shadow arriving on hover. No size or layout
+   property is touched; grids elsewhere depend on the footprint. */
+.card {
+  border-radius: 13px !important;
+  transition: border-color .2s, box-shadow .2s !important;
+}
+.card:hover {
+  border-color: color-mix(in srgb, var(--accent, #00e5a0) 38%, var(--border, rgba(140, 170, 190, .25))) !important;
+  box-shadow:
+    0 6px 26px -12px rgba(0, 0, 0, .7),
+    0 0 18px -6px color-mix(in srgb, var(--accent, #00e5a0) 35%, transparent) !important;
+}
+.stat-box {
+  border-radius: 11px !important;
+}
+
+/* Touch floors for the bridged families, and stillness under reduced
+   motion. */
+@media (pointer: coarse) {
+  .btn, button.btn, .qa-btn, .qs-btn { min-height: 44px !important; }
+  #mainNav .nav-btn { min-height: 44px !important; }
+  .panel-tab, .sk-tab, .wc-tab, .soc-vtab, .proj-vtab, .proj-section-tab, .forge-tab { min-height: 40px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btn-accent, .btn-ghost, .btn-danger, #mainNav .nav-btn,
+  .panel-tab, .sk-tab, .wc-tab, .soc-vtab, .proj-vtab, .proj-section-tab, .forge-tab,
+  .card { transition: none !important; }
+}
+
+/* Sidebar. Structure first, for every skin: row height, icon size, and a
+   gold focus outline. Then the holo paint, scoped to the default glitch
+   skin only, so the other skins keep their own sidebar identity: a dark
+   gold-tinted rail, a glowing brand line, and rows whose active state is
+   a gold left bar over a glass wash. */
+#sbNav .sbt {
+  min-height: 34px;
+  font-size: 10.5px;
+}
+#sbNav .sbt .ic {
+  font-size: 15px;
+}
+#sbNav .sbt:focus-visible {
+  outline: 2px solid var(--shui-gold) !important;
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  #sbNav .sbt { min-height: 44px; }
+}
+html[data-theme-skin="glitch"] #sbNav {
+  background: linear-gradient(165deg, rgba(13, 17, 26, .93), rgba(4, 6, 10, .97)) !important;
+  border-right: 1px solid rgba(231, 185, 88, .22) !important;
+}
+html[data-theme-skin="glitch"] #sbNav .sb-brand {
+  color: var(--shui-gold-hi) !important;
+  border-bottom-color: rgba(231, 185, 88, .16) !important;
+  text-shadow: 0 0 12px rgba(231, 185, 88, .35);
+}
+html[data-theme-skin="glitch"] #sbNav .sb-brand span {
+  color: rgba(231, 185, 88, .45) !important;
+}
+html[data-theme-skin="glitch"] #sbNav .sb-list {
+  scrollbar-color: rgba(231, 185, 88, .28) transparent;
+}
+html[data-theme-skin="glitch"] #sbNav .sb-list::-webkit-scrollbar-thumb {
+  background: rgba(231, 185, 88, .28);
+}
+html[data-theme-skin="glitch"] #sbNav .sb-foot {
+  color: rgba(231, 185, 88, .38) !important;
+  border-top-color: rgba(231, 185, 88, .12) !important;
+}
+html[data-theme-skin="glitch"] #sbNav .sbt {
+  border-radius: 0 9px 9px 0 !important;
+  border-left: 2px solid transparent !important;
+  transition: background .15s, color .15s, border-color .15s, box-shadow .15s !important;
+}
+html[data-theme-skin="glitch"] #sbNav .sbt:hover {
+  color: #ffe9b0 !important;
+  background: linear-gradient(90deg, rgba(231, 185, 88, .10), rgba(255, 255, 255, .03)) !important;
+  border-left-color: rgba(231, 185, 88, .45) !important;
+}
+html[data-theme-skin="glitch"] #sbNav .sbt.on {
+  color: var(--shui-gold-hi) !important;
+  background: linear-gradient(90deg, rgba(231, 185, 88, .17), rgba(231, 185, 88, .04)) !important;
+  border-color: rgba(231, 185, 88, .55) !important;
+  border-left-color: var(--shui-gold) !important;
+  box-shadow: inset 0 0 16px rgba(231, 185, 88, .10), 0 0 10px rgba(231, 185, 88, .08) !important;
+  text-shadow: 0 0 8px rgba(231, 185, 88, .5);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-skin="glitch"] #sbNav .sbt { transition: none !important; }
+}
+
+/* ==========================================================================
+   HOLO WINDOW STANDARD (2026-12-02) — desktop-first polish layer.
+   Standing window standard: holographic glass, thick glowing emerald rim,
+   one gold accent, vine signature. Presentation only: no routes, pricing,
+   or LIVE/SIM labels change. Linked last, so these rules refine in place.
+   ========================================================================== */
+:root {
+  --holo-rim: #00e5a0;
+  --holo-rim-soft: rgba(0, 229, 160, .38);
+  --holo-gold: #e7b958;
+  --holo-glass: linear-gradient(165deg, rgba(22, 34, 52, .78), rgba(8, 13, 22, .88) 55%, rgba(6, 18, 16, .9));
+  --holo-sheen: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.07) 45%, transparent 60%);
+  --holo-vine: radial-gradient(circle at 82% 22%, rgba(231,185,88,.55) 0 2.5px, transparent 3.5px),
+               radial-gradient(circle at 70% 38%, rgba(0,229,160,.4) 0 2px, transparent 3px),
+               linear-gradient(118deg, transparent 55%, rgba(0,229,160,.22) 68%, transparent 82%);
+}
+/* Window frames: layered glass + thick emerald rim + single gold hairline */
+.card, .view-banner, .cyber-card {
+  background: var(--holo-glass) !important;
+  border: 2px solid var(--holo-rim-soft) !important;
+  border-radius: 16px !important;
+  box-shadow:
+    0 0 0 1px rgba(0,229,160,.14),
+    0 0 22px rgba(0,229,160,.16),
+    0 22px 55px rgba(0,0,0,.5),
+    inset 0 1px 0 rgba(255,255,255,.09),
+    inset 0 -18px 32px rgba(0,229,160,.05) !important;
+  backdrop-filter: blur(10px) saturate(1.15);
+  position: relative;
+}
+.card::before, .cyber-card::before {
+  content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--holo-gold), transparent);
+  opacity: .85; pointer-events: none;
+}
+.card::after, .cyber-card::after {
+  content: ""; position: absolute; top: 8px; right: 12px; width: 84px; height: 34px;
+  background: var(--holo-vine); opacity: .5; pointer-events: none;
+}
+.card:hover, .cyber-card:hover {
+  border-color: rgba(0,229,160,.62) !important;
+  box-shadow:
+    0 0 0 1px rgba(0,229,160,.2),
+    0 0 30px rgba(0,229,160,.24),
+    0 26px 60px rgba(0,0,0,.55),
+    inset 0 1px 0 rgba(255,255,255,.11) !important;
+}
+.card-head { border-bottom: 1px solid rgba(0,229,160,.22) !important; padding-bottom: 10px !important; }
+.card-title { letter-spacing: 1.6px !important; text-shadow: 0 0 10px rgba(0,229,160,.45); }
+/* Worlds menu: holo window, grouped sections kept */
+#worldsMenu {
+  background: var(--holo-glass) !important;
+  border: 2px solid var(--holo-rim-soft) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 0 0 1px rgba(0,229,160,.15), 0 0 28px rgba(0,229,160,.2), 0 26px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.09) !important;
+  backdrop-filter: blur(12px) saturate(1.2);
+  padding: 14px !important;
+}
+.wm-group-head {
+  background: linear-gradient(90deg, rgba(0,229,160,.13), rgba(0,229,160,.03)) !important;
+  border: 1px solid rgba(0,229,160,.4) !important;
+  border-radius: 12px !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 14px rgba(0,229,160,.16) !important;
+}
+#worldsMenu .worlds-item {
+  background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)) !important;
+  border: 1.5px solid color-mix(in srgb, var(--wm-c,#00e5a0) 55%, transparent) !important;
+  border-radius: 14px !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 14px color-mix(in srgb, var(--wm-c,#00e5a0) 30%, transparent) !important;
+  position: relative; overflow: hidden;
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease !important;
+}
+#worldsMenu .worlds-item::after {
+  content: ""; position: absolute; inset: 0; background: var(--holo-sheen);
+  transform: translateX(-120%); transition: transform .45s ease; pointer-events: none;
+}
+#worldsMenu .worlds-item:hover::after { transform: translateX(120%); }
+#worldsMenu .worlds-item:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 10px 26px rgba(0,0,0,.4), 0 0 22px color-mix(in srgb, var(--wm-c,#00e5a0) 55%, transparent) !important;
+}
+.wm-ic { filter: drop-shadow(0 0 7px var(--wm-c,#00e5a0)) drop-shadow(0 0 16px var(--wm-c,#00e5a0)) !important; }
+/* Desktop: bigger windows, refined type and spacing */
+@media (min-width: 1024px) {
+  #worldsMenu { min-width: 520px !important; max-width: 640px !important; padding: 18px !important; }
+  .wm-grid { gap: 10px !important; }
+  #worldsMenu .worlds-item { min-height: 62px !important; font-size: 13px !important; padding: 12px 14px !important; }
+  .wm-ic { font-size: 24px !important; }
+  .card, .cyber-card { border-radius: 18px !important; }
+  .card-title { font-size: 11.5px !important; }
+  #dashView.active { gap: 18px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #worldsMenu .worlds-item, #worldsMenu .worlds-item::after { transition: none !important; }
+  #worldsMenu .worlds-item:hover { transform: none; }
+}
+
+/* API + News organization (2026-12-02): section heads + swivel stage polish */
+.api-sec-head {
+  margin: 18px 2px 10px; padding: 9px 14px;
+  font: 800 11px var(--shui-display, 'Orbitron', sans-serif);
+  letter-spacing: 2.2px; text-transform: uppercase; color: #00e5a0;
+  background: linear-gradient(90deg, rgba(0,229,160,.13), rgba(0,229,160,.02));
+  border: 1px solid rgba(0,229,160,.35); border-left: 3px solid var(--holo-gold, #e7b958);
+  border-radius: 12px; text-shadow: 0 0 10px rgba(0,229,160,.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 0 14px rgba(0,229,160,.14);
+}
+#apisView .card, #newsView .news-shell { margin-bottom: 14px; }
+#apiCarouselWrap {
+  background: radial-gradient(ellipse at 50% 65%, rgba(0,229,160,.10), transparent 65%);
+  border: 1px solid rgba(0,229,160,.22); border-radius: 16px;
+  box-shadow: inset 0 0 34px rgba(0,229,160,.07), inset 0 1px 0 rgba(255,255,255,.06);
+}
+#newsView .news-toolbar, #newsView .news-stage-wrap {
+  border: 1px solid rgba(0,229,160,.25); border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.012));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 16px rgba(0,229,160,.10);
+}
+@media (min-width: 1024px) {
+  #apiCarouselWrap { height: 260px !important; }
+  #apiCarouselStage { max-width: 1040px !important; }
+  #apisView, #newsView { max-width: 1280px; margin: 0 auto; }
+  .api-sec-head { font-size: 12px; padding: 11px 16px; }
+}
+
+/* UX audit pass 1 (2026-12-03): tap targets + breathing room */
+.tb-seg{min-height:40px;padding:8px 14px}
+.bo-btn{min-height:38px;padding:8px 14px}
+.mk-station-btn,.station-btn{min-height:40px}
+button.tb-seg{line-height:1.2}
+#shdFirstRun{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px;padding:12px 14px;border:1px solid rgba(0,229,160,.45);border-radius:14px;background:rgba(0,229,160,.06)}
+#shdFirstRun .fr-title{font-weight:700;letter-spacing:.08em}
+#shdFirstRun button{min-height:42px;padding:9px 16px;border-radius:10px;cursor:pointer}
+#shdFirstRun .fr-x{margin-left:auto;min-height:36px}
+
+/* UX audit pass 2 (2026-12-03): clean + plain + one clear next action */
+#topBar .tb-strip{height:48px!important;padding:3px!important;align-items:center!important;box-sizing:border-box!important}
+#topBar .tb-seg{height:40px!important;min-height:40px!important;padding:0 14px!important;font-size:11px!important}
+.bo-tab{min-height:40px!important;padding:9px 16px!important}
+.bo-btn{min-height:40px!important}
+#shdFirstRun button{background:rgba(0,229,160,.12)!important;color:#d8ffe9!important;border:1px solid rgba(0,229,160,.55)!important;font:600 13px/1.2 inherit}
+#shdFirstRun button:hover{background:rgba(0,229,160,.22)!important}
+#shdFirstRun .fr-x{background:transparent!important;color:#9fb4a8!important;border-color:rgba(255,255,255,.18)!important}
+
+/* UX audit pass 3 (2026-12-03): remaining small targets */
+#agentsView button,#marketsView button,.mk-view button{min-height:40px}
+#agentsView button{padding-top:8px;padding-bottom:8px}
+@media (max-width:900px){
+  #topBar .tb-seg{height:40px!important;min-height:40px!important}
+  #shdFirstRun{flex-direction:column;align-items:stretch}
+  #shdFirstRun button{width:100%}
+  #shdFirstRun .fr-x{width:auto;margin-left:0}
+}
+
+/* UX audit pass 4 (2026-12-03): billion-dollar finish — extravagant, organized, clean */
+#agentsView button,#marketsView button{height:auto!important;min-height:40px!important}
+.shd-wrow button,.btn-ghost{min-height:40px}
+.view .card,.shd-win,.win{border-radius:16px;box-shadow:0 0 0 1px rgba(0,229,160,.22),0 0 22px rgba(0,229,160,.10),0 18px 44px rgba(0,0,0,.45)}
+canvas{max-width:100%}
+.chart-wrap,.chart-box{width:100%;aspect-ratio:16/7;min-height:220px}
+@media (max-width:900px){.chart-wrap,.chart-box{aspect-ratio:4/3;min-height:200px}}
+@media (prefers-reduced-motion:no-preference){
+  .view .card,.shd-win{transition:box-shadow .25s ease,transform .25s ease}
+  .view .card:hover,.shd-win:hover{box-shadow:0 0 0 1px rgba(0,229,160,.4),0 0 30px rgba(0,229,160,.16),0 22px 50px rgba(0,0,0,.5)}
+}
+#pipelineView button{height:auto!important;min-height:40px!important}
+
+/* UX audit pass 7 (2026-12-03): best-of-library finish on every surface */
+.btn-primary,.shui-btn.primary{background:linear-gradient(135deg,rgba(0,229,160,.28),rgba(0,229,160,.10));border:1px solid rgba(0,229,160,.65);box-shadow:0 0 16px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,255,255,.14);border-radius:12px}
+.btn,.shui-btn{border-radius:12px}
+input,select,textarea{border-radius:10px}
+input:focus,select:focus,textarea:focus{outline:2px solid rgba(0,229,160,.55);outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:2px solid rgba(0,229,160,.7);outline-offset:2px}
+
+/* Top-bar geometry (2026-12-03, Izzo: no overlapping top buttons):
+   one stack — bar 56px, strip 48px, buttons 40px, content offset 56px.
+   Buttons sit fully inside the strip; the strip sits fully inside the bar. */
+#topBar{align-items:center!important;box-sizing:border-box!important}
+#topBar .tb-seg{box-sizing:border-box!important}
+
+/* Organization sweep small-target finish (2026-12-03): every interactive
+   target in the dashboard meets the 40px floor. Presentation only — no
+   behavior, routing, or state changes. Dense legacy views (automation,
+   content-studio, library-notes, marketplace, office, settings, social,
+   toolbrowser, tools, wallet, workflow, worlds) carried 21–34px chips,
+   selects, and bare buttons; the bridged families sat at 31–37px. */
+.shui-btn,.shui-btn.sm,.shui-tabs>button,.shui-field{min-height:40px}
+.shui-btn-icon{width:40px;height:40px;min-width:40px;min-height:40px}
+.btn,button.btn,.qa-btn,.qs-btn,.btn-ghost,.btn-danger,.btn-accent,.btn-secondary,.btn-primary{min-height:40px!important}
+.rt-btn{min-height:40px!important;padding:8px 14px!important}
+#mainNav .nav-btn,.nav-btn{min-height:40px!important}
+.panel-tab,.sk-tab,.wc-tab,.soc-vtab,.proj-vtab,.proj-section-tab,.forge-tab,.mk-toggle button{min-height:40px!important}
+.input,.select,.shui-field{min-height:40px!important}
+#sbNav .sbt{min-height:40px}
+.tb-chip,.shdwf-fbtn,.note-cat,.dsp-chip,.wz-tile,.pbw-btn,.tr-ag,.ap-chip{min-height:40px!important}
+.modal-close-x,.tr-x{min-width:40px!important;min-height:40px!important}
+.dsp-reset{min-width:40px!important;min-height:40px!important}
+.fr-x,#shdFirstRun .fr-x{min-width:40px!important;min-height:40px!important}
+.settings-title{min-height:40px;display:flex;align-items:center}
+/* Every button inside a view or window meets the floor, bare legacy
+   buttons included; icon-only buttons get the square treatment. */
+.view button,.modal button,.shd-window button,#worldsPinGate button{min-height:40px!important}
+/* Office holo buttons are depth-scaled (min scale 0.7), so their
+   unscaled floor is 58px to render at 40px or more on screen. */
+.o3-holos .o3h-b{min-height:58px!important}
+/* Agent cards rise in at scale .98; their actions carry 42px so the
+   rendered target never dips under the floor mid-animation. */
+#agentsView .op-action,#agentsView .av-open{min-height:42px!important}
+#automationView button,#content-studioView button,#library-notesView button,#marketplaceView button,#officeView button,#settingsView button,#socialView button,#toolbrowserView button,#walletView button,#workflowView button,#worldsView button{min-width:40px!important}
+/* Form controls: text-like fields and selects take the full floor. */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea{min-height:40px!important;box-sizing:border-box!important}
+.panel-tabs select,.panel-tabs input,.sk-tabs select,.toolbar select,.toolbar input,.shui-toolbar select{min-height:40px!important}
+/* Sliders keep their native track, centred in a 40px hit area. */
+input[type=range]{height:40px!important;min-height:40px!important}
+/* Checkboxes and radios: 40px hit area, the visible box stays compact
+   and centred, checked state fills with the accent. */
+.view input[type=checkbox],.view input[type=radio]{
+  appearance:none;-webkit-appearance:none;width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;
+  margin:0;padding:0;border:0;background:transparent;cursor:pointer;position:relative;flex:none;vertical-align:middle}
+.view input[type=checkbox]::after{
+  content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;transform:translate(-50%,-50%);
+  border:1.5px solid var(--shui-line-strong);border-radius:5px;background:rgba(4,7,12,.85);box-sizing:border-box}
+.view input[type=checkbox]:checked::after{
+  background:var(--shui-accent);border-color:var(--shui-accent);box-shadow:0 0 8px color-mix(in srgb,var(--shui-accent) 55%,transparent)}
+.view input[type=radio]::after{
+  content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;transform:translate(-50%,-50%);
+  border:1.5px solid var(--shui-line-strong);border-radius:50%;background:rgba(4,7,12,.85);box-sizing:border-box}
+.view input[type=radio]:checked::after{
+  background:var(--shui-accent);border-color:var(--shui-accent);box-shadow:0 0 8px color-mix(in srgb,var(--shui-accent) 55%,transparent)}
+.view input[type=checkbox]:focus-visible,.view input[type=radio]:focus-visible{
+  outline:2px solid rgba(0,229,160,.7);outline-offset:1px;border-radius:8px}
+/* Inline action links (table Open links, banner links, rail links)
+   become real targets instead of 9–12px text runs. */
+.view-banner-sub a,td>a,#content-studioView .card a,.aura-gh{display:inline-flex!important;align-items:center;min-height:40px!important;min-width:40px;padding:0 8px;box-sizing:border-box}
+td>a{justify-content:center}
+.res-rail>a{min-height:40px!important}
+#popChatBtn,#shdDock button{min-height:40px!important}
+#officeLibrary details:not([open])>*:not(summary){display:none!important}
+@media (max-width:768px){
+  body.in-world #gridView #shdWorldMin{top:112px!important;right:140px!important}
+  body.in-world #gridView button[onclick="exitWorld()"]{top:112px!important;right:18px!important;z-index:60!important}
+}
+
+/* Dashboard quality pass (2026-12-03): WINDOWS depth, dock collapse,
+   readability. Presentation only. */
+/* WINDOWS bar buttons: layered glass with bevel, edge light, sheen, press. */
+#shdMobileFlow button{
+  background:linear-gradient(180deg,#16283e 0%,#0d1a2c 55%,#081222 100%)!important;
+  border:1px solid rgba(0,229,160,.34)!important;
+  color:#eafff5!important;font-size:12px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -8px 14px rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.45),0 0 10px rgba(0,229,160,.08)!important;
+  position:relative;overflow:hidden;
+  transition:transform .12s ease,box-shadow .18s ease,border-color .18s ease;
+}
+#shdMobileFlow button::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.14) 48%,transparent 62%);
+  transform:translateX(-120%);transition:transform .45s ease;
+}
+#shdMobileFlow button:hover{border-color:rgba(0,229,160,.65)!important;transform:translateY(-1px)}
+#shdMobileFlow button:hover::after{transform:translateX(120%)}
+#shdMobileFlow button:active{transform:translateY(1px);box-shadow:inset 0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08),0 2px 8px rgba(0,0,0,.4)!important}
+#shdMobileFlow button.on{
+  border-color:rgba(0,229,160,.9)!important;color:#ffffff!important;
+  background:linear-gradient(180deg,#14532d 0%,#0c3524 55%,#07241a 100%)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 18px rgba(0,229,160,.3),0 6px 16px rgba(0,0,0,.45)!important;
+}
+@media (prefers-reduced-motion: reduce){
+  #shdMobileFlow button,#shdMobileFlow button::after{transition:none!important}
+  #shdMobileFlow button:hover{transform:none}
+}
+/* Dock collapse: hidden state leaves one slim edge tab. */
+#shdDockToggle{
+  align-self:flex-end;width:40px;height:40px;min-height:40px;border-radius:10px;
+  border:1px solid rgba(0,229,160,.4);background:linear-gradient(180deg,#0d1a2c,#081222);
+  color:#9fe8cf;font-size:18px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(0,0,0,.45);
+}
+#shdDock.dock-hidden #popChatBtn,#shdDock.dock-hidden .shop-fab{display:none!important}
+#shdDock.dock-hidden{right:8px;bottom:8px}
+/* Readability: text sits on clean glass — raise muted text in touched views. */
+#newsView .news-card .src{color:#b9cbdd}
+#apisView .card p,#apisView .card span{color:#c9d8ea}
+/* Markets top spacing (2026-12-03): even rhythm under the Windows bar. */
+#shdMobileFlow{margin:0 0 16px!important;padding:12px!important}
+#pipelineView .card:first-child{margin-top:0}
+/* Swivels respect reduced motion: instant placement, no travel. */
+@media (prefers-reduced-motion: reduce){
+  #newsSwivelStage>div,#apiCarouselStage>div{transition:none!important}
+}
+
+/* News + API + mobile chrome polish (2026-12-03): filter chips, solid
+   cards, readable classic API layout, polished toast. */
+#newsView .news-chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+#newsView .news-chip{min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid rgba(0,229,160,.35);
+  background:linear-gradient(180deg,rgba(16,32,52,.95),rgba(8,18,32,.97));color:#cfe6da;font:700 12px/1.2 inherit;letter-spacing:.04em;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 12px rgba(0,0,0,.35);transition:border-color .18s,background .18s,transform .12s}
+#newsView .news-chip:hover{border-color:rgba(0,229,160,.65);transform:translateY(-1px)}
+#newsView .news-chip.on{border-color:#e7b958;color:#ffe9a8;background:linear-gradient(180deg,rgba(64,48,14,.95),rgba(30,22,6,.97));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 14px rgba(231,185,88,.25)}
+#newsView .news-card{background:linear-gradient(165deg,#0d1c30 0%,#081426 55%,#050d1a 100%)!important}
+#newsView .news-src-link{color:#7ee8c3;font-weight:700;text-decoration:none;border-bottom:1px dotted rgba(126,232,195,.6)}
+#newsView .news-src-link:hover{color:#b8ffe4}
+#newsView .news-stage{min-height:360px}
+#newsView .news-list{gap:14px}
+#newsView .news-card h3{font-size:18px}
+#newsView .news-card .sum{font-size:14px;line-height:1.6}
+#apisView .card{padding:20px!important;margin-bottom:16px!important}
+#apisView .card-title{font-size:13px!important;letter-spacing:.14em}
+#apisView .btn{min-height:40px!important;padding:8px 14px!important;font-size:11.5px!important}
+#apisView .api-status-tile{min-height:48px;padding:12px!important;font-size:12.5px!important;display:flex;align-items:center;gap:8px}
+#apisView #apiCarouselDesc{font-size:12px!important;color:#c9d8ea!important}
+#apisView #apiCarouselCat,#apisView #apiCarouselStatus{font-size:11px!important}
+#apisView #apiKeysList{gap:12px!important}
+#apisView .api-sec-head{margin:18px 0 12px}
+#notify{
+  top:auto!important;left:50%!important;bottom:96px!important;transform:translateX(-50%)!important;
+  background:linear-gradient(165deg,#0e2238 0%,#071527 60%,#040c18 100%)!important;
+  border:1.5px solid rgba(0,229,160,.75)!important;border-radius:14px!important;
+  padding:14px 20px 14px 44px!important;font-size:13.5px!important;font-weight:600;color:#eafff5!important;
+  box-shadow:0 0 0 1px rgba(231,185,88,.3),0 18px 44px rgba(0,0,0,.6),0 0 26px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,255,255,.16)!important;
+  animation:shdToastIn .3s cubic-bezier(.34,1.3,.64,1);max-width:min(440px,92vw)!important}
+#notify::before{content:"✓";position:absolute;left:14px;top:50%;transform:translateY(-50%);
+  width:20px;height:20px;border-radius:50%;background:rgba(0,229,160,.18);border:1px solid rgba(0,229,160,.7);
+  color:#5fffc9;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center}
+@keyframes shdToastIn{from{opacity:0;transform:translateX(-50%) translateY(14px) scale(.97)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+@media (prefers-reduced-motion: reduce){#notify{animation:none}}
+@media (max-width:640px){#notify{left:12px!important;transform:none!important;bottom:118px!important;max-width:calc(100vw - 176px)!important;padding:11px 14px 11px 40px!important;font-size:12px!important}}
+
+/* ══ Walkthrough audit-build (2026-12-03): tab chrome, WINDOWS grid,
+   dock right-edge, type treatment, Social finish. Presentation only. ══ */
+/* Tab chrome: thick glowing rims, depth, shine — no thin basic outlines. */
+#sbNav .sbt{border-left:3px solid transparent!important;font-weight:700!important}
+#sbNav .sbt.on{border-left-color:#00ff88!important;background:linear-gradient(90deg,rgba(0,255,136,.16),rgba(0,229,160,.04))!important;color:#eafff5!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 14px rgba(0,255,136,.18)!important;text-shadow:0 0 8px rgba(0,255,136,.5)}
+.nav-btn{border:1.5px solid rgba(0,229,160,.38)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 4px 12px rgba(0,0,0,.4)!important}
+.nav-btn.on,.nav-btn.active{border-color:rgba(0,255,136,.9)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 16px rgba(0,255,136,.3)!important}
+.soc-vtab{border:1.5px solid rgba(0,229,160,.28)!important;border-bottom:none!important;border-radius:10px 10px 0 0!important;margin-right:6px;background:linear-gradient(180deg,#101f33,#081426)!important;min-height:44px!important}
+.soc-vtab.active{border-color:rgba(0,255,136,.85)!important;color:#eafff5!important;box-shadow:0 -4px 16px rgba(0,255,136,.18),inset 0 1px 0 rgba(255,255,255,.2)!important;text-shadow:0 0 8px rgba(0,255,136,.5)}
+#socialView .soc-tabs{border-bottom:1.5px solid rgba(0,229,160,.35)!important;flex-wrap:wrap}
+#socialView .card{border:1.5px solid rgba(0,229,160,.22)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 10px 26px rgba(0,0,0,.45)!important}
+/* Type treatment: bolder neon headings, proper display type. */
+.card-title,.view h1,.view h2{font-family:'Orbitron',sans-serif!important;font-weight:900!important;letter-spacing:.1em!important}
+.card-title{text-shadow:0 0 10px rgba(0,229,160,.35)}
+#sbNav .sb-foot{font-size:9px!important;color:rgba(0,255,200,.65)!important;font-weight:700}
+/* WINDOWS grid: grid-clean alignment, designed buttons. */
+#shdMobileFlow{border:1.5px solid rgba(0,229,160,.4)!important;border-radius:16px!important;background:linear-gradient(180deg,rgba(8,22,36,.92),rgba(4,12,22,.94))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 12px 30px rgba(0,0,0,.5)!important}
+#shdMobileFlow .shd-flow-title{font-family:'Orbitron',sans-serif!important;font-size:12px!important;font-weight:900!important;letter-spacing:.22em!important;color:#5fffc9!important;text-shadow:0 0 10px rgba(0,255,136,.5)}
+#shdMobileFlow .shd-flow-grid{gap:10px!important;align-items:stretch!important}
+#shdMobileFlow button{display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;min-height:52px!important;height:100%!important;border:1.5px solid rgba(0,229,160,.5)!important;border-radius:12px!important;font-family:'Orbitron',sans-serif!important;font-size:11px!important;font-weight:800!important;letter-spacing:.06em!important;line-height:1.2!important;padding:8px 6px!important;box-sizing:border-box!important}
+#shdMobileFlow button.on{border-color:#00ff88!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 18px rgba(0,255,136,.4)!important}
+/* Dock right-edge: always fully on-screen, column layout wins over tidy pins. */
+html body #shdDock{display:flex!important;flex-direction:column!important;align-items:stretch!important;right:12px!important;bottom:12px!important;max-width:calc(100vw - 24px)!important;box-sizing:border-box!important}
+html body #shdDock #popChatBtn,html body #shdDock #shopFab{position:static!important;right:auto!important;bottom:auto!important;left:auto!important;top:auto!important;width:132px!important;max-width:calc(100vw - 24px)!important;box-sizing:border-box!important;transform:none!important}
+html body #shdDock #shdDockToggle{align-self:flex-end!important}
+@media (max-width:640px){
+  html body #shdDock{right:10px!important;bottom:10px!important}
+  html body #shdDock #popChatBtn,html body #shdDock #shopFab{width:124px!important}
+  .view{padding-bottom:168px!important}
+  #notify{top:64px!important;bottom:auto!important;left:12px!important;right:12px!important;transform:none!important;max-width:none!important}
+}
+
+/* ── Social Command full upgrade ── */
+#socialView .card{border-radius:14px}
+.soc-compose-card{padding-bottom:16px}
+.soc-qsum{font-size:10px;color:var(--text-muted);letter-spacing:.06em}
+.soc-step-label{font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:14px 0 8px}
+.soc-pcards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.soc-pcard{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;cursor:pointer;color:var(--text);background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.01));border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:all .15s;font-family:inherit}
+.soc-pcard:hover{border-color:var(--pc);transform:translateY(-1px)}
+.soc-pcard.on{border-color:var(--pc);background:linear-gradient(160deg,color-mix(in srgb,var(--pc) 22%,transparent),rgba(255,255,255,.02));box-shadow:0 0 18px color-mix(in srgb,var(--pc) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.12)}
+.soc-pcard-name{font-size:14px;font-weight:800}
+.soc-pcard-state{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.08em}
+.soc-pcard.live .soc-pcard-state{color:#00ff88}
+.soc-pcard-limit{font-size:10px;color:var(--text-muted)}
+.soc-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.soc-select{font-size:12px;min-height:40px}
+.soc-iconbtn{min-width:40px;min-height:40px}
+.soc-topic{width:100%;margin-bottom:8px;font-size:13px}
+.soc-output{width:100%;font-size:13px;line-height:1.6;min-height:110px}
+.soc-actionbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}
+.soc-charcount{font-size:11px;color:var(--text-muted)}
+.soc-actions{display:flex;gap:6px;flex-wrap:wrap}
+.soc-actions .btn{min-height:40px}
+.soc-primary{font-weight:800}
+.soc-preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.soc-pv-empty{font-size:12px;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;padding:16px;text-align:center}
+.soc-pv-card{border:1px solid color-mix(in srgb,var(--pc) 45%,transparent);border-radius:12px;padding:12px;background:linear-gradient(160deg,color-mix(in srgb,var(--pc) 10%,transparent),rgba(0,0,0,.25))}
+.soc-pv-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:6px}
+.soc-pv-head .soc-ok{color:#00ff88}.soc-pv-head .soc-over{color:#ffb020;font-weight:700}
+.soc-pv-body{font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.soc-sendbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}
+.soc-sched{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.soc-sched-in{min-height:40px;font-size:12px}
+.soc-tg{border-color:#0088cc;color:#33aadd}.soc-x{border-color:#1d9bf0;color:#1d9bf0}
+.soc-empty{text-align:center;color:var(--text-muted);padding:26px;font-size:12px;border:1px dashed var(--border);border-radius:12px}
+.soc-qcard{display:flex;justify-content:space-between;gap:12px;border:1px solid var(--border);border-radius:12px;padding:12px;background:linear-gradient(160deg,rgba(255,255,255,.04),rgba(0,0,0,.2))}
+.soc-qmain{flex:1;min-width:0}
+.soc-qtext{font-size:12px;line-height:1.55;word-break:break-word}
+.soc-qmeta{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:10px;color:var(--text-muted)}
+.soc-qplat{color:var(--pc);font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+.soc-qstatus{color:#ffb020;text-transform:uppercase;letter-spacing:.06em}
+.soc-qacts{display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+.soc-qbtn{min-height:40px;font-size:10px}
+.soc-acards{display:flex;flex-direction:column;gap:8px}
+.soc-acard{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface)}
+.soc-acard.live{border-color:rgba(0,255,136,.35);box-shadow:0 0 14px rgba(0,255,136,.07)}
+.soc-acard-head{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.soc-astate{font-size:10px;color:var(--text-muted)}
+.soc-acard.live .soc-astate{color:#00ff88}
+.soc-acard-accts{font-size:10px;color:var(--text-muted);margin-top:4px;word-break:break-word}
+.soc-acaps{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.soc-cap{font-size:9px;letter-spacing:.05em;padding:4px 10px;border-radius:999px;border:1px solid rgba(0,255,136,.4);color:#00ff88}
+.soc-cap.off{border-color:var(--border);color:var(--text-muted)}
+.soc-anote{font-size:10px;color:var(--text-muted);margin-top:6px;line-height:1.5}
+.soc-reels{display:flex;flex-direction:column;gap:14px;height:min(76vh,720px);overflow-y:auto;scroll-snap-type:y mandatory;padding-right:2px}
+.soc-reel{position:relative;flex:0 0 100%;border-radius:16px;overflow:hidden;scroll-snap-align:start;scroll-snap-stop:always;background:var(--rg,#123);border:1px solid rgba(0,255,136,.25);transition:transform .18s ease}
+.soc-reel:active{transform:scale(.985)}
+.soc-reel-img,.soc-reel-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.soc-reel-embed{position:absolute;inset:0;background:#000}
+.soc-reel-frame{width:100%;height:100%;border:0}
+.soc-reel-src{position:absolute;top:12px;left:12px;z-index:3;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.55);color:#eafff3;font-size:10px;font-weight:700;letter-spacing:.04em;border:1px solid rgba(0,255,136,.45)}
+.soc-reel-state{position:absolute;top:52px;left:12px;z-index:3;color:#fff;font-size:11px;font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.8)}
+.soc-reel-add{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:6px 2px 14px}
+.soc-reel-controls{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.soc-ctl-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.soc-ctl-lab{font-size:10px;letter-spacing:.08em;color:var(--text-muted,#9fb);text-transform:uppercase;margin-right:2px}
+.soc-chip{min-height:40px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.05);color:#d8ffe9;border:1px solid rgba(0,255,136,.3);font-size:11px;font-weight:600;cursor:pointer}
+.soc-chip.on{background:rgba(0,255,136,.22);border-color:rgba(0,255,136,.75);color:#fff}
+.soc-chip:active{transform:scale(.96)}
+.soc-reel-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.08),rgba(0,0,0,.72));pointer-events:none}
+.soc-reel-play{position:absolute;top:14px;right:14px;z-index:3;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);color:#fff;font-size:18px;border:1px solid rgba(255,255,255,.4);cursor:pointer}
+.soc-reel-meta{position:absolute;left:14px;right:14px;bottom:64px;color:#fff;z-index:3;pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.soc-reel-acct{font-size:10px;letter-spacing:.06em;opacity:.9}
+.soc-reel-label{font-size:13px;font-weight:600;line-height:1.45;margin-top:4px}
+.soc-reel-stats{font-size:11px;margin-top:6px}
+.soc-reel-acts{position:absolute;left:14px;right:14px;bottom:12px;display:flex;gap:8px;flex-wrap:wrap;z-index:3}
+.soc-reel-btn{min-height:40px;display:inline-flex;align-items:center;padding:0 16px;border-radius:999px;background:rgba(0,255,136,.16);color:#eafff3;border:1px solid rgba(0,255,136,.5);font-size:11px;font-weight:600;cursor:pointer;text-decoration:none}
+.soc-reel-btn:active{transform:scale(.96)}
+.soc-ecard{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface)}
+.soc-ehead{display:flex;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}
+.soc-eplat{font-size:9px;color:var(--text-muted);letter-spacing:.05em}
+.soc-etext{font-size:12px;line-height:1.55;margin-top:6px}
+.soc-equick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.soc-qchip{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid rgba(84,160,255,.45);background:rgba(84,160,255,.08);color:var(--text);font-size:11px;cursor:pointer}
+.soc-qchip:active{transform:scale(.96)}
+.soc-edraft{margin-top:8px;width:100%}
+.soc-eacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.soc-enote{font-size:9px;color:var(--text-muted)}
+.soc-danger{color:var(--danger)}
+.soc-chart-title{font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin:12px 0 8px}
+.soc-chart{display:flex;gap:8px;align-items:flex-end;height:110px;padding:8px 4px 0;border-bottom:1px solid var(--border)}
+.soc-bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.soc-bar{width:70%;min-height:3px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,#00ff88,rgba(0,229,160,.35));box-shadow:0 0 12px rgba(0,255,136,.35)}
+.soc-bar-n{font-size:11px;font-weight:800;margin-top:4px}
+.soc-bar-l{font-size:9px;color:var(--text-muted);text-transform:uppercase}
+.soc-hist-row{display:flex;justify-content:space-between;font-size:11px;padding:5px 0;border-bottom:1px solid var(--border)}
+#socTab-connect .card{border-radius:14px}
+.soc-vtab{min-height:44px;font-size:12px}
+@media (max-width:640px){.soc-pcards{grid-template-columns:1fr}.soc-qcard{flex-direction:column}.soc-qacts{flex-direction:row}}
+
+/* Lane 2 (2026-12-03): Social + VTuber Studio + Office scoped fixes */
+#socialView .card-head .btn{min-height:40px!important}
+#calViewWeek,#calViewMonth{height:40px!important;min-height:40px!important;min-width:64px;padding:0 12px!important}
+#calEntryList .btn{min-height:40px!important;min-width:40px}
+.soc-src-details{display:inline-block}
+.soc-src-details summary{list-style:none;display:inline-flex;align-items:center}
+.soc-src-details summary::-webkit-details-marker{display:none}
+.vt-obs-grid{display:grid;grid-template-columns:1fr 110px 1fr;gap:8px}
+.vt-connect-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.vt-ccard{border:1px solid rgba(0,229,160,.25);border-radius:12px;padding:12px;background:linear-gradient(160deg,rgba(0,229,160,.06),rgba(0,0,0,.2))}
+.vt-ccard-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
+.vt-cstate{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:#ffb020;border:1px solid rgba(255,176,32,.45);border-radius:999px;padding:3px 9px}
+.vt-cstate.on{color:#00ff88;border-color:rgba(0,255,136,.5)}
+.vt-cnote{font-size:10px;color:var(--text-muted);margin-top:6px;line-height:1.5;min-height:30px}
+.vt-cacts{display:flex;gap:6px;margin-top:8px}
+.vt-cacts .btn{min-height:40px;flex:1}
+#officeView .nav-btn{min-height:44px}
+@media (max-width:640px){
+  #socialView .soc-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  #socialView .soc-vtab{flex:0 0 auto}
+  .soc-pcards{grid-template-columns:1fr 1fr}
+  #socialCalendarGrid{overflow-x:auto;grid-template-columns:repeat(7,minmax(76px,1fr))!important;-webkit-overflow-scrolling:touch}
+  .vt-obs-grid{grid-template-columns:1fr}
+  #officeView .nav-btn{flex:1 1 30%}
+}

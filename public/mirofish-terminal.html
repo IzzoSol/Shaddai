@@ -116,6 +116,19 @@ body.minimized #sidebar,body.minimized #sim-form,body.minimized #btm-panel,body.
 .sf-prog{height:3px;background:rgba(0,212,220,.1);margin-top:10px;display:none;}
 .sf-prog.on{display:block;}
 .sf-prog-f{height:100%;background:linear-gradient(90deg,var(--T3),var(--T),var(--T2));box-shadow:var(--gT);transition:width .5s ease;}
+@media (max-width:760px){
+  #sim-form{top:58px;bottom:auto;width:calc(100vw - 16px);padding:8px 10px;}
+  .sf-title{font-size:7px;letter-spacing:1.6px;margin-bottom:6px;}
+  .sf-row{display:grid;grid-template-columns:1fr 1.6fr;gap:6px;margin-bottom:2px;}
+  .si{min-width:0;padding:8px 9px;font-size:11px;}
+  .si-lg{flex:none;}
+  .sf-btn{padding:8px 10px;font-size:8px;letter-spacing:1.4px;}
+  #btm-panel{height:42px;}
+  #btm-panel.open{height:34vh;}
+  #btm-panel .btm-content{display:none;}
+  #btm-panel.open .btm-content{display:flex;}
+  .btm-tab{padding:8px 2px;font-size:7px;letter-spacing:.8px;}
+}
 
 /* ── BOTTOM PANEL ─────────────────────────── */
 #btm-panel{position:fixed;bottom:0;left:0;right:0;height:320px;z-index:70;background:rgba(1,11,16,.98);border-top:2px solid var(--border);backdrop-filter:blur(16px);display:flex;flex-direction:column;box-shadow:0 -4px 40px rgba(0,0,0,.6),0 -1px 0 rgba(0,212,220,.15);}
@@ -216,6 +229,50 @@ body.minimized #sidebar,body.minimized #sim-form,body.minimized #btm-panel,body.
 #offline-banner h3{font-family:'Syncopate',sans-serif;font-size:10px;letter-spacing:3px;color:var(--O);margin-bottom:10px;}
 #offline-banner p{font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--text2);line-height:2;}
 #offline-banner code{color:var(--T);font-size:12px;}
+
+/* TUFISH media-tile upgrade: holographic glass, emerald rim, one gold accent */
+:root{--tile-rim:rgba(0,229,160,.55);--tile-glass:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.018) 55%,rgba(0,229,160,.03));--tile-shadow:0 0 0 1px rgba(0,229,160,.12),0 18px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);--tile-gold:#ffce63;}
+#topbar,#sim-form,#btm-panel,#sidebar,.hud-chip,.res-card,#toast,#offline-banner{background:var(--tile-glass)!important;border-color:var(--tile-rim)!important;box-shadow:var(--tile-shadow)!important;backdrop-filter:blur(10px);}
+#topbar{border-bottom:1.5px solid var(--tile-rim)!important;}
+#btm-panel{border-top:1.5px solid var(--tile-rim)!important;}
+#sim-form{border:1.5px solid var(--tile-rim)!important;border-radius:16px;overflow:hidden;}
+#sim-form::before,.res-card::before{content:"";position:absolute;top:10px;right:14px;width:74px;height:30px;opacity:.55;pointer-events:none;background:radial-gradient(circle at 68% 33%,var(--tile-gold) 0 3px,transparent 4px),linear-gradient(115deg,transparent 30%,rgba(0,229,160,.35) 45%,transparent 60%);border-radius:999px;}
+.res-card{position:relative;overflow:hidden;border-radius:14px;border-left-color:var(--tile-gold)!important;}
+.hud-chip{border-radius:12px;}
+.tb-logo,.sf-title,.res-card h4{color:var(--tile-gold)!important;text-shadow:0 0 16px rgba(255,206,99,.35)!important;}
+
+/* TUFISH safe-screen layout: controls reserve space instead of covering fish */
+#depth-ruler{bottom:var(--panel-h,320px);}
+#sidebar{bottom:var(--panel-h,320px);}
+#sim-form{bottom:calc(var(--panel-h,320px) + 4px);}
+.sf-prog{display:block;visibility:hidden;}
+.sf-prog.on{visibility:visible;}
+#hud{top:64px;left:16px;right:54px;flex-direction:row;flex-wrap:wrap;align-items:flex-start;}
+.hud-chip{padding:6px 11px;font-size:12px;}
+body.minimized #ocean{filter:none;}
+@media (max-width:760px){
+  #topbar{padding:0 8px;gap:8px;}
+  .tb-logo{font-size:14px;letter-spacing:3px;}
+  .tb-sub,.tb-div,.tb-stat,.tb-clk,.tb-back{display:none;}
+  .tb-pill{padding:4px 8px;font-size:8px;letter-spacing:1px;}
+  .tb-icon-btn{width:32px;height:32px;}
+  #sim-form{top:58px;bottom:auto;}
+  #hud{top:198px;left:8px;right:8px;gap:5px;}
+  .hud-chip{padding:5px 8px;font-size:11px;}
+  #sidebar{top:auto;bottom:0;left:0;right:0;width:auto;height:min(44vh,520px);transform:translateY(100%);border-right:none;border-top:2px solid var(--border);}
+  #sidebar.open{transform:translateY(0);}
+}
+@media (max-height:620px){
+  #hud{top:60px;}
+  #btm-panel{height:44px;}
+  #btm-panel.open{height:34vh;}
+  #btm-panel .btm-content{display:none;}
+  #btm-panel.open .btm-content{display:flex;}
+  #sim-form{bottom:calc(var(--panel-h,44px) + 4px);padding:8px 12px;}
+  .sf-title{margin-bottom:6px;}
+  .si{padding:7px 10px;}
+  .sf-btn{padding:7px 14px;}
+}
 </style>
 <script src="/sw-heal.js"></script>
 </head>
@@ -261,7 +318,7 @@ body.minimized #sidebar,body.minimized #sim-form,body.minimized #btm-panel,body.
   <button class="tb-icon-btn" onclick="toggleSidebar()" title="Settings">⚙</button>
   <button class="tb-icon-btn" onclick="toggleFullscreen()" title="Fullscreen" id="fs-btn">⛶</button>
   <button class="tb-icon-btn" onclick="toggleMinimize()" title="Minimize" id="min-btn">▁</button>
-  <a class="tb-back" href="/signals.html" id="tb-back">← ORACLE</a>
+  <a class="tb-back" href="/simple-signals.html" id="tb-back">← SIGNALS</a>
 </div>
 
 <!-- HUD -->
@@ -435,10 +492,11 @@ function setOcean(v,el){
 (()=>{const el=document.getElementById('clk');const f=()=>el.textContent=new Date().toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});f();setInterval(f,1000);})();
 
 /* ══ UI CONTROLS ════════════════════════════════════════ */
-function toggleSidebar(){ document.getElementById('sidebar').classList.toggle('open'); }
+function toggleSidebar(){ document.getElementById('sidebar').classList.toggle('open'); updateSafeArea(); }
 function toggleMinimize(){
   document.body.classList.toggle('minimized');
   document.getElementById('min-btn').textContent = document.body.classList.contains('minimized') ? '▲' : '▁';
+  updateSafeArea();
 }
 function toggleFullscreen(){
   if(!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
@@ -447,8 +505,10 @@ function toggleFullscreen(){
 
 const _TABS=['results','agents','markets','poly','chat','hist'];
 function bTab(name, idx){
+  document.getElementById('btm-panel').classList.add('open');
   document.querySelectorAll('.btm-tab').forEach((t,i)=>t.classList.toggle('on',i===idx));
   _TABS.forEach(n=>document.getElementById('pane-'+n).classList.toggle('on',n===name));
+  updateSafeArea();
   if(name==='markets'&&!_mktDone) fetchMkts();
   if(name==='poly'&&!_polyDone) fetchPoly();
 }
@@ -456,8 +516,44 @@ function bTab(name, idx){
 /* ══ CANVAS OCEAN ═══════════════════════════════════════ */
 const canvas=document.getElementById('ocean'), ctx=canvas.getContext('2d');
 let W,H,CX,CY;
-const BTM_H=320;
-function resize(){ W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; CX=W/2; CY=(H-BTM_H)/2+56; initAgents(CFG.fc); initAmbient(); }
+let SAFE={left:24,top:112,right:0,bottom:0};
+function clampRange(v,a,b){ return b<a ? (a+b)/2 : Math.max(a,Math.min(b,v)); }
+function updateSafeArea(){
+  if(!W||!H) return;
+  const panel=document.getElementById('btm-panel');
+  const panelH=panel ? panel.offsetHeight : 320;
+  document.documentElement.style.setProperty('--panel-h',panelH+'px');
+  if(document.body.classList.contains('minimized')){
+    SAFE={left:10,top:10,right:W-10,bottom:H-66};
+  } else {
+    const topbar=document.getElementById('topbar');
+    const hud=document.getElementById('hud');
+    const form=document.getElementById('sim-form');
+    const sidebar=document.getElementById('sidebar');
+    const ruler=document.getElementById('depth-ruler');
+    let top=(topbar ? topbar.offsetHeight : 56)+8;
+    let bottom=H-panelH-8;
+    let left=10;
+    let right=W-10;
+    if(hud && getComputedStyle(hud).display!=='none') top=Math.max(top,hud.getBoundingClientRect().bottom+8);
+    if(form){
+      const r=form.getBoundingClientRect();
+      if(r.top>H/2) bottom=Math.min(bottom,r.top-8);
+      else top=Math.max(top,r.bottom+8);
+    }
+    if(ruler && getComputedStyle(ruler).display!=='none') right=Math.min(right,ruler.getBoundingClientRect().left-8);
+    if(sidebar && sidebar.classList.contains('open')){
+      if(window.matchMedia('(max-width:760px)').matches) bottom=Math.min(bottom,H-sidebar.offsetHeight-8);
+      else left=Math.max(left,sidebar.offsetWidth+8);
+    }
+    if(right-left<120){ left=Math.min(left,W/2-60); right=Math.max(right,W/2+60); }
+    if(bottom-top<40) bottom=top+40;
+    SAFE={left,top,right,bottom};
+  }
+  CX=(SAFE.left+SAFE.right)/2;
+  CY=(SAFE.top+SAFE.bottom)/2;
+}
+function resize(){ W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; updateSafeArea(); initAgents(CFG.fc); initAmbient(); }
 window.addEventListener('resize',resize);
 
 /* simple noise */
@@ -469,38 +565,46 @@ class Agent {
     this.id = id;
     this.depth = 0.08 + Math.random()*0.92;
     // 3D depth: far fish = small/dim, near fish = large/bright
-    this.sz  = (1.4 + this.depth*4.2);
+    this.sz  = (1.9 + this.depth*4.8);
     this.spd = (1.1 - this.depth*0.45)*1.8;
     this.phase = Math.random()*Math.PI*2;
+    this.heading = Math.random()*Math.PI*2;
     this.opinion='neut'; this.opStr=0;
     this.trail=[]; this.trailLen=Math.floor(4+this.depth*14);
     this.wob  = 0.025+Math.random()*0.055;
-    this.isJ  = Math.random()>0.88; // 12% jellyfish
+    this.isJ  = Math.random()>0.97; // rare jellyfish; school reads as fish first
     this.reset(n);
   }
   reset(n){
-    const a=(this.id/n)*Math.PI*2, r=60+Math.random()*Math.min(W,H-BTM_H)*0.4;
-    this.x=CX+Math.cos(a)*r; this.y=60+Math.random()*(H-BTM_H-80);
+    const pad=46;
+    const sw=Math.max(1,SAFE.right-SAFE.left), sh=Math.max(1,SAFE.bottom-SAFE.top);
+    const a=(this.id/n)*Math.PI*2, r=40+Math.random()*Math.min(sw,sh)*0.32;
+    this.x=clampRange(CX+Math.cos(a)*r,SAFE.left+pad,SAFE.right-pad);
+    this.y=clampRange(SAFE.top+pad+Math.random()*Math.max(1,sh-pad*2),SAFE.top+pad,SAFE.bottom-pad);
     this.vx=(Math.random()-.5)*1.5; this.vy=(Math.random()-.5)*1.5;
     this.tx=null; this.ty=null;
   }
 
   update(t, agents, ph){
-    // Phase-based targets
+    const sw=Math.max(1,SAFE.right-SAFE.left), sh=Math.max(1,SAFE.bottom-SAFE.top);
+    const pad=Math.max(38,Math.min(52,this.sz*6));
+    const x0=SAFE.left+pad, x1=SAFE.right-pad, y0=SAFE.top+pad, y1=SAFE.bottom-pad;
+    // Phase-based targets, kept inside the fish-safe screen area
     if(ph==='warming'){
-      this.tx=CX+Math.cos(t*0.3+this.id*0.2)*60;
-      this.ty=CY+Math.sin(t*0.3+this.id*0.2)*45;
+      this.tx=CX+Math.cos(t*0.3+this.id*0.2)*Math.min(60,sw*0.18);
+      this.ty=CY+Math.sin(t*0.3+this.id*0.2)*Math.min(45,sh*0.22);
     } else if(ph==='simulating'){
-      const r2=32+nz(t*0.4+this.id*0.15)*20;
+      const r2=Math.min(32+nz(t*0.4+this.id*0.15)*20,sw*0.16,sh*0.24);
       this.tx=CX+Math.cos(t*0.5*CFG.spd+this.id*0.13)*r2;
       this.ty=CY+Math.sin(t*0.5*CFG.spd+this.id*0.13)*r2;
     } else if(ph==='resolving'||ph==='done'){
-      const bx=CX-W*0.2, rx=CX+W*0.2;
-      this.tx=this.opinion==='bull'?bx+nz(t*0.2+this.id)*24:this.opinion==='bear'?rx+nz(t*0.2+this.id+3)*24:CX+nz(t*0.15+this.id)*38;
-      this.ty=CY+((this.id%7)-3)*22;
+      const bx=SAFE.left+sw*0.27, rx=SAFE.left+sw*0.73;
+      this.tx=this.opinion==='bull'?bx+nz(t*0.2+this.id)*Math.min(24,sw*0.04):this.opinion==='bear'?rx+nz(t*0.2+this.id+3)*Math.min(24,sw*0.04):CX+nz(t*0.15+this.id)*Math.min(38,sw*0.07);
+      this.ty=CY+((this.id%7)-3)*Math.min(22,sh*0.06);
     } else {
       this.tx=null; this.ty=null;
     }
+    if(this.tx!==null){ this.tx=clampRange(this.tx,x0,x1); this.ty=clampRange(this.ty,y0,y1); }
     // Spring
     if(this.tx!==null){ this.vx+=(this.tx-this.x)*0.042; this.vy+=(this.ty-this.y)*0.042; }
     // Swim wobble
@@ -513,10 +617,9 @@ class Agent {
       const dx=this.x-b.x, dy=this.y-b.y, d2=dx*dx+dy*dy;
       if(d2<480&&d2>0.1){ const d=Math.sqrt(d2); this.vx+=dx/d*0.15; this.vy+=dy/d*0.15; }
     }
-    // Bounds
-    const yMn=60,yMx=H-BTM_H-24,mg=24;
-    if(this.x<mg)this.vx+=0.45; if(this.x>W-mg)this.vx-=0.45;
-    if(this.y<yMn)this.vy+=0.45; if(this.y>yMx)this.vy-=0.45;
+    // Bounds: steer and clamp inside the fish-safe screen area
+    if(this.x<x0)this.vx+=0.45; if(this.x>x1)this.vx-=0.45;
+    if(this.y<y0)this.vy+=0.45; if(this.y>y1)this.vy-=0.45;
     // Dampen
     const dp=ph==='idle'?0.96:0.875;
     this.vx*=dp; this.vy*=dp;
@@ -525,7 +628,8 @@ class Agent {
     // Trail
     this.trail.push({x:this.x,y:this.y});
     if(this.trail.length>this.trailLen) this.trail.shift();
-    this.x+=this.vx; this.y+=this.vy;
+    this.x=clampRange(this.x+this.vx,x0,x1);
+    this.y=clampRange(this.y+this.vy,y0,y1);
   }
 
   _col(){
@@ -539,25 +643,34 @@ class Agent {
 
   draw(ctx, t, ph){
     const [r,g,b]=this._col();
-    // Depth-based alpha: far fish more transparent = 3D effect
-    const alpha = 0.25+this.depth*0.75;
-    const sz = this.sz * (CFG.dq==='high'?1.25:CFG.dq==='low'?0.75:1);
-    const ang=Math.atan2(this.vy,this.vx)||0;
-    const len=sz*3.4, wid=sz*1.3;
+    // Depth-based alpha: far fish softer, near fish clear enough to read as fish
+    const alpha = 0.42+this.depth*0.58;
+    const sz = this.sz * (CFG.dq==='high'?1.25:CFG.dq==='low'?0.82:1);
+    const sp=Math.hypot(this.vx,this.vy);
+    if(sp>0.08){
+      const target=Math.atan2(this.vy,this.vx);
+      let d=target-this.heading;
+      while(d>Math.PI)d-=Math.PI*2;
+      while(d<-Math.PI)d+=Math.PI*2;
+      this.heading+=d*0.18;
+    }
+    const ang=this.heading;
+    const len=sz*4.35, wid=sz*1.52;
 
-    // Trail (deeper = shorter trail)
-    if(this.trail.length>1&&this.depth>0.3){
-      ctx.beginPath(); ctx.moveTo(this.trail[0].x,this.trail[0].y);
-      for(let i=1;i<this.trail.length;i++) ctx.lineTo(this.trail[i].x,this.trail[i].y);
-      ctx.strokeStyle=`rgba(${r},${g},${b},${alpha*0.12})`;
-      ctx.lineWidth=wid*0.5; ctx.lineCap='round'; ctx.stroke();
+    // Short wake behind the tail, not a line through the body
+    if(this.trail.length>2&&this.depth>0.28){
+      const tailX=this.x-Math.cos(ang)*len*0.72, tailY=this.y-Math.sin(ang)*len*0.72;
+      ctx.beginPath(); ctx.moveTo(tailX,tailY);
+      for(let i=this.trail.length-1;i>=Math.max(0,this.trail.length-5);i--) ctx.lineTo(this.trail[i].x,this.trail[i].y);
+      ctx.strokeStyle=`rgba(${r},${g},${b},${alpha*0.1})`;
+      ctx.lineWidth=Math.max(1,wid*0.32); ctx.lineCap='round'; ctx.stroke();
     }
 
-    // Bioluminescent glow halo
-    const glR=sz*(ph!=='idle'?5.5:3.5);
+    // Soft glow halo kept behind the silhouette
+    const glR=sz*(ph!=='idle'?4.6:3.1);
     const gr=ctx.createRadialGradient(this.x,this.y,0,this.x,this.y,glR);
-    gr.addColorStop(0,`rgba(${r},${g},${b},${alpha*0.5})`);
-    gr.addColorStop(0.4,`rgba(${r},${g},${b},${alpha*0.18})`);
+    gr.addColorStop(0,`rgba(${r},${g},${b},${alpha*0.28})`);
+    gr.addColorStop(0.45,`rgba(${r},${g},${b},${alpha*0.1})`);
     gr.addColorStop(1,`rgba(${r},${g},${b},0)`);
     ctx.beginPath(); ctx.arc(this.x,this.y,glR,0,Math.PI*2);
     ctx.fillStyle=gr; ctx.fill();
@@ -576,39 +689,84 @@ class Agent {
 
   _drawFish(ctx,t,r,g,b,alpha,ang,len,wid){
     const c=`rgba(${r},${g},${b},`;
+    const dark=`rgba(${Math.max(0,r-35)},${Math.max(0,g-55)},${Math.max(0,b-35)},`;
+    const light=`rgba(${Math.min(255,r+70)},${Math.min(255,g+55)},${Math.min(255,b+45)},`;
+    const swim=Math.sin(t*(5.2+this.depth*1.6)*CFG.spd+this.phase);
+    const wag=swim*0.34;
+    const bend=swim*wid*0.16;
     ctx.save(); ctx.translate(this.x,this.y); ctx.rotate(ang);
-    // Body ellipse
-    ctx.beginPath(); ctx.ellipse(0,0,len*0.62,wid,0,0,Math.PI*2);
-    ctx.fillStyle=c+alpha+')'; ctx.fill();
-    // Belly highlight (3D sheen)
-    ctx.beginPath(); ctx.ellipse(-len*0.04,-wid*0.28,len*0.32,wid*0.28,0,0,Math.PI*2);
-    ctx.fillStyle=c+(alpha*0.4)+')'; ctx.fill();
-    // Tail fin (waggle)
-    const wag=Math.sin(t*6.5*CFG.spd+this.phase)*0.52;
+
+    // Forked tail fin first, so the body overlaps the peduncle cleanly
     ctx.beginPath();
-    ctx.moveTo(-len*0.52,0);
-    ctx.lineTo(-len*1.08,-wid*(0.88+wag));
-    ctx.lineTo(-len*0.72,0);
-    ctx.lineTo(-len*1.08, wid*(0.88-wag));
+    ctx.moveTo(-len*0.42,bend*0.35);
+    ctx.quadraticCurveTo(-len*0.72,-wid*(0.72+wag),-len*0.98,-wid*(1.18+wag));
+    ctx.quadraticCurveTo(-len*0.78,-wid*0.18,-len*0.7,bend*0.2);
+    ctx.quadraticCurveTo(-len*0.78,wid*0.18,-len*0.98,wid*(1.18-wag));
+    ctx.quadraticCurveTo(-len*0.72,wid*(0.72-wag),-len*0.42,bend*0.35);
     ctx.closePath();
-    ctx.fillStyle=c+(alpha*0.72)+')'; ctx.fill();
-    // Dorsal fin
+    ctx.fillStyle=c+(alpha*0.62)+')'; ctx.fill();
+    ctx.strokeStyle=light+(alpha*0.5)+')'; ctx.lineWidth=Math.max(0.7,wid*0.08); ctx.stroke();
+
+    // Fish body: pointed nose, deep mid-body, tapered tail
+    const bodyGrad=ctx.createLinearGradient(0,-wid,0,wid);
+    bodyGrad.addColorStop(0,dark+(alpha*0.96)+')');
+    bodyGrad.addColorStop(0.42,c+alpha+')');
+    bodyGrad.addColorStop(1,light+(alpha*0.82)+')');
     ctx.beginPath();
-    ctx.moveTo(-len*0.08,-wid*0.85);
-    ctx.quadraticCurveTo(len*0.12,-wid*1.75,len*0.32,-wid*0.85);
+    ctx.moveTo(len*0.58,0);
+    ctx.quadraticCurveTo(len*0.34,-wid*0.92,len*0.02,-wid*0.98);
+    ctx.quadraticCurveTo(-len*0.3,-wid*0.82,-len*0.48,bend*0.35);
+    ctx.quadraticCurveTo(-len*0.3,wid*0.82,len*0.02,wid*0.98);
+    ctx.quadraticCurveTo(len*0.34,wid*0.92,len*0.58,0);
     ctx.closePath();
-    ctx.fillStyle=c+(alpha*0.42)+')'; ctx.fill();
-    // Pectoral fin
+    ctx.fillStyle=bodyGrad; ctx.fill();
+    ctx.strokeStyle=light+(alpha*0.72)+')'; ctx.lineWidth=Math.max(0.8,wid*0.09); ctx.stroke();
+
+    // Dorsal and anal fins
     ctx.beginPath();
-    ctx.moveTo(len*0.1,wid*0.55);
-    ctx.quadraticCurveTo(len*0.35,wid*1.3,len*0.5,wid*0.55);
-    ctx.closePath();
-    ctx.fillStyle=c+(alpha*0.32)+')'; ctx.fill();
-    // Eye (white + pupil)
-    ctx.beginPath(); ctx.arc(len*0.38,-wid*0.2,wid*0.3,0,Math.PI*2);
-    ctx.fillStyle=`rgba(255,255,255,${alpha*0.95})`; ctx.fill();
-    ctx.beginPath(); ctx.arc(len*0.4,-wid*0.2,wid*0.15,0,Math.PI*2);
-    ctx.fillStyle=c+(alpha)+')'; ctx.fill();
+    ctx.moveTo(-len*0.16,-wid*0.82);
+    ctx.quadraticCurveTo(len*0.08,-wid*1.55,len*0.3,-wid*0.78);
+    ctx.quadraticCurveTo(len*0.05,-wid*0.62,-len*0.16,-wid*0.82);
+    ctx.closePath(); ctx.fillStyle=dark+(alpha*0.5)+')'; ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-len*0.2,wid*0.78);
+    ctx.quadraticCurveTo(len*0.02,wid*1.28,len*0.2,wid*0.76);
+    ctx.quadraticCurveTo(-len*0.02,wid*0.58,-len*0.2,wid*0.78);
+    ctx.closePath(); ctx.fillStyle=dark+(alpha*0.36)+')'; ctx.fill();
+
+    // Pectoral fin with a gentle flap
+    const flap=Math.sin(t*4.4*CFG.spd+this.phase+1.2)*wid*0.14;
+    ctx.beginPath();
+    ctx.moveTo(len*0.16,wid*0.34);
+    ctx.quadraticCurveTo(len*0.34,wid*(0.92+flap),len*0.46,wid*0.42);
+    ctx.quadraticCurveTo(len*0.28,wid*0.52,len*0.16,wid*0.34);
+    ctx.closePath(); ctx.fillStyle=light+(alpha*0.42)+')'; ctx.fill();
+
+    // Gill curve, lateral line, and scale hints for close fish
+    ctx.beginPath();
+    ctx.moveTo(len*0.3,-wid*0.62);
+    ctx.quadraticCurveTo(len*0.18,0,len*0.3,wid*0.62);
+    ctx.strokeStyle=dark+(alpha*0.42)+')'; ctx.lineWidth=Math.max(0.7,wid*0.07); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(len*0.42,wid*0.05);
+    ctx.quadraticCurveTo(0,wid*0.18,-len*0.42,bend*0.35);
+    ctx.strokeStyle=light+(alpha*0.38)+')'; ctx.lineWidth=Math.max(0.6,wid*0.055); ctx.stroke();
+    if(this.depth>0.45){
+      ctx.strokeStyle=light+(alpha*0.2)+')'; ctx.lineWidth=Math.max(0.5,wid*0.045);
+      for(let i=0;i<3;i++){
+        ctx.beginPath();
+        ctx.arc(len*(0.08-i*0.16),-wid*0.08,wid*(0.34+i*0.05),-0.9,0.9);
+        ctx.stroke();
+      }
+    }
+
+    // Eye and mouth
+    ctx.beginPath(); ctx.arc(len*0.39,-wid*0.24,Math.max(1.2,wid*0.24),0,Math.PI*2);
+    ctx.fillStyle=`rgba(255,255,255,${Math.min(1,alpha*0.98)})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(len*0.405,-wid*0.24,Math.max(0.7,wid*0.12),0,Math.PI*2);
+    ctx.fillStyle=`rgba(2,18,24,${Math.min(1,alpha)})`; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(len*0.55,wid*0.08); ctx.quadraticCurveTo(len*0.5,wid*0.16,len*0.44,wid*0.1);
+    ctx.strokeStyle=dark+(alpha*0.5)+')'; ctx.lineWidth=Math.max(0.6,wid*0.05); ctx.stroke();
     ctx.restore();
   }
 
@@ -637,12 +795,12 @@ class Agent {
 class Ambient {
   constructor(){ this.reset(true); }
   reset(init){
-    this.x=Math.random()*W; this.y=init?Math.random()*(H-BTM_H):H-BTM_H+5;
+    this.x=SAFE.left+Math.random()*Math.max(1,SAFE.right-SAFE.left); this.y=init?SAFE.top+Math.random()*Math.max(1,SAFE.bottom-SAFE.top):SAFE.bottom-2;
     this.sz=0.5+Math.random()*2; this.vy=-(0.07+Math.random()*0.32);
     this.vx=(Math.random()-.5)*0.15; this.al=0.04+Math.random()*0.18;
     this.wob=Math.random()*Math.PI*2; this.ty=Math.random();
   }
-  update(t){ this.y+=this.vy; this.x+=this.vx+Math.sin(t*0.45+this.wob)*0.07; if(this.y<48) this.reset(false); }
+  update(t){ this.y+=this.vy; this.x+=this.vx+Math.sin(t*0.45+this.wob)*0.07; if(this.y<SAFE.top) this.reset(false); }
   draw(ctx){
     if(this.ty<0.55){
       ctx.beginPath(); ctx.arc(this.x,this.y,this.sz*0.5,0,Math.PI*2);
@@ -670,9 +828,9 @@ function initAmbient(){
 /* ── CAUSTIC LIGHT PATTERNS ─────────────────── */
 function drawCaustics(t){
   if(CFG.dq==='low') return;
-  const y0=H-BTM_H-80;
-  for(let x=0;x<W;x+=36){
-    for(let y=y0;y<H-BTM_H;y+=18){
+  const y0=SAFE.bottom-80;
+  for(let x=SAFE.left;x<SAFE.right;x+=36){
+    for(let y=y0;y<SAFE.bottom;y+=18){
       const v=Math.sin(x*0.038+t*0.65)*Math.sin(y*0.055+t*0.48);
       if(v>0.45){ ctx.beginPath(); ctx.arc(x+nz(t+x)*9,y+nz(t+y)*5,1.5+v*3.5,0,Math.PI*2); ctx.fillStyle=`rgba(0,212,220,${0.011*v})`; ctx.fill(); }
     }
@@ -681,9 +839,9 @@ function drawCaustics(t){
 
 /* ── DEPTH FOG GRADIENT ─────────────────────── */
 function drawFog(){
-  const fg=ctx.createLinearGradient(0,H-BTM_H-120,0,H-BTM_H);
+  const fg=ctx.createLinearGradient(0,SAFE.bottom-120,0,SAFE.bottom);
   fg.addColorStop(0,'rgba(1,11,16,0)'); fg.addColorStop(1,'rgba(1,11,16,0.38)');
-  ctx.fillStyle=fg; ctx.fillRect(0,H-BTM_H-120,W,120);
+  ctx.fillStyle=fg; ctx.fillRect(SAFE.left,SAFE.bottom-120,SAFE.right-SAFE.left,120);
 }
 
 /* ── LIGHT RAYS ─────────────────────────────── */
@@ -703,16 +861,18 @@ function drawNode(t){
   if(_phase==='idle') return;
   const pr=1+Math.sin(t*3*CFG.spd)*0.15;
   const nr=22*pr;
-  // Rings
+  const sw=Math.max(1,SAFE.right-SAFE.left), sh=Math.max(1,SAFE.bottom-SAFE.top);
+  const maxR=Math.max(28,Math.min(sw,sh)*0.46);
+  // Rings, capped to the fish-safe screen area
   for(let i=0;i<5;i++){
-    const rr=nr*(1.6+i*0.85)+Math.sin(t*1.7+i)*7;
+    const rr=Math.min(nr*(1.6+i*0.85)+Math.sin(t*1.7+i)*7,maxR);
     ctx.beginPath(); ctx.arc(CX,CY,rr,0,Math.PI*2);
     ctx.strokeStyle=`rgba(0,212,220,${0.13-i*0.022})`; ctx.lineWidth=1.5; ctx.stroke();
   }
   // Scan arc during simulation
   if(_phase==='simulating'){
     const sa=(t*2*CFG.spd)%(Math.PI*2);
-    ctx.beginPath(); ctx.moveTo(CX,CY); ctx.arc(CX,CY,nr*4.2,sa,sa+Math.PI*0.65);
+    ctx.beginPath(); ctx.moveTo(CX,CY); ctx.arc(CX,CY,Math.min(nr*4.2,maxR),sa,sa+Math.PI*0.65);
     ctx.fillStyle='rgba(0,212,220,0.045)'; ctx.fill();
   }
   // Core
@@ -722,10 +882,11 @@ function drawNode(t){
   ctx.beginPath(); ctx.arc(CX,CY,nr*0.52,0,Math.PI*2); ctx.fillStyle='rgba(0,212,220,0.9)'; ctx.fill();
   // Verdict halos
   if(_phase==='resolving'||_phase==='done'){
-    [[CX-W*0.2,'rgba(0,255,156,'],[CX+W*0.2,'rgba(255,61,90,']].forEach(([x,c])=>{
-      const g2=ctx.createRadialGradient(x,CY,0,x,CY,100);
+    const haloR=Math.max(24,Math.min(100,sw*0.18,sh*0.42));
+    [[SAFE.left+sw*0.27,'rgba(0,255,156,'],[SAFE.left+sw*0.73,'rgba(255,61,90,']].forEach(([x,c])=>{
+      const g2=ctx.createRadialGradient(x,CY,0,x,CY,haloR);
       g2.addColorStop(0,c+'0.2)'); g2.addColorStop(1,c+'0)');
-      ctx.beginPath(); ctx.arc(x,CY,100,0,Math.PI*2); ctx.fillStyle=g2; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,CY,haloR,0,Math.PI*2); ctx.fillStyle=g2; ctx.fill();
     });
   }
 }
@@ -907,6 +1068,7 @@ function setHUD(main,bull,bear,conf){
   if(bull!=null){b.style.display='';document.getElementById('hud-bv').textContent=bull;}else b.style.display='none';
   if(bear!=null){r.style.display='';document.getElementById('hud-rv').textContent=bear;}else r.style.display='none';
   if(conf!=null){c.style.display='';document.getElementById('hud-cv').textContent=conf;}else c.style.display='none';
+  updateSafeArea();
 }
 
 /* ══ MARKETS ════════════════════════════════════════════ */

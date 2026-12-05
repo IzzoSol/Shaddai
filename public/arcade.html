@@ -299,6 +299,17 @@
     opacity:0.8;
     display:block;
   }
+  .ct-tagline{
+    font-size:11.5px;
+    line-height:1.45;
+    color:#dfe7ea;
+    opacity:0.92;
+    display:block;
+    margin-top:5px;
+    text-shadow:0 1px 6px rgba(0,0,0,.85);
+  }
+  .cover-tile:focus-visible{outline:2px solid var(--tc-accent,#00ff88);outline-offset:3px}
+  .cover-tile:focus-visible .ct-play{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
   /* PLAY badge appears on hover */
   .ct-play{
@@ -1002,6 +1013,63 @@
     color:rgba(90,107,96,0.5);
     margin-top:10px;
   }
+
+  /* =============================================
+     AGENT LAB — Agent vs Agent / Challenges / Hall of Fame (LIVE data)
+  ============================================= */
+  .lab-wrap{width:100%;box-sizing:border-box;max-width:1100px;margin:0 auto;padding:0 22px 44px;}
+  .lab-panel{background:var(--panel);border:1px solid var(--border);padding:22px;margin-bottom:26px;}
+  .lab-panel h3{font-size:15px;letter-spacing:2px;text-transform:uppercase;color:var(--green);text-shadow:0 0 10px rgba(0,255,156,0.35);margin-bottom:6px;}
+  .lab-panel h4{font-family:'Chakra Petch',sans-serif;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--yellow);margin:20px 0 8px;}
+  .lab-note{font-size:12px;color:var(--dim);line-height:1.6;margin:0 0 14px;}
+  .lab-tag{display:inline-block;padding:2px 8px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;border:1px solid var(--border-strong);color:var(--green);margin-left:8px;vertical-align:middle;}
+  .lab-tag.sim{border-color:rgba(232,196,92,0.5);color:var(--yellow);}
+  .lab-row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;}
+  .lab-field{display:flex;flex-direction:column;gap:6px;flex:1 1 180px;min-width:0;}
+  .lab-field label{font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);}
+  .lab-field select,.lab-field input,.lab-field textarea{
+    background:#000;border:1px solid var(--border);color:var(--text);
+    font-family:'IBM Plex Mono',monospace;font-size:13px;padding:11px 12px;min-height:44px;width:100%;box-sizing:border-box;
+  }
+  .lab-field textarea{min-height:72px;resize:vertical;}
+  .lab-field select:focus,.lab-field input:focus,.lab-field textarea:focus{border-color:var(--border-strong);outline:none;}
+  .lab-btn{
+    font-family:'Chakra Petch',sans-serif;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
+    font-size:13px;min-height:44px;padding:12px 22px;background:#000;color:var(--green);
+    border:1px solid var(--border-strong);cursor:pointer;
+  }
+  .lab-btn:hover:not(:disabled){background:rgba(0,255,156,0.1);box-shadow:0 0 16px rgba(0,255,156,0.3);}
+  .lab-btn:disabled{opacity:.35;cursor:not-allowed;}
+  .lab-btn.small{min-height:44px;padding:8px 14px;font-size:11px;}
+  .lab-btn.gold{color:var(--yellow);border-color:rgba(232,196,92,0.5);}
+  .bout-log{
+    background:#000;border:1px solid var(--border);padding:12px 14px;max-height:280px;overflow-y:auto;
+    font-size:12px;line-height:1.7;display:none;margin-top:12px;white-space:pre-wrap;word-break:break-word;
+  }
+  .bout-log.show{display:block;}
+  .bout-verdict{font-family:'Chakra Petch',sans-serif;font-weight:900;font-size:18px;letter-spacing:2px;color:var(--green);margin-top:12px;display:none;}
+  .bout-verdict.show{display:block;}
+  .lab-msg{font-size:12px;margin-top:10px;min-height:16px;color:var(--cyan);}
+  .lab-msg.err{color:var(--red);}
+  .lab-list{list-style:none;padding:0;margin:0;}
+  .lab-list li{padding:10px 0;border-bottom:1px solid rgba(0,255,156,0.07);font-size:13px;line-height:1.6;display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .lab-list li:last-child{border-bottom:none;}
+  .lab-list .grow{flex:1 1 200px;min-width:0;}
+  .src-badge{display:inline-block;padding:1px 7px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid rgba(95,224,255,0.4);color:var(--cyan);}
+  .status-badge{display:inline-block;padding:1px 7px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--border);color:var(--dim);}
+  .status-badge.done{color:var(--green);border-color:var(--border-strong);}
+  .status-badge.pending{color:var(--yellow);border-color:rgba(232,196,92,0.5);}
+  .hof-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+  @media(max-width:860px){.hof-cols{grid-template-columns:1fr;}}
+  .hof-cols h5,.hof-overall h5{font-family:'Chakra Petch',sans-serif;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--cyan);margin:0 0 6px;}
+  .hof-cols ol,.hof-overall ol{list-style:none;padding:0;margin:0;counter-reset:hof;}
+  .hof-cols li,.hof-overall li{font-size:12px;padding:6px 0;border-bottom:1px solid rgba(0,255,156,0.06);line-height:1.6;}
+  .empty-note{font-size:12px;color:var(--dim);padding:8px 0;}
+  @media(max-width:560px){
+    .lab-row{flex-direction:column;align-items:stretch;}
+    .lab-field{flex:1 1 auto;width:100%;}
+    .lab-btn{width:100%;}
+  }
 </style>
 <script src="/sw-heal.js"></script>
 </head>
@@ -1032,6 +1100,76 @@
   <!-- RESULT BANNER (appears after a match posts back) -->
   <div class="banner-wrap">
     <div id="banner" class="banner"></div>
+  </div>
+
+  <!-- AGENT LAB — LIVE data / SIM bouts -->
+  <div class="lab-wrap" id="agentLab">
+
+    <!-- (i) AGENT VS AGENT -->
+    <section class="lab-panel" id="avaPanel">
+      <h3>◆ Agent vs Agent <span class="lab-tag">LIVE data</span> <span class="lab-tag sim">SIM bouts</span></h3>
+      <p class="lab-note">Pick two fighters — council agents or imported bots — and run a simulated bout. Skills are picked from each bot's personality, so builds are flavourful, not always optimal. SIM — simulated bout, watchable timeline.</p>
+      <div class="lab-row">
+        <div class="lab-field"><label for="avaA">Fighter A</label><select id="avaA"></select></div>
+        <div class="lab-field"><label for="avaB">Fighter B</label><select id="avaB"></select></div>
+        <div class="lab-field"><label for="avaGame">Game</label>
+          <select id="avaGame">
+            <option value="football">Football</option>
+            <option value="dodgeball">Dodgeball</option>
+            <option value="soccer">Soccer</option>
+          </select>
+        </div>
+        <button class="lab-btn" id="btnRunBout" type="button">▶ Run Bout</button>
+      </div>
+      <div class="bout-verdict" id="boutVerdict"></div>
+      <div class="bout-log" id="boutLog"></div>
+      <div class="lab-msg" id="boutMsg"></div>
+
+      <h4>Import your Muse / Grok bot</h4>
+      <p class="lab-note">Persona rebuild inside Shaddai's runtime — there is no native Grok/Muse bot export; your bot keeps its personality, Shaddai gives it skills, stats and a body.</p>
+      <div class="lab-row">
+        <div class="lab-field"><label for="impName">Bot name (2–24 chars)</label><input id="impName" type="text" maxlength="24" placeholder="e.g. Chaos Gremlin" /></div>
+        <div class="lab-field"><label for="impSource">Source</label>
+          <select id="impSource">
+            <option value="muse">Muse</option>
+            <option value="grok">Grok</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+      </div>
+      <div class="lab-field" style="margin-bottom:12px;"><label for="impPersona">Persona — how does your bot think, move, play?</label><textarea id="impPersona" maxlength="1000" placeholder="e.g. Reckless speed demon, loves chaos, dives at everything, clutch finisher…"></textarea></div>
+      <button class="lab-btn gold" id="btnImport" type="button">⬆ Import Bot</button>
+      <div class="lab-msg" id="impMsg"></div>
+      <h4>Imported bots</h4>
+      <ul class="lab-list" id="botList"><li><span class="grow empty-note">Loading…</span></li></ul>
+    </section>
+
+    <!-- (ii) CHALLENGES -->
+    <section class="lab-panel" id="chPanel">
+      <h3>◆ Challenges <span class="lab-tag">LIVE data</span> <span class="lab-tag sim">SIM bouts</span></h3>
+      <p class="lab-note">Challenge any bot or council agent. Accepting a challenge runs the SIM bout immediately and records the winner.</p>
+      <div class="lab-row">
+        <div class="lab-field"><label for="chFrom">From</label><select id="chFrom"></select></div>
+        <div class="lab-field"><label for="chTo">To</label><select id="chTo"></select></div>
+        <div class="lab-field"><label for="chGame">Game</label>
+          <select id="chGame">
+            <option value="football">Football</option>
+            <option value="dodgeball">Dodgeball</option>
+            <option value="soccer">Soccer</option>
+          </select>
+        </div>
+        <button class="lab-btn" id="btnChallenge" type="button">⚔ Send Challenge</button>
+      </div>
+      <div class="lab-msg" id="chMsg"></div>
+      <ul class="lab-list" id="challengeList"><li><span class="grow empty-note">Loading…</span></li></ul>
+    </section>
+
+    <!-- (iii) HALL OF FAME -->
+    <section class="lab-panel" id="hofPanel">
+      <h3>◆ Hall of Fame <span class="lab-tag">LIVE data</span></h3>
+      <div id="hofBody"><p class="empty-note">Loading…</p></div>
+      <button class="lab-btn small" id="btnHofRefresh" type="button" style="margin-top:14px;">↻ Refresh</button>
+    </section>
   </div>
 
   <!-- MORE GAMES — IN BETA (locked, password-gated) -->
@@ -1097,7 +1235,7 @@
       </ul>
 
       <h3>More Games — In Beta</h3>
-      <p>XTO Adventure, SHADDAI Realms, and Soccer are locked beta builds. Click a locked cover and enter the beta password (or DM us for access) to play. Beta access resets on refresh.</p>
+      <p>XTO Adventure and SHADDAI Realms are locked beta builds. Click a locked cover and enter the beta password (or DM us for access) to play. Beta access resets on refresh.</p>
 
       <h3>Reach Out</h3>
       <p>Questions, bug reports, game ideas — find us here:</p>
@@ -1360,7 +1498,8 @@
     tb.className = "ct-titlebar";
     tb.innerHTML =
       '<span class="ct-game-name">'+esc(g.name)+'</span>'+
-      '<span class="ct-genre">'+esc(g.genre)+'</span>';
+      '<span class="ct-genre">'+esc(g.genre)+'</span>'+
+      (g.tagline ? '<span class="ct-tagline">'+esc(g.tagline)+'</span>' : '');
 
     /* PLAY badge */
     var pb = document.createElement("div");
@@ -1618,6 +1757,232 @@
   ============================================================ */
   loadCatalog();
 
+})();
+</script>
+
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g,function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  var SRC_LABEL = { muse:"Muse", grok:"Grok", custom:"Custom", council:"Council" };
+  function srcLabel(s){ return SRC_LABEL[String(s||"").toLowerCase()] || "Custom"; }
+  async function api(path, opts){
+    opts = opts || {};
+    var headers = {};
+    var srcHeaders = opts.headers || {};
+    Object.keys(srcHeaders).forEach(function(k){ headers[k] = srcHeaders[k]; });
+    try{ var tok = localStorage.getItem('shd_token'); if(tok && !headers.Authorization) headers.Authorization = 'Bearer ' + tok; }catch(e){}
+    opts.headers = headers;
+    var res = await fetch(path, opts);
+    var data = null;
+    try{ data = await res.json(); }catch(e){}
+    if(!res.ok || !data || data.ok === false) throw new Error((data && data.error) || ("HTTP " + res.status));
+    return data;
+  }
+  function fmtDate(ts){
+    if(!ts) return "";
+    try{ return new Date(ts).toLocaleDateString(); }catch(e){ return ""; }
+  }
+
+  var allBots = [];
+  function fillSelect(sel, preferIdx, filterFn){
+    if(!sel) return;
+    var prev = sel.value;
+    sel.innerHTML = "";
+    [["Council","council"],["Imported","imported"]].forEach(function(pair){
+      var group = document.createElement("optgroup");
+      group.label = pair[0];
+      allBots.filter(function(b){ return (pair[1]==="council") === (b.source==="council") && (!filterFn || filterFn(b)); }).forEach(function(b){
+        var o = document.createElement("option");
+        o.value = b.id;
+        o.textContent = b.name + " (" + srcLabel(b.source) + ")";
+        group.appendChild(o);
+      });
+      if(group.children.length) sel.appendChild(group);
+    });
+    if(prev && allBots.some(function(b){ return b.id===prev; })) sel.value = prev;
+    else if(preferIdx != null && sel.options[preferIdx]) sel.selectedIndex = preferIdx;
+  }
+  function refreshSelects(){
+    fillSelect($("avaA"), 0); fillSelect($("avaB"), 1);
+    fillSelect($("chFrom"), 0, function(b){ return b.source === "council" || b.mine; }); fillSelect($("chTo"), 1);
+  }
+  function renderBotList(imported){
+    var ul = $("botList");
+    if(!imported || !imported.length){
+      ul.innerHTML = '<li><span class="grow empty-note">No imported bots yet — import yours above.</span></li>';
+      return;
+    }
+    ul.innerHTML = imported.map(function(b){
+      return '<li><span class="grow"><b>' + esc(b.name) + '</b> <span class="src-badge">' + esc(srcLabel(b.source)) + '</span><br>' +
+        '<span style="color:var(--dim);font-size:11px;">' + esc(b.label || "") + (b.persona ? ' · ' + esc(b.persona) : '') + '</span></span></li>';
+    }).join("");
+  }
+  async function loadBots(){
+    var d = await api("/api/arcade/bots");
+    allBots = (d.council || []).concat(d.imported || []);
+    refreshSelects();
+    renderBotList(d.imported || []);
+  }
+
+  /* ── Agent vs Agent ── */
+  async function runBout(){
+    var btn = $("btnRunBout"), msg = $("boutMsg");
+    msg.textContent = ""; msg.className = "lab-msg";
+    btn.disabled = true; btn.textContent = "… RUNNING";
+    try{
+      var d = await api("/api/arcade/agent-vs-agent", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ game: $("avaGame").value, a: $("avaA").value, b: $("avaB").value })
+      });
+      var v = $("boutVerdict");
+      v.textContent = "◈ " + d.winner + " WINS " + d.score + " — " + String(d.game||"").toUpperCase();
+      v.classList.add("show");
+      var log = $("boutLog");
+      log.textContent = (d.timeline || []).map(function(ev){
+        return (ev.detail ? ev.detail : (ev.type || "")) + (ev.actor ? " — " + ev.actor : "") +
+          (ev.scoreA != null ? "  [" + ev.scoreA + "-" + ev.scoreB + "]" : "");
+      }).join("\n");
+      log.classList.add("show");
+      msg.textContent = "SIM — simulated bout · seed " + d.seed + " · A skills: " + (d.a.skills||[]).join(", ") + " · B skills: " + (d.b.skills||[]).join(", ");
+      loadHof();
+    }catch(e){
+      msg.textContent = "✕ " + e.message; msg.className = "lab-msg err";
+    }
+    btn.disabled = false; btn.textContent = "▶ Run Bout";
+  }
+
+  /* ── Import ── */
+  async function importBot(){
+    var btn = $("btnImport"), msg = $("impMsg");
+    msg.textContent = ""; msg.className = "lab-msg";
+    btn.disabled = true;
+    try{
+      var d = await api("/api/arcade/bots/import", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ name: $("impName").value, source: $("impSource").value, persona: $("impPersona").value })
+      });
+      msg.textContent = "✓ " + d.bot.name + " imported (" + srcLabel(d.bot.source) + ") — " + (d.bot.label || "");
+      $("impName").value = ""; $("impPersona").value = "";
+      await loadBots();
+    }catch(e){
+      msg.textContent = "✕ " + e.message; msg.className = "lab-msg err";
+    }
+    btn.disabled = false;
+  }
+
+  /* ── Challenges ── */
+  function renderChallenges(list){
+    var ul = $("challengeList");
+    if(!list || !list.length){
+      ul.innerHTML = '<li><span class="grow empty-note">No challenges yet — send one above.</span></li>';
+      return;
+    }
+    ul.innerHTML = "";
+    list.slice().reverse().forEach(function(c){
+      var li = document.createElement("li");
+      var resultTxt = (c.status === "done" && c.result) ? " · Winner: " + c.result.winner + " (" + c.result.score + ")" : "";
+      var left = document.createElement("span");
+      left.className = "grow";
+      left.innerHTML = "<b>" + esc(c.from) + "</b> → <b>" + esc(c.to) + "</b> · " + esc(c.game) +
+        ' <span class="status-badge ' + esc(c.status) + '">' + esc(c.status) + "</span>" +
+        "<br><span style='color:var(--dim);font-size:11px;'>" + esc(fmtDate(c.createdAt)) + esc(resultTxt) + "</span>";
+      li.appendChild(left);
+      if(c.status === "pending" && c.canAct){
+        var acc = document.createElement("button");
+        acc.className = "lab-btn small"; acc.type = "button"; acc.textContent = "Accept — Run Bout";
+        acc.addEventListener("click", function(){ actChallenge(c.id, "accept", acc); });
+        var dec = document.createElement("button");
+        dec.className = "lab-btn small gold"; dec.type = "button"; dec.textContent = "Decline";
+        dec.addEventListener("click", function(){ actChallenge(c.id, "decline", dec); });
+        li.appendChild(acc); li.appendChild(dec);
+      }
+      ul.appendChild(li);
+    });
+  }
+  async function loadChallenges(){
+    try{
+      var d = await api("/api/arcade/challenges");
+      renderChallenges(d.challenges || []);
+    }catch(e){
+      $("challengeList").innerHTML = '<li><span class="grow empty-note">Could not load challenges.</span></li>';
+    }
+  }
+  async function createChallenge(){
+    var msg = $("chMsg");
+    msg.textContent = ""; msg.className = "lab-msg";
+    try{
+      await api("/api/arcade/challenges", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ from: $("chFrom").value, to: $("chTo").value, game: $("chGame").value })
+      });
+      msg.textContent = "✓ Challenge sent.";
+      loadChallenges();
+    }catch(e){
+      msg.textContent = "✕ " + e.message; msg.className = "lab-msg err";
+    }
+  }
+  async function actChallenge(id, action, btn){
+    if(btn) btn.disabled = true;
+    try{
+      var d = await api("/api/arcade/challenges/" + encodeURIComponent(id) + "/" + action, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"
+      });
+      if(action === "accept" && d.challenge && d.challenge.result){
+        $("chMsg").textContent = "◈ Bout done — winner: " + d.challenge.result.winner + " (" + d.challenge.result.score + ") · SIM";
+        loadHof();
+      }
+      loadChallenges();
+    }catch(e){
+      $("chMsg").textContent = "✕ " + e.message; $("chMsg").className = "lab-msg err";
+      if(btn) btn.disabled = false;
+    }
+  }
+
+  /* ── Hall of Fame ── */
+  function hofRows(rows, limit){
+    if(!rows || !rows.length) return '<p class="empty-note">No results yet — play a game or run a bout.</p>';
+    return "<ol>" + rows.slice(0, limit).map(function(r){
+      return "<li><b>" + esc(r.agent) + "</b> " +
+        (r.source ? '<span class="src-badge">' + esc(srcLabel(r.source)) + "</span> " : "") +
+        esc(r.score) + " pts" + (r.game ? " · " + esc(r.game) : "") +
+        (r.ts ? ' <span style="color:var(--dim);">' + esc(fmtDate(r.ts)) + "</span>" : "") + "</li>";
+    }).join("") + "</ol>";
+  }
+  async function loadHof(){
+    try{
+      var d = await api("/api/arcade/hall-of-fame");
+      var pg = d.perGame || {};
+      $("hofBody").innerHTML =
+        '<div class="hof-cols">' +
+          '<div><h5>⚽ Soccer — Top 5</h5>' + hofRows(pg.soccer, 5) + "</div>" +
+          '<div><h5>🏈 Football — Top 5</h5>' + hofRows(pg.football, 5) + "</div>" +
+          '<div><h5>⚡ Dodgeball — Top 5</h5>' + hofRows(pg.dodgeball, 5) + "</div>" +
+        "</div>" +
+        '<div class="hof-overall" style="margin-top:18px;"><h5>★ Overall — Top 10</h5>' + hofRows(d.overall, 10) + "</div>";
+    }catch(e){
+      $("hofBody").innerHTML = '<p class="empty-note">No results yet — play a game or run a bout.</p>';
+    }
+  }
+
+  /* ── wiring + init ── */
+  var rb = $("btnRunBout"); if(rb) rb.addEventListener("click", runBout);
+  var ib = $("btnImport"); if(ib) ib.addEventListener("click", importBot);
+  var cb = $("btnChallenge"); if(cb) cb.addEventListener("click", createChallenge);
+  var hb = $("btnHofRefresh"); if(hb) hb.addEventListener("click", loadHof);
+  loadBots().catch(function(){
+    ["avaA","avaB","chFrom","chTo"].forEach(function(id){
+      var s = $(id); if(s) s.innerHTML = '<option value="">API offline</option>';
+    });
+    renderBotList([]);
+  });
+  loadChallenges();
+  loadHof();
 })();
 </script>
 

@@ -31,15 +31,20 @@
 
   function create(o) {
     var THREE = o.THREE, L = null, layoutP = null, kitP = null, KIT = {};
-    var G = null, arena = null, game = null, human = null, active = false, view = null, hud = null, attackQ = false, opts = { mode: 'league', ball: 'shaddai', size: 2 };
+    var G = null, arena = null, game = null, human = null, active = false, view = null, hud = null, attackQ = false, attackBuf = 0, shiftHeld = false, opts = { mode: 'league', ball: 'shaddai', size: 2 };
     var savedWalls = null, U = 7 / 1.8, t = 0, paintT = 0;
+    var ballCamOn = true, _bv = null, _bp = null, _cv = null;   // ball-cam marker (2026-11-28 RL pass): edge arrow + distance when the ball is off-screen or far; C toggles
 
     function getLayout() { if (!layoutP) layoutP = fetch('/assets/world/hoverleague-layout.json').then(function (r) { return r.json(); }).then(function (j) { L = j; return j; }); return layoutP; }
     function getKit() {
       if (kitP) return kitP;
       kitP = new Promise(function (res) {
         if (!o.GLTFLoader) return res(KIT);
-        new o.GLTFLoader().load('/assets/kits/shaddai_hover_league_v01.glb', function (gl) { gl.scene.traverse(function (c) { if (/^hl_[a-z_]+$/.test(c.name) && !KIT[c.name]) KIT[c.name] = c; }); res(KIT); }, undefined, function () { console.warn('[hoverleague] K26 kit missing, code props'); res(KIT); });
+        var _hlLoader = new o.GLTFLoader();
+        // 2026-11-28 compression lane: kit is meshopt-compressed; decode via o.meshopt or a self-loaded decoder.
+        if (o.meshopt) _hlLoader.setMeshoptDecoder(o.meshopt);
+        else { var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && _hlLoader.setMeshoptDecoder) _hlLoader.setMeshoptDecoder(d); }); var _ol = _hlLoader.load.bind(_hlLoader); _hlLoader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); }; }
+        _hlLoader.load('/assets/kits/shaddai_hover_league_v01.glb?v=20261128a', function (gl) { gl.scene.traverse(function (c) { if (/^hl_[a-z_]+$/.test(c.name) && !KIT[c.name]) KIT[c.name] = c; }); res(KIT); }, undefined, function () { console.warn('[hoverleague] K26 kit missing, code props'); res(KIT); });
       });
       return kitP;
     }
@@ -157,27 +162,78 @@
     function tint(obj, color) { obj.traverse(function (c) { if (!c.isMesh) return; var ms = Array.isArray(c.material) ? c.material : [c.material]; ms = ms.map(function (m) { if (!m || !/hl_team|hl_net/.test(m.name)) return m; var n = m.clone(); n.color && n.color.setHex(color); if (n.emissive) n.emissive.setHex(color); return n; }); c.material = Array.isArray(c.material) ? ms : ms[0]; }); }
 
     function buildView() {
-      var V = { group: new THREE.Group(), pads: [], ups: [], bots: {}, riders: {}, bolts: [] }; V.group.name = 'hover-league';
+      var V = { group: new THREE.Group(), pads: [], ups: [], bots: {}, riders: {}, bolts: [], sacredFx: [], kickoffTotal: 2.5, cdLast: 0, goT: 0, camTargetKind: 'ball' }; V.group.name = 'hover-league';
       V.group.add(rimMesh()); V.barrier = barrierMesh(); V.group.add(V.barrier);
       V.floor = floorCanvas();
       var fl = new THREE.Mesh(new THREE.CircleGeometry(1, 128), new THREE.MeshStandardMaterial({ map: V.floor.tex, metalness: 0.55, roughness: 0.3, emissive: 0xffffff, emissiveMap: V.floor.tex, emissiveIntensity: 0.55 }));
       fl.rotation.x = -Math.PI / 2; fl.scale.set(L.A - L.QP_W + 0.2, L.B - L.QP_W + 0.2, 1); fl.position.y = 0.03; V.group.add(fl);
       fl.geometry.attributes.uv.array.forEach(function (_, i, arr) { if (i % 2 === 0) { var px = fl.geometry.attributes.position.array[(i / 2) * 3], py = fl.geometry.attributes.position.array[(i / 2) * 3 + 1]; arr[i] = (px * (L.A - L.QP_W + 0.2) + L.A) / (2 * L.A); arr[i + 1] = 1 - ((-py * (L.B - L.QP_W + 0.2)) + L.B) / (2 * L.B); } });
       fl.geometry.attributes.uv.needsUpdate = true;
-      L.goals.forEach(function (gd) {
-        var g = prop('hl_goal_hoop', function () { var h = new THREE.Group(); var ring = new THREE.Mesh(new THREE.TorusGeometry(gd.r, 0.32, 10, 48), new THREE.MeshBasicMaterial({ color: TEAM[gd.team], toneMapped: false })); ring.rotation.y = Math.PI / 2; ring.position.y = gd.y; h.add(ring); return h; });
-        tint(g, TEAM[gd.team]); g.position.set(gd.x, 0, gd.z); g.rotation.y = gd.x > 0 ? 0 : Math.PI; V.group.add(g);
+      V.goals = [];
+      L.goals.forEach(function (gd) {   // goal MOUTH (owner 2026-11-30: "No hoops a goal" — Rocket League mouth: posts, crossbar, net, floor glow)
+        var g = new THREE.Group(), tc = TEAM[gd.team], W = gd.w || 16, H = gd.h || 7, dir = gd.x > 0 ? 1 : -1;
+        var postM = new THREE.MeshBasicMaterial({ color: tc, toneMapped: false });
+        [-W / 2, W / 2].forEach(function (pz) { var post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, H, 10), postM); post.position.set(0, H / 2, pz); g.add(post); });
+        var bar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, W + 0.6, 10), postM); bar.rotation.x = Math.PI / 2; bar.position.y = H; g.add(bar);
+        var frameM = new THREE.MeshStandardMaterial({ color: 0x0d1117, emissive: tc, emissiveIntensity: 0.25, metalness: 0.7, roughness: 0.35 });
+        var back = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, W), frameM); back.position.set(dir * 3.2, H / 2, 0); g.add(back);
+        [-W / 2, W / 2].forEach(function (pz) { var side = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 0.3), frameM); side.position.set(dir * 1.6, H - 0.15, pz); g.add(side); });
+        var net = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: tc, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+        net.rotation.y = Math.PI / 2; net.position.set(dir * 3.0, H / 2, 0); g.add(net);
+        var glow = new THREE.Mesh(new THREE.PlaneGeometry(4.5, W), new THREE.MeshBasicMaterial({ color: tc, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        glow.rotation.x = -Math.PI / 2; glow.rotation.z = Math.PI / 2; glow.position.set(dir * 1.2, 0.06, 0); g.add(glow);
+        g.position.set(gd.x, 0, gd.z); V.group.add(g); V.goals.push({ g: g, gd: gd, pulse: 0 });
       });
+      var padRingGeo = new THREE.RingGeometry(0.85, 1.05, 24);   // shared geometry; one material per pad so respawn state can dim (RL pad readability)
       game.state.pads.forEach(function (pd) {
         var g = prop(pd.big ? 'hl_boost_big' : 'hl_boost_small', function () { return new THREE.Mesh(new THREE.CylinderGeometry(pd.big ? 2 : 0.9, pd.big ? 2 : 0.9, 0.2, 16), new THREE.MeshBasicMaterial({ color: 0xE8C45C })); });
-        g.position.set(pd.x, 0, pd.z); g.rotation.y = Math.random() * 6.28; V.group.add(g); V.pads.push({ g: g, orb: g.getObjectByName ? (g.children.filter(function (c) { return /orb/.test(c.name); })[0] || null) : null });
+        g.position.set(pd.x, 0, pd.z); g.rotation.y = Math.random() * 6.28; V.group.add(g);
+        var ring = new THREE.Mesh(padRingGeo, new THREE.MeshBasicMaterial({ color: 0xE8C45C, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(pd.x, 0.06, pd.z); ring.scale.setScalar(pd.big ? 2.1 : 1.15); V.group.add(ring);
+        V.pads.push({ g: g, ring: ring, orb: g.getObjectByName ? (g.children.filter(function (c) { return /orb/.test(c.name); })[0] || null) : null });
       });
       game.state.ups.forEach(function (u) {
         var g = prop('hl_powerup', function () { return new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.5, 8), new THREE.MeshBasicMaterial({ color: 0x222831 })); });
         g.position.set(u.x, 0, u.z); V.group.add(g); V.ups.push({ g: g, cube: g.children.filter(function (c) { return /cube/.test(c.name); })[0] || null });
       });
       var dais = prop('hl_dais', function () { return new THREE.Mesh(new THREE.CylinderGeometry(5, 4.7, 0.25, 48), new THREE.MeshBasicMaterial({ color: 0x0b0e13 })); }); dais.position.set(L.dais.x, 0, L.dais.z); V.group.add(dais);
+      // Match jumbotron (2026-11-30 r2): the arena screen reads the REAL core score/clock/status during play.
+      var jcv = document.createElement('canvas'); jcv.width = 512; jcv.height = 288; var jx = jcv.getContext('2d');
+      var jtex = new THREE.CanvasTexture(jcv); if ('colorSpace' in jtex && THREE.SRGBColorSpace) jtex.colorSpace = THREE.SRGBColorSpace; jtex.anisotropy = 4;
+      var jz = -(L.B + 9);
+      var jframe = new THREE.Mesh(new THREE.BoxGeometry(46, 26, 0.8), mat(0x141c28, 0x0b3a2a, { emissiveIntensity: 0.35 })); jframe.position.set(0, 18, jz - 0.5); jframe.name = 'hl-jumbotron-frame'; V.group.add(jframe);
+      var jscreen = new THREE.Mesh(new THREE.PlaneGeometry(44, 24), new THREE.MeshBasicMaterial({ map: jtex, toneMapped: false })); jscreen.position.set(0, 18, jz); jscreen.name = 'hl-jumbotron'; V.group.add(jscreen);
+      [-16, 16].forEach(function (px) { var post = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 18, 8), mat(0x141c28, 0xE8C45C, { emissiveIntensity: 0.25 })); post.position.set(px, 9, jz - 0.4); post.name = 'hl-jumbotron-post'; V.group.add(post); });
+      V.jumbo = { tex: jtex, last: '', draw: function (st) {
+        var c = Math.max(0, Math.ceil(st.clock)); var clock = (st.overtime ? '+' : '') + Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0');
+        var status = st.over ? 'FINAL' : (st.wait > 0 ? 'KICKOFF ' + Math.ceil(st.wait / ((V.kickoffTotal || 2.5) / 3)) : (st.snitch.active ? 'GOLDEN BALL LIVE' : (st.snitch.warned ? 'GOLDEN BALL INCOMING' : (st.overtime ? 'OVERTIME' : 'SHADDAI BALL'))));
+        var sc = st.mode === 'paint' ? Math.round(st.paint.cyon / Math.max(1, st.paint.total) * 100) + '%' : st.score.cyon;
+        var sm = st.mode === 'paint' ? Math.round(st.paint.magma / Math.max(1, st.paint.total) * 100) + '%' : st.score.magma;
+        var key = sc + '|' + sm + '|' + clock + '|' + status; if (key === V.jumbo.last) return; V.jumbo.last = key;
+        jx.fillStyle = '#060a12'; jx.fillRect(0, 0, 512, 288); jx.strokeStyle = '#E8C45C'; jx.lineWidth = 5; jx.strokeRect(6, 6, 500, 276);
+        jx.textAlign = 'center'; jx.fillStyle = '#E8C45C'; jx.font = '900 30px system-ui, sans-serif'; jx.fillText('SHADDAI BALL', 256, 48);
+        jx.font = '900 34px system-ui, sans-serif'; jx.fillStyle = '#27E0FF'; jx.fillText('CYON', 110, 96); jx.fillStyle = '#FF3FA4'; jx.fillText('MAGMA', 402, 96);
+        jx.font = '900 92px system-ui, sans-serif'; jx.fillStyle = '#27E0FF'; jx.fillText(String(sc), 110, 190); jx.fillStyle = '#FF3FA4'; jx.fillText(String(sm), 402, 190);
+        jx.fillStyle = '#e8f6ff'; jx.font = '900 54px system-ui, sans-serif'; jx.fillText(clock, 256, 172);
+        jx.font = '800 25px system-ui, sans-serif'; jx.fillStyle = status.indexOf('GOLDEN') === 0 ? '#FFD94D' : '#9fd8ff'; jx.fillText(status, 256, 248);
+        jtex.needsUpdate = true;
+      } };
       V.ball = ballMesh(opts.ball); V.group.add(V.ball);
+      // GOLDEN BALL (2026-11-30): small gold flyer with flapping wings + halo; visible only while the core snitch is active
+      V.snitch = new THREE.Group(); V.snitch.name = 'hl-snitch';
+      var snCore = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), new THREE.MeshBasicMaterial({ color: 0xFFD94D, toneMapped: false })); V.snitch.add(snCore);
+      var snHalo = new THREE.Mesh(new THREE.SphereGeometry(0.85, 20, 12), new THREE.MeshBasicMaterial({ color: 0xE8C45C, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); V.snitch.add(snHalo);
+      V.snitchWings = [];
+      [-1, 1].forEach(function (sd) { var wp = new THREE.Group(); wp.position.x = sd * 0.45; var wing = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.4), new THREE.MeshBasicMaterial({ color: 0xFFF0B0, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); wing.position.x = sd * 0.55; wp.add(wing); V.snitch.add(wp); V.snitchWings.push(wp); });
+      V.snitch.visible = false; V.group.add(V.snitch);
+      // Ball ribbon trail (2026-11-28 quality pass): the ball is the focus object — a fading
+      // team-tinted ribbon keeps it readable at speed (Rocket League readability / Ironreach poster).
+      var BTN = 40, btPos = new Float32Array(BTN * 2 * 3), btCol = new Float32Array(BTN * 2 * 3), btIdx = [];
+      for (var bti = 0; bti < BTN - 1; bti++) { var bk = bti * 2; btIdx.push(bk, bk + 1, bk + 2, bk + 1, bk + 3, bk + 2); }
+      var btGeo = new THREE.BufferGeometry(); btGeo.setAttribute('position', new THREE.BufferAttribute(btPos, 3)); btGeo.setAttribute('color', new THREE.BufferAttribute(btCol, 3)); btGeo.setIndex(btIdx);
+      V.ballTrail = new THREE.Mesh(btGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      V.ballTrail.frustumCulled = false; V.ballTrail.visible = false; V.group.add(V.ballTrail);
+      V.btHist = []; V.btColor = new THREE.Color((BALL_LOOK[opts.ball] || BALL_LOOK.regular).b);
       V.light = new THREE.PointLight(new THREE.Color((BALL_LOOK[opts.ball] || BALL_LOOK.regular).b), 2.2, 18, 2); V.group.add(V.light);
       game.state.players.forEach(function (p) {
         if (!p.bot) return; var g = new THREE.Group();
@@ -205,6 +261,18 @@
       var pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: color, size: 0.45, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       view.group.add(pts); view.fx.push({ pts: pts, v: v, t: 1.1 });
     }
+    function sacredBurst(x, y, z, color, scale, axis) {   // sacred-geometry celebration: rings + star polygons + rays (goal mouth = YZ plane; catch = camera-facing XY plane)
+      if (!view) return;
+      var g = new THREE.Group(); g.position.set(x, y, z);
+      var m = new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      function pt(r, a) { return axis === 'z' ? new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0) : new THREE.Vector3(0, Math.cos(a) * r, Math.sin(a) * r); }
+      function ring(r, seg) { var pts = []; for (var i = 0; i <= seg; i++) pts.push(pt(r, i / seg * Math.PI * 2)); return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m); }
+      function star(r, n, step) { var pts = []; for (var i = 0; i <= n; i++) pts.push(pt(r, (i * step % n) / n * Math.PI * 2)); return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m); }
+      g.add(ring(2.2, 64)); g.add(ring(3.4, 64)); g.add(star(4.6, 8, 3)); g.add(star(5.8, 12, 5));
+      var rays = []; for (var ri = 0; ri < 12; ri++) { var ra = ri / 12 * Math.PI * 2; rays.push(pt(2.4, ra), pt(6.4, ra)); }
+      g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rays), m));
+      var base = scale || 1; g.scale.setScalar(base * 0.7); view.group.add(g); view.sacredFx.push({ g: g, mat: m, t: 1.2, life: 1.2, base: base, axis: axis || 'x' });
+    }
 
     // ───────────── HUD ─────────────
     function css(el, s) { el.style.cssText = s; return el; }
@@ -214,16 +282,25 @@
         '<div style="text-align:center"><div style="color:#27E0FF;font-weight:800;letter-spacing:.18em;font-size:13px">CYON</div><div data-k="sc" style="font-size:34px;font-weight:800;color:#27E0FF">0</div></div>' +
         '<div style="text-align:center"><div data-k="clock" style="font-size:22px;font-weight:700">5:00</div><div data-k="sub" style="font-size:11px;opacity:.7;letter-spacing:.14em">HOVER LEAGUE</div></div>' +
         '<div style="text-align:center"><div style="color:#FF3FA4;font-weight:800;letter-spacing:.18em;font-size:13px">MAGMA</div><div data-k="sm" style="font-size:34px;font-weight:800;color:#FF3FA4">0</div></div></div>' +
-        '<div data-k="paint" style="position:absolute;top:96px;left:50%;transform:translateX(-50%);width:320px;height:10px;border-radius:6px;background:#1a1f2a;overflow:hidden;display:none"><div data-k="pc" style="height:100%;float:left;background:#27E0FF"></div><div data-k="pm" style="height:100%;float:right;background:#FF3FA4"></div></div>' +
+        '<div data-k="rules" style="position:absolute;top:96px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;letter-spacing:.14em;color:#cfe9ff;background:rgba(6,8,14,.72);border:1px solid #2a3442;border-radius:999px;padding:5px 14px;text-shadow:0 1px 4px #000">SCORE IN THE GOAL MOUTH · GOLDEN BALL +3 · OVERTIME: NEXT GOAL WINS</div>' +
+        '<div data-k="paint" style="position:absolute;top:128px;left:50%;transform:translateX(-50%);width:320px;height:10px;border-radius:6px;background:#1a1f2a;overflow:hidden;display:none"><div data-k="pc" style="height:100%;float:left;background:#27E0FF"></div><div data-k="pm" style="height:100%;float:right;background:#FF3FA4"></div></div>' +
         '<div style="position:absolute;right:26px;bottom:26px;width:118px;height:118px;border-radius:50%;background:conic-gradient(#E8C45C var(--b,0%),#1b2230 0);display:grid;place-items:center" data-k="boostRing"><div style="width:92px;height:92px;border-radius:50%;background:#070a10;display:grid;place-items:center;text-align:center"><div><div data-k="boost" style="font-size:30px;font-weight:800">34</div><div style="font-size:10px;letter-spacing:.2em;opacity:.7">BOOST</div></div></div></div>' +
         '<div data-k="state" style="position:absolute;right:160px;bottom:40px;font-size:14px;letter-spacing:.12em;text-align:right"></div>' +
         '<div data-k="msg" style="position:absolute;top:30%;left:50%;transform:translate(-50%,-50%);font-size:58px;font-weight:900;letter-spacing:.08em;text-shadow:0 0 30px currentColor;opacity:0;transition:opacity .25s"></div>' +
-        '<div style="position:absolute;left:20px;bottom:20px;font-size:12px;opacity:.65;line-height:1.6">F / Left click: shoot (holding) · bolt (not holding)<br>Shift: boost · Space: jump · ride the rim walls · Esc: leave</div>';
+        '<div data-k="countdown" style="position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .18s"><div data-k="cdnum" style="font-size:76px;font-weight:900;color:#E8C45C;text-shadow:0 0 34px rgba(232,196,92,.8)">3</div><div data-k="cdlabel" style="font-size:13px;letter-spacing:.24em;color:#e8f6ff">KICKOFF</div><div style="width:180px;height:6px;background:#1b2230;border-radius:4px;margin:10px auto 0;overflow:hidden"><div data-k="cdbar" style="height:100%;background:#E8C45C;width:100%"></div></div></div>' +
+        '<div data-k="ballmark" style="position:absolute;left:0;top:0;width:54px;margin:-27px 0 0 -27px;text-align:center;opacity:0;pointer-events:none"><div data-k="ballarrow" style="font-size:26px;line-height:1;color:#E8C45C;text-shadow:0 0 14px #E8C45C">▲</div><div data-k="balldist" style="font-size:11px;font-weight:700;color:#E8C45C;text-shadow:0 1px 4px #000"></div></div>' +
+        '<div data-k="snitchmark" style="position:absolute;left:0;top:0;width:54px;margin:-27px 0 0 -27px;text-align:center;opacity:0;pointer-events:none"><div style="font-size:22px;line-height:1;color:#FFD94D;text-shadow:0 0 16px #FFD94D">◆</div><div data-k="snitchdist" style="font-size:11px;font-weight:700;color:#FFD94D;text-shadow:0 1px 4px #000"></div></div>' +
+        '<div data-k="pop" style="position:absolute;top:62%;left:50%;transform:translate(-50%,-50%);font-size:26px;font-weight:800;letter-spacing:.14em;text-shadow:0 0 18px currentColor;opacity:0;transition:opacity .2s"></div>' +
+        '<div data-k="summary" style="position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);background:rgba(6,8,14,.9);border:1px solid #2a3442;border-radius:14px;padding:14px 20px;display:none;font-size:13px;line-height:1.7;min-width:320px"></div>' +
+        '<div data-k="controls" style="position:absolute;left:20px;bottom:20px;font-size:12.5px;line-height:1.65;color:#e8f6ff;background:rgba(6,8,14,.78);border:1px solid #2a3442;border-radius:12px;padding:9px 14px;text-shadow:0 1px 4px #000"><b style="color:#E8C45C;letter-spacing:.12em">CONTROLS</b><br>WASD ride · F / Left click: shoot (holding) · bolt (not holding)<br>Shift: boost · Space: jump · C: ball marker · ride the rim walls · Esc: leave</div>';
       document.body.appendChild(h);
       var q = function (k) { return h.querySelector('[data-k="' + k + '"]'); };
       return { el: h, q: q, msgT: 0 };
     }
     function flash(text, color, secs) { if (!hud) return; var m = hud.q('msg'); m.textContent = text; m.style.color = color || '#fff'; m.style.opacity = 1; hud.msgT = secs || 1.6; }
+    function pop(text, color) { if (!hud) return; var m = hud.q('pop'); m.textContent = text; m.style.color = color || '#E8C45C'; m.style.opacity = 1; hud.popT = 1.1; }   // RL-style SAVE / CLEAR / +BOOST callouts
+    function scoreboardFlash(color) { if (!hud) return; var b = hud.q('board'); b.style.borderColor = color; b.style.boxShadow = '0 0 42px ' + color; b.style.transform = 'translateX(-50%) scale(1.06)'; hud.boardFlashT = 0.9; }
+    function getCam() { return (o.getCamera && o.getCamera()) || o.camera || (root.__w3dDebug && root.__w3dDebug.camera) || null; }
     function picker() {
       [].forEach.call(document.querySelectorAll('[data-shd-modal="colo"]'), function (n) { n.remove(); });   // one mode picker at a time
       var p = css(document.createElement('div'), 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9999;width:min(560px,92vw);background:rgba(6,8,12,.96);border:1px solid #E8C45C;border-radius:16px;padding:18px 20px;color:#e8f6ff;font-family:"Chakra Petch",system-ui,sans-serif;box-shadow:0 0 40px rgba(39,224,255,.2)');
@@ -246,8 +323,9 @@
     // ───────────── match lifecycle ─────────────
     function toLocal(v) { return arena.root.worldToLocal(v.clone()); }
     function toWorld(x, y, z) { return arena.root.localToWorld(new THREE.Vector3(x, y, z)); }
-    function onKey(e) { if (!active) return; if (e.code === 'KeyF' && !e.repeat) attackQ = true; if (e.code === 'Escape') stop(); }
-    function onMouse(e) { if (active && e.button === 0) attackQ = true; }
+    function onKey(e) { if (!active) return; if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftHeld = true; if (e.code === 'KeyF' && !e.repeat) { attackQ = true; attackBuf = 0.16; } if (e.code === 'KeyC' && !e.repeat) ballCamOn = !ballCamOn; if (e.code === 'Escape') stop(); }
+    function onKeyUp(e) { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftHeld = false; }   // boost intent = the Shift key itself (Loop 2 feel audit: throttle smoothing is not boost)
+    function onMouse(e) { if (active && e.button === 0) { attackQ = true; attackBuf = 0.16; } }
 
     function start(o2) {
       if (/[?&]hl=0/.test(root.location ? root.location.search : '')) return Promise.resolve(false);
@@ -260,21 +338,22 @@
         game = Core.create(L, { mode: opts.mode, ball: opts.ball, bots: { cyon: n - 1, magma: n }, seed: opts.seed || (Date.now() & 0xffff) || 1 }); human = game.setHuman({ team: 'cyon' });
         if (arena.floors && arena.floors.clear) try { arena.floors.clear(); } catch (_) { }
         view = buildView(); arena.root.add(view.group); hud = buildHud();
-        hud.q('sub').textContent = opts.mode === 'paint' ? 'PAINT · ' + Core.BALLS[opts.ball].name.toUpperCase() : Core.BALLS[opts.ball].name.toUpperCase(); hud.q('paint').style.display = opts.mode === 'paint' ? 'block' : 'none';
+        hud.q('sub').textContent = opts.mode === 'paint' ? 'PAINT · ' + Core.BALLS[opts.ball].name.toUpperCase() : 'SHADDAI BALL'; hud.q('paint').style.display = opts.mode === 'paint' ? 'block' : 'none';
+        hud.q('rules').textContent = opts.mode === 'paint' ? 'PAINT THE FLOOR · MOST PAINT WINS' : 'SCORE IN THE GOAL MOUTH · GOLDEN BALL +3 · OVERTIME: NEXT GOAL WINS';
         if (opts.mode === 'paint') { view.ball.visible = false; view.light.visible = false; }
         var hv = o.getHover && o.getHover();
         if (hv && hv.wallride) { savedWalls = hv.wallride.__walls || null; hv.wallride.setWalls(worldWalls()); }
         var sp = toWorld(L.A - L.QP_W - 10, 0, 6), pp = o.getPlayerPos && o.getPlayerPos(); if (pp) { pp.x = sp.x; pp.z = sp.z; }
         if (root.__rideBoard) root.__rideBoard();
         if (hv && hv.state) { var s = hv.state(); s.x = sp.x; s.z = sp.z; s.psi = -Math.PI / 2; s.v = 0; }
-        document.addEventListener('keydown', onKey); document.addEventListener('mousedown', onMouse);
-        active = true; t = 0; flash(opts.mode === 'paint' ? 'PAINT!' : 'KICKOFF', '#E8C45C', 1.8);
+        document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKeyUp); document.addEventListener('mousedown', onMouse);
+        active = true; t = 0; shiftHeld = false; if (opts.mode === 'paint') flash('PAINT!', '#E8C45C', 1.8);   // league kickoff is presented by the dedicated countdown element
         return true;
       });
     }
     function stop(silent) {
       if (!active && !view) return;
-      active = false; document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onMouse);
+      active = false; shiftHeld = false; document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp); document.removeEventListener('mousedown', onMouse);
       if (view) { Object.keys(view.riders).forEach(function (k) { var r = view.riders[k]; try { r.hover.dismount(); r.hover.dispose(); } catch (_) { } if (r.avatar && r.avatar.parent) r.avatar.parent.remove(r.avatar); }); var hv0 = o.getHover && o.getHover(); if (hv0 && hv0.setAction) hv0.setAction('carry-off'); arena && arena.root.remove(view.group); view.group.traverse(function (c) { if (c.geometry) c.geometry.dispose(); }); view = null; }
       if (hud) { hud.el.remove(); hud = null; }
       var hv = o.getHover && o.getHover(); if (hv && hv.wallride) hv.wallride.setWalls(savedWalls || (root.__parkDress && root.__parkDress.walls) || []);
@@ -296,13 +375,14 @@
       var hv = o.getHover && o.getHover(), pp = o.getPlayerPos && o.getPlayerPos(), you = null;
       if (hv && hv.state && pp) {
         var s = hv.state(), l = toLocal(new THREE.Vector3(s.x, s.y, s.z)), vel = hv.velocity();
-        you = { x: l.x, y: Math.max(0, l.y - game.heightAt(l.x, l.z)) + game.heightAt(l.x, l.z), z: l.z, vx: vel.x / U, vz: vel.z / U, psi: hv.heading(), air: !!s.air, boosting: !!(hv.modifier && s.thr > 0.9), attack: attackQ };
+        if (attackBuf > 0) attackBuf -= dt;
+        you = { x: l.x, y: Math.max(0, l.y - game.heightAt(l.x, l.z)) + game.heightAt(l.x, l.z), z: l.z, vx: vel.x / U, vz: vel.z / U, psi: hv.heading(), air: !!s.air, boosting: shiftHeld && !s.air, attack: attackQ && attackBuf > 0 };   // boosting = Shift held on the ground (board boost is ground-only; air Shift = tricks). Was thr>0.9: plain W drained the meter and Shift lagged ~0.3 s (Loop 2 feel audit)
         if (human.out > 0) you.x = human.x, you.z = human.z;
       }
-      attackQ = false;
       var ev = game.step(dt, { you: you }), st = game.state;
+      if (ev.some(function (e) { return e.id === 'you' && (e.type === 'shot' || e.type === 'bolt'); }) || attackBuf <= 0) attackQ = false;
       // board modifiers: speed power-up, stun on drop/hit, respawn after a demo
-      if (hv && hv.setModifier) { if (human.stun > 0 || human.out > 0) hv.setModifier({ stun: Math.max(human.stun, human.out) }); else hv.setModifier({ mul: human.power === 'speed' ? 1.35 : 1, dur: 0.2 }); }
+      if (hv && hv.setModifier) { if (human.stun > 0 || human.out > 0) hv.setModifier({ stun: Math.max(human.stun, human.out) }); else { var mul = human.power === 'speed' ? 1.35 : 1; if (shiftHeld && human.boost <= 0) mul *= 0.7; hv.setModifier({ mul: mul, dur: 0.2 }); } }   // empty meter = no boost top speed (0.7 = board cruise/boost top 14/20, matching bots whose boost speed needs meter)
       ev.forEach(function (e) {
         var actor = e.id === 'you' ? hv : (view.riders[e.id] && view.riders[e.id].hover);   // rider body actions
         if (actor && actor.setAction) {
@@ -314,19 +394,77 @@
         }
         if (e.type === 'drop' && e.why === 'ram' && e.by) { var rm = e.by === 'you' ? hv : (view.riders[e.by] && view.riders[e.by].hover); if (rm && rm.setAction) rm.setAction('ram'); }
         if (e.type === 'demo') { var vr = e.victim === 'you' ? hv : (view.riders[e.victim] && view.riders[e.victim].hover); if (vr && vr.setAction) { vr.setAction('carry-off'); vr.setAction('stun', 1); } var rr = e.by === 'you' ? hv : (view.riders[e.by] && view.riders[e.by].hover); if (rr && rr.setAction) rr.setAction('ram'); }
-        if (e.type === 'kickoff') { if (hv && hv.setAction) hv.setAction('carry-off'); Object.keys(view.riders).forEach(function (k) { view.riders[k].hover.setAction('carry-off'); }); }
-        if (e.type === 'goal') { flash('GOAL ' + (e.team === 'cyon' ? 'CYON' : 'MAGMA'), '#' + TEAM[e.team].toString(16).padStart(6, '0'), 2.2); var gl = L.goals.filter(function (g) { return g.team !== e.team; })[0]; burst(gl.x, gl.y, gl.z, TEAM[e.team], 220, 22); if (arena.setCrowdMood) arena.setCrowdMood(1); }
+        if (e.type === 'kickoff') { view.kickoffTotal = e.wait || 2.5; view.cdLast = 0; view.goT = 0; if (hv && hv.setAction) hv.setAction('carry-off'); Object.keys(view.riders).forEach(function (k) { view.riders[k].hover.setAction('carry-off'); });
+          if (hv && hv.state) { var ksp = toWorld(L.A - L.QP_W - 18, 0, 0), ks = hv.state(); ks.x = ksp.x; ks.z = ksp.z; ks.v = 0; ks.psi = -Math.PI / 2; }   // RL kickoff reset: the human takes the taker slot too
+        }
+        if (e.type === 'goal') { var scorerP = e.by ? st.players.filter(function (q) { return q.id === e.by; })[0] : null; var scorerName = e.ownGoal ? 'OWN GOAL' : (e.by === 'you' ? 'YOU' : (scorerP && scorerP.team === e.team ? (e.team === 'cyon' ? 'CYON' : 'MAGMA') + ' ' + e.by.slice(-1) : ''));
+          flash('GOAL ' + (e.team === 'cyon' ? 'CYON' : 'MAGMA') + (scorerName ? ' — ' + scorerName : '') + (e.carried && !e.ownGoal ? ' · CARRIED IN' : '') + '  ·  ' + st.score.cyon + '–' + st.score.magma, '#' + TEAM[e.team].toString(16).padStart(6, '0'), 2.2); var gl = L.goals.filter(function (g) { return g.team !== e.team; })[0]; burst(gl.x, (gl.h || 7) / 2, gl.z, TEAM[e.team], 220, 22); burst(st.ball.x, st.ball.y, st.ball.z, TEAM[e.team], 120, 16); sacredBurst(gl.x, (gl.h || 7) / 2, gl.z, TEAM[e.team], 1.15); scoreboardFlash('#' + TEAM[e.team].toString(16).padStart(6, '0')); if (arena.setCrowdMood) arena.setCrowdMood(1);
+          view.goals.forEach(function (vg) { if (vg.gd.team !== e.team) vg.pulse = 1; });
+          if (hud) { var scEl = hud.q(e.team === 'cyon' ? 'sc' : 'sm'); scEl.style.transition = 'none'; scEl.style.transform = 'scale(1.45)'; requestAnimationFrame(function () { scEl.style.transition = 'transform .5s cubic-bezier(.2,2.2,.4,1)'; scEl.style.transform = 'scale(1)'; }); }
+        }
         else if (e.type === 'drop' && e.id === 'you') flash(e.why === 'bolt' ? 'HIT! DROPPED' : 'RAMMED!', '#FF6A6A', 1);
         else if (e.type === 'grab' && e.id === 'you') flash('GOT IT', '#E8C45C', 0.7);
         else if (e.type === 'demo') { burst(e.x, e.y + 1, e.z, 0xFFAA33, 90, 14); if (e.victim === 'you') { flash('DEMOLISHED', '#FF6A6A', 2.4); } }
         else if (e.type === 'hit') burst(e.x || 0, (e.y || 0) + 1.2, e.z || 0, e.blocked ? 0x7DF4FF : 0xFFFFFF, 30, 8);
         else if (e.type === 'respawn' && e.id === 'you' && hv && hv.state) { var sp = toWorld(L.A - L.QP_W - 10, 0, 0), s2 = hv.state(); s2.x = sp.x; s2.z = sp.z; s2.v = 0; s2.psi = -Math.PI / 2; }
         else if (e.type === 'pickup' && e.id === 'you') flash(e.kind.toUpperCase(), '#E8C45C', 1);
-        else if (e.type === 'overtime') flash('OVERTIME', '#E8C45C', 2);
-        else if (e.type === 'end') { flash(e.winner === 'draw' ? 'DRAW' : (e.winner === 'cyon' ? 'CYON WINS' : 'MAGMA WINS'), e.winner === 'magma' ? '#FF3FA4' : '#27E0FF', 6); setTimeout(function () { if (!game || !game.state.over) return; stop(true); picker(); }, 5500); }
+        else if (e.type === 'save' && e.id === 'you') pop('SAVE!', '#27E0FF');
+        else if (e.type === 'clear' && e.id === 'you') pop('CLEAR', '#9FD8FF');
+        else if (e.type === 'boost' && e.id === 'you' && (e.big || e.wall)) pop(e.big ? 'FULL BOOST' : '+BOOST', '#E8C45C');
+        else if (e.type === 'pass-complete' && (e.id === 'you' || e.from === 'you')) pop('PASS COMPLETE', '#9FD8FF');
+        else if (e.type === 'snitch-warning') { flash('GOLDEN BALL INCOMING', '#FFD94D', 1.2); pop('GOLDEN BALL IN ' + e.in, '#FFD94D'); }
+        else if (e.type === 'snitch-spawn') { flash('GOLDEN BALL!', '#FFD94D', 1.6); burst(e.x, e.y, e.z, 0xFFD94D, 80, 12); sacredBurst(e.x, e.y, e.z, 0xFFD94D, 0.7, 'z'); }
+        else if (e.type === 'snitch') { flash('+' + e.points + ' GOLDEN BALL — ' + (e.team === 'cyon' ? 'CYON' : 'MAGMA'), '#FFD94D', 2.2); burst(st.snitch.x, st.snitch.y, st.snitch.z, 0xFFD94D, 160, 18); sacredBurst(st.snitch.x, st.snitch.y, st.snitch.z, 0xFFD94D, 1.2, 'z'); scoreboardFlash('#FFD94D'); if (e.id === 'you') pop('YOU CAUGHT IT!', '#FFD94D'); }
+        else if (e.type === 'snitch-escape') pop('THE GOLDEN BALL ESCAPED', '#E8C45C');
+        else if (e.type === 'overtime') flash('OVERTIME — NEXT GOAL WINS', '#E8C45C', 2.4);
+        else if (e.type === 'end') { flash(e.winner === 'draw' ? 'DRAW' : (e.winner === 'cyon' ? 'CYON WINS' : 'MAGMA WINS'), e.winner === 'magma' ? '#FF3FA4' : '#27E0FF', 6);
+          if (hud && st.mode === 'league') { var sum = hud.q('summary'); var totals = { cyon: { goals: 0, catches: 0, saves: 0, shots: 0, passes: 0, assists: 0 }, magma: { goals: 0, catches: 0, saves: 0, shots: 0, passes: 0, assists: 0 } };
+            var rows = st.players.map(function (p) { var s = p.stats || {}; totals[p.team].goals += s.goals || 0; totals[p.team].catches += s.snitches || 0; totals[p.team].saves += s.saves || 0; totals[p.team].shots += s.shots || 0; totals[p.team].passes += s.passes || 0; totals[p.team].assists += s.assists || 0;
+              var nm = p.id === 'you' ? 'YOU' : (p.team === 'cyon' ? 'CYON ' : 'MAGMA ') + p.id.slice(-1);
+              return '<div style="display:flex;justify-content:space-between;gap:16px"><span style="color:' + (p.team === 'cyon' ? '#27E0FF' : '#FF3FA4') + ';font-weight:700">' + nm + '</span><span>G ' + (s.goals || 0) + ' · GB ' + (s.snitches || 0) + ' · SV ' + (s.saves || 0) + ' · SH ' + (s.shots || 0) + ' · P ' + (s.passes || 0) + ' · A ' + (s.assists || 0) + '</span></div>'; }).join('');
+            sum.innerHTML = '<div style="font-weight:800;letter-spacing:.14em;margin-bottom:6px">MATCH SUMMARY — CYON ' + st.score.cyon + ' · MAGMA ' + st.score.magma + '</div>' + rows + '<div style="margin-top:8px;color:#9fd8ff">TEAM TOTALS — GOALS ' + totals.cyon.goals + '–' + totals.magma.goals + ' · CATCHES ' + totals.cyon.catches + '–' + totals.magma.catches + ' · SAVES ' + totals.cyon.saves + '–' + totals.magma.saves + '</div><div style="margin-top:4px;color:#FFD94D">GOLDEN BALLS — CYON ' + st.snitch.catches.cyon + ' · MAGMA ' + st.snitch.catches.magma + '</div>'; sum.style.display = 'block'; }
+          setTimeout(function () { if (!game || !game.state.over) return; stop(true); picker(); }, 5500); }
       });
       // ball
       var b = st.ball; view.ball.position.set(b.x, b.y, b.z); view.ball.userData.tick(dt, t); view.light.position.copy(view.ball.position);
+      // golden ball: position + wing flap while active
+      if (view.snitch) {
+        view.snitch.visible = !!st.snitch.active;
+        if (st.snitch.active) {
+          view.snitch.position.set(st.snitch.x, st.snitch.y, st.snitch.z);
+          view.snitch.rotation.y = Math.atan2(st.snitch.vx, st.snitch.vz);
+          var flap = Math.sin(t * 26) * 0.7;
+          view.snitchWings[0].rotation.z = flap; view.snitchWings[1].rotation.z = -flap;
+          view.snitch.scale.setScalar(1 + 0.12 * Math.sin(t * 9));
+        }
+      }
+      // ball trail: history ribbon, width + fade by age, tinted by last-touch team (ball glow when loose)
+      if (view.ballTrail) {
+        var holderP = b.holder ? st.players.filter(function (q) { return q.id === b.holder; })[0] : null;
+        var lastP = b.last ? st.players.filter(function (q) { return q.id === b.last; })[0] : null;
+        var teamC = (holderP || lastP) ? TEAM[(holderP || lastP).team] : null;
+        view.btColor.setHex(teamC != null ? teamC : (BALL_LOOK[opts.ball] || BALL_LOOK.regular).b);
+        var spd = Math.hypot(b.vx, b.vy, b.vz);
+        view.btHist.unshift({ x: b.x, y: b.y, z: b.z });
+        if (view.btHist.length > 40) view.btHist.pop();
+        var showTrail = spd > 4 && view.btHist.length > 2;
+        view.ballTrail.visible = showTrail;
+        if (showTrail) {
+          var pa = view.ballTrail.geometry.attributes.position.array, ca = view.ballTrail.geometry.attributes.color.array, N = view.btHist.length;
+          for (var ti = 0; ti < 40; ti++) {
+            var hp = view.btHist[Math.min(ti, N - 1)], hn = view.btHist[Math.min(ti + 1, N - 1)];
+            var dx = hp.x - hn.x, dz = hp.z - hn.z, dl = Math.hypot(dx, dz) || 1;
+            var w = 0.55 * (1 - ti / 40) * Math.min(1, spd / 14);
+            var fade = Math.pow(1 - ti / 40, 1.5);
+            pa[ti * 6] = hp.x - dz / dl * w; pa[ti * 6 + 1] = hp.y; pa[ti * 6 + 2] = hp.z + dx / dl * w;
+            pa[ti * 6 + 3] = hp.x + dz / dl * w; pa[ti * 6 + 4] = hp.y; pa[ti * 6 + 5] = hp.z - dx / dl * w;
+            ca[ti * 6] = view.btColor.r * fade; ca[ti * 6 + 1] = view.btColor.g * fade; ca[ti * 6 + 2] = view.btColor.b * fade;
+            ca[ti * 6 + 3] = view.btColor.r * fade; ca[ti * 6 + 4] = view.btColor.g * fade; ca[ti * 6 + 5] = view.btColor.b * fade;
+          }
+          view.ballTrail.geometry.attributes.position.needsUpdate = true; view.ballTrail.geometry.attributes.color.needsUpdate = true;
+        }
+      }
+      // kickoff countdown lives in the dedicated HUD countdown element below (3·2·1·GO off the core wait timer)
       // bots: real rigged riders (full board instance) or code placeholders
       st.players.forEach(function (p) {
         var r = view.riders[p.id];
@@ -341,7 +479,12 @@
         var rd = g.userData.rider; if (rd) { rd.rotation.x = st.ball.holder === p.id ? -0.25 : 0; }
       });
       // pads / power-ups
-      st.pads.forEach(function (pd, i) { var v = view.pads[i]; if (!v) return; var on = pd.t <= 0; v.g.children.forEach(function (c) { if (/orb/.test(c.name)) { c.visible = on; c.rotation.z += dt * 2; c.position.z = 1.6 + Math.sin(t * 2 + i) * 0.15; } }); });
+      st.pads.forEach(function (pd, i) { var v = view.pads[i]; if (!v) return; var on = pd.t <= 0; v.g.children.forEach(function (c) { if (/orb/.test(c.name)) { c.visible = on; c.rotation.z += dt * 2; c.position.z = 1.6 + Math.sin(t * 2 + i) * 0.15; } });
+        if (v.ring) { var base = pd.big ? 2.1 : 1.15; v.ring.material.opacity = on ? 0.55 + 0.3 * (0.5 + 0.5 * Math.sin(t * 3 + i * 1.7)) : 0.12; v.ring.scale.setScalar(base * (on ? 1 + 0.06 * Math.sin(t * 3 + i * 1.7) : 1)); } });   // pad pulse: live pads breathe, respawning pads sit dim
+      view.goals.forEach(function (vg) {   // goal-mouth threat glow: the mouth swells as a loose ball runs at it; goal pulse decays
+        var threat = 0; if (!st.ball.holder) { var dd = Math.hypot(st.ball.x - vg.gd.x, st.ball.z - vg.gd.z); if (dd < 30 && st.ball.vx * Math.sign(vg.gd.x) > 4) threat = (1 - dd / 30) * (0.5 + 0.5 * Math.sin(t * 10)); }
+        vg.pulse = Math.max(0, vg.pulse - dt * 0.7); var s = 1 + threat * 0.05 + vg.pulse * 0.12; vg.g.scale.set(s, s, s);
+      });
       st.ups.forEach(function (u, i) { var v = view.ups[i]; if (v && v.cube) { v.cube.visible = u.t <= 0; v.cube.rotation.z += dt * 1.5; v.cube.rotation.x += dt; } });
       // bolts
       var pool = { cyon: view.bolts.filter(function (b) { return b.userData.kind === 'cyon'; }), magma: view.bolts.filter(function (b) { return b.userData.kind === 'magma'; }) }, used = { cyon: 0, magma: 0 };
@@ -349,6 +492,8 @@
       st.bolts.forEach(function (bo) { var bm = pool[bo.team][used[bo.team]++]; if (!bm) return; bm.visible = true; bm.position.set(bo.x, bo.y, bo.z); bm.userData.tick(dt, t * 1.6); });
       // fx
       for (var fi = view.fx.length - 1; fi >= 0; fi--) { var f = view.fx[fi]; f.t -= dt; var pa = f.pts.geometry.attributes.position.array; for (var k = 0; k < f.v.length; k++) { f.v[k].y -= 14 * dt; pa[k * 3] += f.v[k].x * dt; pa[k * 3 + 1] += f.v[k].y * dt; pa[k * 3 + 2] += f.v[k].z * dt; } f.pts.geometry.attributes.position.needsUpdate = true; f.pts.material.opacity = Math.max(0, f.t); if (f.t <= 0) { view.group.remove(f.pts); f.pts.geometry.dispose(); view.fx.splice(fi, 1); } }
+      for (var si = view.sacredFx.length - 1; si >= 0; si--) { var sf = view.sacredFx[si]; sf.t -= dt; var sp2 = Math.max(0, Math.min(1, 1 - sf.t / sf.life)); sf.g.scale.setScalar(sf.base * (0.7 + sp2 * 1.1)); if (sf.axis === 'z') sf.g.rotation.z += dt * 1.8; else sf.g.rotation.x += dt * 1.8; sf.mat.opacity = 0.95 * (1 - sp2); if (sf.t <= 0) { view.group.remove(sf.g); sf.g.traverse(function (c) { if (c.geometry) c.geometry.dispose(); }); sf.mat.dispose(); view.sacredFx.splice(si, 1); } }
+      if (view.jumbo) view.jumbo.draw(st);
       view.barrier.material.uniforms.uT.value = t;
       // paint (throttled canvas writes)
       paintT -= dt; var dc = game.dirtyCells(); if (dc.length) { view.pending = (view.pending || []).concat(dc); }
@@ -356,9 +501,58 @@
       // HUD
       if (hud) {
         hud.q('sc').textContent = st.score.cyon; hud.q('sm').textContent = st.score.magma;
-        var c = Math.max(0, Math.ceil(st.clock)); hud.q('clock').textContent = (st.overtime ? '+' : '') + Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0');
+        var c = Math.max(0, Math.ceil(st.clock)); var clockEl = hud.q('clock'); clockEl.textContent = (st.overtime ? '+' : '') + Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0');
+        var tense = !st.overtime && st.clock <= 10.5 && st.mode === 'league';   // last-10-seconds tension (RL clock)
+        clockEl.style.color = st.overtime ? '#E8C45C' : (tense ? '#FF6A6A' : ''); clockEl.style.transform = tense ? 'scale(' + (1 + 0.12 * (0.5 + 0.5 * Math.sin(t * 8))) + ')' : '';
+        var gbRead = ' · GB ' + st.snitch.catches.cyon + '–' + st.snitch.catches.magma;
+        hud.q('sub').textContent = st.over ? 'FINAL' : (st.wait > 0 ? 'KICKOFF' : (st.overtime ? 'OVERTIME — NEXT GOAL WINS' : (st.snitch.active ? 'GOLDEN BALL LIVE' + gbRead : (st.snitch.warned ? 'GOLDEN BALL INCOMING' : 'SHADDAI BALL' + (st.mode === 'league' ? gbRead : '')))));   // scoreboard sub-line always reads live match state
+        if (hud.popT > 0) { hud.popT -= dt; if (hud.popT <= 0) hud.q('pop').style.opacity = 0; }
+        if (hud.boardFlashT > 0) { hud.boardFlashT -= dt; if (hud.boardFlashT <= 0) { var bd = hud.q('board'); bd.style.borderColor = ''; bd.style.boxShadow = ''; bd.style.transform = 'translateX(-50%)'; } }
+        var cdEl = hud.q('countdown');
+        if (st.over) { view.goT = 0; cdEl.style.opacity = 0; }
+        else if (st.wait > 0) { var total = view.kickoffTotal || 2.5, cd = Math.max(1, Math.ceil(st.wait / (total / 3))); view.goT = 0.7;
+          if (cd !== view.cdLast) { view.cdLast = cd; var cdn = hud.q('cdnum'); cdn.style.transition = 'none'; cdn.style.transform = 'scale(1.35)'; requestAnimationFrame(function () { cdn.style.transition = 'transform .45s cubic-bezier(.2,2.2,.4,1)'; cdn.style.transform = 'scale(1)'; }); }   // each count pops
+          hud.q('cdnum').textContent = cd; hud.q('cdlabel').textContent = 'KICKOFF'; hud.q('cdbar').style.width = Math.round(st.wait / total * 100) + '%'; cdEl.style.opacity = hud.msgT > 0.9 ? 0 : 1;   // never stomp the GOAL celebration flash
+        } else if (view.goT > 0) { view.goT -= dt; hud.q('cdnum').textContent = 'GO'; hud.q('cdlabel').textContent = 'SHADDAI BALL'; hud.q('cdbar').style.width = '0%'; cdEl.style.opacity = view.goT > 0 && hud.msgT <= 0.9 ? 1 : 0; }
+        else cdEl.style.opacity = 0;
+        // ball-cam marker: edge-clamped arrow + distance whenever the ball is off-screen, behind, or far (C toggles)
+        var bm = hud.q('ballmark'); var cam = ballCamOn && st.mode === 'league' ? getCam() : null;
+        if (cam && arena) {
+          if (!_bv) { _bv = new THREE.Vector3(); _bp = new THREE.Vector3(); _cv = new THREE.Vector3(); }
+          _bv.set(st.ball.x, st.ball.y, st.ball.z); arena.root.localToWorld(_bv);
+          // TRUE BALL-CAM (2026-11-28 R2): steer the host look toward the ball (host look dir = (-sin yaw, -cos yaw));
+          // host damps + clamps. C toggles ballCamOn (marker + steering together). During a golden chase the
+          // camera hands over to the golden ball when it is the nearer live target and you are not carrying.
+          var camTgt = st.ball; view.camTargetKind = 'ball';
+          if (st.snitch.active && human && st.ball.holder !== 'you') {
+            var dSn = Math.hypot(st.snitch.x - human.x, st.snitch.z - human.z), dBall = Math.hypot(st.ball.x - human.x, st.ball.z - human.z);
+            if (dSn < 34 || dSn < dBall * 0.8) { camTgt = st.snitch; view.camTargetKind = 'golden'; }
+          }
+          if (o.setLookYawPitch) { _cv.set(camTgt.x, camTgt.y, camTgt.z); arena.root.localToWorld(_cv); var _dx = _cv.x - cam.position.x, _dy = _cv.y - cam.position.y, _dz = _cv.z - cam.position.z;
+            o.setLookYawPitch(Math.atan2(-_dx, -_dz), Math.atan2(_dy, Math.hypot(_dx, _dz)), dt); }
+          _bp.copy(_bv).project(cam);
+          var camDist = cam.position.distanceTo(_bv) / U; var behind = _bp.z > 1;
+          var off = behind || _bp.x < -0.92 || _bp.x > 0.92 || _bp.y < -0.92 || _bp.y > 0.92;
+          if (off || camDist > 35) {
+            var mx = behind ? -_bp.x : _bp.x, my = behind ? -_bp.y : _bp.y;
+            var cx = Math.max(-0.92, Math.min(0.92, mx)), cy = Math.max(-0.88, Math.min(0.88, my));
+            bm.style.left = ((cx * 0.5 + 0.5) * 100) + '%'; bm.style.top = ((-cy * 0.5 + 0.5) * 100) + '%';
+            hud.q('ballarrow').style.transform = 'rotate(' + (Math.atan2(mx - cx, my - cy) * 180 / Math.PI) + 'deg)';
+            hud.q('balldist').textContent = Math.round(camDist) + 'm'; bm.style.opacity = 1;
+          } else bm.style.opacity = 0;
+        } else bm.style.opacity = 0;
+        // golden-ball marker: gold diamond + distance while it flies (same projection as the ball marker)
+        var sm = hud.q('snitchmark'); var scam = st.snitch.active && st.mode === 'league' ? getCam() : null;
+        if (scam && arena) {
+          if (!_bv) { _bv = new THREE.Vector3(); _bp = new THREE.Vector3(); }
+          _bv.set(st.snitch.x, st.snitch.y, st.snitch.z); arena.root.localToWorld(_bv); _bp.copy(_bv).project(scam);
+          var sDist = scam.position.distanceTo(_bv) / U; var sBehind = _bp.z > 1;
+          var sMx = sBehind ? -_bp.x : _bp.x, sMy = sBehind ? -_bp.y : _bp.y;
+          sm.style.left = ((Math.max(-0.92, Math.min(0.92, sMx)) * 0.5 + 0.5) * 100) + '%'; sm.style.top = ((-Math.max(-0.88, Math.min(0.88, sMy)) * 0.5 + 0.5) * 100) + '%';
+          hud.q('snitchdist').textContent = Math.round(sDist) + 'm'; sm.style.opacity = 1;
+        } else sm.style.opacity = 0;
         hud.q('boost').textContent = Math.round(human.boost); hud.q('boostRing').style.setProperty('--b', Math.round(human.boost) + '%');
-        var tags = []; if (st.ball.holder === 'you') tags.push('<b style="color:#E8C45C">HOLDING — F to shoot</b>'); if (human.power) tags.push(human.power.toUpperCase() + ' ' + Math.ceil(human.powerT) + 's'); if (human.strong) tags.push('STRONG SHOT READY'); if (human.stun > 0) tags.push('<span style="color:#FF6A6A">STUNNED</span>'); if (human.out > 0) tags.push('<span style="color:#FF6A6A">RESPAWN ' + human.out.toFixed(1) + '</span>');
+        var tags = []; if (st.ball.holder === 'you') tags.push('<b style="color:#E8C45C">HOLDING — F to shoot</b>'); if (st.snitch.warned && !st.snitch.active) tags.push('<span style="color:#FFD94D">GOLDEN BALL INCOMING</span>'); if (st.snitch.active) tags.push('<span style="color:#FFD94D">GOLDEN BALL LIVE</span>'); if (human.power) tags.push(human.power.toUpperCase() + ' ' + Math.ceil(human.powerT) + 's'); if (human.strong) tags.push('STRONG SHOT READY'); if (human.stun > 0) tags.push('<span style="color:#FF6A6A">STUNNED</span>'); if (human.out > 0) tags.push('<span style="color:#FF6A6A">RESPAWN ' + human.out.toFixed(1) + '</span>');
         hud.q('state').innerHTML = tags.join('<br>');
         if (st.mode === 'paint') { var tot = Math.max(1, st.paint.total); hud.q('pc').style.width = (st.paint.cyon / tot * 100) + '%'; hud.q('pm').style.width = (st.paint.magma / tot * 100) + '%'; hud.q('sc').textContent = Math.round(st.paint.cyon / tot * 100) + '%'; hud.q('sm').textContent = Math.round(st.paint.magma / tot * 100) + '%'; }
         if (hud.msgT > 0) { hud.msgT -= dt; if (hud.msgT <= 0) hud.q('msg').style.opacity = 0; }
@@ -366,7 +560,8 @@
     }
 
     return { open: function () { getLayout(); getKit(); return picker(); }, start: start, stop: stop, active: function () { return active; }, update: update,
-      heightAtWorld: heightAtWorld, worldWalls: worldWalls, game: function () { return game; }, _view: function () { return view; } };
+      heightAtWorld: heightAtWorld, worldWalls: worldWalls, game: function () { return game; }, _view: function () { return view; },
+      _debug: function () { return { attackQ: attackQ, attackBuf: attackBuf, shiftHeld: shiftHeld, camTargetKind: view ? view.camTargetKind : null, jumbo: view && view.jumbo ? view.jumbo.last : null, sacredFx: view ? view.sacredFx.length : 0 }; } };
   }
 
   root.HoverLeague = { create: create, BALL_LOOK: BALL_LOOK };
