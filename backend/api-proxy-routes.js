@@ -8,7 +8,37 @@ const express = require('express');
 const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
 const { softAuth, requireAdmin, requireAdminUser, requireRealUser, rateLimit: _routeRateLimit } = require('./auth-guard');
+const { requireSignedRequest } = require('./lib/security-core');
+const _requireSignedSensitive = requireSignedRequest();
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
+// G1 SEV-4 BAND FIX 2026-11-22: shared signed-in gate for mutation routes.
+// Same predicate as backend/lib/agent-forge-routes.js requireSignedIn and the
+// SEV-4 custom-agents / scheduled-jobs gates: softAuth already ran, so a real
+// signed-in identity means req.isAuthenticated + a userId other than the
+// anonymous 'local' bucket. Anonymous callers get 401 — creation/setup writes
+// are not a signed-out dashboard flow (the chat-lookup carve-out is execution,
+// not creation). Signed-in dashboard calls keep working: index.html's AUTH
+// SHIM attaches the Firebase/JWT token to /api calls, EcoUI.api sends
+// shd_token when present.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
+// G1 CUSTOM-SKILLS OWNER STAMP 2026-11-24: master-admin check for the
+// owner-or-admin gates below. ADMIN_TOKEN header match only (the same
+// pattern requireAdmin uses); email-admin (requireAdminUser) is not wired
+// here — the admin path for these routes is the token header.
+function _isShaddaiAdmin(req) {
+  const tok = process.env.ADMIN_TOKEN;
+  return !!tok && (req.headers['x-shaddai-admin'] || '') === tok;
+}
+// Signed-in OR master-admin: preserves the old requireAdmin header-only admin
+// path (admin tooling without a user JWT) while requiring everyone else to
+// be signed in.
+function _requireSignedInOrAdmin(req, res, next) {
+  if (_isShaddaiAdmin(req)) return next();
+  return _requireSignedIn(req, res, next);
+}
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
 router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner(req.userId || ''); } catch (_) {} next(); });
 const axios = require('axios');
@@ -76,10 +106,65 @@ async function enforceCredits(req, res, actionId, opts = {}) {
   return false;
 }
 
-// ─────────────────────────────────────────────────────────────
+async function _chargeForAction(req, res, actionId) {
+  const userId = (req && req.userId)
+    || (req && req.user && (req.user.id || req.user.userId))
+    || 'anon';
+  const byok = _isByok(req);
+  try {
+    const meter = require('./credit-meter');
+    if (!meter || typeof meter.debitForAction !== 'function') {
+      if (byok) return { blocked: false, charged: 0, userId, byok: true, metered: false };
+      _meterUnavailable(res, actionId);
+      return { blocked: true, charged: 0, userId, byok: false, metered: false };
+    }
+    const r = await meter.debitForAction(userId, actionId, { byok });
+    if (r && r.blocked) {
+      if (r.charged > 0 && typeof meter.refundForAction === 'function') {
+        try { await meter.refundForAction(userId, actionId, r.charged); } catch (_) {}
+      }
+      _sendChargeBlock(res, actionId, r);
+      return { blocked: true, charged: 0, userId, byok, metered: true };
+    }
+    if (!r || r.ok !== true) {
+      if (byok) return { blocked: false, charged: 0, userId, byok: true, metered: false };
+      _meterUnavailable(res, actionId);
+      return { blocked: true, charged: 0, userId, byok: false, metered: false };
+    }
+    return { blocked: false, charged: Number(r.charged) || 0, userId, byok, metered: true };
+  } catch (_) {
+    if (byok) return { blocked: false, charged: 0, userId, byok: true, metered: false };
+    _meterUnavailable(res, actionId);
+    return { blocked: true, charged: 0, userId, byok: false, metered: false };
+  }
+}
+
+async function _refundWorkflowCharge(charge) {
+  if (!charge || !(Number(charge.charged) > 0)) return { refunded: 0, refundFailed: false, refundError: null };
+  try {
+    const meter = require('./credit-meter');
+    const rr = await meter.refundForAction(charge.userId, 'workflow_run', charge.charged);
+    const refunded = (rr && rr.refunded) || 0;
+    if (refunded !== charge.charged) {
+      return { refunded, refundFailed: true, refundError: `refund settled ${refunded} of ${charge.charged}` };
+    }
+    return { refunded, refundFailed: false, refundError: null };
+  } catch (e) {
+    return { refunded: 0, refundFailed: true, refundError: (e && e.message) || 'refund failed' };
+  }
+}
+
+
+// ─+
 // PERSISTENT FILE STORAGE — JSON-backed jobs, workflows, bids
 // ─────────────────────────────────────────────────────────────
-const DATA_DIR = path.join(__dirname, 'data');
+// SHADDAI_DATA_DIR lets tests (and sandboxes) point the router's JSON
+// store at a scratch dir — e.g. under os.tmpdir() — instead of the real
+// backend/data files. Unset, the default is unchanged (backend/data).
+// Precedent: TG_DATA_DIR, AURA_BRAIN_DATA_DIR. Added 2026-11-23 (G3
+// test-hygiene fix 2 of 6) so the gate no longer fails on disk-quota
+// writes to the production data dir.
+const DATA_DIR = process.env.SHADDAI_DATA_DIR ? path.resolve(process.env.SHADDAI_DATA_DIR) : path.join(__dirname, 'data');
 const JOBS_FILE = path.join(DATA_DIR, 'jobs', 'jobs.json');
 const WORKFLOWS_FILE = path.join(DATA_DIR, 'workflows.json');
 
@@ -108,6 +193,16 @@ function saveJSON(filePath, data) {
 }
 
 ensureDataDir();
+
+function _saveWorkflowReceipt(receipt) {
+  const file = path.join(DATA_DIR, 'workflow_runs.json');
+  const history = loadJSON(file, []);
+  const idx = history.findIndex((r) => r && r.runId === receipt.runId);
+  if (idx >= 0) history[idx] = receipt;
+  else history.unshift(receipt);
+  saveJSON(file, history.slice(0, 100));
+  return receipt;
+}
 
 // ─────────────────────────────────────────────────────────────
 // OLLAMA RATE LIMITER — prevents concurrent LLM overload
@@ -1173,6 +1268,27 @@ let _skillAssignments = loadJSON(path.join(DATA_DIR, 'skill_assignments.json'), 
 function saveCustomSkills() { saveJSON(CUSTOM_SKILLS_FILE, _customSkills); }
 function saveSkillAssignments() { saveJSON(path.join(DATA_DIR, 'skill_assignments.json'), _skillAssignments); }
 
+// G1 SKILL-ASSIGNMENTS OWNER STAMP 2026-11-24: assignments are per-user
+// entries { skillId, owner } keyed by agent; ownerless legacy is a bare
+// string. Idempotency is per (skillId, owner) — two users may each own the
+// same skill on the same agent. A bare legacy string is adopted by the first
+// signer to re-save that skillId, per agent. Responses stay plain strings,
+// filtered per caller (own + legacy; admin sees all).
+function _assignEntryId(e) { return typeof e === 'string' ? e : e.skillId; }
+function _assignEntryOwner(e) { return typeof e === 'string' ? null : (e.owner || null); }
+function _assignVisible(list, uid, isAdmin) {
+  return (list || [])
+    .filter(e => isAdmin || !_assignEntryOwner(e) || _assignEntryOwner(e) === uid)
+    .map(e => _assignEntryId(e));
+}
+function _assignStoreSkill(agentKey, skillId, uid) {
+  const list = _skillAssignments[agentKey] || (_skillAssignments[agentKey] = []);
+  if (list.some(e => _assignEntryId(e) === skillId && _assignEntryOwner(e) === uid)) return; // already owned
+  const legacyIdx = list.findIndex(e => _assignEntryId(e) === skillId && _assignEntryOwner(e) === null);
+  if (legacyIdx !== -1) list[legacyIdx] = { skillId, owner: uid }; // adopt legacy, per agent
+  else list.push({ skillId, owner: uid });
+}
+
 // GET /api/agents/:name — return agent's full MD documentation (skills list, tool access, examples)
 router.get('/agents/:name/docs', (req, res) => {
   try {
@@ -1364,8 +1480,14 @@ router.get('/skills/content/:name', (req, res) => {
     if (!content) {
       const custom = _customSkills.find(s => s.name === name || s.id === name);
       if (custom) {
-        content = custom.systemPrompt || custom.content || custom.description || '';
-        source = 'custom';
+        // G1 CUSTOM-SKILLS OWNER STAMP 2026-11-24: another user's owned skill
+        // content is not readable — treat as not found (no leak). Ownerless
+        // legacy stays readable; owner + admin read fine.
+        const uid = (req.isAuthenticated && req.userId && req.userId !== 'local') ? req.userId : null;
+        if (!custom.owner || custom.owner === uid || _isShaddaiAdmin(req)) {
+          content = custom.systemPrompt || custom.content || custom.description || '';
+          source = 'custom';
+        }
       }
     }
     // Fallback to the recipe / MD / baked catalog (skill-index) so executable skills
@@ -1399,33 +1521,67 @@ router.get('/skills/content/:name', (req, res) => {
   }
 });
 
-// GET /api/shaddai/skills/custom — list all user-created skills
+// GET /api/shaddai/skills/custom — list user-created skills
+// G1 CUSTOM-SKILLS OWNER STAMP 2026-11-24: a signed-in user sees their own
+// skills plus ownerless legacy skills; another user's owned skills are hidden
+// (anon sees ownerless legacy only). Read path stays public (200).
 router.get('/shaddai/skills/custom', (req, res) => {
-  res.json({ skills: _customSkills, total: _customSkills.length });
+  const uid = (req.isAuthenticated && req.userId && req.userId !== 'local') ? req.userId : null;
+  const visible = _customSkills.filter(s => !s.owner || s.owner === uid || _isShaddaiAdmin(req));
+  res.json({ skills: visible, total: visible.length });
 });
 
 // POST /api/shaddai/skills/custom — save a new custom skill
-router.post('/shaddai/skills/custom', (req, res) => {
+// G1 SAME-SHAPE FOLLOW-UP 2026-11-24: signed-in only (was an ungated persist
+// into the shared custom-skills store). Dashboard callers in index.html run
+// through the AUTH SHIM (Bearer when signed in).
+// G1 CUSTOM-SKILLS OWNER STAMP 2026-11-24: owner is ALWAYS the session uid —
+// a body-supplied owner is ignored. Replace-by-name is owner-only: another
+// user's skill -> 403, no write; ownerless legacy -> adopted by the signer;
+// own -> replaced, owner preserved.
+router.post('/shaddai/skills/custom', _requireSignedIn, (req, res) => {
   const { skill, assignTo } = req.body;
   if (!skill || !skill.name) return res.status(400).json({ error: 'skill.name is required' });
-  // Replace if same name exists
+  const uid = req.userId;
+  const stored = { ...skill };
+  delete stored.owner;
+  let saved;
   const idx = _customSkills.findIndex(s => s.name === skill.name);
-  if (idx !== -1) _customSkills[idx] = { ..._customSkills[idx], ...skill, updatedAt: new Date().toISOString() };
-  else _customSkills.push({ ...skill, createdAt: new Date().toISOString() });
+  if (idx !== -1) {
+    const existing = _customSkills[idx];
+    if (existing.owner && existing.owner !== uid && !_isShaddaiAdmin(req)) {
+      return res.status(403).json({ error: 'skill owned by another user' });
+    }
+    saved = { ...existing, ...stored, owner: existing.owner || uid, updatedAt: new Date().toISOString() };
+    _customSkills[idx] = saved;
+  } else {
+    saved = { ...stored, owner: uid, createdAt: new Date().toISOString() };
+    _customSkills.push(saved);
+  }
   saveCustomSkills();
-  // Auto-assign if requested
+  // Auto-assign if requested (G1 SKILL-ASSIGNMENTS OWNER STAMP: stamped
+  // with the session uid, same as the assign route — never a bare string).
   if (assignTo) {
-    const agent = assignTo.toLowerCase();
-    if (!_skillAssignments[agent]) _skillAssignments[agent] = [];
-    if (!_skillAssignments[agent].includes(skill.id)) _skillAssignments[agent].push(skill.id);
+    _assignStoreSkill(assignTo.toLowerCase(), skill.id, uid);
     saveSkillAssignments();
   }
   broadcastEvent('skill:created', { name: skill.name, agent: assignTo || skill.agent });
-  res.json({ success: true, skill, total: _customSkills.length });
+  res.json({ success: true, skill: saved, total: _customSkills.length });
 });
 
 // DELETE /api/shaddai/skills/custom/:id — remove a custom skill
-router.delete('/shaddai/skills/custom/:id', requireAdmin, (req, res) => {
+// G1 CUSTOM-SKILLS OWNER STAMP 2026-11-24: owner or admin. Was requireAdmin
+// only — which 500s in production when ADMIN_TOKEN is unset, so even the
+// owner could not delete their own skill. Non-owner signed-in -> 403;
+// ownerless legacy -> admin only (legacy data is never silently adopted away).
+router.delete('/shaddai/skills/custom/:id', _requireSignedInOrAdmin, (req, res) => {
+  const target = _customSkills.find(s => s.id === req.params.id || s.name === req.params.id);
+  if (target && target.owner && target.owner !== req.userId && !_isShaddaiAdmin(req)) {
+    return res.status(403).json({ error: 'skill owned by another user' });
+  }
+  if (target && !target.owner && !_isShaddaiAdmin(req)) {
+    return res.status(403).json({ error: 'legacy skill: admin only' });
+  }
   const before = _customSkills.length;
   _customSkills = _customSkills.filter(s => s.id !== req.params.id && s.name !== req.params.id);
   saveCustomSkills();
@@ -1433,20 +1589,35 @@ router.delete('/shaddai/skills/custom/:id', requireAdmin, (req, res) => {
 });
 
 // POST /api/shaddai/skills/assign — assign a skill to an agent
-router.post('/shaddai/skills/assign', (req, res) => {
+// G1 SAME-SHAPE FOLLOW-UP 2026-11-24: signed-in only (was an ungated persist
+// into the shared assignments store). Dashboard callers in index.html run
+// through the AUTH SHIM (Bearer when signed in).
+// G1 SKILL-ASSIGNMENTS OWNER STAMP 2026-11-24: owner is ALWAYS the session
+// uid — a body-supplied owner is ignored. Stored entry is { skillId, owner };
+// the response stays plain strings, filtered to the caller's own + legacy.
+router.post('/shaddai/skills/assign', _requireSignedIn, (req, res) => {
   const { skillId, agent } = req.body;
   if (!skillId || !agent) return res.status(400).json({ error: 'skillId and agent required' });
   const agentKey = agent.toLowerCase();
-  if (!_skillAssignments[agentKey]) _skillAssignments[agentKey] = [];
-  if (!_skillAssignments[agentKey].includes(skillId)) _skillAssignments[agentKey].push(skillId);
+  _assignStoreSkill(agentKey, skillId, req.userId);
   saveSkillAssignments();
   broadcastEvent('skill:assigned', { skillId, agent });
-  res.json({ success: true, agent, assignments: _skillAssignments[agentKey] });
+  res.json({ success: true, agent, assignments: _assignVisible(_skillAssignments[agentKey], req.userId, _isShaddaiAdmin(req)) });
 });
 
 // GET /api/shaddai/skills/assignments — get all skill assignments
+// G1 SKILL-ASSIGNMENTS OWNER STAMP 2026-11-24: per-caller view — anon sees
+// ownerless legacy only, signed-in sees own + legacy, master-admin (header)
+// sees all. Agents with no visible entries are omitted entirely.
 router.get('/shaddai/skills/assignments', (req, res) => {
-  res.json({ assignments: _skillAssignments });
+  const uid = (req.isAuthenticated && req.userId && req.userId !== 'local') ? req.userId : null;
+  const admin = _isShaddaiAdmin(req);
+  const out = {};
+  for (const [agentKey, list] of Object.entries(_skillAssignments)) {
+    const visible = _assignVisible(list, uid, admin);
+    if (visible.length) out[agentKey] = visible;
+  }
+  res.json({ assignments: out });
 });
 
 // ─── SKILL PACKS MARKETPLACE ───────────────────────────────────────
@@ -1468,15 +1639,19 @@ router.get('/skill-packs', (req, res) => {
 });
 
 // POST /api/skill-packs/install — install a pack for a user
-router.post('/skill-packs/install', (req, res) => {
-  const { pack_id, user } = req.body || {};
+// G1 SEV-4 BAND FIX 2026-11-22 (F7): anon installed any pack as 'guest' and
+// inflated the shared purchases counter (live-proven 200). Signed-in only;
+// the install namespace is the verified session identity — a body `user` is
+// ignored, never trusted (same owner-key scoping as the SEV-4 chat fix).
+router.post('/skill-packs/install', _requireSignedIn, (req, res) => {
+  const { pack_id } = req.body || {};
   if (!pack_id) return res.status(400).json({ error: 'pack_id required' });
   const packs = _readPacks();
   const pack = packs.find(p => p.id === pack_id);
   if (!pack) return res.status(404).json({ error: `Skill pack "${pack_id}" not found` });
   pack.purchases = (pack.purchases || 0) + 1;
   const installs = _readInstalls();
-  const userKey = user || 'guest';
+  const userKey = req.userId;
   installs[userKey] = installs[userKey] || [];
   if (!installs[userKey].includes(pack_id)) installs[userKey].push(pack_id);
   _writePacks(packs);
@@ -1852,13 +2027,19 @@ async function broadcastSystemStatus() {
   broadcastEvent('system:status', { agents: agentStatuses, openJobs, activeClients: _sseClients.size, timestamp: new Date().toISOString() });
 }
 
-// Start periodic broadcasts after 5s delay (let server fully start)
-setTimeout(() => {
+// Start periodic broadcasts after 5s delay (let server fully start).
+// Unref'd throughout: the production server stays alive on its listener, so
+// these still fire there; a bare require() (e.g. a test harness) must not be
+// held open by them (api-proxy-auth.test.js hung on exit for this reason).
+const broadcastWarmup = setTimeout(() => {
   fetchAndBroadcastMarket();
   broadcastSystemStatus();
-  setInterval(fetchAndBroadcastMarket, 60000);
-  setInterval(broadcastSystemStatus, 30000);
+  const marketTimer = setInterval(fetchAndBroadcastMarket, 60000);
+  const statusTimer = setInterval(broadcastSystemStatus, 30000);
+  if (typeof marketTimer.unref === 'function') marketTimer.unref();
+  if (typeof statusTimer.unref === 'function') statusTimer.unref();
 }, 5000);
+if (typeof broadcastWarmup.unref === 'function') broadcastWarmup.unref();
 
 // ─────────────────────────────────────────────────────────────
 // HELIUS SOLANA RPC PROXY
@@ -2223,8 +2404,12 @@ router.get('/billing/status', (req, res) => {
     const customersFile = path.join(__dirname, 'customers.json');
     if (fs.existsSync(customersFile)) {
       const db = JSON.parse(fs.readFileSync(customersFile, 'utf8'));
-      const userId = String(req.query.userId || 'default').replace(/[^a-zA-Z0-9_@.-]/g, '');
-      const customer = (userId && Object.prototype.hasOwnProperty.call(db, userId) ? db[userId] : null) || Object.values(db)[0];
+      // IDENTITY SWEEP 2026-11-20: the customer is the caller's own VERIFIED
+      // session identity — never a caller-supplied ?userId= (which returned any
+      // user's plan by name), and never the first customer in the file (the old
+      // fallback leaked a real customer's tier to anonymous callers).
+      const userId = (req.userId && req.userId !== 'local') ? String(req.userId).replace(/[^a-zA-Z0-9_@.-]/g, '') : '';
+      const customer = (userId && Object.prototype.hasOwnProperty.call(db, userId) ? db[userId] : null);
       if (customer) { tier = customer.tier || 'free'; status = customer.status || 'active'; }
     }
   } catch(e) {}
@@ -2440,12 +2625,27 @@ router.post('/rag/embed-text', async (req, res) => {
   }
 });
 
+// SEV-4 BAND-EXTERNAL FIX 2026-11-24 (#2): the RAG namespace is the VERIFIED
+// session uid when the caller is signed in — never a caller-supplied string.
+// Before this, any anonymous caller could write documents into ANY user's
+// store (poisoning their answers) and read/delete any user's docs by naming
+// their id. Guest JWTs are server-minted with a random guest:<uuid> subject
+// (auth-service issueGuestToken; POST /api/auth/guest takes no uid), so a
+// caller cannot mint another user's identity. Unsigned callers keep the
+// requested namespace, so the signed-out dashboard flow (per-browser
+// shd_userid) is unchanged; docs uploaded while signed out stay under the
+// old browser id and remain visible while signed out.
+function _ragUser(req, fallback) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return req.userId;
+  return fallback;
+}
+
 // POST /api/rag/upload — per-user document upload + TF-IDF embedding
-router.post('/rag/upload', async (req, res) => {
+router.post('/rag/upload', _requireSignedIn, async (req, res) => {
   try {
-    const { user, name, text } = req.body || {};
-    if (!user || !text) return res.status(400).json({ ok: false, error: 'user and text required' });
-    const result = ragIndex.addDocument(user, name || 'untitled.txt', text);
+    const { name, text } = req.body || {};
+    if (!text) return res.status(400).json({ ok: false, error: 'text required' });
+    const result = ragIndex.addDocument(req.userId, name || 'untitled.txt', text);
     res.json({ ok: true, data: result });
   } catch (e) {
     fail(res, 500, 'internal_error', e.message, { ok: false });
@@ -2455,7 +2655,7 @@ router.post('/rag/upload', async (req, res) => {
 // GET /api/rag/docs/:user — list a user's uploaded documents
 router.get('/rag/docs/:user', (req, res) => {
   try {
-    const docs = ragIndex.listUserDocs(req.params.user);
+    const docs = ragIndex.listUserDocs(_ragUser(req, req.params.user));
     res.json({ ok: true, data: docs });
   } catch (e) {
     fail(res, 500, 'internal_error', e.message, { ok: false });
@@ -2465,7 +2665,7 @@ router.get('/rag/docs/:user', (req, res) => {
 // DELETE /api/rag/docs/:user/:docId — remove a user's document
 router.delete('/rag/docs/:user/:docId', (req, res) => {
   try {
-    const result = ragIndex.deleteDocument(req.params.user, req.params.docId);
+    const result = ragIndex.deleteDocument(_ragUser(req, req.params.user), req.params.docId);
     res.json({ ok: true, data: result });
   } catch (e) {
     fail(res, 500, 'internal_error', e.message, { ok: false });
@@ -2480,7 +2680,7 @@ router.post('/rag/search', async (req, res) => {
   if (!query) return res.status(400).json({ error: 'query required' });
   if (user) {
     try {
-      const results = ragIndex.searchUser(user, query, Number(topK) || 3);
+      const results = ragIndex.searchUser(_ragUser(req, user), query, Number(topK) || 3);
       return res.json({ ok: true, data: { results } });
     } catch (e) {
       return fail(res, 500, 'internal_error', e.message, { ok: false });
@@ -2514,10 +2714,13 @@ router.post('/rag/search', async (req, res) => {
 // Otherwise fall through to legacy Ollama-embedding global store.
 router.post('/rag/ask', async (req, res) => {
   const { question, fileId, user, query } = req.body || {};
-  if (user && (query || question)) {
+  // SEV-4 #2: a signed-in caller's per-user search runs under their own
+  // session uid, never the body-supplied user (see _ragUser above).
+  const effUser = user ? _ragUser(req, user) : null;
+  if (effUser && (query || question)) {
     const q = query || question;
     try {
-      const top = ragIndex.searchUser(user, q, 3);
+      const top = ragIndex.searchUser(effUser, q, 3);
       if (!top.length) {
         return res.json({ ok: true, data: { answer: 'No documents found for this user. Upload a document first.', sources: [] } });
       }
@@ -3355,7 +3558,10 @@ async function runWorkflowStep(agentName, taskTemplate, input, prevOutput, outpu
         return {
           output: done.result || '',
           tools: (done.tools_used && done.tools_used.length) ? done.tools_used : [],
-          status: done.status === 'failed' ? 'failed' : 'completed'
+          status: done.status === 'failed' ? 'failed' : 'completed',
+          provider: done.provider || null,
+          model: done.model || null,
+          usage: done.usage || done.tokens || null
         };
       }
     } catch (e) { console.warn('[workflow] agent engine step failed, falling back:', e.message); }
@@ -3393,7 +3599,7 @@ async function runWorkflowStep(agentName, taskTemplate, input, prevOutput, outpu
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: task }],
         max_tokens: 1500, temperature: 0.7
       }, { headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, timeout: 45000 });
-      return { output: r.data.choices[0]?.message?.content || '', tools: [], status: 'completed' };
+      return { output: r.data.choices[0]?.message?.content || '', tools: [], status: 'completed', provider: 'groq', model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b', usage: r.data.usage || null };
     } catch (e) { console.warn('[workflow] Groq step failed:', e.message); }
   }
   // 3) Ollama fallback
@@ -3405,7 +3611,7 @@ async function runWorkflowStep(agentName, taskTemplate, input, prevOutput, outpu
       messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: task }],
       stream: false
     }, { timeout: 120000 });
-    return { output: r.data.message?.content || '', tools: [], status: 'completed' };
+    return { output: r.data.message?.content || '', tools: [], status: 'completed', provider: 'ollama', model, usage: { prompt_eval_count: r.data.prompt_eval_count, eval_count: r.data.eval_count } };
   } catch (e) {
     return { output: `[Step failed: ${e.message}]`, tools: [], status: 'failed' };
   }
@@ -3466,9 +3672,16 @@ const runWorkflowStreaming = async (req, res) => {
   if (validationErrors.length) return res.status(400).json({ error: 'Workflow validation failed', details: validationErrors });
 
   // Charge for the workflow run BEFORE opening the SSE stream (402 must be plain JSON).
-  if (await enforceCredits(req, res, 'workflow_run')) return;
-
-  const runId = `wf_${Date.now()}`;
+  const runId = makeRunId('wf');
+  const _runStartedMs = Date.now();
+  const _runStartedAt = new Date(_runStartedMs).toISOString();
+  const _idemKey = getIdempotencyKey(req);
+  const _idemScope = _idemKey ? `${(req.userId || (req.user && (req.user.id || req.user.userId)) || 'anon')}:${_idemKey}` : null;
+  const _existingRunId = reserveWorkflowRun(_workflowInflight, _idemScope, runId);
+  if (_existingRunId) return res.status(409).json({ error: 'Workflow run already in progress', code: 'WORKFLOW_RUN_IN_PROGRESS', runId: _existingRunId });
+  const _wfCharge = await _chargeForAction(req, res, 'workflow_run');
+  if (_wfCharge.blocked) { releaseWorkflowRun(_workflowInflight, _idemScope, runId); return; }
+  _saveWorkflowReceipt(buildWorkflowReceipt({ runId, workflowId: workflowId || workflowDef.id || null, workflow: workflowDef.name, input: runInput, results: [], failedSteps: 0, status: 'running', charged: _wfCharge.charged, startedAt: _runStartedAt, output: '' }));
   const results = [];
   const outputs = [];     // per-step outputs, for {step1..stepN} chaining
   let prevOutput = '';
@@ -3517,6 +3730,7 @@ const runWorkflowStreaming = async (req, res) => {
     if (clientGone) break;
     const step = workflowDef.steps[i];
     send({ type: 'step_start', step: i + 1, total: workflowDef.steps.length, agent: step.agent, ragGrounded: step.ragGrounded });
+    const _stepStartedMs = Date.now();
     try {
       // RAG grounding (Pro): search knowledge base and prepend chunks to task
       let taskWithContext = step.task;
@@ -3537,42 +3751,64 @@ const runWorkflowStreaming = async (req, res) => {
       const stepTools = (stepRes.tools && stepRes.tools.length) ? stepRes.tools : [];
       const stepStatus = stepRes.status === 'failed' ? 'failed' : 'completed';
       outputs.push(stepOutput);
-      results.push({ step: i + 1, agent: step.agent, status: stepStatus, output: stepOutput, tools: stepTools });
+      results.push({ step: i + 1, agent: step.agent, status: stepStatus, output: stepOutput, tools: stepTools, durationMs: Date.now() - _stepStartedMs, provider: stepRes.provider || null, model: stepRes.model || null, usage: stepRes.usage || null });
       prevOutput = stepOutput || prevOutput; // keep last good output if step returned nothing
-      send({ type: 'step_done', step: i + 1, agent: step.agent, output: stepOutput, tools: stepTools, status: stepStatus });
+      if (stepStatus === 'failed') {
+        failedCount++;
+        send({ type: 'step_error', step: i + 1, agent: step.agent, error: stepOutput || 'step failed', output: stepOutput, tools: stepTools, status: 'failed' });
+      } else {
+        send({ type: 'step_done', step: i + 1, agent: step.agent, output: stepOutput, tools: stepTools, status: stepStatus });
+      }
     } catch (e) {
       failedCount++;
       outputs.push('');
       // Record the failure so results[] is always length === steps.length
-      results.push({ step: i + 1, agent: step.agent, status: 'failed', error: e.message, output: null, tools: [] });
+      results.push({ step: i + 1, agent: step.agent, status: 'failed', error: e.message, output: null, tools: [], durationMs: Date.now() - _stepStartedMs, provider: null, model: null, usage: null });
       send({ type: 'step_error', step: i + 1, agent: step.agent, error: e.message });
       // Do NOT break — continue to next step so the workflow completes as much as possible
     }
   }
 
-  const overallStatus = failedCount === 0 ? 'completed' : failedCount === workflowDef.steps.length ? 'failed' : 'partial';
+  const deliveredCount = countDelivered(results);
+  const interrupted = clientGone && results.length < workflowDef.steps.length;
+  const overallStatus = (failedCount === 0 && results.length === workflowDef.steps.length && deliveredCount === workflowDef.steps.length)
+    ? 'completed'
+    : deliveredCount === 0 ? 'failed' : 'partial';
+  const _refund = deliveredCount === 0 ? await _refundWorkflowCharge(_wfCharge) : { refunded: 0, refundFailed: false, refundError: null };
+  const refunded = _refund.refunded;
+  const refundFailed = _refund.refundFailed;
+  const refundError = _refund.refundError;
+  const _completedAt = new Date().toISOString();
+  const _durationMs = Date.now() - _runStartedMs;
+  const receipt = buildWorkflowReceipt({ runId, workflowId: workflowId || workflowDef.id || null, workflow: workflowDef.name, input: runInput, results, failedSteps: failedCount, status: overallStatus, interrupted, charged: _wfCharge.charged, refunded, refundFailed, refundError, startedAt: _runStartedAt, completedAt: _completedAt, durationMs: _durationMs, output: prevOutput });
+  _saveWorkflowReceipt(receipt);
 
-  // Save run to history
-  const history = loadJSON(path.join(DATA_DIR, 'workflow_runs.json'), []);
-  history.unshift({ runId, workflow: workflowDef.name, input: runInput.slice(0, 200), steps: results.length, failedSteps: failedCount, status: overallStatus, completedAt: new Date().toISOString(), output: prevOutput.slice(0, 500), tools: results.reduce((acc, r) => acc.concat(r.tools || []), []).slice(0, 20) });
-  saveJSON(path.join(DATA_DIR, 'workflow_runs.json'), history.slice(0, 100));
-
-  send({ type: 'complete', runId, status: overallStatus, finalOutput: prevOutput, steps: results });
+  send({ type: 'complete', runId, status: overallStatus, interrupted, charged: _wfCharge.charged, refunded, refund_failed: refundFailed, refundError, durationMs: _durationMs, deliveredSteps: deliveredCount, receipt, finalOutput: prevOutput, steps: results });
   send({ type: 'done', runId, status: overallStatus, steps: results.length });
   clearInterval(heartbeat);
 
   if (!wantsStream) {
     // the original JSON contract the dashboard depends on
+    releaseWorkflowRun(_workflowInflight, _idemScope, runId);
     return res.json({
       success: overallStatus !== 'failed',
       runId,
       workflow: workflowDef.name,
       status: overallStatus,
+      interrupted,
+      charged: _wfCharge.charged,
+      refunded,
+      refund_failed: refundFailed,
+      refundError,
+      durationMs: _durationMs,
+      deliveredSteps: deliveredCount,
+      receipt,
       steps: results,
       finalOutput: prevOutput,
       events,               // the same progress events, for anyone who wants them
     });
   }
+  releaseWorkflowRun(_workflowInflight, _idemScope, runId);
   res.end();
 };
 
@@ -3588,19 +3824,26 @@ router.get('/workflows', (req, res) => {
   res.json({ workflows: [...builtins, ...saved], runs: loadJSON(path.join(DATA_DIR, 'workflow_runs.json'), []).slice(0, 20) });
 });
 
-router.post('/workflows/create', (req, res) => {
+router.post('/workflows/create', _requireSignedIn, (req, res) => {
   const { name, steps, description } = req.body;
   if (!name || !steps?.length) return res.status(400).json({ error: 'name and steps[] required' });
-  const wf = { id: `wf_${Date.now()}`, name, description: description || '', steps, createdAt: new Date().toISOString() };
+  const wf = { id: `wf_${Date.now()}`, name, description: description || '', steps, owner: req.userId, createdBy: req.userId, createdAt: new Date().toISOString() };
   const all = loadWorkflows();
   all.push(wf);
   saveWorkflowsList(all);
   res.json({ success: true, workflow: wf });
 });
 
-router.delete('/workflows/:id', (req, res) => {
-  const all = loadWorkflows().filter(w => w.id !== req.params.id);
-  saveWorkflowsList(all);
+// G1 SEV-4 S2 2026-11-22: DELETE /api/workflows/:id was anon-delete-any (live-proven
+// this run: anon deleted a real workflow id, 200). Same gate + ownership rule as
+// the webhooks delete below; ownerless (pre-fix) entries stay deletable by any
+// signed-in user so legacy workflows are not orphaned.
+router.delete('/workflows/:id', _requireSignedIn, (req, res) => {
+  const all = loadWorkflows();
+  const wf = all.find(w => w.id === req.params.id);
+  if (!wf) return res.status(404).json({ error: 'Workflow not found' });
+  if (wf.owner && wf.owner !== req.userId) return res.status(403).json({ error: 'not your workflow' });
+  saveWorkflowsList(all.filter(w => w.id !== req.params.id));
   res.json({ success: true });
 });
 
@@ -3738,7 +3981,13 @@ router.get('/user-apis', (req, res) => {
   res.json({ apis: safe, count: apis.length });
 });
 
+// KEY-SAFETY 2026-11-22: creating a user API stores a credential
+// (authValue) server-side — it was anonymous-writable, and DELETE below was
+// anonymous too (live-proven: an anon caller deleted another caller's API).
+// Mutations now require a signed-in identity (same predicate as the other
+// key stores). GET list stays readable: it masks authValue to '***'.
 router.post('/user-apis', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
   const { name, url, method = 'GET', authType = 'none', authHeader = 'Authorization', authValue = '', description = '', tags = [] } = req.body;
   if (!name || !url) return res.status(400).json({ error: 'name and url required' });
   if (!url.startsWith('https://') && !url.startsWith('http://')) return res.status(400).json({ error: 'URL must start with http:// or https://' });
@@ -3764,6 +4013,7 @@ router.post('/user-apis', (req, res) => {
 });
 
 router.delete('/user-apis/:id', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
   const all = loadUserApis().filter(a => a.id !== req.params.id);
   saveUserApis(all);
   res.json({ success: true });
@@ -3899,7 +4149,10 @@ router.get('/marketplace/skills', (req, res) => {
 });
 
 // POST /api/marketplace/skills/publish — publish a skill for sale
-router.post('/marketplace/skills/publish', (req, res) => {
+// G1 SEV-4 BAND FIX 2026-11-22 (F8): anon published skills into the shared
+// marketplace (live-proven 200). Signed-in only; the listing is stamped with
+// the verified session identity as owner.
+router.post('/marketplace/skills/publish', _requireSignedIn, (req, res) => {
   const { name, description, price, agent, content } = req.body;
   if (!name) return res.status(400).json({ error: 'name required' });
   const skill = {
@@ -3908,6 +4161,7 @@ router.post('/marketplace/skills/publish', (req, res) => {
     agent: agent || 'SHADDAI', content: content || '',
     status: 'published', publishedAt: new Date().toISOString(),
     rating: 0, purchases: 0,
+    owner: req.userId,
   };
   _skillMarketplace.push(skill);
   saveSkillMarketplace();
@@ -3915,18 +4169,22 @@ router.post('/marketplace/skills/publish', (req, res) => {
 });
 
 // POST /api/marketplace/skills/buy — buy/assign a skill
-router.post('/marketplace/skills/buy', (req, res) => {
+// G1 VALID-PAYLOAD FIX 2026-11-24: anon assigned any skillId to any agent
+// key, persisted (live-proven 2026-11-23). Signed-in only; the assignment is
+// stamped with the verified session identity, never a body owner. No
+// dashboard caller exists — gate freely.
+router.post('/marketplace/skills/buy', _requireSignedIn, (req, res) => {
   const { skillId, agent } = req.body;
   if (!skillId) return res.status(400).json({ error: 'skillId required' });
   // Record purchase
   const ms = _skillMarketplace.find(s => s.id === skillId);
   if (ms) { ms.purchases = (ms.purchases || 0) + 1; saveSkillMarketplace(); }
-  // Assign to agent
+  // Assign to agent (G1 SKILL-ASSIGNMENTS OWNER STAMP 2026-11-24: stamped
+  // with the session uid — a body `buyer` is ignored, never trusted).
   const agentKey = (agent || 'shaddai').toLowerCase();
-  if (!_skillAssignments[agentKey]) _skillAssignments[agentKey] = [];
-  if (!_skillAssignments[agentKey].includes(skillId)) _skillAssignments[agentKey].push(skillId);
+  _assignStoreSkill(agentKey, skillId, req.userId);
   saveSkillAssignments();
-  res.json({ success: true, skillId, agent: agentKey });
+  res.json({ success: true, skillId, agent: agentKey, buyer: req.userId });
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -3971,18 +4229,31 @@ router.post('/workflow/:id/run', async (req, res) => {
   });
   if (stepErrors.length) return res.status(400).json({ error: 'Workflow validation failed', details: stepErrors });
 
-  if (await enforceCredits(req, res, 'workflow_run')) return; // charge before background run
+  if (wf.status === 'running') return res.status(409).json({ error: 'Workflow already running', code: 'WORKFLOW_RUN_IN_PROGRESS', workflowId: wf.id, runId: wf.lastRunId || null });
+  const runId = makeRunId('run');
+  const _runStartedMs = Date.now();
+  const _runStartedAt = new Date(_runStartedMs).toISOString();
+  const _idemKey = getIdempotencyKey(req);
+  const _idemScope = _idemKey ? `${(req.userId || (req.user && (req.user.id || req.user.userId)) || 'anon')}:${wf.id}:${_idemKey}` : null;
+  const _existingRunId = reserveWorkflowRun(_workflowInflight, _idemScope, runId);
+  if (_existingRunId) return res.status(409).json({ error: 'Workflow run already in progress', code: 'WORKFLOW_RUN_IN_PROGRESS', workflowId: wf.id, runId: _existingRunId });
+  const _wfCharge = await _chargeForAction(req, res, 'workflow_run');
+  if (_wfCharge.blocked) { releaseWorkflowRun(_workflowInflight, _idemScope, runId); return; }
 
   wf.runs = (wf.runs || 0) + 1;
-  wf.lastRun = new Date().toISOString();
+  wf.lastRun = _runStartedAt;
   wf.status = 'running';
+  wf.lastRunId = runId;
+  wf.charged = _wfCharge.charged;
+  wf.refunded = 0;
+  wf.refund_failed = false;
+  wf.refundError = null;
   saveWorkflows();
-
-  const runId = `run_${Date.now()}`;
+  _saveWorkflowReceipt(buildWorkflowReceipt({ runId, workflowId: wf.id, workflow: wf.name, input: (req.body && typeof req.body.input === 'string') ? req.body.input : '', results: [], failedSteps: 0, status: 'running', charged: _wfCharge.charged, startedAt: _runStartedAt, output: '' }));
   broadcastEvent('workflow:started', { workflowId: wf.id, runId, name: wf.name });
 
   // Return immediately — execution runs async in background
-  res.json({ status: 'running', workflowId: wf.id, runId, message: 'Workflow executing — watch /events/stream for progress' });
+  res.json({ status: 'running', workflowId: wf.id, runId, charged: _wfCharge.charged, message: 'Workflow executing — watch /events/stream for progress' });
 
   // Execute steps asynchronously — per-step try/catch so one failure never aborts the chain
   setImmediate(async () => {
@@ -4005,6 +4276,10 @@ router.post('/workflow/:id/run', async (req, res) => {
       let stepOutput = '';
       let stepStatus = 'completed';
       let stepError = null;
+      const _stepStartedMs = Date.now();
+      let stepProvider = null;
+      let stepModel = null;
+      let stepUsage = null;
 
       try {
         // Try Ollama first (local/free)
@@ -4019,6 +4294,9 @@ router.post('/workflow/:id/run', async (req, res) => {
             stream: false
           }, { timeout: 90000 });
           stepOutput = r.data.message?.content || '';
+          stepProvider = 'ollama';
+          stepModel = DEFAULT_OLLAMA_MODEL;
+          stepUsage = { prompt_eval_count: r.data.prompt_eval_count, eval_count: r.data.eval_count };
           ollamaOk = true;
         } catch (ollamaErr) {
           console.warn(`[workflow:${runId}] Step ${i + 1} Ollama failed: ${ollamaErr.message} — trying Groq fallback`);
@@ -4035,31 +4313,48 @@ router.post('/workflow/:id/run', async (req, res) => {
             max_tokens: 1500, temperature: 0.7
           }, { headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, timeout: 45000 });
           stepOutput = gr.data.choices[0]?.message?.content || '';
+          stepProvider = 'groq';
+          stepModel = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
+          stepUsage = gr.data.usage || null;
           ollamaOk = true; // Groq succeeded
         }
 
         if (!ollamaOk) throw new Error('All LLM providers failed for this step (Ollama unreachable and no GROQ_API_KEY)');
 
         prevOutput = stepOutput || prevOutput; // keep last good output if step returned nothing
-        stepResults.push({ step: i, agent: agentLower, status: stepStatus, output: stepOutput });
+        stepResults.push({ step: i, agent: agentLower, status: stepStatus, output: stepOutput, tools: [], durationMs: Date.now() - _stepStartedMs, provider: stepProvider, model: stepModel, usage: stepUsage });
         broadcastEvent('workflow:step:done', { runId, workflowId: wf.id, step: i, agent: agentLower, output: stepOutput.slice(0, 300) });
       } catch (e) {
         failedCount++;
         stepStatus = 'failed';
         stepError = e.message;
         // Record failure but do NOT break — continue executing remaining steps
-        stepResults.push({ step: i, agent: agentLower, status: 'failed', error: e.message, output: null });
+        stepResults.push({ step: i, agent: agentLower, status: 'failed', error: e.message, output: null, tools: [], durationMs: Date.now() - _stepStartedMs, provider: stepProvider, model: stepModel, usage: stepUsage });
         broadcastEvent('workflow:step:error', { runId, workflowId: wf.id, step: i, agent: agentLower, error: e.message });
         console.error(`[workflow:${runId}] Step ${i + 1} (${agentName}) failed: ${e.message} — continuing workflow`);
       }
     }
 
-    wf.status = failedCount === 0 ? 'completed' : failedCount === steps.length ? 'failed' : 'partial';
+    const deliveredCount = countDelivered(stepResults);
+    const _refund = deliveredCount === 0 ? await _refundWorkflowCharge(_wfCharge) : { refunded: 0, refundFailed: false, refundError: null };
+    const _completedAt = new Date().toISOString();
+    const _durationMs = Date.now() - _runStartedMs;
+    wf.status = (failedCount === 0 && deliveredCount === steps.length) ? 'completed' : deliveredCount === 0 ? 'failed' : 'partial';
     wf.lastOutput = prevOutput.slice(0, 1000);
     wf.lastRunId = runId;
     wf.failedSteps = failedCount;
+    wf.deliveredSteps = deliveredCount;
+    wf.charged = _wfCharge.charged;
+    wf.refunded = _refund.refunded;
+    wf.refund_failed = _refund.refundFailed;
+    wf.refundError = _refund.refundError;
+    wf.durationMs = _durationMs;
+    wf.completedAt = _completedAt;
+    const receipt = buildWorkflowReceipt({ runId, workflowId: wf.id, workflow: wf.name, input: (req.body && typeof req.body.input === 'string') ? req.body.input : '', results: stepResults, failedSteps: failedCount, status: wf.status, charged: _wfCharge.charged, refunded: _refund.refunded, refundFailed: _refund.refundFailed, refundError: _refund.refundError, startedAt: _runStartedAt, completedAt: _completedAt, durationMs: _durationMs, output: prevOutput });
+    _saveWorkflowReceipt(receipt);
     saveWorkflows();
-    broadcastEvent('workflow:complete', { runId, workflowId: wf.id, status: wf.status, failedSteps: failedCount, output: prevOutput.slice(0, 500), steps: stepResults });
+    broadcastEvent('workflow:complete', { runId, workflowId: wf.id, status: wf.status, failedSteps: failedCount, deliveredSteps: deliveredCount, charged: _wfCharge.charged, refunded: _refund.refunded, refund_failed: _refund.refundFailed, refundError: _refund.refundError, durationMs: _durationMs, receipt, output: prevOutput.slice(0, 500), steps: stepResults });
+    releaseWorkflowRun(_workflowInflight, _idemScope, runId);
   });
 });
 
@@ -4335,7 +4630,11 @@ async function fireWebhooks(eventType, payload) {
 }
 
 router.get('/webhooks', (req, res) => {
-  res.json({ webhooks: _webhooks.map(w => ({ ...w })), total: _webhooks.length });
+  // SEV-4 BAND-EXTERNAL FIX 2026-11-24 (#7): the list used to return each
+  // webhook's `secret` to any anonymous caller (live-confirmed 2026-11-24).
+  // Secrets are disclosed once, at creation (POST /webhooks response); the
+  // list carries only a boolean so the UI can still show "secret set".
+  res.json({ webhooks: _webhooks.map(({ secret, ...w }) => ({ ...w, secretSet: !!secret })), total: _webhooks.length });
 });
 
 // GET /api/persistence/health — is the free Firestore backup working? (ORACLE fix)
@@ -4379,7 +4678,7 @@ function _isSafeWebhookUrl(raw) {
   return true;
 }
 
-router.post('/webhooks', (req, res) => {
+router.post('/webhooks', _requireSignedIn, (req, res) => {
   const { url, events, secret, name } = req.body;
   if (!url) return res.status(400).json({ error: 'url required' });
 
@@ -4401,6 +4700,7 @@ router.post('/webhooks', (req, res) => {
     name: name || url,
     url, events: events || ['*'],
     secret: secret || null,
+    owner: req.userId,
     createdAt: new Date().toISOString(),
     fireCount: 0, errorCount: 0
   };
@@ -4409,9 +4709,15 @@ router.post('/webhooks', (req, res) => {
   res.json({ webhook, message: 'Webhook registered' });
 });
 
-router.delete('/webhooks/:id', (req, res) => {
+// G1 SEV-4 S2 2026-11-22: DELETE /api/webhooks/:id was anon-delete-any (probe A4d:
+// anon deleted the probe webhook, 200). Signed-in + owner-only; ownerless
+// (pre-fix) entries stay deletable by any signed-in user so legacy webhooks
+// are not orphaned.
+router.delete('/webhooks/:id', _requireSignedIn, (req, res) => {
   const idx = _webhooks.findIndex(w => w.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Webhook not found' });
+  const wh = _webhooks[idx];
+  if (wh.owner && wh.owner !== req.userId) return res.status(403).json({ error: 'not your webhook' });
   _webhooks.splice(idx, 1);
   saveWebhooks();
   res.json({ deleted: true, id: req.params.id });
@@ -4439,72 +4745,78 @@ const _origBroadcast = broadcastEvent;
 // ─────────────────────────────────────────────────────────────
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-let _sessions = loadJSON(SESSIONS_FILE, {});
+// PIKADON session hardening 2026-11-30: raw tokens are returned once and
+// never stored. The store keys sessions by SHA-256(domain || token),
+// migrates legacy raw-token files in memory, and persists hashes only on
+// the next successful session write (a rejected anon create rewrites
+// nothing). Rotation revokes the old token; revocation is explicit.
+const { createSessionStore } = require('./lib/session-store');
+const _sessionStore = createSessionStore({ file: SESSIONS_FILE, ttlMs: SESSION_TTL_MS });
 
-function saveSessions() { saveJSON(SESSIONS_FILE, _sessions); }
-function cleanExpiredSessions() {
-  const now = Date.now();
-  let changed = false;
-  for (const [token, sess] of Object.entries(_sessions)) {
-    if (sess.expiresAt < now) { delete _sessions[token]; changed = true; }
-  }
-  if (changed) saveSessions();
-}
-setInterval(cleanExpiredSessions, 60 * 60 * 1000); // clean every hour
+function saveSessions() { return _sessionStore.save(); }
+function cleanExpiredSessions() { _sessionStore.cleanup(); }
+// Unref'd: session cleanup runs while the server is alive; it must not hold
+// a bare require() (e.g. a test harness) open.
+const sessionCleanupTimer = setInterval(cleanExpiredSessions, 60 * 60 * 1000); // clean every hour
+if (typeof sessionCleanupTimer.unref === 'function') sessionCleanupTimer.unref();
 
-function generateToken() {
-  return require('crypto').randomBytes(32).toString('hex');
-}
+function _sessionRecord(token) { return _sessionStore.getRecordByToken(token); }
+function _sessionLookup(token) { return _sessionStore.lookup(token); }
 
-router.post('/session/create', (req, res) => {
-  const { userId, displayName, walletAddress, tier = 'free' } = req.body;
-  const token = generateToken();
-  const session = {
-    token, userId: userId || `user_${Date.now()}`,
-    displayName: displayName || 'Anonymous', walletAddress, tier,
-    createdAt: new Date().toISOString(),
-    expiresAt: Date.now() + SESSION_TTL_MS,
-    lastActive: Date.now()
-  };
-  _sessions[token] = session;
-  saveSessions();
-  res.json({ session: { ...session, expiresAt: new Date(session.expiresAt).toISOString() }, token });
+// G1 SEV-4 S2 2026-11-22: POST /api/session/create minted a session as ANY
+// userId at ANY tier incl. 'pro' (probe A3: anon 200, session as 'victim'/'pro').
+// Signed-in only; identity comes from the verified session (body userId ignored)
+// and tier is never caller-set — new sessions start 'free'; tier changes go
+// through the billing upgrade flow, not a profile patch.
+router.post('/session/create', _requireSignedIn, (req, res) => {
+  const { displayName, walletAddress } = req.body || {};
+  const created = _sessionStore.create({
+    userId: req.userId,
+    displayName: displayName || 'Anonymous',
+    walletAddress,
+    tier: 'free',
+  });
+  if (!created) return res.status(503).json({ error: 'session store unavailable' });
+  res.json({ session: created.session, token: created.token });
 });
 
 router.get('/session/:token', (req, res) => {
-  const sess = _sessions[req.params.token];
-  if (!sess) return res.status(404).json({ error: 'Session not found or expired' });
-  if (sess.expiresAt < Date.now()) {
-    delete _sessions[req.params.token];
-    saveSessions();
-    return res.status(401).json({ error: 'Session expired' });
-  }
-  sess.lastActive = Date.now();
-  saveSessions();
-  res.json({ session: { ...sess, expiresAt: new Date(sess.expiresAt).toISOString() } });
+  const found = _sessionLookup(req.params.token);
+  if (found.status === 'missing') return res.status(404).json({ error: 'Session not found or expired' });
+  if (found.status !== 'live') return res.status(401).json({ error: 'Session expired' });
+  const sess = _sessionRecord(req.params.token);
+  res.json({ session: _sessionStore.getPublicByToken(req.params.token, { touch: false }) || sess });
 });
 
-router.patch('/session/:token', (req, res) => {
-  const sess = _sessions[req.params.token];
-  if (!sess || sess.expiresAt < Date.now()) return res.status(401).json({ error: 'Invalid session' });
-  const { displayName, walletAddress, tier, preferences } = req.body;
-  if (displayName) sess.displayName = displayName;
-  if (walletAddress) sess.walletAddress = walletAddress;
-  if (tier) sess.tier = tier;
-  if (preferences) sess.preferences = { ...(sess.preferences || {}), ...preferences };
-  sess.lastActive = Date.now();
-  saveSessions();
-  res.json({ session: sess });
+router.patch('/session/:token', _requireSignedSensitive, (req, res) => {
+  const sess = _sessionRecord(req.params.token);
+  if (!sess) return res.status(401).json({ error: 'Invalid session' });
+  const { displayName, walletAddress, preferences } = req.body || {};
+  // Tier is billing-controlled: a profile patch never sets it. The billing
+  // upgrade route (admin + signed when enforcement is on) owns tier changes.
+  const updated = _sessionStore.updateByToken(req.params.token, { displayName, walletAddress, preferences });
+  if (!updated) return res.status(401).json({ error: 'Invalid session' });
+  res.json({ session: updated });
+});
+
+router.post('/session/:token/rotate', _requireSignedSensitive, (req, res) => {
+  const rotated = _sessionStore.rotate(req.params.token);
+  if (!rotated) return res.status(401).json({ error: 'Invalid session' });
+  res.json({ session: rotated.session, token: rotated.token, rotated: true });
+});
+
+router.post('/session/:token/revoke', (req, res) => {
+  const revoked = _sessionStore.revoke(req.params.token, 'revoked');
+  res.json({ revoked });
 });
 
 router.delete('/session/:token', (req, res) => {
-  delete _sessions[req.params.token];
-  saveSessions();
+  _sessionStore.revoke(req.params.token, 'deleted');
   res.json({ deleted: true });
 });
 
 router.get('/session/:token/jobs', (req, res) => {
-  const sess = _sessions[req.params.token];
+  const sess = _sessionRecord(req.params.token);
   if (!sess) return res.status(401).json({ error: 'Invalid session' });
   const userJobs = _jobs.filter(j => j.clientId === sess.userId);
   res.json({ jobs: userJobs, total: userJobs.length, userId: sess.userId });
@@ -4524,14 +4836,14 @@ router.get('/admin/analytics', requireAdminUser, (req, res) => {
   const totalBids = _jobs.reduce((sum, j) => sum + (j.bids || []).length, 0);
   const completedJobs = _jobs.filter(j => j.status === 'completed');
   const totalRevenue = completedJobs.reduce((sum, j) => sum + parseFloat(j.budget || 0), 0);
-  const activeSessions = Object.values(_sessions).filter(s => s.expiresAt > now).length;
+  const activeSessions = _sessionStore.countActive();
 
   res.json({
     jobs: { total: _jobs.length, today: jobsToday, thisWeek: jobsThisWeek, open: _jobs.filter(j => j.status === 'open').length, completed: completedJobs.length },
     bids: { total: totalBids, avgPerJob: _jobs.length > 0 ? (totalBids / _jobs.length).toFixed(1) : 0 },
     revenue: { total: totalRevenue, completed: completedJobs.length },
     events: { recent: _eventHistory.length, webhooks: _webhooks.length },
-    sessions: { active: activeSessions, total: Object.keys(_sessions).length },
+    sessions: { active: activeSessions, total: _sessionStore.countTotal() },
     agents: Object.fromEntries(Object.entries(_agentStats).map(([k, v]) => [k, { requests: v.requests, avgMs: v.avgMs }])),
     sseClients: _sseClients.size,
     uptime: process.uptime(),
@@ -4600,9 +4912,10 @@ router.get('/billing/tiers', (req, res) => {
 
 // GET /billing/usage/:sessionToken — current tier limits vs real usage
 router.get('/billing/usage/:sessionToken', (req, res) => {
-  const sess = _sessions[req.params.sessionToken];
-  if (!sess) return res.status(404).json({ error: 'Session not found or expired' });
-  if (sess.expiresAt < Date.now()) return res.status(401).json({ error: 'Session expired' });
+  const found = _sessionLookup(req.params.sessionToken);
+  if (found.status === 'missing') return res.status(404).json({ error: 'Session not found or expired' });
+  if (found.status !== 'live') return res.status(401).json({ error: 'Session expired' });
+  const sess = _sessionRecord(req.params.sessionToken);
 
   const tier   = sess.tier || 'free';
   const userId = sess.userId;
@@ -4641,11 +4954,14 @@ router.get('/billing/usage/:sessionToken', (req, res) => {
     ? { show: true, message: `You're approaching your ${tier} plan limits. Upgrade to unlock more capacity.`, nextTier, nextTierPrice: TIER_PRICING[nextTier].price }
     : { show: false };
 
-  res.json({ tier, pricing: TIER_PRICING[tier], limits, usage, upgradePrompt, userId, sessionToken: req.params.sessionToken });
+  res.json({ tier, pricing: TIER_PRICING[tier], limits, usage, upgradePrompt, userId });
 });
 
 // POST /billing/upgrade — update session tier (gate behind Stripe webhook in production)
-router.post('/billing/upgrade', requireAdmin, (req, res) => {
+// Sensitive route: admin-gated, and HMAC-signed when
+// SHADDAI_REQUIRE_REQUEST_SIGNING=1 (replay-protected; fails closed if the
+// signing secret is unset).
+router.post('/billing/upgrade', requireAdmin, _requireSignedSensitive, (req, res) => {
   const { token, newTier } = req.body;
   if (!token)   return res.status(400).json({ error: 'token is required' });
   if (!newTier) return res.status(400).json({ error: 'newTier is required' });
@@ -4655,15 +4971,15 @@ router.post('/billing/upgrade', requireAdmin, (req, res) => {
     return res.status(400).json({ error: `Invalid tier. Must be one of: ${validTiers.join(', ')}` });
   }
 
-  const sess = _sessions[token];
-  if (!sess) return res.status(404).json({ error: 'Session not found or expired' });
-  if (sess.expiresAt < Date.now()) return res.status(401).json({ error: 'Session expired' });
+  const found = _sessionLookup(token);
+  if (found.status === 'missing') return res.status(404).json({ error: 'Session not found or expired' });
+  if (found.status !== 'live') return res.status(401).json({ error: 'Session expired' });
+  const sess = _sessionRecord(token);
 
   const previousTier = sess.tier || 'free';
-  sess.tier          = newTier;
+  const updated = _sessionStore.updateByToken(token, { tier: newTier, allowTier: true });
+  sess.tier          = updated.tier;
   sess.tierUpdatedAt = new Date().toISOString();
-  sess.lastActive    = Date.now();
-  saveSessions();
 
   broadcastEvent('billing:upgrade', { userId: sess.userId, previousTier, newTier, timestamp: sess.tierUpdatedAt });
 
@@ -4674,7 +4990,7 @@ router.post('/billing/upgrade', requireAdmin, (req, res) => {
     newTier,
     limits:       getTierLimits(newTier),
     pricing:      TIER_PRICING[newTier],
-    session:      { ...sess, expiresAt: new Date(sess.expiresAt).toISOString() }
+    session:      updated
   });
 });
 
@@ -4815,7 +5131,7 @@ router.post('/llm/chat', async (req, res) => {
     const r = await axios.post(`${OLLAMA_URL}/api/chat`, {
       model: useModel, messages, stream: false
     }, { timeout: 120000 });
-    return { response: r.data.message?.content || '', provider: 'ollama', model: useModel, latencyMs: Date.now() - t0 };
+    return { response: r.data.message?.content || '', provider: 'ollama', model: useModel, latencyMs: Date.now() - t0, usage: { inputTokens: r.data.prompt_eval_count || 0, outputTokens: r.data.eval_count || 0 } };
   }
 
   async function tryGemini(key) {
@@ -4831,7 +5147,7 @@ router.post('/llm/chat', async (req, res) => {
     const r = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
       model: model || process.env.GROQ_MODEL || 'openai/gpt-oss-20b', messages, max_tokens: 2048
     }, { headers: { Authorization: `Bearer ${useKey}`, 'Content-Type': 'application/json' }, timeout: 30000 });
-    return { response: r.data.choices?.[0]?.message?.content || '', provider: 'groq', model: model || process.env.GROQ_MODEL || 'openai/gpt-oss-20b', latencyMs: Date.now() - t0 };
+    return { response: r.data.choices?.[0]?.message?.content || '', provider: 'groq', model: model || process.env.GROQ_MODEL || 'openai/gpt-oss-20b', latencyMs: Date.now() - t0, usage: { inputTokens: r.data.usage?.prompt_tokens || 0, outputTokens: r.data.usage?.completion_tokens || 0 } };
   }
 
   async function tryClaude(key) {
@@ -4844,7 +5160,7 @@ router.post('/llm/chat', async (req, res) => {
       ...(sysPrompt ? { system: sysPrompt } : {}),
       messages: [{ role: 'user', content: message }]
     }, { headers: { 'x-api-key': useKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: 30000 });
-    return { response: r.data.content?.[0]?.text || '', provider: 'claude', model: useModel, latencyMs: Date.now() - t0 };
+    return { response: r.data.content?.[0]?.text || '', provider: 'claude', model: useModel, latencyMs: Date.now() - t0, usage: { inputTokens: r.data.usage?.input_tokens || 0, outputTokens: r.data.usage?.output_tokens || 0 } };
   }
 
   async function tryGrok(key) {
@@ -4852,6 +5168,16 @@ router.post('/llm/chat', async (req, res) => {
     const r = await callGrok(messages, { key: key || apiKey, model: model || 'grok-fast' });
     r.latencyMs = Date.now() - t0;
     return r;
+  }
+
+  // RUN-METER (2026-12-03): estimate + caps before the call; debit only on
+  // success; BYOK (caller-supplied key) charges 0; receipt in the response.
+  const runMeter = require('./lib/run-meter');
+  const _uid = (req && req.userId) || (req && req.user && (req.user.id || req.user.userId)) || 'anon';
+  const _byok = !!apiKey || _isByok(req);
+  const _auth = await runMeter.authorizeRun({ userId: _uid, provider: provider === 'ollama' ? 'ollama' : 'strong', byok: _byok }).catch(() => null);
+  if (_auth && _auth.metered && !_auth.allowed) {
+    return res.status(402).json({ error: 'Out of credits — top up or add your own API key', needsCredits: true, needed: _auth.estimatedCredits, remaining: _auth.remaining });
   }
 
   try {
@@ -4882,6 +5208,7 @@ router.post('/llm/chat', async (req, res) => {
         catch (e) { lastErr = e; }
       }
       if (!result) {
+        await runMeter.settleRun({ userId: _uid, agent: agent || 'direct', provider: 'none', model: 'none', usage: {}, byok: false, ok: false, estimatedCredits: _auth ? _auth.estimatedCredits : null, reservationId: _auth ? _auth.reservationId : null }).catch(() => {});
         return res.json({
           response: null, provider: null,
           error: 'All providers failed: ' + (lastErr && lastErr.message),
@@ -4894,6 +5221,7 @@ router.post('/llm/chat', async (req, res) => {
     try { if (result && result.response && req.userId && req.isAuthenticated && !req.isGuest) require('./lib/aura').recordAnswer(message, result.response, { scope: 'u:' + req.userId + '|chat' }); } catch (_) {}
     res.json({ ...result, fallbackUsed: result.fallbackUsed || false });
   } catch (e) {
+    await runMeter.settleRun({ userId: _uid, agent: agent || 'direct', provider: 'none', model: 'none', usage: {}, byok: false, ok: false, estimatedCredits: _auth ? _auth.estimatedCredits : null, reservationId: _auth ? _auth.reservationId : null }).catch(() => {});
     const msg = String(e.message || e);
     if (/no .*key/i.test(msg)) {
       const keyEnv = /grok/i.test(msg) ? 'GROK_API_KEY' : (/claude/i.test(msg) ? 'ANTHROPIC_API_KEY' : (/gemini/i.test(msg) ? 'GEMINI_API_KEY' : (/groq/i.test(msg) ? 'GROQ_API_KEY' : 'provider key')));
@@ -4931,7 +5259,10 @@ router.get('/llm/providers', async (req, res) => {
 const fileHandler = require('./file-handler');
 
 // POST /files/upload — accept file, extract text, return fileId
-router.post('/files/upload', fileHandler.upload.single('file'), async (req, res) => {
+// SEV-4 BAND-EXTERNAL FIX 2026-11-24: was anon-writable (multer + disk write
+// + registry, no auth). Signed-in only now (_requireSignedIn, before multer
+// so anonymous uploads never reach disk). No dashboard caller exists today.
+router.post('/files/upload', _requireSignedIn, fileHandler.upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded. Send file as multipart/form-data with field name "file".' });
 
   try {
@@ -5471,6 +5802,11 @@ router.post('/agent/:name/task', async (req, res) => {
     // SECURITY: stamp the owner so reads can be scoped per-user. Verified uid when
     // authenticated, else the caller's stable client id. Never global.
     owner: req.userId || 'anon',
+    // SECURITY: stamp the owner so reads can be scoped per-user. Verified session
+    // uid when authenticated, else the shared 'anon' bucket. IDENTITY SWEEP
+    // 2026-11-20: caller-supplied identity (x-user-id header / body owner) is no
+    // longer trusted — it let anyone stamp receipts as another user.
+    owner: (req.userId && req.userId !== 'local') ? req.userId : 'anon',
     agent: agentKey.toUpperCase(),
     task: task.slice(0, 300),
     response: response.slice(0, 8000),
@@ -5506,28 +5842,40 @@ const TASKS_FILE = path.join(DATA_DIR, 'active_tasks.json');
 let _activeTasks = loadJSON(TASKS_FILE, []);
 // AGENT_PORTS already declared at top of file
 
-router.post('/tasks/create', async (req, res) => {
+router.post('/tasks/create', _requireSignedIn, async (req, res) => {
   const { task_type, agent, payload, priority = 'normal', callback } = req.body;
   if (!agent) return res.status(400).json({ error: 'agent required' });
   const task_id = `task_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  const task = { task_id, task_type: task_type || 'generic', agent, payload: payload || {}, priority, callback, status: 'queued', created: new Date().toISOString() };
+  // G1 SEV-4 S2 2026-11-22: tasks were anon-queueable for any agent (probe A29:
+  // anon 200 for BOGUSAGENT). Signed-in only; task is stamped with the verified
+  // session identity (receipt owner already used req.userId — now consistent).
+  const task = { task_id, task_type: task_type || 'generic', agent, payload: payload || {}, priority, callback, owner: req.userId, status: 'queued', created: new Date().toISOString() };
   _activeTasks.push(task);
   saveJSON(TASKS_FILE, _activeTasks.slice(-200));
   // Execute in background (non-blocking)
+  // TASKS-CREATE FIX 2026-11-23: was a bare POST to the dead local Python
+  // agent server (http://localhost:8000-8008/chat, model tinyllama) with no
+  // fallback — the same Broken #1 class the scheduler fix closed. Now runs
+  // through _runScheduledStep (agent server first, Ollama leg fallback),
+  // so a queued task actually executes on the hosted deployment.
   setImmediate(async () => {
-    const port = AGENT_PORTS[agent.toLowerCase()] || 8000;
     const prompt = payload?.prompt || payload?.topic || payload?.theme || payload?.question || JSON.stringify(payload).slice(0,200);
+    const owner = (req.userId && req.userId !== 'local') ? req.userId : 'anon';
     try {
       task.status = 'running'; task.started = new Date().toISOString();
-      const axios_mod = require('axios');
-      const resp = await axios_mod.post(`http://localhost:${port}/chat`, { message: prompt, model: 'tinyllama' }, { timeout: 90000 });
-      task.status = 'done'; task.result = resp.data?.response || ''; task.completed = new Date().toISOString();
+      const { text, backend } = await _runScheduledStep(agent, prompt);
+      task.status = 'done'; task.result = text; task.backend = backend; task.completed = new Date().toISOString();
       // Save to receipts
       const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
-      receipts.unshift({ task_id, owner: req.userId || 'anon', agent, task: prompt.slice(0,100), result: task.result.slice(0,500), timestamp: task.completed, model: resp.data?.model });
+      receipts.unshift({ task_id, owner, agent, task: prompt.slice(0,100), result: text.slice(0,500), timestamp: task.completed, model: backend === 'ollama' ? (process.env.OLLAMA_MODEL || 'llama3.2:1b') : 'tinyllama', backend });
       saveJSON(path.join(DATA_DIR, 'task_receipts.json'), receipts.slice(0,500));
     } catch(e) {
       task.status = 'failed'; task.error = e.message; task.completed = new Date().toISOString();
+      // Receipt even on failure: a failed task must show in history with the
+      // error instead of vanishing (the old code wrote no receipt at all).
+      const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
+      receipts.unshift({ task_id, owner, agent, task: prompt.slice(0,100), result: `[Error: ${e.message}]`, timestamp: task.completed, model: 'error' });
+      saveJSON(path.join(DATA_DIR, 'task_receipts.json'), receipts.slice(0,500));
     }
     saveJSON(TASKS_FILE, _activeTasks.slice(-200));
   });
@@ -5555,9 +5903,25 @@ const CUSTOM_AGENTS_FILE = path.join(DATA_DIR, 'custom_agents.json');
 let _customAgents = loadJSON(CUSTOM_AGENTS_FILE, []);
 function saveCustomAgents() { saveJSON(CUSTOM_AGENTS_FILE, _customAgents); }
 
-// GET /api/agents/custom
+// SEV-4 left-open #2 (2026-11-23): custom agents are per-owner, same rule as
+// the Forge (backend/lib/agent-forge-routes.js ownerOf): softAuth's req.userId,
+// 'local' for an unverified caller. Ownerless legacy records (pre-owner
+// stamping, e.g. the 2026-07 TEST record) belong to the 'local' single-user
+// namespace — visible/mutable only to 'local' callers, never to a signed-in uid.
+function _customOwnerOf(req) { return String((req && req.userId) || 'local'); }
+function _customIsMine(agent, req) {
+  const owner = _customOwnerOf(req);
+  return agent.owner === owner || (!agent.owner && owner === 'local');
+}
+function _customPublic(agent) {
+  const { systemPrompt, ...rest } = agent; // list never leaks prompts (cf. Forge /mine)
+  return rest;
+}
+
+// GET /api/agents/custom — owner-scoped list, no system prompts
 router.get('/agents/custom', (req, res) => {
-  res.json({ agents: _customAgents, total: _customAgents.length });
+  const mine = _customAgents.filter((a) => _customIsMine(a, req));
+  res.json({ agents: mine.map(_customPublic), total: mine.length });
 });
 
 // POST /api/agents/custom
@@ -5575,7 +5939,8 @@ router.post('/agents/custom', (req, res) => {
     systemPrompt: systemPrompt || `You are ${name}, a specialized AI agent. Be helpful, precise, and always sign your responses as [${name.toUpperCase()}].`,
     avatarUrl: avatarUrl || null,
     position: position || { col: 1, row: 1 },
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    owner: _customOwnerOf(req)
   };
 
   _customAgents.push(agent);
@@ -5588,17 +5953,59 @@ router.post('/agents/custom', (req, res) => {
 router.put('/agents/custom/:id', (req, res) => {
   const idx = _customAgents.findIndex(a => a.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Agent not found' });
-  _customAgents[idx] = { ..._customAgents[idx], ...req.body, id: req.params.id, updatedAt: new Date().toISOString() };
+  if (!_customIsMine(_customAgents[idx], req)) return res.status(403).json({ error: 'that custom agent is not yours' });
+  _customAgents[idx] = { ..._customAgents[idx], ...req.body, id: req.params.id, owner: _customAgents[idx].owner || _customOwnerOf(req), updatedAt: new Date().toISOString() };
   saveCustomAgents();
   res.json({ success: true, agent: _customAgents[idx] });
 });
 
 // DELETE /api/agents/custom/:id
 router.delete('/agents/custom/:id', (req, res) => {
+  const target = _customAgents.find(a => a.id === req.params.id);
+  if (target && !_customIsMine(target, req)) return res.status(403).json({ error: 'that custom agent is not yours' });
   const before = _customAgents.length;
   _customAgents = _customAgents.filter(a => a.id !== req.params.id);
   saveCustomAgents();
   res.json({ success: true, removed: before - _customAgents.length });
+});
+
+// POST /api/agents/custom/:id/adopt — adopt a signed-out-created ('local') agent.
+// G1 SEV-4 RESIDUAL 2026-11-22: an agent created while signed out is stamped
+// owner 'local', a SHARED pseudo-identity with no per-browser link to its
+// creator, so once the user signs in the strict PUT/DELETE rule (owner match)
+// 403s them forever — the record is orphaned (live-proven on port 8975, see
+// receipt sev4-band-probe-receipt-2026-11-22.md). This route re-stamps owner
+// 'local' -> the caller's uid, signed-in only. Stated plainly: ANY signed-in
+// user can adopt ANY 'local' record — there is no server-side way to prove
+// who created it while signed out, and the narrower "only records created in
+// the current signed-out session" is not provable without a session link, so
+// it is not pretended here. Acceptable because 'local' records are ownerless
+// by construction and already effectively public: anon can chat any of them
+// by name today (chat-lookup receipt) and anon creation is open, so adoption
+// discloses nothing new; the adopter gains edit/delete over a record whose
+// behaviour any anon caller can already drive. The honest narrowing is
+// dashboard-side (offer "Claim" only for ids this browser created, tracked
+// in localStorage) — UX, not a security boundary; the server cannot verify
+// it. Rules: anon -> 401; unknown id -> 404; owner exactly 'local' -> 200
+// with owner re-stamped (and updatedAt); ANY other owner, including the
+// caller's own uid and ownerless legacy records -> 403 (adopt succeeds iff
+// owner === 'local'). After adoption the existing strict PUT/DELETE apply
+// to the adopter; there is deliberately NO direct "delete a 'local' record"
+// path — anonymous destruction with no ownership trace is strictly worse
+// than adoption, which leaves a named owner on the record.
+// TRANSPLANT ADAPTATION 2026-11-23: the branch's _customAgentsRequireSignedIn
+// helper does not exist in this tree (the 19:55 SEV-4 #2 fix gates inline);
+// the adopt route uses this file's shared _requireSignedIn middleware instead
+// — identical external behaviour (401 anon, same predicate).
+router.post('/agents/custom/:id/adopt', _requireSignedIn, (req, res) => {
+  const idx = _customAgents.findIndex(a => a.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Agent not found' });
+  if (String(_customAgents[idx].owner || '') !== 'local') {
+    return res.status(403).json({ ok: false, error: 'not your agent' });
+  }
+  _customAgents[idx] = { ..._customAgents[idx], owner: req.userId, updatedAt: new Date().toISOString() };
+  saveCustomAgents();
+  res.json({ success: true, agent: _customAgents[idx] });
 });
 
 // POST /api/agents/custom/:id/chat — chat with a custom agent (lookup by id OR name)
@@ -5606,6 +6013,7 @@ router.post('/agents/custom/:id/chat', async (req, res) => {
   const param = req.params.id;
   const agent = _customAgents.find(a => a.id === param || a.name === param.toUpperCase());
   if (!agent) return res.status(404).json({ error: 'Custom agent not found' });
+  if (!_customIsMine(agent, req)) return res.status(403).json({ error: 'that custom agent is not yours' });
   const { message, model, history = [] } = req.body;
   if (!message) return res.status(400).json({ error: 'message is required' });
   try {
@@ -5750,17 +6158,21 @@ const GROQ_MODEL_ROUTE = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 async function callGroqRoute(systemPrompt, message, history = []) {
   // ── AURA forCall — token savings + cache on every call ───────────
   const _auraRoute = (() => { try { return require('./lib/aura'); } catch(_) { return null; } })();
+  let _wireSystem = systemPrompt;
+  let _wireMessages = null;
   if (_auraRoute) {
     const _fc = _auraRoute.forCall({ prompt: message, system: systemPrompt, ownTools: [], selectedTools: [], history: Array.isArray(history) ? history.slice(-4) : [] });
     if (_fc.hit) { console.log(`[AURA] callGroqRoute hit — ~${_fc.saved.total} tokens saved`); return _fc.answer; }
-    console.log(`[AURA] callGroqRoute miss — saved ${_fc.saved.total} tokens (compress=${_fc.saved.compress})`);
+    const _wire = _auraRoute.applyMissCompression({ system: systemPrompt, messages: [...(Array.isArray(history) ? history.slice(-4) : []), { role: 'user', content: message }], fc: _fc });
+    _wireSystem = _wire.system;
+    _wireMessages = _wire.messages;
+    console.log(`[AURA] callGroqRoute miss — wire-applied compress=${_wire.applied.promptSaved + _wire.applied.systemSaved} tokens (prompt=${_wire.applied.promptSaved} system=${_wire.applied.systemSaved})`);
   }
   // ─────────────────────────────────────────────────────────────────
   if (!GROQ_API_KEY_ROUTE) throw new Error('no-groq-key');
   const msgs = [
-    { role: 'system', content: systemPrompt },
-    ...history.slice(-4),
-    { role: 'user', content: message }
+    { role: 'system', content: _wireSystem },
+    ...(_wireMessages || [...history.slice(-4), { role: 'user', content: message }])
   ];
   const r = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
     model: GROQ_MODEL_ROUTE, messages: msgs, max_tokens: 1500, temperature: 0.7
@@ -6237,8 +6649,14 @@ let _scheduledJobs = loadJSON(SCHEDULED_JOBS_FILE, []);
    and an owner can claim one by adding "userId" to it in
    backend/data/scheduled_jobs.json. */
 function _jobOwner(req) {
+  // IDENTITY SWEEP 2026-11-20: session identity ONLY. Two holes closed: the
+  // raw x-user-id fallback (shadowed while softAuth runs, but a loaded gun if
+  // middleware order ever changes), and softAuth's anonymous 'local' bucket —
+  // every signed-out caller resolved to the same 'local' owner, so any of
+  // them could read, edit, delete and RUN every other guest's jobs. 'local'
+  // now means "no identity": reads return the sign-in note, writes 401.
   return String(
-    (req && req.userId)
+    (req && req.userId && req.userId !== 'local' ? req.userId : '')
     || (req && req.user && (req.user.id || req.user.userId))
     || ''
   ).trim();
@@ -6255,13 +6673,35 @@ router.get('/jobs/scheduled', (req, res) => {
 router.post('/jobs/scheduled', (req, res) => {
   const uid = _jobOwner(req);
   if (!uid) return res.status(401).json({ error: 'sign in to schedule a job' });
+  // G6 (usage coverage, 2026-11-22): scheduling is SOLD in the tiers table
+  // (Pro + legacy elite) but nothing read the flag. Gate CREATION only —
+  // existing jobs keep working (list/edit/delete/run are untouched), so no
+  // user loses anything they already have. Same 403 shape as _ragBrainTier.
+  try {
+    const ent = require('./lib/entitlements');
+    if (!ent.hasFeature(uid, 'scheduling')) {
+      const tier = ent.tierOfUser(uid);
+      return res.status(403).json({
+        ok: false, code: 'UPGRADE_REQUIRED', feature: 'scheduling',
+        error: 'Scheduled jobs are not included in your current plan.',
+        tier, upgrade: ent.upgradeTierFor('scheduling', tier),
+      });
+    }
+  } catch (_) {
+    return res.status(403).json({ ok: false, code: 'UPGRADE_REQUIRED', feature: 'scheduling', error: 'Scheduled jobs are not included in your current plan.' });
+  }
   const { name, trigger, steps, output, enabled = true } = req.body;
   if (!name || !steps?.length) return res.status(400).json({ error: 'name and steps required' });
+  // Optional lastRun: a builder chain that just ran on demand (Save & Run)
+  // must not fire again on the server timer the minute it syncs. Only a
+  // parseable date is accepted; anything else stays null (due immediately).
+  let lastRun = null;
+  if (typeof req.body.lastRun === 'string' && !Number.isNaN(Date.parse(req.body.lastRun))) lastRun = req.body.lastRun;
   const job = {
     id: `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     userId: uid,
     name, trigger, steps, output, enabled,
-    created: new Date().toISOString(), lastRun: null, runCount: 0,
+    created: new Date().toISOString(), lastRun, runCount: 0,
   };
   _scheduledJobs.push(job);
   saveJSON(SCHEDULED_JOBS_FILE, _scheduledJobs);
@@ -6288,6 +6728,98 @@ router.delete('/jobs/scheduled/:id', (req, res) => {
   res.json({ success: true });
 });
 
+// ── scheduled-job execution: REAL backend + due timer ──────────────────────
+// Broken #1 (WORKFLOW_INVENTORY.md): the executor POSTed every step to the old
+// local Python agent servers (localhost:8000–8008, model tinyllama) with NO
+// fallback, and no timer ever checked triggers — so a scheduled job could
+// never produce real output and never fired on its own. The one stored job
+// (Weekly Security Audit) sat at lastRun null, runCount 0.
+//
+// Fix: each step tries the local agent server first (keeps local-dev
+// behaviour), then falls back to the platform LLM leg — Ollama
+// ${OLLAMA_URL}/api/chat, same model default as the /api/agent/* task route
+// (OLLAMA_MODEL || 'llama3.2:1b'). A 60 s timer (.unref(), same precedent as
+// the cache-analytics interval) fires due owned jobs. Ownerless legacy jobs
+// are never fired by the timer — they predate owner scoping and an owner can
+// claim one by adding "userId" to backend/data/scheduled_jobs.json.
+const _SCHED_INTERVAL_MS = { hourly: 3600000, daily: 86400000, weekly: 604800000 };
+function _scheduledJobDue(job, nowMs) {
+  if (!job || job.enabled === false) return false;
+  if (!job.userId) return false; // timer only fires owned jobs
+  const interval = _SCHED_INTERVAL_MS[String(job.trigger || 'daily').toLowerCase()] || _SCHED_INTERVAL_MS.daily;
+  if (!job.lastRun) return true;
+  const last = Date.parse(job.lastRun);
+  if (Number.isNaN(last)) return true;
+  return (nowMs - last) >= interval;
+}
+async function _runScheduledStep(agent, prompt) {
+  const axios_mod = require('axios');
+  const port = AGENT_PORTS[String(agent || '').toLowerCase()] || 8000;
+  let lastErr = null;
+  try {
+    const resp = await axios_mod.post(`http://localhost:${port}/chat`, { message: prompt, model: 'tinyllama' }, { timeout: 90000 });
+    const text = resp.data?.response || resp.data?.message || '';
+    if (text) return { text, backend: 'agent-server' };
+    lastErr = new Error('agent server returned empty response');
+  } catch (e) { lastErr = e; }
+  // Fallback: platform LLM leg (Ollama) — the same leg /api/agent/* uses.
+  try {
+    const r = await axios_mod.post(`${OLLAMA_URL}/api/chat`, {
+      model: process.env.OLLAMA_MODEL || 'llama3.2:1b',
+      messages: [{ role: 'user', content: prompt }], stream: false
+    }, { timeout: 120000 });
+    const text = r.data?.message?.content || r.data?.response || '';
+    if (text) return { text, backend: 'ollama' };
+    throw new Error('Ollama returned empty response');
+  } catch (e) {
+    throw new Error(`scheduled step failed (agent-server: ${lastErr ? lastErr.message : 'n/a'}; ollama: ${e.message})`);
+  }
+}
+const _schedRunning = new Set();
+async function _executeScheduledJob(job, task_id) {
+  if (_schedRunning.has(job.id)) return null;
+  _schedRunning.add(job.id);
+  try {
+    let context = '';
+    const results = [];
+    const backends = [];
+    for (const step of (job.steps || [])) {
+      const prompt = (step.prompt || '').replace(/\{step(\d+)\}/g, (m, n) => results[parseInt(n) - 1] || context);
+      try {
+        const { text, backend } = await _runScheduledStep(step.agent, prompt);
+        context = text; results.push(text); backends.push(backend);
+      } catch (e) { results.push(`[Error: ${e.message}]`); backends.push('error'); }
+    }
+    // Receipt is owner-stamped so the job's owner can see it in task history
+    // (the old code wrote ownerless receipts, which /tasks/receipts never returns).
+    const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
+    receipts.unshift({ task_id, owner: job.userId || 'anon', agent: 'workflow', task: `[SCHEDULED] ${job.name}`, result: results.join('\n---\n').slice(0, 1000), backends, timestamp: new Date().toISOString() });
+    saveJSON(path.join(DATA_DIR, 'task_receipts.json'), receipts.slice(0, 500));
+    // Stamp lastRun even on failure: a failing job must not retry every tick.
+    const idx = _scheduledJobs.findIndex(j => j.id === job.id);
+    if (idx !== -1) { _scheduledJobs[idx].lastRun = new Date().toISOString(); _scheduledJobs[idx].runCount = (_scheduledJobs[idx].runCount || 0) + 1; }
+    saveJSON(SCHEDULED_JOBS_FILE, _scheduledJobs);
+    return { results, backends };
+  } finally { _schedRunning.delete(job.id); }
+}
+let _schedTimer = null;
+async function _tickScheduledJobs(nowMs) {
+  const now = nowMs || Date.now();
+  for (const job of _scheduledJobs) {
+    if (!_scheduledJobDue(job, now)) continue;
+    try { await _executeScheduledJob(job, `sched_${Date.now()}_${job.id}`); }
+    catch (e) { console.error('[scheduler] job failed:', job.id, e.message); }
+  }
+}
+function _startScheduledJobTimer() {
+  if (_schedTimer) return _schedTimer;
+  _schedTimer = setInterval(() => { _tickScheduledJobs(Date.now()).catch(e => console.error('[scheduler] tick failed:', e.message)); }, 60000);
+  if (_schedTimer.unref) _schedTimer.unref(); // never hold the process open (tests, one-shot boots)
+  return _schedTimer;
+}
+function _stopScheduledJobTimer() { if (_schedTimer) { clearInterval(_schedTimer); _schedTimer = null; } }
+_startScheduledJobTimer();
+
 // POST /api/jobs/scheduled/:id/run — manually trigger a scheduled job
 router.post('/jobs/scheduled/:id/run', async (req, res) => {
   const _uid = _jobOwner(req);
@@ -6295,29 +6827,8 @@ router.post('/jobs/scheduled/:id/run', async (req, res) => {
   if (!job) return res.status(404).json({ error: 'Job not found' });
   const task_id = `sched_${Date.now()}`;
   res.json({ success: true, task_id, message: `Job "${job.name}" triggered` });
-  // Execute chain asynchronously
-  setImmediate(async () => {
-    let context = '';
-    const results = [];
-    for (const step of (job.steps || [])) {
-      const port = AGENT_PORTS[step.agent] || 8000;
-      const prompt = (step.prompt || '').replace(/\{step(\d+)\}/g, (m, n) => results[parseInt(n)-1] || context);
-      try {
-        const axios_mod = require('axios');
-        const resp = await axios_mod.post(`http://localhost:${port}/chat`, { message: prompt, model: 'tinyllama' }, { timeout: 90000 });
-        context = resp.data?.response || '';
-        results.push(context);
-      } catch(e) { results.push(`[Error: ${e.message}]`); }
-    }
-    // Save result to receipts
-    const receipts = loadJSON(path.join(DATA_DIR, 'task_receipts.json'), []);
-    receipts.unshift({ task_id, agent: 'workflow', task: `[SCHEDULED] ${job.name}`, result: results.join('\n---\n').slice(0,1000), timestamp: new Date().toISOString() });
-    saveJSON(path.join(DATA_DIR, 'task_receipts.json'), receipts.slice(0,500));
-    // Update job run stats
-    const idx = _scheduledJobs.findIndex(j => j.id === job.id);
-    if (idx !== -1) { _scheduledJobs[idx].lastRun = new Date().toISOString(); _scheduledJobs[idx].runCount = (_scheduledJobs[idx].runCount || 0) + 1; }
-    saveJSON(SCHEDULED_JOBS_FILE, _scheduledJobs);
-  });
+  // Execute chain asynchronously (same runner the 60 s timer uses)
+  setImmediate(() => { _executeScheduledJob(job, task_id).catch(e => console.error('[scheduler] manual run failed:', job.id, e.message)); });
 });
 
 // ── WEBHOOK TRIGGER ENDPOINT ──────────────────────────────────────────────
@@ -6325,9 +6836,33 @@ router.post('/jobs/scheduled/:id/run', async (req, res) => {
 const WEBHOOK_LOG_FILE = path.join(DATA_DIR, 'webhook_log.json');
 let _webhookLog = loadJSON(WEBHOOK_LOG_FILE, []);
 
-router.post('/webhook/trigger', async (req, res) => {
+// G1 SEV-4 S2 2026-11-22: POST /api/webhook/trigger appended to the webhook log
+// (and kicked off recognised-workflow chains) for ANY anon caller — the body's
+// `secret` field was destructured and never checked (probe A6: anon 200, bogus
+// secret 200). Gate: signed-in (dashboard Test Ping via the AUTH SHIM) OR a
+// body secret matching a registered webhook's `secret` (Zapier/Make/IFTTT path).
+// Constant-time compare; a webhook with a null secret never matches.
+// DEVIATION (recorded): dashboard Test Ping signed-OUT now 401s — the ping
+// carries no secret and no token. Signed-in ping still works.
+function _requireWebhookTriggerAuth(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  const supplied = req.body && typeof req.body.secret === 'string' ? req.body.secret : '';
+  if (supplied) {
+    const crypto = require('crypto');
+    const sBuf = Buffer.from(supplied);
+    for (const w of _webhooks) {
+      if (typeof w.secret === 'string' && w.secret) {
+        const wBuf = Buffer.from(w.secret);
+        if (wBuf.length === sBuf.length && crypto.timingSafeEqual(wBuf, sBuf)) return next();
+      }
+    }
+  }
+  return res.status(401).json({ ok: false, error: 'sign in required or a valid webhook secret' });
+}
+
+router.post('/webhook/trigger', _requireWebhookTriggerAuth, async (req, res) => {
   const { workflow, trigger = 'external', data = {}, secret } = req.body;
-  const entry = { id: `wh_${Date.now()}`, workflow, trigger, data, received: new Date().toISOString(), ip: req.ip };
+  const entry = { id: `wh_${Date.now()}`, workflow, trigger, data, owner: (req.userId && req.userId !== 'local') ? req.userId : undefined, received: new Date().toISOString(), ip: req.ip };
   _webhookLog.unshift(entry);
   if (_webhookLog.length > 200) _webhookLog = _webhookLog.slice(0, 200);
   saveJSON(WEBHOOK_LOG_FILE, _webhookLog);
@@ -6472,7 +7007,7 @@ async function _councilCallLLM(provider, model, apiKey, systemPrompt, userPrompt
   const timeoutMs = 120000;
 
   if (provider === 'ollama') {
-    const r = await axios.post('http://localhost:11434/api/chat', {
+    const r = await axios.post(`${OLLAMA_URL}/api/chat`, {
       model: model || 'tinyllama', stream: false,
       messages: msg
     }, { timeout: timeoutMs });
@@ -6517,9 +7052,35 @@ async function _councilCallLLM(provider, model, apiKey, systemPrompt, userPrompt
   throw new Error('Unknown provider: ' + provider);
 }
 
+// Agent-server first, Ollama leg fallback — the same pattern
+// _runScheduledStep uses: the localhost Python agent servers (8000-8008)
+// do not exist on the hosted deployment, so a bare localhost POST degraded
+// every council run to '[ERROR] connect ECONNREFUSED' perspectives and a
+// '[SHADDAI OFFLINE — manual review required]' verdict. The agent's system
+// prompt (its persona) is preserved onto the Ollama leg. If both legs fail
+// (or the Ollama leg answers empty), it throws and the caller's existing
+// catch records the honest [ERROR] / offline-verdict path.
+async function _councilCallAgent(port, systemPrompt, userPrompt, model) {
+  try {
+    const r = await axios.post(`http://localhost:${port}/chat`, {
+      message: userPrompt, model: model || 'tinyllama'
+    }, { timeout: 120000 });
+    const text = r.data?.response || r.data?.message?.content || '';
+    if (text) return text;
+  } catch (e) { /* fall through to the Ollama leg */ }
+  const msg = systemPrompt ? [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }]
+                           : [{ role: 'user', content: userPrompt }];
+  const r = await axios.post(`${OLLAMA_URL}/api/chat`, {
+    model: process.env.OLLAMA_MODEL || 'llama3.2:1b', stream: false, messages: msg
+  }, { timeout: 120000 });
+  const text = r.data?.message?.content || r.data?.response || '';
+  if (!text) throw new Error('Ollama returned empty response');
+  return text;
+}
+
 const COUNCIL_ALLOWED_PROVIDERS = new Set(['ollama-agents','ollama','groq','openai','anthropic','openrouter','gemini','together']);
 
-router.post('/council/analyze', async (req, res) => {
+router.post('/council/analyze', _requireSignedIn, async (req, res) => {
   const { ticker = 'NVDA', context = '', marketContext = '', provider: rawProvider = 'ollama-agents', model = 'tinyllama', apiKey = '' } = req.body;
   const provider = COUNCIL_ALLOWED_PROVIDERS.has(rawProvider) ? rawProvider : 'ollama-agents';
   const sym = ticker.toUpperCase().replace(/[^A-Z0-9.-]/g, '');
@@ -6571,11 +7132,9 @@ router.post('/council/analyze', async (req, res) => {
       try {
         let response = '';
         if (provider === 'ollama-agents') {
-          // Legacy path — call agent servers directly
-          const r = await axios.post(`http://localhost:${agent.port}/chat`, {
-            message: agent.prompt, model: model || 'tinyllama'
-          }, { timeout: 120000 });
-          response = r.data?.response || r.data?.message?.content || '';
+          // Legacy path — agent server first, Ollama leg fallback
+          // (_councilCallAgent); the servers do not exist on hosted.
+          response = await _councilCallAgent(agent.port, agent.system, agent.prompt, model);
         } else {
           response = await _councilCallLLM(provider, model, apiKey, agent.system, agent.prompt);
         }
@@ -6596,8 +7155,7 @@ router.post('/council/analyze', async (req, res) => {
 
       let verdict = '';
       if (provider === 'ollama-agents') {
-        const r = await axios.post('http://localhost:8000/chat', { message: shaddaiPrompt, model: model || 'tinyllama' }, { timeout: 120000 });
-        verdict = r.data?.response || r.data?.message?.content || '';
+        verdict = await _councilCallAgent(8000, shaddaiSystem, shaddaiPrompt, model);
       } else {
         verdict = await _councilCallLLM(provider, model, apiKey, shaddaiSystem, shaddaiPrompt);
       }
@@ -6631,7 +7189,7 @@ router.get('/council/run/:id', (req, res) => {
   res.json({ run });
 });
 
-router.get('/council/runs', (req, res) => {
+router.get('/council/runs', _requireSignedIn, (req, res) => {
   res.json({ runs: _councilRuns.slice(0, 30), count: _councilRuns.length });
 });
 
@@ -6667,7 +7225,13 @@ router.get('/agent-wallet', (req, res) => {
   res.json({ wallets: _agentWallets });
 });
 
-router.post('/agent-wallet/:agent/config', (req, res) => {
+router.post('/agent-wallet/:agent/config', _requireSignedIn, (req, res) => {
+  // G1 SEV-4 S4 2026-11-22: anon set spend budgets for any agent (probe M5:
+  // anon 200, budgets 999999 for BOGUSAGENT). Signed-in only. Agent wallets
+  // are shared council resources (SHADDAI/ZEROX/…), not per-user records, so
+  // no owner field applies — the signed-in identity is the gate (same as the
+  // S1 F10 limitation). Dashboard Save Budget uses the AUTH SHIM token when
+  // signed in; signed-out Save Budget now 401s (recorded deviation).
   const w = _ensureWallet(req.params.agent);
   const { budget_daily, budget_per_tx, requires_approval_above } = req.body;
   if (budget_daily !== undefined) w.budget_daily = parseFloat(budget_daily);
@@ -7091,11 +7655,28 @@ router.post('/tools/run', async (req, res) => {
 });
 
 // ─── SOCIAL BYOK KEY STORAGE ────────────────────────────────────────────────
+// G1 SEV-3 2026-11-22: saving social keys used to be open to any anonymous
+// caller — live-proven on port 8975, an anon POST stored a bogus Telegram bot
+// token into the shared backend/data/social-keys.json. The store has no owner
+// and no password, so owner-scoping cannot close it; only a real signed-in
+// identity can. The dashboard BYOK panel works signed-in (the AUTH SHIM
+// attaches the token when SHD_AUTH exists); a signed-out save now 401s —
+// pasting keys is a setup action, not a live flow. See receipt:
+// goals/.../hidden_files/sev3-keys-probe-receipt-2026-11-22.md
+function _socialKeysRequireSignedIn(req, res) {
+  if (!req.isAuthenticated || !req.userId || req.userId === 'local') {
+    res.status(401).json({ ok: false, error: 'authentication required' });
+    return false;
+  }
+  return true;
+}
+
 // POST /api/social/keys — save X/Telegram keys to backend/data/social-keys.json
 //   Body: { provider:'x'|'telegram', keys:{...} }
 //   x       → { apiKey, apiSecret, accessToken, accessSecret, bearer? }
 //   telegram→ { botToken, chatId? }
 router.post('/social/keys', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
   try {
     const { provider, keys } = req.body || {};
     if (!provider || !keys || typeof keys !== 'object') {
@@ -7112,6 +7693,79 @@ router.post('/social/keys', (req, res) => {
 router.get('/social/status', (req, res) => {
   try { res.json(require('./social-keys').status()); }
   catch (e) { fail(res, 500, 'internal_error', e.message, { ok: false }); }
+});
+
+// ─── REELS SHARE — public view-only feed + moderated Shaddai-side comments ───
+// Owner publishes a snapshot of their reels feed (signed-in); anyone with the
+// link can watch (platform embeds / native video) and leave a comment.
+// Comments are PENDING until the owner approves; platform comments stay on
+// the platform. Nothing here posts to any platform.
+const _rsFile = require('path').join(__dirname, 'data', 'reels-share.json');
+function _rsLoad() { try { return JSON.parse(require('fs').readFileSync(_rsFile, 'utf8')); } catch (e) { return { feeds: {}, comments: [] }; } }
+function _rsSave(db) { try { require('fs').mkdirSync(require('path').dirname(_rsFile), { recursive: true }); require('fs').writeFileSync(_rsFile, JSON.stringify(db)); } catch (e) { /* store unavailable */ } }
+function _rsId(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+const _rsHits = {};
+router.post('/reels-share/publish', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 60) : [];
+  if (!items.length) return fail(res, 400, 'no_items', 'Publish needs at least one reel');
+  const clean = items.map((r) => ({
+    platform: String(r.platform || 'instagram').slice(0, 20),
+    account: String(r.account || '').slice(0, 40),
+    label: String(r.label || 'Reel').slice(0, 200),
+    url: /^https:\/\/(www\.)?(instagram|facebook)\.com\//.test(String(r.url || '')) ? String(r.url).slice(0, 300) : '',
+    video: /^https:\/\//.test(String(r.video || '')) ? String(r.video).slice(0, 300) : '',
+    date: String(r.date || '').slice(0, 12),
+    likes: Number(r.likes) || 0, comments: Number(r.comments) || 0,
+  })).filter((r) => r.url || r.video);
+  if (!clean.length) return fail(res, 400, 'no_items', 'No watchable reels in that feed');
+  const db = _rsLoad();
+  const id = _rsId(JSON.stringify(clean) + Date.now());
+  db.feeds[id] = { id, title: String((req.body && req.body.title) || 'Reels').slice(0, 60), items: clean, at: new Date().toISOString() };
+  _rsSave(db);
+  res.json({ ok: true, id, link: '/reels-share.html?id=' + id });
+});
+router.get('/reels-share/:id', (req, res) => {
+  const db = _rsLoad();
+  const feed = db.feeds[String(req.params.id || '')];
+  if (!feed) return fail(res, 404, 'not_found', 'That reels link is not here');
+  res.json({ ok: true, feed });
+});
+router.get('/reels-comments', (req, res) => {
+  const db = _rsLoad();
+  const feed = String(req.query.feed || '');
+  res.json({ ok: true, comments: db.comments.filter((c) => c.feed === feed && c.state === 'approved').slice(-100) });
+});
+router.post('/reels-comments', (req, res) => {
+  const b = req.body || {};
+  const feed = String(b.feed || ''), text = String(b.text || '').trim(), name = String(b.name || 'guest').trim().slice(0, 30);
+  const db = _rsLoad();
+  if (!db.feeds[feed]) return fail(res, 404, 'not_found', 'That reels link is not here');
+  if (!text || text.length > 280) return fail(res, 400, 'bad_text', 'Comments are 1–280 characters');
+  if (/https?:\/\/|www\./i.test(text)) return fail(res, 400, 'no_links', 'Links are not allowed in comments');
+  const ip = String(req.ip || 'local');
+  const now = Date.now();
+  _rsHits[ip] = (_rsHits[ip] || []).filter((t) => now - t < 60000);
+  if (_rsHits[ip].length >= 5) return fail(res, 429, 'slow_down', 'Too many comments — give it a minute');
+  _rsHits[ip].push(now);
+  const c = { id: _rsId(feed + text + now), feed, reel: String(b.reel || '').slice(0, 200), name, text, state: 'pending', at: new Date().toISOString() };
+  db.comments.push(c); _rsSave(db);
+  res.json({ ok: true, state: 'pending', note: 'Sent for review — it shows once approved' });
+});
+router.get('/reels-comments/pending', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
+  const db = _rsLoad();
+  res.json({ ok: true, comments: db.comments.filter((c) => c.state === 'pending').slice(-100) });
+});
+router.post('/reels-comments/moderate', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
+  const b = req.body || {};
+  const db = _rsLoad();
+  const c = db.comments.find((x) => x.id === String(b.id || ''));
+  if (!c) return fail(res, 404, 'not_found', 'Comment not found');
+  c.state = b.action === 'approve' ? 'approved' : 'hidden';
+  _rsSave(db);
+  res.json({ ok: true, id: c.id, state: c.state });
 });
 
 // ─── PROVIDER GATEWAY ────────────────────────────────────────────────────────
@@ -7522,8 +8176,13 @@ router.post('/skills/run', async (req, res) => {
         try { skill = (await idx.getBakedSkill(skillId)) || null; } catch (_) { skill = null; }
       }
     }
-    const rate = settle.resolveSkill(skill || { id: skillId, agent, name: skillId });
+    const exactContent = idx && typeof idx.loadSkillContent === 'function' ? idx.loadSkillContent(skillId) : null;
+    if (!exactContent) return res.status(404).json({ error: 'SKILL_NOT_FOUND', chargedCredits: 0 });
+    const rate = settle.resolveSkill(skill || (exactContent && exactContent.skill) || { id: skillId, agent, name: skillId });
     if (rate) {
+      const verifiedUser = (req.tokenVerified || req.isAuthenticated) && req.userId && req.userId !== 'local' ? String(req.userId) : '';
+      if (!verifiedUser) return res.status(401).json({ error: 'sign in required', chargedCredits: 0 });
+      if (user && String(user) !== verifiedUser) return res.status(403).json({ error: 'cannot act for another user', chargedCredits: 0 });
       const s = await settle.settle({
         user,
         itemId: skillId,
@@ -7531,7 +8190,7 @@ router.post('/skills/run', async (req, res) => {
         amountCredits: rate.priceCredits,
         reason: 'skill:' + skillId,
         input,
-        meta: { via: 'skills/run' }
+        meta: { via: 'skills/run', quote: { price_credits: rate.priceCredits, seller_agent: rate.sellerAgent, split: { creatorPct: 95, platformPct: 5 }, failedRunNetCredits: 0 } }
       });
       res.locals.__pbsettle = s;
     }
@@ -7549,10 +8208,16 @@ router.post('/skills/run', async (req, res) => {
   // /api/agent/task/:id. Pass { sync: true } to block and get the result inline.
   if (sync) {
     try {
-      const result = await agentEngine.runSkill(skillId, input, agent);
-      return res.json({ ...result, receipt: (res.locals.__pbsettle && res.locals.__pbsettle.receipt) || null });
+      const result = await agentEngine.runSkill(skillId, input, agent, { exact: true });
+      if (result && result.status === 'failed') throw new Error(result.error || 'skill run failed');
+      return res.json({ ...result, chargedCredits: res.locals.__pbsettle && !res.locals.__pbsettle.replayed ? res.locals.__pbsettle.charged : 0, receipt: (res.locals.__pbsettle && res.locals.__pbsettle.receipt) || null });
     } catch(e) {
-      return fail(res, 500, 'internal_error', e.message);
+      let refund = null;
+      try {
+        const settle = require('./lib/paybox-settle');
+        if (res.locals.__pbsettle && !res.locals.__pbsettle.replayed) refund = await settle.refundSettle({ txId: res.locals.__pbsettle.txId, reason: 'skill-run-failed:' + skillId });
+      } catch (_) {}
+      return res.status(502).json({ error: 'SKILL_RUN_FAILED', chargedCredits: 0, refunded: !!(refund && refund.refunded), refundReceipt: refund && refund.refundReceipt ? refund.refundReceipt : null, detail: e.message });
     }
   }
 
@@ -7561,11 +8226,20 @@ router.post('/skills/run', async (req, res) => {
     const taskId = require('crypto').randomUUID();
     // runSkill creates its own task internally; we kick it off and surface its task via a shim id.
     // Simpler: start runSkill without awaiting; capture its task id by wrapping.
-    const p = agentEngine.runSkill(skillId, input, agent);
+    const p = agentEngine.runSkill(skillId, input, agent, { exact: true });
     // runSkill sets a task in the queue synchronously at start; find the newest skill task.
     // To reliably return the right id, await one microtask then read the latest task for this skill.
     setImmediate(() => {});
-    p.catch(e => console.error('[skills/run async]', skillId, e.message));
+    p.then(async (done) => {
+      if (done && done.status === 'failed' && res.locals.__pbsettle && !res.locals.__pbsettle.replayed) {
+        try { await require('./lib/paybox-settle').refundSettle({ txId: res.locals.__pbsettle.txId, reason: 'skill-run-failed:' + skillId }); } catch (_) {}
+      }
+    }).catch(async (e) => {
+      console.error('[skills/run async]', skillId, e.message);
+      if (res.locals.__pbsettle && !res.locals.__pbsettle.replayed) {
+        try { await require('./lib/paybox-settle').refundSettle({ txId: res.locals.__pbsettle.txId, reason: 'skill-run-failed:' + skillId }); } catch (_) {}
+      }
+    });
     // Find the just-created task (runSkill adds it to taskQueue synchronously before any await)
     const tasks = agentEngine.getAllTasks().filter(t => t.skillId === skillId).sort((a,b) => new Date(b.startedAt) - new Date(a.startedAt));
     const tid = tasks[0]?.id || taskId;
@@ -7758,7 +8432,21 @@ const PAYMENTS_FILE = path.join(DATA_DIR, 'solana_payments.json');
 let _payments = loadJSON(PAYMENTS_FILE, []);
 
 // POST /api/pay/create — create a Solana Pay URL for a product
-router.post('/pay/create', async (req, res) => {
+// G1 PAY/CREATE OWNER STAMP 2026-11-24: same hole as pay/nl (closed
+// 2026-11-24): this route had NO auth at all and created ownerless payment
+// records — the only thing standing between an anonymous caller and a
+// persisted payment was the merchant-wallet 503 (SHADDAI_MERCHANT_WALLET
+// unset). Once a real merchant wallet is set, anon calls would have
+// persisted payments attributable to nobody. Now signed-in only
+// (_requireSignedIn, same predicate as pay/nl) and the record carries
+// owner + userId = the verified session uid (body-supplied owner/userId/
+// from are ignored — the record is built fresh here), so the creator sees
+// it in GET /api/pay/list (which filters on p.owner/p.userId/p.from).
+// Dashboard caller (public/index.html _solPayCreate, overrides path) needs
+// no change: the AUTH SHIM attaches the Firebase Bearer + x-user-id to
+// same-origin /api calls when signed in; signed-out pay/create now 401s
+// with "sign in required", which the result box already displays.
+router.post('/pay/create', _requireSignedIn, async (req, res) => {
   if (!_merchantIsReal) return res.status(503).json({ error: 'SHADDAI_MERCHANT_WALLET not set in .env — add your Solana wallet address to enable payments' });
   try {
     if (!_solanaPay) return res.status(503).json({ error: '@solana/pay not installed' });
@@ -7777,6 +8465,7 @@ router.post('/pay/create', async (req, res) => {
     });
     const payment = {
       id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
+      owner: req.userId, userId: req.userId,
       item, amount, currency, label, message,
       reference: reference.toBase58(),
       recipient: recipient.toBase58(),
@@ -7809,13 +8498,32 @@ function _payStatusRateLimit(ref) {
 }
 
 // GET /api/pay/status/:reference — check if payment was made
-router.get('/pay/status/:reference', async (req, res) => {
+// G1 PAY/STATUS OWNER GATE 2026-11-24: was unauthenticated — anyone holding
+// a reference could flip the stored record to 'paid' on disk. The flip only
+// needs a real on-chain tx carrying that reference, and a dust self-payment
+// by the holder would do it — which then lets bazaar grant ownership without
+// the merchant being paid. Now signed-in only (_requireSignedIn) + the caller
+// must own the payment record (same owner/userId/from predicate as GET
+// /api/pay/list). Unknown references and records owned by someone else both
+// 404 with the same message (uniform 404 — no existence/ownership leak, same
+// pattern as the eco delegate/complete fix). The ownership check runs BEFORE
+// any RPC call, so anon/victim probes never reach the chain.
+// Dashboard caller (public/index.html checkSolPayStatus) needs no change:
+// the AUTH SHIM attaches the session Bearer <redacted> /api calls when signed in.
+// Server-side caller (backend/bazaar-routes.js GET /api/bazaar/purchase/:reference)
+// forwards the buyer's Authorization header so settlement polling keeps working.
+router.get('/pay/status/:reference', _requireSignedIn, async (req, res) => {
   try {
     if (!_solanaPay) return res.status(503).json({ error: '@solana/pay not installed' });
     const { reference } = req.params;
     // Validate reference is a valid base58 public key (43-44 chars)
     if (!reference || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(reference)) {
       return res.status(400).json({ error: 'invalid reference' });
+    }
+    const uid = String(req.userId);
+    const rec = _payments.find((p) => p && p.reference === reference);
+    if (!rec || !(rec.owner === uid || rec.userId === uid || rec.from === uid)) {
+      return res.status(404).json({ error: 'payment not found' });
     }
     if (!_payStatusRateLimit(reference)) {
       return res.status(429).json({ status: 'pending', error: 'Rate limited — poll max once per 3s' });
@@ -7849,13 +8557,28 @@ router.get('/pay/status/:reference', async (req, res) => {
 
 // GET /api/pay/list — list the CALLER'S recent payments (scoped, not global)
 router.get('/pay/list', (req, res) => {
-  const uid = String(req.userId || '');
+  // IDENTITY SWEEP 2026-11-20: session identity ONLY (was the raw x-user-id
+  // header — anyone could list an owner's payments by naming them).
+  const uid = (req.userId && req.userId !== 'local') ? String(req.userId).trim() : '';
   const mine = uid ? _payments.filter(p => p && (p.owner === uid || p.userId === uid || p.from === uid)) : [];
   res.json({ payments: mine.slice(0, 50), count: mine.length });
 });
 
 // POST /api/pay/nl — natural language → Solana Pay (Claude-style: "buy some water with pay")
-router.post('/pay/nl', async (req, res) => {
+// G1 LIVE-REPROOF FIX 2026-11-24: anon {"command":"buy coffee"} -> 200 and
+// persisted a pending 0.012 SOL payment to backend/data/solana_payments.json
+// (live-proven 2026-11-21 + again 2026-11-24 in deployed posture,
+// NODE_ENV=production REQUIRE_AUTH=false). Signed-in only. Dashboard caller
+// (public/index.html _solPayCreate) needs no change: the global fetch
+// wrapper attaches the session Bearer when signed in; signed-out NL-pay
+// now 401s with "sign in required", which the result box already displays.
+// OWNER STAMP 2026-11-24: the payment record now carries owner + userId =
+// the verified session uid (body-supplied owner/userId/from are ignored —
+// the record is built fresh here). Without it the record was attributable
+// to nobody: GET /api/pay/list filters on p.owner/p.userId/p.from, so the
+// creator could not even see their own NL payment, and a later
+// status/settlement step could not prove whose payment it was.
+router.post('/pay/nl', _requireSignedIn, async (req, res) => {
   try {
     const rawCmd = req.body?.command || '';
     if (typeof rawCmd !== 'string') return res.status(400).json({ error: 'command must be a string' });
@@ -7923,6 +8646,7 @@ router.post('/pay/nl', async (req, res) => {
     });
     const payment = {
       id: 'pay_nl_' + Date.now(),
+      owner: req.userId, userId: req.userId,
       item: match.item, amount: match.amount, currency: 'SOL',
       label: 'SHADDAI', message: match.item, emoji: match.emoji || '🛒',
       reference: reference.toBase58(),
@@ -7989,7 +8713,7 @@ router.get('/prices/ohlc', async (req, res) => {
 // POST /api/signals/post
 // Body: { ticker, price, chg24, chg7, consensus, votes, fearGreed, fearGreedLabel, volume, targets }
 // ─────────────────────────────────────────────────────────────
-router.post('/signals/post', async (req, res) => {
+router.post('/signals/post', _requireSignedIn, async (req, res) => {
   const {
     ticker = 'SOL', price, chg24, chg7, consensus = 'HOLD',
     votes = [], fearGreed, fearGreedLabel, volume,
@@ -8340,7 +9064,15 @@ function maskKey(k) {
 }
 
 // POST /api/byok/set — store BYOK key with tier validation
+// KEY-SAFETY 2026-11-22 (product proof pass, workstream 1): this route had
+// NO auth gate — live-proven with a sentinel key, an anonymous caller could
+// overwrite the shared tier:provider entry in byok-keys.json (same hole class
+// SEV-3 closed for /social/keys and /keys/set, missed here). The store is
+// shared and has no owner/password, so only a real signed-in identity can
+// gate it — same predicate as _socialKeysRequireSignedIn. Signed-out saves
+// now 401; the dashboard BYOK panel works signed-in via the AUTH SHIM.
 router.post('/byok/set', (req, res) => {
+  if (!_socialKeysRequireSignedIn(req, res)) return;
   try {
     // SECURITY: never trust a client-supplied `tier` to decide permissions —
     // derive it server-side from the customer record, defaulting to the lowest
@@ -8380,8 +9112,9 @@ router.post('/byok/set', (req, res) => {
     const store = loadJSON(BYOK_FILE, {});
     store[`${tier}:${provider}`] = { key, provider, tier, updatedAt: new Date().toISOString() };
     saveJSON(BYOK_FILE, store);
-    let masked = ''; try { masked = maskKey(key); } catch (_) { masked = '***'; }
-    console.log(`[BYOK] Set ${provider} key for tier=${tier} (key=${masked})`);
+    // KEY-SAFETY 2026-11-22: never log any part of a key value — the old
+    // line printed first4…last4 of every stored key into server logs.
+    console.log(`[BYOK] Set ${provider} key for tier=${tier}`);
     return res.json({ ok: true, message: `Key set for ${provider}` });
   } catch (e) {
     console.error('[BYOK] set error:', (e && e.stack) || e);   // full stack surfaces the real cause in Render logs
@@ -8417,7 +9150,14 @@ function _readCollectibles() {
 }
 
 // POST /api/collectibles/mint — mint a new NFT-style collectible
-router.post('/collectibles/mint', async (req, res) => {
+// G1 VALID-PAYLOAD FIX 2026-11-24: the 2026-11-23 identity sweep closed the
+// victim-attribution spoof (owner = session uid), but an anon mint still
+// persisted into the shared 'anon' bucket. Signed-in only now. Dashboard
+// callers: index.html mint sites run through the AUTH SHIM (Bearer attached
+// when signed in); SHADDAI-Collectables.html attaches shd_token itself;
+// rooms-command-deck.js loads inside index.html, same shim. Signed-out mint
+// attempts 401 instead of polluting the shared bucket.
+router.post('/collectibles/mint', _requireSignedIn, async (req, res) => {
   try {
     const { name, rarity } = req.body || {};
     if (!name || !rarity) return res.status(400).json({ ok: false, error: 'name, rarity required' });
@@ -8446,10 +9186,17 @@ router.get('/collectibles', (req, res) => {
 });
 
 // POST /api/collectibles/list — list a collectible for sale at credit price
-router.post('/collectibles/list', async (req, res) => {
+// G1 SAME-SHAPE FOLLOW-UP 2026-11-24: signed-in only + owner-only — anon (or
+// a signed-in non-owner) could list ANY collectible at ANY price. Unowned
+// legacy items (no owner recorded) stay listable. Dashboard callers: index.html
+// + rooms-command-deck via the AUTH SHIM; SHADDAI-Collectables.html attaches
+// shd_token itself (same pattern as mintOnBackend).
+router.post('/collectibles/list', _requireSignedIn, async (req, res) => {
   try {
     const { id, priceCredits } = req.body || {};
     if (id === undefined || priceCredits === undefined) return res.status(400).json({ ok: false, error: 'id and priceCredits required' });
+    const _listItem = _readCollectibles().find(c => Number(c.id) === Number(id)) || null;
+    if (_listItem && _listItem.owner && _listItem.owner !== req.userId) return res.status(403).json({ ok: false, error: 'not your collectible' });
     const tool = agentEngine.TOOLS.list_collectible;
     if (!tool) return fail(res, 500, 'internal_error', 'list_collectible tool not available', { ok: false });
     const result = await tool.execute({ id, priceCredits });
@@ -8472,7 +9219,9 @@ router.get('/collectibles/listings', (req, res) => {
 });
 
 // POST /api/collectibles/trade — execute a trade (transfer ownership for credits)
-router.post('/collectibles/trade', async (req, res) => {
+// G1 SAME-SHAPE FOLLOW-UP 2026-11-24: signed-in only — anon traded as the
+// shared 'anon' bucket. Buyer is the verified session uid outright.
+router.post('/collectibles/trade', _requireSignedIn, async (req, res) => {
   try {
     const { collectible_id, buyer_credits } = req.body || {};
     if (collectible_id == null || buyer_credits == null) {
@@ -8486,8 +9235,12 @@ router.post('/collectibles/trade', async (req, res) => {
     const tool = agentEngine.TOOLS && agentEngine.TOOLS.execute_trade;
     if (!tool) return fail(res, 500, 'internal_error', 'execute_trade tool not loaded', { ok: false });
     const result = await tool.execute({ collectible_id, buyer, buyer_credits });
+    // G1 TRADE-SETTLEMENT FIX 2026-11-24: a real balance shortfall is a
+    // 402 (payment required), distinct from a 400 underpayment of the
+    // stated buyer_credits number.
+    const insufficientBalance = /Insufficient balance/i.test(String(result));
     const failed = /not found|not listed|Insufficient/i.test(String(result));
-    res.status(failed ? 400 : 200).json({ ok: !failed, data: { message: result } });
+    res.status(insufficientBalance ? 402 : failed ? 400 : 200).json({ ok: !failed, data: { message: result } });
   } catch (e) {
     fail(res, 500, 'internal_error', e.message, { ok: false });
   }
@@ -8543,3 +9296,14 @@ router.post('/marketplace/jobs/post', (req, res) => {
 });
 
 module.exports = router;
+
+// Test/ops hooks for the scheduled-job system (no HTTP surface — the router
+// object just carries them for tests and the timer above).
+router._scheduledJobs = {
+  due: _scheduledJobDue,
+  runStep: _runScheduledStep,
+  execute: _executeScheduledJob,
+  tick: _tickScheduledJobs,
+  startTimer: _startScheduledJobTimer,
+  stopTimer: _stopScheduledJobTimer,
+};
