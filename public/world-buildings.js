@@ -46,6 +46,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   const markers   = [];
   const landmarks = [];
   const trimRings = [];
+  const windowGlassMats = [];   // recessed-window glass materials — lit by the shared day clock in update()
+  let _lastUpdateT = 0;         // last finite update() time (finite seam 2026-12-04)
 
   // ── NEXUS LOUNGE LIVE SCREENS (charts + news) ──────────────────────────────
   // A wall of 3D "screens" (canvas-textured planes) in the NEXUS lounge showing
@@ -79,10 +81,19 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   };
   try { window.__nexusScreens = screenState; } catch (e) {}   // legacy diagnostics alias
 
+  // P1-11 follow-up (2026-11-21): every live-screen fetch is bounded at 5 s
+  // (loads budget), no retry. Guarded AbortSignal.timeout pattern (same as
+  // shop-client.js safeTimeout): old browsers fall back to untimed behaviour,
+  // never worse. A timeout aborts the fetch, so the CAT_FETCH .catch() sets
+  // the pre-existing *Err flag and the *Err → "— offline —" path fires.
+  function _liveSig(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
+  const _LIVE_MS = 5000;
+
   // POST /api/tools/run helper (shared by fear/trending/wiki/cve categories).
   function _toolRun(tool, args) {
     return fetch('/api/tools/run', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: _liveSig(_LIVE_MS),
       body: JSON.stringify(args ? { tool, args } : { tool }),
     }).then(r => r.json());
   }
@@ -90,12 +101,12 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // One fetcher per data CATEGORY. Each resolves AFTER caching (data or *Err flag).
   const CAT_FETCH = {
     coins: () => Promise.all(SCREEN_COINS.map(id =>
-      fetch('/api/markets/ohlc?symbol=' + id).then(r => r.json()).then(j => {
+      fetch('/api/markets/ohlc?symbol=' + id, { signal: _liveSig(_LIVE_MS) }).then(r => r.json()).then(j => {
         if (j && j.ok && Array.isArray(j.candles) && j.candles.length) {
           screenState.data.coins[id] = j; screenState.data.coinErr[id] = false;
         } else { screenState.data.coinErr[id] = true; }
       }).catch(() => { screenState.data.coinErr[id] = true; }))),
-    news: () => fetch('/api/news/crypto').then(r => r.json()).then(j => {
+    news: () => fetch('/api/news/crypto', { signal: _liveSig(_LIVE_MS) }).then(r => r.json()).then(j => {
       if (j && j.ok && Array.isArray(j.news) && j.news.length) {
         screenState.data.news = j.news; screenState.data.newsSource = j.source || 'CRYPTO'; screenState.data.newsErr = false;
       } else { screenState.data.newsErr = true; }
@@ -127,11 +138,21 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Fetch ONE category (throttled to 60s, de-duped across all lounges), then
   // repaint just that category's screens when fresh data lands.
   function _screenFetchCat(cat, t) {
-    if (!cat) return;
+    /* finite seam (2026-12-04 buildings slice): a non-finite t poisoned the
+       category clock — Infinity set st.last=Infinity so the category never
+       refetched, NaN made (t-last)<60 false so the throttle never held.
+       Bad time fires nothing; the next valid tick retries normally. */
+    if (!cat || !isFinite(t)) return;
     const st = screenState.cat[cat] || (screenState.cat[cat] = { last: -1e9, busy: false });
     if (st.busy || (t - st.last) < 60 || typeof fetch !== 'function') return;
     st.busy = true; st.last = t;
-    CAT_FETCH[cat]().then(() => { st.busy = false; _screenRedrawCat(cat); });
+    // Release the lock on BOTH outcomes. Before this fix only .then() cleared
+    // busy — a hung fetch never settled, so busy stayed true forever, the
+    // 60 s throttle never re-fired, and the screen sat on "loading…" with the
+    // *Err → "— offline —" path unreachable. A timeout/abort now rejects
+    // into the CAT_FETCH .catch() (sets *Err), and .finally() releases busy
+    // so the category can be retried on the next near-gate tick.
+    CAT_FETCH[cat]().then(() => { _screenRedrawCat(cat); }).finally(() => { st.busy = false; });
   }
 
   // Draw an "offline / loading" placeholder (never fake data).
@@ -441,6 +462,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // cheap animation of the moving screens only (news/cve scroll, gallery cycle).
   const SCREEN_NEAR2 = 210 * 210;
   function _screenTick(t) {
+    /* finite seam (2026-12-04 buildings slice): Infinity t set
+       lastDraw=Infinity, so anim stayed false forever — ticker scroll and
+       the gallery cycle died for the session. A bad frame does no screen
+       work; valid ticks resume exactly as before. */
+    if (!isFinite(t)) return;
     if (!screenState.lounges.length) return;
     const p = (typeof window !== 'undefined') ? window._playerPos : null;
     const anim = (t - screenState.lastDraw > 0.1);
@@ -587,8 +613,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const secondary  = primary.clone();
     { const h = {}; secondary.getHSL(h);
       secondary.setHSL((h.h + 0.10) % 1.0, Math.max(0.15, h.s * 0.68), Math.min(0.75, h.l * 1.15)); }
-    const structural = new THREE.Color(0x030507).lerp(primary, 0.10);
-    const body       = new THREE.Color(0x06090f).lerp(primary, 0.18);
+    const structural = new THREE.Color(0x232c3a).lerp(primary, 0.12);
+    const body       = new THREE.Color(0x4a5568).lerp(primary, 0.25);
     const trim       = primary.clone().lerp(new THREE.Color(0xffffff), 0.32);
     return { primary, secondary, structural, body, trim };
   }
@@ -775,7 +801,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       new THREE.TorusGeometry(r, tube, 8, 64),
       new THREE.MeshBasicMaterial({
         color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.18),
-        transparent: true, opacity: 0.52,
+        transparent: true, opacity: 0.28,
         blending: THREE.AdditiveBlending, depthWrite: false,
       })
     );
@@ -801,7 +827,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       d.position.set(x + Math.cos(a) * r, baseY + H * 0.5, z + Math.sin(a) * r);
-      d.rotation.set(0, a, 0); d.updateMatrix();
+      d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0); d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
@@ -831,7 +857,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const count = Math.max(1, Math.floor(H / step));
     const mat   = new THREE.MeshBasicMaterial({
       color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.10),
-      transparent: true, opacity: 0.38,
+      transparent: true, opacity: 0.22,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const im = new THREE.InstancedMesh(new THREE.TorusGeometry(r, tube, 6, 48), mat, count);
@@ -849,7 +875,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // ── MULLION STRIPS — vertical panel-joint extrusions on facades ─────────────
   // Real-geometry grid of vertical dividers. 1 IM = 1 draw call.
   // Adds tangible shadow-casting depth to what would otherwise be a flat wall.
-  function _mullionStrips(x, z, baseY, topY, faceR, sides, cols, pal) {
+  function _mullionStrips(x, z, baseY, topY, faceR, sides, cols, pal, frontDir, isCylinder) {
     if (cols < 1) return;
     const H     = Math.max(1, topY - baseY);
     const thick = Math.max(0.20, faceR * 0.013);
@@ -864,20 +890,28 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const d  = new THREE.Object3D();
     let idx  = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       const faceW   = faceR * (Math.PI * 2 / sides) * 0.78;
       const spacing = faceW / Math.max(1, cols + 1);
       for (let c = 0; c < cols; c++) {
         const xOff = (c - (cols - 1) * 0.5) * spacing;
-        d.position.set(
-          x + cosF * (faceR + depth * 0.5) + cosP * xOff,
-          baseY + H * 0.5,
-          z + sinF * (faceR + depth * 0.5) + sinP * xOff
-        );
-        d.rotation.set(0, fa, 0); d.updateMatrix();
+        if (isCylinder) {
+          const a = fa + xOff / faceR;
+          d.position.set(x + Math.cos(a) * (faceR + depth * 0.5), baseY + H * 0.5, z + Math.sin(a) * (faceR + depth * 0.5));
+          d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0);
+        } else {
+          d.position.set(
+            x + cosF * (faceR + depth * 0.5) + cosP * xOff,
+            baseY + H * 0.5,
+            z + sinF * (faceR + depth * 0.5) + sinP * xOff
+          );
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0);
+        }
+        d.updateMatrix();
         im.setMatrixAt(idx++, d.matrix);
       }
     }
@@ -956,7 +990,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
   // ── CONDUIT RUNS — horizontal pipe runs across each facade ──────────────────
   // 1 IM. Pipes as thin cylinders, each running parallel to the face.
-  function _conduitRun(x, z, y, faceR, sides, fp, pal) {
+  function _conduitRun(x, z, y, faceR, sides, fp, pal, frontDir) {
     const r   = Math.max(0.16, fp * 0.005);
     const len = faceR * 0.70;
     const mat = new THREE.MeshStandardMaterial({
@@ -966,10 +1000,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     });
     const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(r, r, len, 6), mat, sides);
     const d  = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa = baseAng + (s / sides) * Math.PI * 2;
       d.position.set(x + Math.cos(fa) * faceR, y, z + Math.sin(fa) * faceR);
-      d.rotation.set(0, fa + Math.PI / 2, Math.PI / 2); d.updateMatrix();
+      d.rotation.set(0, Math.atan2(Math.cos(fa), Math.sin(fa)), Math.PI / 2); d.updateMatrix();
       im.setMatrixAt(s, d.matrix);
     }
     im.instanceMatrix.needsUpdate = true; scene.add(im);
@@ -1046,6 +1081,51 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     orb.instanceMatrix.needsUpdate = true; scene.add(orb);
   }
 
+  // ── ROOFTOP CROWN (2026-11-28, owner: "add rooftops for each") ─────────────
+  // A finished roof edge for every agent tower, seated on the builder's own roof
+  // shoulder: a low parapet, a gold trim line, the agent's identity glow band, and
+  // corner lights. Round towers get a ring; box towers a square frame. Visual only —
+  // no new floors, no colliders; the lift shafts stand beside the buildings (lounge
+  // side), so the crown never covers a shaft.
+  function _roofCrown(x, z, shoulderY, half, pal, code, round) {
+    const parMat = new THREE.MeshStandardMaterial({
+      color: pal.structural.clone(), emissive: pal.primary.clone(), emissiveIntensity: 0.05,
+      roughness: 0.62, metalness: 0.22,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: pal.trim.clone(), emissive: pal.primary.clone(), emissiveIntensity: 0.12,
+      roughness: 0.34, metalness: 0.46,
+    });
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.2),
+      transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const g = new THREE.Group(); g.name = 'rooftop-crown-' + code; g.position.set(x, shoulderY, z); scene.add(g);
+    if (round) {
+      const par = new THREE.Mesh(new THREE.CylinderGeometry(half * 1.01, half * 1.03, 2.4, 48, 1, true), parMat);
+      par.position.y = 1.2; par.name = 'rooftop-parapet-' + code; g.add(par);
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(half * 1.02, Math.max(0.3, half * 0.012), 6, 64), trimMat);
+      trim.rotation.x = Math.PI / 2; trim.position.y = 2.45; trim.name = 'rooftop-trim-' + code; g.add(trim);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(half * 1.015, Math.max(0.18, half * 0.008), 6, 64), glowMat);
+      band.rotation.x = Math.PI / 2; band.position.y = 0.7; band.renderOrder = 3; band.name = 'rooftop-identity-band-' + code; g.add(band);
+    } else {
+      const side = half * 2.02, t = Math.max(0.8, half * 0.03);
+      [[0, -half, side, t], [0, half, side, t], [-half, 0, t, side], [half, 0, t, side]].forEach(function (e) {
+        const par = new THREE.Mesh(new THREE.BoxGeometry(e[2], 2.4, e[3]), parMat);
+        par.position.set(e[0], 1.2, e[1]); par.name = 'rooftop-parapet-' + code; g.add(par);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(e[2], 0.35, e[3] * 1.15), trimMat);
+        trim.position.set(e[0], 2.5, e[1]); trim.name = 'rooftop-trim-' + code; g.add(trim);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(e[2], 0.3, e[3] * 1.1), glowMat);
+        band.position.set(e[0], 0.7, e[1]); band.renderOrder = 3; band.name = 'rooftop-identity-band-' + code; g.add(band);
+      });
+    }
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.5, half * 0.02), 10, 8), glowMat);
+      const lr = round ? half * 0.72 : half;
+      lamp.position.set(c[0] * lr, 2.9, c[1] * lr); lamp.renderOrder = 3; lamp.name = 'rooftop-corner-light-' + code; g.add(lamp);
+    });
+  }
+
   // Greeble panel quads on building facades — shallow recessed look, 1 draw call.
   // faceR = distance from center to facade. rows/cols of panels per face. sides = face count.
   function _greeblePanels(x, z, baseY, topY, faceR, sides, rows, cols, panW, panH, pal) {
@@ -1075,7 +1155,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
             yPos,
             z + sinF * faceR + sinP * xOff
           );
-          d.rotation.set(0, fa, 0); d.updateMatrix();
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0); d.updateMatrix();
           im.setMatrixAt(idx++, d.matrix);
         }
       }
@@ -1962,11 +2042,14 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
 
   // ── SHARED RIBS (InstancedMesh) ───────────────────────────────────────────
-  function addRibs(x, z, palette, baseY, roofY, footprint) {
+  function addRibs(x, z, palette, baseY, roofY, footprint, faceR, frontDir, isCylinder) {
     const H    = Math.max(1, roofY - baseY);
-    const r    = footprint * 0.48;
     const ribW = Math.max(0.7, footprint * 0.030);
-    const N    = 8;
+    // Ribs seat ON the wall: round towers at the body radius, box towers at the
+    // four corners (the old fp*0.48 ring floated off every wall).
+    const N    = isCylinder ? 8 : 4;
+    const r    = isCylinder ? (faceR + ribW * 0.18) : (faceR * Math.SQRT2 - ribW * 0.35);
+    const baseAng = (frontDir ? Math.atan2(frontDir.z, frontDir.x) : 0) + (isCylinder ? 0 : Math.PI / 4);
     const ribIM = new THREE.InstancedMesh(
       new THREE.BoxGeometry(ribW, H, ribW),
       new THREE.MeshStandardMaterial({
@@ -1979,9 +2062,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     ribIM.castShadow = true;
     const dummy = new THREE.Object3D();
     for (let i = 0; i < N; i++) {
-      const angle = (i / N) * Math.PI * 2;
+      const angle = baseAng + (i / N) * Math.PI * 2;
       dummy.position.set(x + Math.cos(angle) * r, baseY + H * 0.5, z + Math.sin(angle) * r);
-      dummy.rotation.set(0, angle, 0); dummy.updateMatrix();
+      dummy.rotation.set(0, Math.atan2(Math.cos(angle), Math.sin(angle)), 0); dummy.updateMatrix();
       ribIM.setMatrixAt(i, dummy.matrix);
     }
     ribIM.instanceMatrix.needsUpdate = true; scene.add(ribIM);
@@ -1998,7 +2081,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     );
     capIM.renderOrder = 3;
     for (let i = 0; i < N; i++) {
-      const angle = (i / N) * Math.PI * 2;
+      const angle = baseAng + (i / N) * Math.PI * 2;
       dummy.position.set(x + Math.cos(angle) * r, roofY + ribW * 0.28, z + Math.sin(angle) * r);
       dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
       capIM.setMatrixAt(i, dummy.matrix);
@@ -2010,7 +2093,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Each window = frame surround (solid geometry) + near-black recess box + additive glass.
   // The recess box is physically punched into the facade depth → real shadow, real depth.
   // faceR: actual face distance from building center (per-building, fixes position accuracy).
-  function addWindowsRecessed(x, z, palette, baseY, roofY, footprint, faceR, sides, rows, cols) {
+  function addWindowsRecessed(x, z, palette, baseY, roofY, footprint, faceR, sides, rows, cols, frontDir, isCylinder) {
     const H      = Math.max(1, roofY - baseY);
     const fp     = footprint;
     const actual_r  = (faceR !== undefined ? faceR : fp * 0.49);
@@ -2048,37 +2131,49 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       transparent: true, opacity: 0.26,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
+    windowGlassMats.push(glassMat);
     const glassIM = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(winW * 0.78, winH * 0.78), glassMat, count);
     glassIM.renderOrder = 3;
 
     const dummy = new THREE.Object3D();
     let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       for (let row = 0; row < rows; row++) {
         const yPos = baseY + H * (0.16 + (row / Math.max(1, rows - 1)) * 0.66);
         for (let col = 0; col < cols; col++) {
           const xOff = (col - (cols - 1) * 0.5) * colSpacing;
-          // Point on the facade surface
-          const fx = x + cosF * actual_r + cosP * xOff;
-          const fz = z + sinF * actual_r + sinP * xOff;
+          // Point on the facade surface (round towers: on the curved wall)
+          let fx, fz, nfx, nfz, rot;
+          if (isCylinder) {
+            const a = fa + xOff / actual_r;
+            nfx = Math.cos(a); nfz = Math.sin(a);
+            fx = x + nfx * actual_r; fz = z + nfz * actual_r;
+            rot = Math.atan2(nfx, nfz);
+          } else {
+            nfx = cosF; nfz = sinF;
+            fx = x + cosF * actual_r + cosP * xOff;
+            fz = z + sinF * actual_r + sinP * xOff;
+            rot = Math.atan2(cosF, sinF);
+          }
 
           // Frame: just proud of facade surface along the outward normal
-          dummy.position.set(fx + cosF * (frameT * 0.80), yPos, fz + sinF * (frameT * 0.80));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx + nfx * (frameT * 0.80), yPos, fz + nfz * (frameT * 0.80));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           frameIM.setMatrixAt(idx, dummy.matrix);
 
           // Recess box: center is depth/2 behind the facade surface
-          dummy.position.set(fx - cosF * (depth * 0.5 - 0.12), yPos, fz - sinF * (depth * 0.5 - 0.12));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx - nfx * (depth * 0.5 - 0.12), yPos, fz - nfz * (depth * 0.5 - 0.12));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           recessIM.setMatrixAt(idx, dummy.matrix);
 
           // Glass: at the very back of the recess
-          dummy.position.set(fx - cosF * (depth - 0.22), yPos, fz - sinF * (depth - 0.22));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx - nfx * (depth - 0.22), yPos, fz - nfz * (depth - 0.22));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           glassIM.setMatrixAt(idx, dummy.matrix);
 
           idx++;
@@ -2093,7 +2188,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // ── CARVED RELIEF: ENGAGED PILASTERS (corner piers, base + shaft + capital) ─
   // A slender engaged pier at every facade corner/edge, giving vertical relief and
   // reading as quoined corner stones. 3 InstancedMesh (base / shaft / capital).
-  function _pilasters(x, z, baseY, topY, faceR, sides, pal, fp) {
+  function _pilasters(x, z, baseY, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const H      = Math.max(2, topY - baseY);
     const shaftH = H * 0.86;
     const pw     = Math.max(0.9, faceR * 0.10);
@@ -2113,11 +2208,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const capIM   = new THREE.InstancedMesh(new THREE.BoxGeometry(pw * 1.7, H * 0.05, pd * 1.7), capMat, sides);
     shaftIM.castShadow = baseIM.castShadow = capIM.castShadow = true;
     const d = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : 0;
+    const pilR = isCylinder ? (faceR + pd * 0.5) : (faceR * Math.SQRT2 - pd * 0.5);
     for (let s = 0; s < sides; s++) {
-      const ea  = (s / sides) * Math.PI * 2;                 // corner / edge angle
+      const ea  = baseAng + Math.PI / sides + (s / sides) * Math.PI * 2;   // corner / edge angle
       const rot = Math.atan2(Math.cos(ea), Math.sin(ea));    // local +Z → radial outward
-      const cx  = x + Math.cos(ea) * (faceR + pd * 0.5);
-      const cz  = z + Math.sin(ea) * (faceR + pd * 0.5);
+      const cx  = x + Math.cos(ea) * pilR;
+      const cz  = z + Math.sin(ea) * pilR;
       d.rotation.set(0, rot, 0);
       d.position.set(cx, baseY + H * 0.06 + shaftH * 0.5, cz); d.updateMatrix(); shaftIM.setMatrixAt(s, d.matrix);
       d.position.set(cx, baseY + H * 0.03, cz);                d.updateMatrix(); baseIM.setMatrixAt(s, d.matrix);
@@ -2131,7 +2228,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // ── CARVED RELIEF: STRING COURSES — projecting horizontal moldings ──────────
   // Solid, shadow-casting horizontal bands wrapping each face at two heights → the
   // wall reads as banded stone, not a flat slab. 1 IM (per-face segments × heights).
-  function _stringCourses(x, z, baseY, topY, faceR, sides, pal, fp) {
+  function _stringCourses(x, z, baseY, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const H       = Math.max(2, topY - baseY);
     const heights = [0.30, 0.62];
     const count   = sides * heights.length;
@@ -2146,10 +2243,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(faceW, sh, sd), mat, count);
     im.castShadow = true;
     const d = new THREE.Object3D(); let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let h = 0; h < heights.length; h++) {
       const y = baseY + H * heights[h];
       for (let s = 0; s < sides; s++) {
-        const fa = (s / sides) * Math.PI * 2 + Math.PI / sides;   // face center
+        const fa = baseAng + (s / sides) * Math.PI * 2;   // face center
         d.rotation.set(0, Math.atan2(Math.cos(fa), Math.sin(fa)), 0);
         d.position.set(x + Math.cos(fa) * (faceR + sd * 0.5), y, z + Math.sin(fa) * (faceR + sd * 0.5));
         d.updateMatrix(); im.setMatrixAt(idx++, d.matrix);
@@ -2160,7 +2258,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
   // ── CARVED RELIEF: FRIEZE BAND — row of carved blocks under the cornice ─────
   // A metope/dentil-style carved frieze near the top of the facade. 1 IM.
-  function _friezeBand(x, z, y, faceR, sides, pal, fp) {
+  function _friezeBand(x, z, y, faceR, sides, pal, fp, frontDir, isCylinder) {
     const per   = 5;
     const count = sides * per;
     const bw = Math.max(0.7, faceR * 0.05);
@@ -2178,17 +2276,23 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const faceW = faceR * (Math.PI * 2 / sides) * 0.82;
     const d = new THREE.Object3D(); let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
-      const rot  = Math.atan2(Math.cos(fa), Math.sin(fa));
       for (let i = 0; i < per; i++) {
         const o = (i - (per - 1) / 2) * (faceW / per);
-        d.rotation.set(0, rot, 0);
-        d.position.set(
-          x + cosF * (faceR + bd * 0.5) + cosP * o, y,
-          z + sinF * (faceR + bd * 0.5) + sinP * o);
+        if (isCylinder) {
+          const a = fa + o / faceR;
+          d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0);
+          d.position.set(x + Math.cos(a) * (faceR + bd * 0.5), y, z + Math.sin(a) * (faceR + bd * 0.5));
+        } else {
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0);
+          d.position.set(
+            x + cosF * (faceR + bd * 0.5) + cosP * o, y,
+            z + sinF * (faceR + bd * 0.5) + sinP * o);
+        }
         d.updateMatrix(); im.setMatrixAt(idx++, d.matrix);
       }
     }
@@ -2203,7 +2307,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // hugs the wall radius on flat AND cylinder buildings. Overhang is small (bd only)
   // → stays inside the building silhouette, never reaches the ground lounge.
   // 2 IM = 2 draw calls: main fascia band + a thinner brighter drip edge just under it.
-  function _corniceCap(x, z, topY, faceR, sides, pal, fp) {
+  function _corniceCap(x, z, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const faceW = faceR * (Math.PI * 2 / sides) * 0.995;   // full face width, tiny seam gap
     const bh    = Math.max(1.0, faceR * 0.055);            // fascia height
     const bd    = Math.max(0.6, faceR * 0.05);             // projection (overhang) depth
@@ -2224,8 +2328,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(faceW * 0.96, lipH, bd * 1.14), lipMat, sides);
     capIM.castShadow = true;
     const d = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;   // face center
+      const fa   = baseAng + (s / sides) * Math.PI * 2;   // face center
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const rot  = Math.atan2(Math.cos(fa), Math.sin(fa));
       // Fascia: top edge flush with topY, projecting outward by bd*0.5 beyond the wall.
@@ -2246,7 +2351,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // each window grounds the opening (classic architectural read). Placement math is a
   // 1:1 mirror of addWindowsRecessed() so every sill lands exactly under its window.
   // 1 IM = 1 draw call. Overhang tiny; windows are at facade height, far above lounge.
-  function _windowSills(x, z, baseY, roofY, footprint, faceR, sides, rows, cols, pal) {
+  function _windowSills(x, z, baseY, roofY, footprint, faceR, sides, rows, cols, pal, frontDir, isCylinder) {
     const H     = Math.max(1, roofY - baseY);
     const fp    = footprint;
     const winW  = Math.max(1.4, fp * 0.044);
@@ -2267,22 +2372,33 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const d = new THREE.Object3D();
     let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       for (let row = 0; row < rows; row++) {
         const yPos = baseY + H * (0.16 + (row / Math.max(1, rows - 1)) * 0.66);
         for (let col = 0; col < cols; col++) {
           const xOff = (col - (cols - 1) * 0.5) * colSpacing;
-          const fx = x + cosF * faceR + cosP * xOff;
-          const fz = z + sinF * faceR + sinP * xOff;
+          let fx, fz, nfx, nfz, rot;
+          if (isCylinder) {
+            const a = fa + xOff / faceR;
+            nfx = Math.cos(a); nfz = Math.sin(a);
+            fx = x + nfx * faceR; fz = z + nfz * faceR;
+            rot = Math.atan2(nfx, nfz);
+          } else {
+            nfx = cosF; nfz = sinF;
+            fx = x + cosF * faceR + cosP * xOff;
+            fz = z + sinF * faceR + sinP * xOff;
+            rot = Math.atan2(cosF, sinF);
+          }
           // Sill sits at the window's bottom edge, projecting proud of the facade.
           d.position.set(
-            fx + cosF * (sillD * 0.4),
+            fx + nfx * (sillD * 0.4),
             yPos - winH * 0.5 - sillH * 0.4,
-            fz + sinF * (sillD * 0.4));
-          d.rotation.set(0, fa, 0); d.updateMatrix();
+            fz + nfz * (sillD * 0.4));
+          d.rotation.set(0, rot, 0); d.updateMatrix();
           im.setMatrixAt(idx++, d.matrix);
         }
       }
@@ -2312,7 +2428,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   };
   const _bannerTexCache = {};       // code → THREE.Texture (shared if a code repeats)
 
-  function hangBanner(code, x, z, frontDir, faceR, baseY, topY, pal) {
+  function hangBanner(code, x, z, frontDir, faceR, baseY, topY, pal, buildingCode) {
     if (!code) return;
     // Vertical span of the elevated mass; seat the banner across the upper third so
     // it flies high and clear of the doorway/relief lower down.
@@ -2320,11 +2436,20 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const bannerH = Math.min(26, Math.max(16, H * 0.40));      // ~16–26u tall
     const bannerW = Math.min(16, Math.max(10, faceR * 0.34));  // ~10–16u wide
     // Centre height ≈ upper third of the facade (clearly visible from a distance).
-    const cy      = baseY + H * 0.70;
+    // Library exception: its pediment occupies the 0.70H band and hid the banner
+    // behind the triangle, and the colonnade opening above the shield is too
+    // shallow for a 26u banner (both verified 2026-11-28 harness) — hang the
+    // Quill banner centred ON the pediment face instead.
+    const cy      = baseY + H * (buildingCode === 'library' ? 0.55 : 0.70);
     // Stand the banner CLEARLY proud of the wall — 0.9 clipped into the facade relief
     // (mullions/conduits/greebles + the new cornices), which read as the banner being
     // "stuck in the building". 3.2 lets it hang free in front of all facade detail.
-    const standoff = 3.2;
+    // Portico towers (library/museum/oracle) project their colonnade ~22–26u past
+    // faceR, which buried a faceR+3.2 banner behind the columns/pediment (verified
+    // 2026-11-28 banner/shield harness) — hang those banners just proud of the
+    // column fronts, same seat as the shield plaque below.
+    const standoff = (buildingCode === 'library') ? 36
+      : (buildingCode === 'museum' || buildingCode === 'oracle-spire') ? 28 : 3.2;
     const fr      = faceR + standoff;
     const cx      = x + frontDir.x * fr;
     const cz      = z + frontDir.z * fr;
@@ -2376,6 +2501,35 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     bar(cy - bannerH * 0.5 - 0.20, 0.30);                      // bottom weighted hem
   }
 
+  // ── PIKADON SHIELD PLAQUE (2026-11-28, Israel: shield on the inner seven) ──
+  // The shared shield-&-lock security crest mounted on the FRONT facade below
+  // each tower's banner, facing world-centre. Visual only (no collider), built
+  // once at build time (freeze-safe), same additive crest treatment as the
+  // Aegis gate crest. The Aegis keeps its own gate crest, so decorate() skips
+  // it here (no double crest); the SHADDAI sky temple carries its plaque from
+  // world-elevators.js (temple build).
+  function hangShield(x, z, frontDir, faceR, baseY, topY, pal, buildingCode) {
+    const H    = Math.max(1, topY - baseY);
+    const size = Math.min(20, Math.max(12, faceR * 0.26));   // ~12–20u plaque
+    const cy   = baseY + H * 0.30;                           // below the banner (centre 0.70H), above the entrance; 0.30H clears the portico entablatures (library/museum/oracle) that hid a 0.44H plaque
+    // Portico towers (library/museum/oracle) project their colonnade ~22–26u
+    // past faceR, which buried a faceR+3.3 plaque behind the columns — seat
+    // those plaques just proud of the column fronts, in the colonnade opening.
+    const fr   = faceR + ((buildingCode === 'library' || buildingCode === 'museum' || buildingCode === 'oracle-spire') ? 28 : 3.3);
+    const shield = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshBasicMaterial({
+        // Dark mounted plaque (normal blending): the additive crest treatment
+        // washed out on the library's light marble behind its portico.
+        map: _shieldTexture(), color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.35),
+        side: THREE.DoubleSide,
+      }));
+    shield.position.set(x + frontDir.x * fr, cy, z + frontDir.z * fr);
+    shield.rotation.y = Math.atan2(frontDir.x, frontDir.z);
+    shield.renderOrder = 5;
+    scene.add(shield);
+  }
+
   // ── FULL DECORATION SUITE ─────────────────────────────────────────────────
   // faceR = actual building face radius (from each builder).
   // buildingCode used to tune window sides/density.
@@ -2384,7 +2538,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // columns. The old _boldDoorway() glowing-plane + beacon was redundant with that portal
   // and clashed on the same frontDir wall, so it was removed for one cohesive doorway.
 
-  function decorate(x, z, color, displayName, footprint, topY, frontDir, faceR, buildingCode, liftBaseY) {
+  function decorate(x, z, color, displayName, footprint, topY, frontDir, faceR, buildingCode, liftBaseY, wallTop) {
     // liftBaseY: when the building mass is raised onto pillars (PILLAR PAVILION),
     // the podium / entrance / windows / relief must build at that SAME elevated
     // level — otherwise they'd stay at ground while the tower floats above them.
@@ -2403,42 +2557,50 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
     addEntrance(x, z, palette, landingY, fp, frontDir, faceR);   // columns framing the _doorRecess portal
     if (displayName) addGroundPlaque(x, z, color, displayName, landingY, fp, frontDir, faceR);
-    addRibs   (x, z, palette, landingY, topY, fp);
+    // Facade decoration spans the WALL only (wallTop = main shaft / cella top).
+    // Spanning the full topY put ribs, windows and relief in a floating cage
+    // around domes and setback drums above the wall (2026-12-04 city correction).
+    const decorTop = (wallTop != null && wallTop > landingY) ? wallTop : topY;
+    addRibs   (x, z, palette, landingY, decorTop, fp, faceR, frontDir, isCylinder);
 
     // ── Recessed windows: 3 IM objects, real physical depth ──────────────────
     // Cylinder buildings get more sides; box buildings use 4.
     const winSides   = isCylinder ? 6 : 4;
     const winRows    = 5, winCols = 3;
-    addWindowsRecessed(x, z, palette, landingY, topY, fp, faceR, winSides, winRows, winCols);
+    addWindowsRecessed(x, z, palette, landingY, decorTop, fp, faceR, winSides, winRows, winCols, frontDir, isCylinder);
 
     // ── Window sills — projecting ledge under each window, grounds the opening ─
-    _windowSills(x, z, landingY, topY, fp, faceR, winSides, winRows, winCols, palette);
+    _windowSills(x, z, landingY, decorTop, fp, faceR, winSides, winRows, winCols, palette, frontDir, isCylinder);
 
     // ── Mullion strips — vertical panel seams, 1 IM ──────────────────────────
-    _mullionStrips(x, z, landingY, topY, faceR, winSides, winCols + 1, palette);
+    _mullionStrips(x, z, landingY, decorTop, faceR, winSides, winCols + 1, palette, frontDir, isCylinder);
 
     // ── Horizontal conduit runs at mechanical levels (1 IM each = 2 draw calls) ─
-    const h1 = landingY + (topY - landingY) * 0.32;
-    const h2 = landingY + (topY - landingY) * 0.64;
-    _conduitRun(x, z, h1, faceR, winSides, fp, palette);
-    _conduitRun(x, z, h2, faceR, winSides, fp, palette);
+    const h1 = landingY + (decorTop - landingY) * 0.32;
+    const h2 = landingY + (decorTop - landingY) * 0.64;
+    _conduitRun(x, z, h1, faceR, winSides, fp, palette, frontDir);
+    _conduitRun(x, z, h2, faceR, winSides, fp, palette, frontDir);
 
     // ── Carved architectural relief on every building: engaged pilasters (corner
     // piers / quoins), projecting horizontal string courses, and a cornice frieze
     // band. All instanced; kept within the same envelope as the window band. ────
-    const Hfull = topY - landingY;
-    _pilasters    (x, z, landingY, topY, faceR, winSides, palette, fp);
-    _stringCourses(x, z, landingY, topY, faceR, winSides, palette, fp);
-    _friezeBand   (x, z, landingY + Hfull * 0.86, faceR, winSides, palette, fp);
+    const Hfull = decorTop - landingY;
+    _pilasters    (x, z, landingY, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
+    _stringCourses(x, z, landingY, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
+    _friezeBand   (x, z, landingY + Hfull * 0.86, faceR, winSides, palette, fp, frontDir, isCylinder);
 
-    // ── Crowning cornice cap — projecting molding terminates the wall at topY, so
+    // ── Crowning cornice cap — projecting molding terminates the wall at wallTop, so
     // the roofline reads as a finished crown, not a cut-off slab edge. ──────────
-    _corniceCap   (x, z, topY, faceR, winSides, palette, fp);
+    _corniceCap   (x, z, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
 
     // ── Heraldic FLUX banner flown on the FRONT facade (upper third), facing
     // world-centre. Visual only — no collider, seated on the elevated mass so the
     // walk-through lounge below stays completely clear. Built once (freeze-safe). ─
-    hangBanner(_BANNER_CODE[buildingCode], x, z, frontDir, faceR, landingY, topY, palette);
+    hangBanner(_BANNER_CODE[buildingCode], x, z, frontDir, faceR, landingY, topY, palette, buildingCode);
+
+    // ── Pikadon shield plaque under the banner (inner-seven security crest;
+    // the Aegis already carries the shield-lock crest over its gate). ──
+    if (buildingCode !== 'aegis') hangShield(x, z, frontDir, faceR, landingY, topY, palette, buildingCode);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2625,7 +2787,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // Exhaust stacks as ceremonial brazier chimneys around tier-2 platform
     _exhaustStacks(x, z, baseY + tiers[0].h + tiers[1].h, fp * 0.50, 5, pal);
 
-    return { topY: y, faceR: tiers[0].r };  // faceR = fp * 0.46
+    return { topY: y, faceR: tiers[0].r, wallTop: baseY + tiers[0].h };  // faceR = fp * 0.46
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2675,7 +2837,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       const N = 20, H = H_main * 0.92;
       const conduitMat = new THREE.MeshBasicMaterial({
         color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.16),
-        transparent: true, opacity: 0.42,
+        transparent: true, opacity: 0.20,
         blending: THREE.AdditiveBlending, depthWrite: false,
       });
       const im = new THREE.InstancedMesh(new THREE.BoxGeometry(fp * 0.004, H, 0.3), conduitMat, N);
@@ -2745,11 +2907,12 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     beacon.position.set(x, domeTop + antH, z); beacon.renderOrder = 5; scene.add(beacon);
 
     // ── 7) ROOFTOP TECH — sensor mast cluster + dish on the main shoulder. ────
+    _roofCrown(x, z, mainTop, R, pal, code, true);
     _antennaCluster(x, z, drum2Top, fp, 9, pal);
     _satelliteDish(x + R2 * 0.7, z, mainTop, fp * 0.05, pal);
     _ventBoxes(x, z, mainTop, R * 0.9, 5, pal);
 
-    return { topY: domeTop + antH, faceR: R };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: domeTop + antH, faceR: R, wallTop: mainTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── SACRED-GEOMETRY TEXTURE: SEED OF LIFE (procedural · offline · $0) ──────
@@ -2880,13 +3043,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const stoneTx = _stoneTexture().clone(); stoneTx.needsUpdate = true;
     stoneTx.wrapS = stoneTx.wrapT = THREE.RepeatWrapping; stoneTx.repeat.set(3, 3);
     const marble = new THREE.MeshStandardMaterial({
-      map: stoneTx, color: new THREE.Color(0xe9e3d5),
-      emissive: pal.primary.clone(), emissiveIntensity: 0.020,
+      map: stoneTx, color: new THREE.Color(0xf5efe2),
+      emissive: pal.primary.clone(), emissiveIntensity: 0.012,
       roughness: 0.76, metalness: 0.04,
     });
     regFacade(code, marble);
     const capMarble = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xf2ecdd), emissive: pal.trim.clone(), emissiveIntensity: 0.10,
+      color: new THREE.Color(0xf2ecdd), emissive: pal.trim.clone(), emissiveIntensity: 0.04,
       roughness: 0.56, metalness: 0.12,
     });
     const corniceMat = new THREE.MeshStandardMaterial({
@@ -2896,7 +3059,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const friezeTx = _friezeTexture().clone(); friezeTx.needsUpdate = true;
     friezeTx.wrapS = friezeTx.wrapT = THREE.RepeatWrapping; friezeTx.repeat.set(8, 1);
     const friezeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xd9cfba), emissive: pal.primary.clone(), emissiveIntensity: 0.55,
+      color: new THREE.Color(0xd9cfba), emissive: pal.primary.clone(), emissiveIntensity: 0.30,
       emissiveMap: friezeTx, roughness: 0.66, metalness: 0.08,
     });
     const roofMat = new THREE.MeshStandardMaterial({
@@ -3081,7 +3244,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finial = new THREE.Mesh(new THREE.CylinderGeometry(0, ocR * 0.4, lanternH * 0.9, 6), capMarble);
     finial.position.set(x, cupTop + lanternH * 0.45, z); finial.castShadow = true; scene.add(finial);
 
-    return { topY: cupTop + lanternH * 0.9, faceR: faceR };   // faceR = fp * 0.46 (CONTRACT)
+    _roofCrown(x, z, cellaTop, faceR, pal, code, false);
+    return { topY: cupTop + lanternH * 0.9, faceR: faceR, wallTop: cellaTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── SHIELD-&-LOCK EMBLEM TEXTURE (procedural · offline · $0) ───────────────
@@ -3416,11 +3580,12 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     flame.position.set(x, braH + kW * 0.16, z); flame.renderOrder = 5; scene.add(flame);
 
     // ── 9) ROOFTOP DEFENCE — radar dish + munitions vents on the watch-keep. ──
+    _roofCrown(x, z, keepTop, kW, pal, code, false);
     _satelliteDish(x + kW * 0.5, z, keepTop, fp * 0.05, pal);
     _ventBoxes(x, z, keepTop, kW * 0.9, 5, pal);
     _antennaCluster(x, z, keepTop, fp, 7, pal);
 
-    return { topY: braH + kW * 0.3, faceR: Wh };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: braH + kW * 0.3, faceR: Wh, wallTop: wallTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -3584,9 +3749,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     finial.position.set(x, domeTop + drumH * 0.3, z); finial.castShadow = true; scene.add(finial);
 
     // ── 6) ROOFTOP — discreet skylights + AC plant behind the parapet. ────────
+    _roofCrown(x, z, parY, Wh, pal, code, false);
     _ventBoxes(x, z, parY, W * 0.55, 5, pal);
 
-    return { topY: domeTop + drumH * 0.8, faceR: Wh };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: domeTop + drumH * 0.8, faceR: Wh, wallTop: wallTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── CLOCK-FACE TEXTURE (procedural · offline · $0) ─────────────────────────
@@ -3763,10 +3929,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finTop = cupTop + ctW * 0.7;
 
     // ── 6) ROOFTOP — bell/broadcast antenna + mercantile vents. ───────────────
+    _roofCrown(x, z, atticTop, Wh, pal, code, false);
     _antennaCluster(x, z, ctTop, fp, 6, pal);
     _ventBoxes(x, z, atticTop, W * 0.5, 4, pal);
 
-    return { topY: finTop, faceR: Wh };            // faceR = fp * 0.46 (CONTRACT)
+    return { topY: finTop, faceR: Wh, wallTop: wallTop };            // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── STAR-MAP TEXTURE (procedural · offline · $0) ───────────────────────────
@@ -3951,14 +4118,15 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finTop = domeTop + R * 0.52;
 
     // ── 7) ROOFTOP INSTRUMENTS — weather sensors + dishes on the gallery. ─────
+    _roofCrown(x, z, mainTop, R, pal, code, true);
     _antennaCluster(x, z, galTop, fp, 10, pal);
     _satelliteDish(x - Rg * 0.7, z + Rg * 0.4, galBase, fp * 0.05, pal);
     _ventBoxes(x, z, mainTop, R * 0.9, 5, pal);
 
-    return { topY: finTop, faceR: R };           // faceR = fp * 0.46 (CONTRACT)
+    return { topY: finTop, faceR: R, wallTop: mainTop };           // faceR = fp * 0.46 (CONTRACT)
   }
 
-  // ── BAZAAR — dark multi-domed souk + colonnade arcade + 4 corner domes ────
+  // ── MARKETPLACE — dark multi-domed souk + colonnade arcade + 4 corner domes ────
   // faceR = baseW / 2 = fp * 0.43
   function _buildBazaar(x, z, baseY, pal, fp, code) {
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -4055,13 +4223,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     colIM.instanceMatrix.needsUpdate = true;
     colIM.castShadow = true; scene.add(colIM);
 
-    // ── Rooftop: wind catchers (tall exhaust stacks) + bazaar vents ──────────
+    // ── Rooftop: wind catchers (tall exhaust stacks) + marketplace vents ──────────
     _exhaustStacks(x, z, cDomeTop, fp * 0.60, 6, pal);
     _ventBoxes(x, z, baseY + baseH, fp * 0.65, 8, pal);
     // Minarets as tall antenna clusters
     _antennaCluster(x, z, cDomeTop, fp, 8, pal);
 
-    return { topY: cDomeTop, faceR: baseW * 0.5 };
+    return { topY: cDomeTop, faceR: baseW * 0.5, wallTop: baseY + baseH };
   }
 
   // Generic fallback
@@ -4073,11 +4241,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     });
     regFacade(code, mat);
     _box(x, z, baseY, fp * 0.52, H, fp * 0.52, mat);
-    return { topY: baseY + H, faceR: fp * 0.26 };
+    return { topY: baseY + H, faceR: fp * 0.26, wallTop: baseY + H };
   }
 
-  // ── CENTRAL BAZAAR / COMMUNITY MARKETPLACE ────────────────────────────────
-  // The heart of the world at [0,0]: a large CIRCULAR bazaar — "Aladdin meets
+  // ── CENTRAL MARKETPLACE / COMMUNITY MARKETPLACE ────────────────────────────────
+  // The heart of the world at [0,0]: a large CIRCULAR marketplace — "Aladdin meets
   // Tron-glitch". An outer ring of ornate rentable MARKET STALLS (pointed onion
   // arches, striped awnings, hanging lanterns) fused with neon Tron accents
   // (glowing edge strips, holographic FOR-RENT sign plates), a patterned mandala
@@ -4165,7 +4333,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       bg.fillStyle = 'rgba(6,10,20,0.0)'; bg.fillRect(0, 0, 256, 64);
       bg.strokeStyle = '#27e0ff'; bg.lineWidth = 3; bg.strokeRect(3, 3, 250, 58);
       bg.textAlign = 'center';
-      bg.fillStyle = '#ffd27a'; bg.font = 'bold 30px sans-serif'; bg.fillText('◈ SHADDAI BAZAAR ◈', 128, 30);
+      bg.fillStyle = '#ffd27a'; bg.font = 'bold 30px sans-serif'; bg.fillText('◈ SHADDAI MARKETPLACE ◈', 128, 30);
       bg.fillStyle = '#ff53c8'; bg.font = '16px sans-serif';      bg.fillText('RENT A STALL • TRADE • GATHER', 128, 52);
       const t = new THREE.CanvasTexture(bcv);
       t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
@@ -4174,7 +4342,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // ── SHARED MATERIALS (created once) ───────────────────────────────────────
     const paveMat = new THREE.MeshStandardMaterial({
       color: 0x2a2130, metalness: 0.20, roughness: 0.82,
-      map: floorTex, emissive: new THREE.Color(0xffffff), emissiveMap: floorTex, emissiveIntensity: 0.55,
+      map: floorTex, emissive: new THREE.Color(0xffffff), emissiveMap: floorTex, emissiveIntensity: 0.20,
     });
     const stallBody = new THREE.MeshStandardMaterial({
       color: 0x2c2016, metalness: 0.14, roughness: 0.82,
@@ -4284,18 +4452,25 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       setInst(crateIM, i * 2 + 1, sx, sz, cs, sn,  6.4, 0.7, -3.4, -0.5, 0.7, 0.7, 0.7);
 
       // holographic FOR-RENT sign plate (hanging under the arch; faces the plaza)
+      // Two FrontSide planes back-to-back (same fix as the 2026-10-01 lounge
+      // SIGN FIX): a single DoubleSide plane showed MIRRORED text from the
+      // approach side outside the stall ring (lane1 REFILL-16 frame 150).
       const signMat = new THREE.MeshStandardMaterial({
         map: makeSignTex(i + 1), emissive: new THREE.Color(0xffffff),
-        emissiveMap: null, emissiveIntensity: 0.9, side: THREE.DoubleSide,
+        emissiveMap: null, emissiveIntensity: 0.9, side: THREE.FrontSide,
         metalness: 0.0, roughness: 1.0, transparent: true,
       });
       signMat.emissiveMap = signMat.map;
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.6), signMat);
+      const signGeo = new THREE.PlaneGeometry(6, 3.6);
       const slx = 0, sly = 5.0, slz = -1.9;
-      sign.position.set(sx + slx * cs + slz * sn, baseY + sly, sz - slx * sn + slz * cs);
-      sign.rotation.y = theta + Math.PI;   // face inward toward plaza centre
-      sign.renderOrder = 4;
-      scene.add(sign);
+      const signX = sx + slx * cs + slz * sn, signZ = sz - slx * sn + slz * cs;
+      [0, Math.PI].forEach(function (flip) {
+        const sign = new THREE.Mesh(signGeo, signMat);
+        sign.position.set(signX, baseY + sly, signZ);
+        sign.rotation.y = theta + Math.PI + flip;   // face inward toward plaza centre (+ flipped twin)
+        sign.renderOrder = 4;
+        scene.add(sign);
+      });
 
       // SOLID collider for this stall (aisles between stalls stay open).
       hubColliders.push({ cx: sx, cz: sz, r: 6.2 });
@@ -4323,7 +4498,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     bannerIM.instanceMatrix.needsUpdate = true;   // 2026-10-23 owner: "de-clutter" - the pennants had no string and read as floating squares; built but not added
 
     // ── GRAND CENTRAL MONUMENT: tiered fountain + genie lamp + spinning holo ──
-    // 2026-11-05: the monument is one group so the Underground Bazaar can hide it when its capstone shrine takes the centre (window.__hubMonument).
+    // 2026-11-05: the monument is one group so the Underground Marketplace can hide it when its capstone shrine takes the centre (window.__hubMonument).
     const monument = new THREE.Group(); monument.name = 'hub-monument'; scene.add(monument);
     const tierR = [13, 8.5, 5.0], tierH = 2.0, tierBaseY = [1.0, 3.4, 5.8];
     for (let i = 0; i < tierR.length; i++) {
@@ -4398,7 +4573,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // Expose SOLID pieces for the app's collision resolver (aisles/floor excluded).
     window.__hubColliders = hubColliders;
 
-    markers.push({ code: 'BAZAAR', x: cx, z: cz });
+    markers.push({ code: 'MARKETPLACE', x: cx, z: cz });
   }
 
   // ── PROCEDURAL FACADE TEXTURE APPLICATION ─────────────────────────────────
@@ -4537,7 +4712,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // fp*0.375 the outer feet/caps land ≈ fp*0.456, tucked just inside the floor & podium.
     const rP   = fp * 0.375;                              // ring radius — capitals/feet tuck inside fp*0.46
     const rS   = Math.max(3.4, fp * 0.052);               // fat shaft radius ("legs")
-    const angO = Math.PI / NP + faceAng;                  // offset off the entrance axis
+    // Offset off the entrance axis: faceAng is atan2(x,z) while pillar placement below
+    // uses cos/sin (atan2(z,x) convention), so a single π/NP offset lands pillars ON the
+    // front/back axes (QUILL's back pillar sat on its wing anchor). The second π/NP makes
+    // the six pillars straddle both axes, as the off-axis intent requires.
+    const angO = Math.PI / NP + faceAng + Math.PI / NP;
 
     // Per-agent carved MOTIF for the relief bands (keyed by layout code).
     const motif = ({
@@ -4769,6 +4948,17 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         d.rotation.set(0, a + Math.PI / 2, 0);
         d.position.set(x + Math.cos(a) * rB, groundY + 0.8, z + Math.sin(a) * rB);
         d.updateMatrix(); benchIM.setMatrixAt(i, d.matrix);
+        /* SIT WIRING: the benches were visual-only (WorldSit.register had no callers, so
+         * lounge sitting never fired). Register 2 seats per bench on the bench's long axis
+         * (local +x after rotY=a+PI/2 -> world (-sin a, -cos a)), facing the lounge centre. */
+        if (window.WorldSit && window.WorldSit.register) {
+          const bx = x + Math.cos(a) * rB, bz = z + Math.sin(a) * rB;
+          const lx = -Math.sin(a), lz = -Math.cos(a), off = fp * 0.11 / 4;
+          const yaw = Math.atan2(-Math.cos(a), -Math.sin(a));
+          [-off, off].forEach(function (o2, s2) {
+            window.WorldSit.register({ id: 'lounge-bench-' + code + '-' + i + '-' + s2, x: bx + lx * o2, z: bz + lz * o2, yaw: yaw, floorY: groundY, y: groundY + 1.6 });
+          });
+        }
       }
       benchIM.instanceMatrix.needsUpdate = true; scene.add(benchIM);
     }
@@ -4922,13 +5112,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     };
     const builder       = BUILDERS[buildingCode] || _buildGenericTower;
     // frontDir passed through so builders can align entrances/colonnades to world-centre.
-    const { topY, faceR } = builder(x, z, baseY, pal, fp, buildingCode, frontDir);
+    const { topY, faceR, wallTop } = builder(x, z, baseY, pal, fp, buildingCode, frontDir);
 
     // Door recess + full decoration suite build at the ELEVATED baseY so the podium,
     // entrance, plaque, ribs, recessed windows, mullions and relief travel up with
     // the tower (liftBaseY = baseY) instead of staying stranded on the ground.
     _doorRecess(x, z, baseY + SOCLE_RISE, pal, fp, frontDir, faceR);
-    decorate(x, z, color, displayName, fp, topY, frontDir, faceR, buildingCode, baseY);
+    decorate(x, z, color, displayName, fp, topY, frontDir, faceR, buildingCode, baseY, wallTop);
 
     // Huge pillars down to the ground + an open walk-through themed lounge beneath.
     _buildPillarPavilion(x, z, groundY, baseY, fp, pal, frontDir, buildingCode, color, faceR);
@@ -5104,8 +5294,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
   // SHADDAI temple REMOVED from the ground centre — the Source now crowns the Sky
   // Observatory (built in world-elevators.js). The ground centre is now the grand
-  // CIRCULAR BAZAAR / community marketplace (the old standalone bazaar building at
-  // ~[0,130] is removed — the bazaar now lives ONLY here at world-centre).
+  // CIRCULAR MARKETPLACE / community marketplace (the old standalone marketplace building at
+  // ~[0,130] is removed — the marketplace now lives ONLY here at world-centre).
   // ── CHUNKED BUILD QUEUE ────────────────────────────────────────────────────
   // Each entry builds ONE structure. We drain the queue a small slice at a time,
   // yielding to requestAnimationFrame between slices so the intro warp animation
@@ -5130,7 +5320,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     },
   ];
 
-  // BAZAAR: the standalone bazaar building is REMOVED — the bazaar now lives only
+  // MARKETPLACE: the standalone marketplace building is REMOVED — the marketplace now lives only
   // in the world-centre as the circular marketplace built by _buildBazaarCenter().
 
   for (const c of Object.keys(S)) markers.push({ code: c, x: S[c].pos[0], z: S[c].pos[1] });
@@ -5140,13 +5330,23 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Drain the tower queue across frames (≤ ~12ms of build per frame), then run the one-time
   // post-build steps and signal completion.
   var _towersT0 = _now();
+  var _buildHealth = { total: _buildQueue.length, built: [], retried: [], failed: [] };   // queue order: marketplace, nexus-hub, library, aegis, museum, markets-exchange, oracle-spire, quill-study
   function _drainQueue(){
     var _sliceStart = _now();
     // Build at least one entry per frame; keep going only while we're under the frame budget so
     // a fast machine still builds several per frame but a slow one never blows the frame.
     while (_buildQueue.length) {
       var job = _buildQueue.shift();
-      try { job(); } catch (e) { console.warn('tower build failed:', e && e.message); }
+      var _ji = _buildHealth.total - _buildQueue.length - 1;
+      try { job(); _buildHealth.built.push(_ji); }
+      catch (e) {
+        /* A swallowed tower failure = a silently missing agent building. Retry once
+         * (transient texture/canvas faults recover), then record it in the health
+         * surface instead of only a console line. */
+        console.warn('tower build failed (retrying once):', e && e.message);
+        try { job(); _buildHealth.built.push(_ji); _buildHealth.retried.push(_ji); }
+        catch (e2) { console.warn('tower build failed twice:', e2 && e2.message); _buildHealth.failed.push(_ji); }
+      }
       if ((_now() - _sliceStart) >= 12) break;
     }
     if (_buildQueue.length) { _raf(_drainQueue); return; }
@@ -5155,6 +5355,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
 
   function _postBuild(){
+    try { window.__buildingsHealth = _buildHealth; } catch (e) {}   // diagnostics: which tower jobs built / retried / failed
     // Apply PBR textures to all registered facade materials (async, lazy)
     _initFacadeTextures();
     var _boundsT0 = _now();
@@ -5195,9 +5396,21 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     },
 
     update(t) {
+      /* finite seam (2026-12-04 buildings slice): NaN/Infinity t NaNed every
+         spinner rotation and landmark/trim opacity (sin(Infinity)=NaN).
+         Bad t reuses the last finite time; valid t is bit-identical. */
+      if (isFinite(t)) _lastUpdateT = t; t = _lastUpdateT;
       for (const s  of spinners)  s.o.rotation.y = t * s.ry;
       for (const lm of landmarks) lm.mat.opacity = lm.baseOpacity * (0.72 + 0.28 * Math.sin(t * 1.6 + lm.phase));
       for (const tr of trimRings) tr.ring.material.opacity = tr.baseOpacity * (0.75 + 0.25 * Math.sin(t * 1.8 + tr.phase));
+      // agent-building windows follow the shared day clock: faint glass by day, lit at dusk/night
+      if (windowGlassMats.length) {
+        let night = 0, golden = 0;
+        try { const c = (window.WorldDayClock && window.WorldDayClock.now) ? window.WorldDayClock.now() : null; if (c) { night = +c.night || 0; golden = +c.golden || 0; } } catch (e) {}
+        const glow = Math.max(0, Math.min(1, night * 0.85 + golden * 0.5));
+        const op = 0.10 + glow * 0.42;
+        for (const m of windowGlassMats) m.opacity = op;
+      }
       _screenTick(t);   // NEXUS lounge live screens: near-gated + throttled refresh
     },
   };
