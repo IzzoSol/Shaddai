@@ -8,6 +8,49 @@
  */
 const fs = require('fs'), path = require('path');
 const OUT = path.join(__dirname, '../public/assets/world/realm-towns-v2.json');
+/* Landmark collider radius, measured from the GLB (Pass 12, 2026-11-28; was a flat 22 m vs measured footprints 28-51 m scaled).
+ * Rule (Pass 7 city precedent): widest ground-shaft part (primitive grounded within 2 m of the base, top >3 m above it -
+ * walk-on plinths excluded) tangent radius about the footprint centre, scaled by placement scale s=h/rawH, capped so the
+ * interior swap (ACTIVATE_M=40 m from the room rect, public/world-interiors-v3.js) triggers >=2 m before the player
+ * (radius 0.55 m, public/world-actions.js) is stopped by the canon circle on the entry-side door approach
+ * (entry side = footprint face nearest the door_* node along the door axis). */
+function glbJson(file) { const b = fs.readFileSync(file); return JSON.parse(b.slice(20, 20 + b.readUInt32LE(12)).toString('utf8')); }
+function _mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+function _trs(n) { if (n.matrix) return n.matrix.slice(); const t = n.translation || [0, 0, 0], q = n.rotation || [0, 0, 0, 1], s = n.scale || [1, 1, 1], [x, y, z, w] = q; const m = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0, 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0, 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1]; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c * 4 + r] *= s[c]; m[12] = t[0]; m[13] = t[1]; m[14] = t[2]; return m; }
+const _xf = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+function landmarkCol(realm, h) {
+  const g = glbJson(path.join(__dirname, '../public/assets/kits/shaddai_realm_landmarks_' + realm + '_v01.glb'));
+  const prims = []; let hook = null, door = null;
+  function walk(ni, pm) {
+    const n = g.nodes[ni], m = _mul(pm, _trs(n));
+    if (/^hook_interior_/.test(n.name || '')) hook = { p: _xf(m, [0, 0, 0]), w: (n.extras || {}).interior_w || 12, d: (n.extras || {}).interior_d || 10 };
+    if (/^door_/.test(n.name || '')) door = _xf(m, [0, 0, 0]);
+    if (n.mesh != null) g.meshes[n.mesh].primitives.forEach(pr => {
+      const a = g.accessors[pr.attributes.POSITION], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+      for (const cx of [a.min[0], a.max[0]]) for (const cy of [a.min[1], a.max[1]]) for (const cz of [a.min[2], a.max[2]]) { const p = _xf(m, [cx, cy, cz]); for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], p[i]); mx[i] = Math.max(mx[i], p[i]); } }
+      prims.push({ mn, mx });
+    });
+    (n.children || []).forEach(c => walk(c, m));
+  }
+  const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  (g.scenes[g.scene || 0].nodes || []).forEach(ni => walk(ni, I4));
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  prims.forEach(p => { for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], p.mn[i]); mx[i] = Math.max(mx[i], p.mx[i]); } });
+  const cx = (mn[0] + mx[0]) / 2, cz = (mn[2] + mx[2]) / 2, rawH = mx[1] - mn[1], s = h / rawH;
+  let shaftR = 0;
+  prims.forEach(p => {
+    if (p.mn[1] > mn[1] + 2 || p.mx[1] < mn[1] + 3) return;   // not a ground shaft (elevated part or walk-on plinth)
+    const tanR = Math.max(Math.abs((p.mn[0] + p.mx[0]) / 2 - cx) + (p.mx[0] - p.mn[0]) / 2, Math.abs((p.mn[2] + p.mx[2]) / 2 - cz) + (p.mx[2] - p.mn[2]) / 2);
+    shaftR = Math.max(shaftR, tanR);
+  });
+  const target = shaftR * s;
+  if (!hook || !door) return Math.ceil(target * 10 - 1e-9) / 10;
+  const hx = (hook.p[0] - cx) * s, hz = (hook.p[2] - cz) * s, dx = (door[0] - cx) * s, dz = (door[2] - cz) * s;
+  const doorRelZ = door[2] - cz, side = (mx[2] - mn[2]) / 2 - doorRelZ <= doorRelZ + (mx[2] - mn[2]) / 2 ? 1 : -1;
+  const stop = r => { const pz = side * Math.sqrt(Math.max(0, (r + 0.55) ** 2 - dx * dx)); return Math.hypot(Math.max(0, Math.abs(dx - hx) - hook.w * s / 2), Math.max(0, Math.abs(pz - hz) - hook.d * s / 2)); };
+  let lo = 0, hi = 300; for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; (stop(mid) <= 38) ? lo = mid : hi = mid; }
+  return target <= lo ? Math.ceil(target * 10 - 1e-9) / 10 : Math.floor(lo * 10 + 1e-9) / 10;
+}
 const KIT = '/assets/kits/', LM = { arctic: 1, desert: 1, ocean: 1, void: 1, volcano: 1 };
 const P = (deg, r) => [r * Math.sin(deg * Math.PI / 180), -r * Math.cos(deg * Math.PI / 180)];   // game frame
 // TURTLE table -> pattern, building count, height range (m); centre = road heart (gen-realm-roads.cjs), volcano = inside the Emberfall terrace
@@ -43,7 +86,7 @@ const towns = TOWNS.map((T, ti) => {
   const face = (x, z) => Math.atan2(-x, -z) * 180 / Math.PI;   // face the plaza centre
   // signature landmark on the plaza edge opposite the road (realms without a landmark kit get the tallest b4 tower ring)
   const back = toCity + Math.PI, lx = Math.sin(back) * 52, lz = Math.cos(back) * 52;
-  if (LM[T.realm]) put(lx, lz, face(lx, lz), KIT + 'shaddai_realm_landmarks_' + T.realm + '_v01.glb', T.h[1] * 1.9, 30, 22);
+  if (LM[T.realm]) put(lx, lz, face(lx, lz), KIT + 'shaddai_realm_landmarks_' + T.realm + '_v01.glb', T.h[1] * 1.9, 30, landmarkCol(T.realm, r1(T.h[1] * 1.9)));
   else for (let k = 0; k < 3; k++) { const a = back + (k - 1) * 0.35, x = Math.sin(a) * 52, z = Math.cos(a) * 52; put(x, z, face(x, z), KIT + 'shaddai_dist_' + T.realm + '_b4_v01.glb', T.h[1] * (k === 1 ? 2.2 : 1.6), 7); }
   let guard = 0;
   while (items.length < T.n + 2 && guard++ < 4000) {

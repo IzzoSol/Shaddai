@@ -6,13 +6,13 @@
  *                            -> metres-in-world-units to subtract from the player's camera/feet height (0 when not diving)
  *     .damage(n, kind)       lowers HP; at 0 -> die(kind)
  *     .die(kind)             death: fade, HP reset, respawn at the chosen spot
- *     .respawn()             teleport to the active spot (fallback: The Bazaar, the middle of Shaddai City)
- *     .spots()               [{id, kind:'bazaar'|'home'|'plot'|'office'|'realm-bed'|'custom', name, x, z}] (bazaar always first)
+ *     .respawn()             teleport to the active spot (fallback: The Marketplace, the middle of Shaddai City)
+ *     .spots()               [{id, kind:'bazaar'|'home'|'plot'|'office'|'realm-bed'|'custom', name, x, z, y?, yMode?, yaw?, face?}] (marketplace always first)
  *     .addSpot(s) .removeSpot(id) .setActive(id|'auto') .active()
- *     .registerRestPoint({id, kind, name, x, z, r})   worlds/interiors register beds, homes, plots, offices here
+ *     .registerRestPoint({id, kind, name, x, z, r, spawn?})   worlds/interiors register beds, homes, plots, offices here
  *     .nearRest()            the rest point the player stands in (a spot can only be SAVED at one)
  *     .saveHere()            adds/updates a spot from nearRest(); returns the spot or null
- *   Priority for 'auto': home > plot > office > realm-bed > bazaar (the most recently saved wins inside a kind).
+ *   Priority for 'auto': home > plot > office > realm-bed > marketplace (the most recently saved wins inside a kind).
  * Tunables: WorldSurvival.tune { breathSec, refillMul, drownDps, maxDiveM, lavaKills }.
  */
 (function () {
@@ -27,11 +27,27 @@
   function pp() { return window.__w3dDebug && window.__w3dDebug.playerPos; }
   function groundY(x, z) { var d = window.__w3dDebug, t = d && (d.terrain || d.terrainV4), h = null; try { if (t && t.heightAt) h = t.heightAt(x, z); } catch (e) { } return (h != null && isFinite(h)) ? h : null; }   // host terrain sampler, via the same __w3dDebug hook pp() uses (world-main sets __w3dDebug.terrain / .terrainV4)
   function toast(m) { if (window.Navi && window.Navi.toast) window.Navi.toast(m); else if (window.__toast) window.__toast(m); }
+  function spawnOpts() {
+    var d = window.__w3dDebug || {};
+    return {
+      heightAt: function (x, z) { return groundY(x, z); },
+      collides: typeof window.WORLD_COLLIDES === 'function' ? window.WORLD_COLLIDES : null,
+      camps: function () { var m = window.__mobs || d.mobs; try { return m && m.camps ? m.camps() : []; } catch (e) { return []; } },
+      waterHeightAt: d.waterV4 && d.waterV4.waterHeightAt ? function (x, z) { return d.waterV4.waterHeightAt(x, z); } : null
+    };
+  }
+  function resolveSpot(s) {
+    var cand = { x: s.x, z: s.z, y: s.y, yMode: s.yMode, yaw: s.yaw, face: s.face || (s.id === 'bazaar' ? { x: 0, z: 0 } : null), kind: s.kind };
+    var SP = window.WorldSpawnPoints;
+    if (SP && SP.resolve) return SP.resolve(cand, spawnOpts());
+    var gy = s.yMode === 'floor' && s.y != null ? s.y : groundY(s.x, s.z);
+    return { x: s.x, z: s.z, y: gy != null ? gy + (s.yMode === 'floor' ? 0 : 0.1) : s.y, groundY: gy, yaw: s.yaw, ok: true };
+  }
 
   function bazaar() {
     var L = window.WORLD_LAYOUT, st = L && L.stations && L.stations.filter(function (s) { return s.id === 'bazaar'; })[0];
     var p = st ? st.pos : [-100, 100];
-    return { id: 'bazaar', kind: 'bazaar', name: 'Shaddai City Bazaar', x: p[0], z: p[1] };
+    return { id: 'bazaar', kind: 'bazaar', name: 'Shaddai City Marketplace', x: p[0], z: p[1], face: { x: 0, z: 0 } };
   }
   function spots() { return [bazaar()].concat(saved.list); }
   function active() {
@@ -46,7 +62,12 @@
   }
   function removeSpot(id) { saved.list = saved.list.filter(function (x) { return x.id !== id; }); if (saved.active === id) saved.active = 'auto'; persist(); }
   function setActive(id) { saved.active = id || 'auto'; persist(); }
-  function registerRestPoint(r) { rests = rests.filter(function (x) { return x.id !== r.id; }); rests.push(r); }
+  function registerRestPoint(r) {
+    if (!r || r.x == null || r.z == null) return;
+    if (r.r == null) r.r = 12;   // world units (~3 m); callers with a door point pass their own radius
+    r.spawn = r.spawn || { x: r.x, z: r.z, y: r.y, yMode: r.yMode, yaw: r.yaw, face: r.face };
+    rests = rests.filter(function (x) { return x.id !== r.id; }); rests.push(r);
+  }
   function nearRest() {
     var p = pp(); if (!p) return null;
     for (var i = 0; i < rests.length; i++) { var r = rests[i]; if (Math.hypot(p.x - r.x, p.z - r.z) <= (r.r || 6)) return r; }
@@ -54,7 +75,8 @@
   }
   function saveHere() {
     var r = nearRest(); if (!r) { toast('Rest at a bed-pod, home, plot or office to save a respawn spot'); return null; }
-    var s = addSpot({ id: r.id, kind: r.kind || 'custom', name: r.name || 'Rest point', x: r.x, z: r.z }); toast('Respawn spot saved: ' + s.name); return s;
+    var sp = r.spawn || r;
+    var s = addSpot({ id: r.id, kind: r.kind || 'custom', name: r.name || 'Rest point', x: sp.x, z: sp.z, y: sp.y, yMode: sp.yMode, yaw: sp.yaw, face: sp.face || r.face }); toast('Respawn spot saved: ' + s.name); return s;
   }
 
   var fadeEl = null;
@@ -70,8 +92,16 @@
     return fadeEl;
   }
   function respawn() {
-    var s = active(), p = pp(); if (!p) return; p.x = s.x; p.z = s.z;
-    if (s.y != null) p.y = s.y; else { var gy = groundY(s.x, s.z); if (gy != null) p.y = gy + 0.1; }   // 2026-11-15 wave1 fix 6: respawn was a 2D teleport — spots never carry y (spots()/addSpot()/saveHere() store x/z only), so p.y kept the death-fall height and the player respawned in the sky. Sample the terrain at the spot when it has no y of its own; no sampler -> old behaviour (y untouched).
+    var s = active(), p = pp(); if (!p) return;
+    var r = resolveSpot(s);   // grounded + collider-clear + camp-safe + facing (world-spawn-points.js); falls back to the raw spot without it
+    p.x = r.x; p.z = r.z;
+    if (r.y != null && isFinite(r.y)) p.y = r.y; else { var gy = groundY(r.x, r.z); if (gy != null) p.y = gy + 0.1; }
+    var cam = window.__w3dDebug && window.__w3dDebug.camera;
+    if (cam && cam.position && cam.lookAt && r.yaw != null && isFinite(r.yaw)) {
+      var eye = (r.groundY != null ? r.groundY : p.y) + 2.2;
+      cam.position.set(r.x, eye, r.z);
+      cam.lookAt(r.x + Math.sin(r.yaw) * 10, eye, r.z + Math.cos(r.yaw) * 10);
+    }
     state.hp = 100; window.__playerHP = 100; state.breath = 1; state.dive = 0; state.diving = false; state.underwater = false;
     var D = window.__dragons; if (D && D.clearStatus) try { D.clearStatus(); } catch (e) { }
     toast('Respawned at ' + s.name);
@@ -108,5 +138,5 @@
   }
 
   window.WorldSurvival = { state: state, tune: tune, diveOffset: diveOffset, damage: damage, die: die, respawn: respawn, spots: spots, active: active,
-    addSpot: addSpot, removeSpot: removeSpot, setActive: setActive, registerRestPoint: registerRestPoint, nearRest: nearRest, saveHere: saveHere, isAuto: function () { return !saved.active || saved.active === 'auto'; } };
+    addSpot: addSpot, removeSpot: removeSpot, setActive: setActive, registerRestPoint: registerRestPoint, nearRest: nearRest, saveHere: saveHere, resolveSpot: resolveSpot, isAuto: function () { return !saved.active || saved.active === 'auto'; } };
 })();

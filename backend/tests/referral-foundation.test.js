@@ -1,4 +1,6 @@
 'use strict';
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 /**
  * Foundation tests for the SHADDAI referral / reward flywheel:
  *   json-store · reward-engine · referral-service · treasury-service · status-perk-service · settle()

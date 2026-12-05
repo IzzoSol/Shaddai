@@ -156,6 +156,11 @@
           var mesh = null;
           gltf.scene.traverse(function (o) { if (!mesh && o.isMesh) mesh = o; });
           if (!mesh) return;
+          // Bake the GLB node transform into the geometry (2026-11-28): these ships are quantized
+          // (normalized positions, metre scale on the node) - instancing the raw geometry rendered
+          // them ~4x under their authored voxel-metre size and left no room for a rider inside.
+          gltf.scene.updateMatrixWorld(true);
+          var baked = mesh.geometry.clone(); baked.applyMatrix4(mesh.matrixWorld); mesh.geometry = baked;
           var material = mesh.material.clone();
           material.emissive = new THREE.Color(t.def.emissive);
           material.emissiveIntensity = 0.15;

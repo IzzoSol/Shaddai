@@ -42,6 +42,17 @@ function economy() {
 
 const CAVEAT = 'Illustrative averages, not site-specific predictions.';
 
+// G1 VALID-PAYLOAD FIX 2026-11-24: anon recorded treegens payments +
+// settlement splits into treasury.json (live-proven 2026-11-23). Same
+// predicate as the SEV-4 gates: softAuth already ran, so a real signed-in
+// identity means req.isAuthenticated + a userId other than the anonymous
+// 'local' bucket. Payer is the verified session uid only — the body.user
+// fallback is gone. No dashboard caller exists — gate freely.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
+
 function fail(res, e) {
   const status = e instanceof TreegensError || e instanceof TreasuryError
     ? (e.code === 'NOT_FOUND' ? 404 : (e.code === 'VALIDATION' || e.code === 'BAD_POLICY' ? 400 : 422))
@@ -121,15 +132,12 @@ router.get('/api/sap/treegens/plots', (req, res) => {
   } catch (e) { return fail(res, e); }
 });
 
-router.post('/api/sap/treegens/pay', softAuth, json, async (req, res) => {
+router.post('/api/sap/treegens/pay', softAuth, _requireSignedIn, json, async (req, res) => {
   try {
     const body = req.body || {};
-    // Anti-drain, same shape as /api/x402/charge: a signed-in caller can only
-    // pay from their OWN account; body.user is the unauthenticated demo path.
-    const payerUserId = req.userId ? String(req.userId) : String(body.user || '');
-    if (!payerUserId) {
-      return res.status(400).json({ ok: false, error: 'payerUserId required' });
-    }
+    // Payer is the verified session uid only — body.user can no longer name
+    // someone else (or the anon 'local' bucket) as the payer.
+    const payerUserId = req.userId;
     const paymentId = String(body.paymentId || body.nonce || '');
     if (!paymentId) {
       return res.status(400).json({ ok: false, error: 'paymentId (idempotency key) required' });

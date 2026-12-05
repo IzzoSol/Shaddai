@@ -43,4 +43,21 @@ t('planets are big enough to read (gas giant ~6 deg across) and the ring has rad
   const { s } = mk(1); s.update(0.016); const gas = s._planets[0], R = s.stats().radius; const ang = 2 * Math.atan(gas.sph.scale.x / R) * 180 / Math.PI; assert(ang > 8 && ang < 30, 'gas giant apparent diameter ' + ang.toFixed(1) + ' deg');
   const uv = gas.ring.geometry.attributes.uv, pos = gas.ring.geometry.attributes.position; let lo = 9, hi = -9; for (let i = 0; i < uv.count; i++) { const r = Math.hypot(pos.getX(i), pos.getY(i)); const u = uv.getX(i); lo = Math.min(lo, u); hi = Math.max(hi, u); if (Math.abs(r - 1.5) < 1e-6) assert(Math.abs(u) < 1e-6); if (Math.abs(r - 2.6) < 1e-6) assert(Math.abs(u - 1) < 1e-6); } assert(Math.abs(lo) < 1e-6 && Math.abs(hi - 1) < 1e-6);
 });
+t('planet emphasis scales opacity only; absent/invalid emphasis is the old behaviour (finish loop 5)', () => {
+  assert.strictEqual(X.emphasisFor(null, 'gas'), 1); assert.strictEqual(X.emphasisFor(undefined, 'ice'), 1);
+  assert.strictEqual(X.emphasisFor({}, 'ember'), 1); assert.strictEqual(X.emphasisFor({ gas: 'x' }, 'gas'), 1);
+  assert.strictEqual(X.emphasisFor({ gas: 2 }, 'gas'), 1, 'clamped to 1'); assert.strictEqual(X.emphasisFor({ gas: -1 }, 'gas'), 0, 'clamped to 0');
+  assert.strictEqual(X.emphasisFor({ ice: 0.55 }, 'ice'), 0.55);
+  const mkE = (emph) => { const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, 1.6, 0.1, 20000); const s = ctx.buildNightSkyExtras({ THREE, scene, camera: cam, getNight: () => 1, getTime: () => 0.1, getEmphasis: () => emph, rng }); return s; };
+  const base = mk(1).s; base.update(0.016);
+  const dim = mkE({ gas: 0.6, ice: 1, ember: 0.55 }); dim.update(0.016);
+  const byName = (s, n) => s._planets.find(p => p.def.name === n);
+  assert(Math.abs(byName(dim, 'gas').u.uOpacity.value - byName(base, 'gas').u.uOpacity.value * 0.6) < 1e-9, 'gas dimmed by emphasis');
+  assert(Math.abs(byName(dim, 'ice').u.uOpacity.value - byName(base, 'ice').u.uOpacity.value) < 1e-9, 'ice untouched at emphasis 1');
+  assert(Math.abs(byName(dim, 'ember').halo.material.opacity - byName(base, 'ember').halo.material.opacity * 0.55) < 1e-9, 'halo follows emphasis');
+  assert(Math.abs(byName(dim, 'gas').ring.material.opacity - byName(base, 'gas').ring.material.opacity * 0.6) < 1e-9, 'ring follows emphasis');
+  assert(dim._planets.every(p => p.sph.visible), 'emphasised planets stay visible, never removed');
+  // positions identical with and without emphasis (emphasis never moves a planet)
+  ['gas', 'ice', 'ember'].forEach(n => { const a = byName(base, n).group.position, b = byName(dim, n).group.position; assert(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6, n + ' position unchanged'); });
+});
 console.log(pass + ' passed');

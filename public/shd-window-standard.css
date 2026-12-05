@@ -1,0 +1,172 @@
+/* SHADDAI window standard (2026-11-30 combat/windows/emoji lane).
+   Source standard: the 9 media tiles — holographic glass, thick glowing
+   emerald rim, ONE gold accent, vine signature. Windows open big with
+   readable type; tile/SVG icons replace emoji inside windows.
+   This sheet is loaded last on the dashboard and realm so older panel
+   frames converge on one frame language without rewriting every panel. */
+:root{
+  --shd-win-emerald:#00e5a0;
+  --shd-win-emerald-strong:rgba(0,229,160,.78);
+  --shd-win-emerald-soft:rgba(0,229,160,.34);
+  --shd-win-gold:#ffd45e;
+  --shd-win-gold-soft:rgba(255,212,94,.42);
+  --shd-win-ink:#eafff6;
+  --shd-win-muted:#a9c8ba;
+  --shd-win-glass:
+    radial-gradient(120px 54px at 8% 100%, rgba(0,229,160,.20), transparent 70%),
+    radial-gradient(84px 40px at 18% 100%, rgba(0,229,160,.13), transparent 72%),
+    linear-gradient(150deg, rgba(0,229,160,.10), rgba(255,255,255,.035) 42%, rgba(4,10,16,.92));
+  --shd-win-shadow:0 0 0 1px rgba(0,229,160,.22),0 0 30px rgba(0,229,160,.20),0 24px 60px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,212,94,.28),inset 0 0 34px rgba(0,229,160,.055);
+}
+.shd-window,.shui-window{
+  position:relative!important;
+  border:3px solid var(--shd-win-emerald-strong)!important;
+  border-radius:18px!important;
+  background:var(--shd-win-glass)!important;
+  box-shadow:var(--shd-win-shadow)!important;
+  color:var(--shd-win-ink)!important;
+  backdrop-filter:blur(14px) saturate(140%)!important;
+  -webkit-backdrop-filter:blur(14px) saturate(140%)!important;
+}
+.shd-window::after,.shui-window::after{
+  content:""!important;position:absolute!important;left:12px!important;bottom:8px!important;
+  width:92px!important;height:44px!important;pointer-events:none!important;opacity:.62!important;
+  background:
+    radial-gradient(ellipse 26px 10px at 18px 34px, rgba(0,229,160,.55), transparent 70%),
+    radial-gradient(ellipse 20px 8px at 44px 24px, rgba(0,229,160,.42), transparent 70%),
+    radial-gradient(ellipse 14px 6px at 66px 15px, rgba(255,212,94,.38), transparent 70%)!important;
+  transform:rotate(-8deg)!important;
+}
+/* Frame levels (Lane F P10): windows read as windows, tabs/cards read as
+   content. Level 1 = full windows + modals (thick rim). Level 2 = cards and
+   tab content (lighter rim, no outer glow). Level 3 = stat chips (hairline). */
+.modal-box,.view-banner,.shd-au,.wz2-panel,.window{
+  border:2px solid var(--shd-win-emerald-strong)!important;
+  border-radius:18px!important;
+  background:var(--shd-win-glass)!important;
+  box-shadow:var(--shd-win-shadow)!important;
+  color:var(--shd-win-ink)!important;
+}
+.card,.cyber-card,.module-card,.panel-box,.mm-card{
+  border:1px solid var(--shd-win-emerald-soft)!important;
+  border-radius:14px!important;
+  background:var(--shd-win-glass)!important;
+  box-shadow:inset 0 1px 0 rgba(255,212,94,.14)!important;
+  color:var(--shd-win-ink)!important;
+}
+.stat-box{
+  border:1px solid rgba(0,229,160,.18)!important;
+  border-radius:12px!important;
+  background:rgba(4,10,16,.55)!important;
+  color:var(--shd-win-ink)!important;
+}
+.card,.cyber-card,.stat-box,.module-card,.panel-box{line-height:1.5!important}
+.card-head,.modal-title,.tab-header{border-bottom:1px solid var(--shd-win-emerald-soft)!important}
+.card-title,.modal-title,.tab-header-title{
+  font-size:12px!important;line-height:1.35!important;letter-spacing:.09em!important;
+  color:var(--shd-win-emerald)!important;text-transform:uppercase!important;
+}
+.modal-title::before{background:var(--shd-win-gold)!important;box-shadow:0 0 12px var(--shd-win-gold-soft)!important}
+.modal-box{
+  width:min(980px,96vw)!important;max-width:96vw!important;max-height:94dvh!important;
+  padding:22px!important;font-size:15px!important;line-height:1.55!important;
+}
+.modal-overlay.show{align-items:center!important;justify-content:center!important;padding:10px!important;box-sizing:border-box!important}
+.mm-card{overflow:hidden!important}
+.mm-icon-shell,.shd-tile-ic,.shd-ic-wrap{
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  color:var(--shd-win-emerald)!important;vertical-align:-3px!important;
+}
+.mm-icon-shell{
+  border:2px solid var(--shd-win-emerald-strong)!important;border-radius:16px!important;
+  background:var(--shd-win-glass)!important;box-shadow:0 0 18px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,212,94,.28)!important;
+}
+.shd-ic{filter:drop-shadow(0 0 5px rgba(0,229,160,.35))!important}
+/* Realm windows and HUD panels. Inline panel styles are overridden only for
+   frame language; layout/positioning owned by each module stays intact. */
+#dossier,#terrPanel,.dist-card,#nexusDesk>div,#newsFeed>div,#navi .plate,#navi .modal,
+#acPanel,#agentsPanel,#arcadePanel,#farmPanel,#gearPanel,#questPanel,#officePanel,
+#homeDeedPanel,#furniturePlacePanel,#interiorShopPanel,#reefShopPanel,#reefHubBoard,#reefBoatHire,
+#mountStore,#dockPanel,#jamPanel,#raceBuilder,#raceBoard,#spawnPicker,#bzStallCard,
+#shaddai-chat-panel,#sdp-panel,#siegeRegPanel,#lr-card{
+  border:2px solid var(--shd-win-emerald-strong)!important;
+  border-radius:18px!important;
+  background:var(--shd-win-glass)!important;
+  box-shadow:var(--shd-win-shadow)!important;
+  color:var(--shd-win-ink)!important;
+  backdrop-filter:blur(12px) saturate(135%)!important;
+  -webkit-backdrop-filter:blur(12px) saturate(135%)!important;
+}
+#dossier{border-left:3px solid var(--shd-win-emerald-strong)!important}
+#navi .plate{clip-path:none!important}
+#navi .node,#worldNav a,#terrBtn,#chatBtn,#naviBtn,#modeToggle,#helpChip{
+  border:2px solid var(--shd-win-emerald-soft)!important;
+  background:var(--shd-win-glass)!important;
+  box-shadow:0 0 18px rgba(0,229,160,.18),inset 0 1px 0 rgba(255,212,94,.24)!important;
+}
+#navi .node.act,#navi .node:hover{border-color:var(--shd-win-gold)!important;box-shadow:0 0 22px rgba(255,212,94,.34)!important}
+#hint,#coords,#top,#bikeHud{
+  border:1px solid var(--shd-win-emerald-soft)!important;border-radius:14px!important;
+  background:rgba(4,12,16,.72)!important;box-shadow:0 8px 24px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,212,94,.20)!important;
+}
+#top{padding:8px 12px!important}
+#bikeHud{padding:6px 10px!important;color:var(--shd-win-emerald)!important;text-shadow:none!important}
+/* Spell bar uses the same window frame in realm combat. */
+[data-shd-spellbar]{
+  position:fixed!important;
+  border:3px solid var(--shd-win-emerald-strong)!important;border-radius:18px!important;
+  background:var(--shd-win-glass)!important;box-shadow:var(--shd-win-shadow)!important;
+  backdrop-filter:blur(14px) saturate(140%)!important;-webkit-backdrop-filter:blur(14px) saturate(140%)!important;
+}
+[data-shd-spellbar] button{min-width:44px!important;min-height:44px!important;border-radius:13px!important}
+[data-shd-spellbar] button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--shd-win-gold),0 0 16px rgba(255,212,94,.42)!important}
+@media (max-width:700px){
+  .modal-box{width:97vw!important;max-height:96dvh!important;padding:18px!important}
+  .card,.cyber-card,.stat-box,.module-card,.panel-box{border-radius:16px!important}
+  #dossier{width:min(94vw,420px)!important}
+  #navi .plate{width:min(88vw,340px)!important}
+  [data-shd-spellbar]{max-width:96vw!important;overflow-x:auto!important}
+}
+@media (prefers-reduced-motion:reduce){
+  .card,.modal-box,[data-shd-spellbar] button{transition:none!important;animation:none!important}
+}
+@media (forced-colors:active){
+  .shd-window,.shui-window,.card,.modal-box,#dossier,#terrPanel,.dist-card,#navi .plate,[data-shd-spellbar]{
+    border-color:CanvasText!important;background:Canvas!important;color:CanvasText!important;box-shadow:none!important;
+  }
+  .shd-window::after,.shui-window::after{display:none!important}
+}
+
+/* ── Libraries (Prompt Library + UI Library modules, 2026-12-01) ──
+   Separated module cards on the window standard; UI pieces ride a
+   scroll-snap swivel rail (same pattern as the media swivel). */
+.shd-lib-wrap{padding:16px;max-width:1100px;margin:0 auto}
+.shd-lib-title-big{font-size:20px;font-weight:900;color:var(--shd-win-emerald);letter-spacing:.08em}
+.shd-lib-sub{font-size:13px;color:var(--shd-win-muted);margin:6px 0 16px;line-height:1.5}
+.shd-lib-group{font-size:13px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--shd-win-emerald);margin:22px 0 10px}
+.shd-lib-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.shd-lib-swivel{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 4px 16px}
+.shd-lib-swivel-card{flex:0 0 min(320px,86vw);scroll-snap-align:start}
+.shd-lib-card{border:2px solid var(--shd-win-emerald-strong);border-radius:18px;background:var(--shd-win-glass);box-shadow:var(--shd-win-shadow);color:var(--shd-win-ink);padding:16px;display:flex;flex-direction:column;gap:10px}
+.shd-lib-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.shd-lib-title{font-size:15px;font-weight:900;line-height:1.3}
+.shd-lib-chip{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--shd-win-gold);border:1px solid var(--shd-win-gold-soft);border-radius:999px;padding:3px 9px}
+.shd-lib-body{font-size:13px;line-height:1.55;color:var(--shd-win-ink);margin:0;white-space:pre-wrap;word-break:break-word}
+.shd-lib-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.shd-lib-btn{min-height:44px;padding:10px 16px;border-radius:12px;border:1px solid var(--shd-win-emerald-soft);background:rgba(0,229,160,.08);color:var(--shd-win-ink);font-size:13px;font-weight:800;cursor:pointer}
+.shd-lib-btn.primary{background:rgba(0,229,160,.2);border-color:var(--shd-win-emerald-strong)}
+.shd-lib-btn:active{transform:scale(.98)}
+.shd-lib-source{font-size:11px;color:var(--shd-win-muted)}
+.shd-lib-loading{font-size:13px;color:var(--shd-win-muted)}
+.shd-lib-preview{border:2px solid var(--shd-win-emerald-strong);border-radius:18px;background:var(--shd-win-glass);box-shadow:var(--shd-win-shadow);padding:14px;margin:16px 0}
+.shd-lib-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.shd-lib-preview iframe{width:100%;height:min(560px,70vh);border:1px solid var(--shd-win-emerald-soft);border-radius:12px;background:#06080d}
+@media (max-width:700px){.shd-lib-grid{grid-template-columns:1fr}.shd-lib-actions .shd-lib-btn{flex:1}}
+
+/* Phone: fixed multi-column grids collapse to one column */
+@media (max-width:900px){
+  #content-studioView [style*="grid-template-columns"],
+  #documentsView [style*="grid-template-columns"]{grid-template-columns:1fr!important}
+  #projKanban{display:flex;flex-direction:column!important;gap:12px}
+  .kanban-col{flex:1 1 auto!important;width:100%}
+}

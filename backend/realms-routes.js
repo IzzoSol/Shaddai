@@ -62,12 +62,22 @@ const BASE_STATS = {
 };
 function baseStatsFor(cls) { return { ...(BASE_STATS[cls] || {}) }; }
 
-// Resolve the acting user id. Prefer a real authenticated id; in dev softAuth
-// yields 'local', so allow an explicit uid from the body/query to separate users.
+// Resolve the acting user id. G1 X-USER-ID (2026-11-23): identity is the
+// verified session ONLY — an anonymous caller could otherwise create, read,
+// update and delete ANY user's character and guild just by naming their uid
+// in the body/query (live-proven 2026-11-23: anon PUT as victim renamed
+// their character and set gold 99999; anon POST created a guild as the
+// victim). In dev softAuth yields 'local', so an explicit uid is still
+// allowed there to separate users; in production unsigned callers share
+// the 'local' bucket, exactly the identity softAuth already assigns them.
+// Guests should hold a server-signed guest token (POST /api/auth/guest)
+// for a distinct verifiable identity.
 function resolveUid(req) {
   const authed = req.userId && req.userId !== 'local' ? req.userId : null;
+  if (authed) return String(authed).trim();
+  if (process.env.NODE_ENV === 'production') return 'local';
   const supplied = (req.body && req.body.uid) || (req.query && req.query.uid);
-  return String(authed || supplied || 'local').trim();
+  return String(supplied || 'local').trim();
 }
 
 const genId = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;

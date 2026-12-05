@@ -102,6 +102,9 @@ function catalogForPanel() {
     category: p.category,
     help: helpFor(p),
     free: !!p.free,
+    unlocks: p.unlocks || '',
+    signupUrl: p.signupUrl || '',
+    cost: p.cost || '',
     connected: !!(process.env[p.envVar] || store[p.envVar]),
   }));
 }
@@ -126,6 +129,7 @@ function buildRouter() {
   });
 
   router.post('/set', (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
     const { env, value } = req.body || {};
     if (!env) return res.status(400).json({ ok: false, error: 'env required' });
     const known = vaultCatalog.some((p) => p.envVar === env);
@@ -142,6 +146,45 @@ function buildRouter() {
     if (!val) delete process.env[env]; else process.env[env] = val;
     console.log('[keys-routes] admin ' + (val ? 'set' : 'cleared') + ' ' + env); // name only, never the value
     res.json({ ok: true, env, connected: !!val });
+  });
+
+  // Real connection test: uses the stored key server-side (never accepts a
+  // key in the body), one minimal read-only probe per provider. No probe
+  // sends messages or creates billable generations.
+  const PROBES = {
+    OPENAI_API_KEY: (k) => fetch('https://api.openai.com/v1/models', { headers: { Authorization: 'Bearer ' + k } }),
+    ANTHROPIC_API_KEY: (k) => fetch('https://api.anthropic.com/v1/models', { headers: { 'x-api-key': k, 'anthropic-version': '2023-06-01' } }),
+    GROQ_API_KEY: (k) => fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + k } }),
+    OPENROUTER_API_KEY: (k) => fetch('https://openrouter.ai/api/v1/auth/key', { headers: { Authorization: 'Bearer ' + k } }),
+    XAI_API_KEY: (k) => fetch('https://api.x.ai/v1/models', { headers: { Authorization: 'Bearer ' + k } }),
+    NVIDIA_API_KEY: (k) => fetch('https://integrate.api.nvidia.com/v1/models', { headers: { Authorization: 'Bearer ' + k } }),
+    GEMINI_API_KEY: (k) => fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k)),
+    REPLICATE_API_TOKEN: (k) => fetch('https://api.replicate.com/v1/account', { headers: { Authorization: 'Bearer ' + k } }),
+    FAL_KEY: (k) => fetch('https://rest.alpha.fal.ai/tokens/current', { headers: { Authorization: 'Key ' + k } }),
+    ELEVENLABS_API_KEY: (k) => fetch('https://api.elevenlabs.io/v1/user', { headers: { 'xi-api-key': k } }),
+    OLLAMA_BASE_URL: (k) => fetch(String(k).replace(/\/+$/, '') + '/api/tags'),
+    HELIUS_API_KEY: (k) => fetch('https://mainnet.helius-rpc.com/?api-key=' + encodeURIComponent(k), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSlot' }) }),
+  };
+  router.post('/test', async (req, res) => {
+    if (!_requireSignedIn(req, res)) return;
+    const { env } = req.body || {};
+    if (!env) return res.status(400).json({ ok: false, error: 'env required' });
+    const known = vaultCatalog.some((p) => p.envVar === env);
+    if (!known) return res.status(400).json({ ok: false, error: 'unknown provider env' });
+    const store = readStore();
+    const key = process.env[env] || store[env] || '';
+    if (!key) return res.json({ ok: false, detail: 'No key saved for this provider yet.', checkedAt: new Date().toISOString() });
+    const probe = PROBES[env];
+    if (!probe) return res.json({ ok: false, unsupported: true, detail: 'No safe test for this provider — key saved only.', checkedAt: new Date().toISOString() });
+    const t0 = Date.now();
+    try {
+      const r = await probe(key);
+      const latencyMs = Date.now() - t0;
+      if (r.ok) return res.json({ ok: true, latencyMs, detail: 'Connected.', checkedAt: new Date().toISOString() });
+      return res.json({ ok: false, latencyMs, detail: 'Provider answered ' + r.status + ' — check the key.', checkedAt: new Date().toISOString() });
+    } catch (e) {
+      return res.json({ ok: false, latencyMs: Date.now() - t0, detail: 'Could not reach the provider.', checkedAt: new Date().toISOString() });
+    }
   });
 
   return router;

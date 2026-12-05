@@ -101,7 +101,7 @@
     }
     function stats() { return { liveTracers: liveT, liveSmoke: liveS, oldestSmoke: oldestS, liveFlash: liveF, liveColumns: liveC, draws: (liveT > 0 ? 1 : 0) + liveS + liveF + liveC, impacts: impacts, shots: shots }; }
     function dispose() { if (group.parent) group.parent.remove(group); geo.dispose(); cgeo.dispose(); tex.dispose(); smoke.concat(flashes).concat(cols).forEach(function (m) { m.material.dispose(); }); lines.material.dispose(); }
-    return { fire: fire, update: update, stats: stats, dispose: dispose, group: group, _pool: { smoke: smoke, flashes: flashes, cols: cols, lines: lines }, MUZZLES: MUZ };
+    return { fire: fire, update: update, stats: stats, dispose: dispose, impact: impact, group: group, _pool: { smoke: smoke, flashes: flashes, cols: cols, lines: lines }, MUZZLES: MUZ };
   }
 
   function synthBoom(ac) {   // returns audio(kind, vol); synthesized: filtered noise burst + falling sine thump

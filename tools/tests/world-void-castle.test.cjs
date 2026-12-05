@@ -114,7 +114,10 @@ test('collider records are well-formed (world-collision.js / player-controller s
     else { assert.ok(c.r > 0); circ++; }
   });
   assert.ok(obb > 0 && circ > 0);
-  ['plinth', 'wall-n', 'gatehouse', 'keep', 'tower-nw', 'parapet'].forEach(l => assert.ok(C.some(c => c.label === 'void-castle:' + l), 'missing ' + l));
+  ['plinth', 'wall-n', 'gatehouse', 'keep', 'keep-tower', 'keep-crown', 'tower-nw', 'parapet'].forEach(l => assert.ok(C.some(c => c.label === 'void-castle:' + l), 'missing ' + l));
+  // Loop 4 upper-keep seal: central tower tiers are solid above the keep roof (no fly-through clip)
+  const kt = C.find(c => c.label === 'void-castle:keep-tower'), kc2 = C.find(c => c.label === 'void-castle:keep-crown');
+  assert.ok(kt.r > 0 && kc2.r > 0 && kc2.top > kt.top, 'keep tower tiers solid');
   // every solid has a matching top (so the controller can stand you on it) and decks are stand-alone
   C.forEach(c => assert.ok(api.walkableTops.some(t => t.x === c.x && t.z === c.z && t.top === c.top && !t.deck)));
   const decks = api.walkableTops.filter(t => t.deck);
@@ -181,6 +184,14 @@ test('builds with missing terrain metadata / flat ground (defaults)', () => {
   const d = window.buildWorldVoidCastle({ THREE, scene: s3, heightAt: () => 0, terrainMeta: {} });
   assert.ok(d.colliders.length > 20 && d.stats().triangles < 60000);
   d.dispose();
+});
+
+test('plinth finish rebalance present: bands, seams, buttresses, gate terrace (2026-12-04 round 4)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'world-void-castle.js'), 'utf8');
+  for (const token of ['PLINTH FINISH', 'plinthHalf', 'gate-terrace', 'gate light column']) {
+    assert.ok(src.includes(token), token + ' missing — plinth still reads as a blank mass');
+  }
+  assert.ok(api.stats().triangles < 60000, 'plinth finish must stay inside the triangle budget');
 });
 
 test('dispose removes the group', () => { api.dispose(); assert.strictEqual(api.group.parent, null); });

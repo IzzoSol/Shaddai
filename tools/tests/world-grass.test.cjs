@@ -28,6 +28,33 @@ t('quality tiers cap the count; POTATO grows nothing; switching rebuilds', () =>
   const { g } = mk(); g.update(0.016); const high = g.stats().tufts; g.setQuality('LOW'); g.update(0.016); assert(g.stats().tufts <= 2800 && g.stats().tufts < high); g.setQuality('POTATO'); g.update(0.016); assert.strictEqual(g.stats().tufts, 0); assert.strictEqual(g.mesh.count, 0);
   g.setQuality('HIGH'); g.update(0.016); assert(g.stats().tufts > 1500); g.setQuality('nonsense'); assert.strictEqual(g.stats().quality, 'HIGH');
 });
+t('FPS 2026-12-03: re-applying the SAME quality tier does not rebuild a stationary ring', () => {
+  let heightCalls = 0, waterCalls = 0;
+  const { g } = mk({ heightAt: () => { heightCalls++; return 0; }, waterAt: () => { waterCalls++; return null; } });
+  g.update(0.016);
+  const bladeVersion = g.mesh.instanceMatrix.version, clumpVersion = g.clumpMesh.instanceMatrix.version;
+  const h0 = heightCalls, w0 = waterCalls, tufts = g.stats().tufts, clumps = g.stats().clumps;
+  g.setQuality('HIGH'); g.update(0.016);   // the host re-applies the current tier every 128 frames
+  assert.strictEqual(g.mesh.instanceMatrix.version, bladeVersion, 'same tier: blade ring not rebuilt');
+  assert.strictEqual(g.clumpMesh.instanceMatrix.version, clumpVersion, 'same tier: clump ring not rebuilt');
+  assert.strictEqual(heightCalls, h0, 'same tier: no new terrain samples');
+  assert.strictEqual(waterCalls, w0, 'same tier: no new water samples');
+  assert.strictEqual(g.stats().tufts, tufts); assert.strictEqual(g.stats().clumps, clumps);
+  g.setQuality('LOW'); g.update(0.016);
+  assert(g.mesh.instanceMatrix.version > bladeVersion, 'a real tier change still rebuilds');
+  assert(g.stats().tufts <= 2800 && g.stats().clumps <= W.CLUMP.QUALITY.LOW);
+});
+t('FPS 2026-12-03: budget caps keep the nearest VALID tufts/clumps, and water is sampled once per candidate', () => {
+  const ringOnly = mk({ quality: 'LOW', allow: (x, z) => Math.hypot(x, z) > 14 * U });
+  ringOnly.g.update(0.016);
+  assert.strictEqual(ringOnly.g.stats().tufts, 2800, 'invalid centre does not waste the blade budget');
+  assert.strictEqual(ringOnly.g.stats().clumps, W.CLUMP.QUALITY.LOW, 'invalid centre does not waste the clump budget');
+  let heightCalls = 0, waterCalls = 0;
+  const lake = mk({ heightAt: () => { heightCalls++; return 0; }, waterAt: () => { waterCalls++; return 5; } });
+  lake.g.update(0.016);
+  assert.strictEqual(lake.g.stats().tufts, 0); assert.strictEqual(lake.g.stats().clumps, 0);
+  assert.strictEqual(waterCalls, heightCalls, 'one waterHeightAt sample per candidate, not two');
+});
 t('over budget keeps the NEAREST tufts (what you stand in), not random ones', () => {
   const reach = (q) => { const { g } = mk({ quality: q }); g.update(0.016); const M = new THREE.Matrix4(), v = new THREE.Vector3(); let far = 0; for (let i = 0; i < g.stats().tufts; i++) { g.mesh.getMatrixAt(i, M); v.setFromMatrixPosition(M); far = Math.max(far, Math.hypot(v.x, v.z)); } return far / U; };
   const low = reach('LOW'), high = reach('HIGH'); assert(low < high - 2, 'LOW reaches ' + low.toFixed(1) + ' m, HIGH ' + high.toFixed(1) + ' m'); assert(low > 20, 'still a decent patch');
@@ -59,5 +86,16 @@ t('clump layer: instances near the player within its own budget, hidden until th
   g.setQuality('POTATO'); g.update(0.016); g.rebuild(P.pos.x, P.pos.z); assert.strictEqual(g.stats().clumps, 0);
   const f = 'public/assets/grass/clumps-atlas.webp'; assert(fs.existsSync(f) && fs.statSync(f).size < 150 * 1024); assert(fs.existsSync('public/assets/grass/threex.grass-LICENSE.txt'), 'MIT license kept with the art');
   const off = mk({ clumps: false }); off.g.update(0.016); assert.strictEqual(off.g.stats().clumps, 0, 'can be switched off');
+});
+t('FINITE 2026-12-04: bad dt / NaN player / NaN rebuild / bad wind fail closed, valid behaviour unchanged', () => {
+  const { g, P } = mk(); g.update(0.5); assert(Math.abs(g.uniforms.uTime.value - 0.5) < 1e-9, 'valid dt advances time');
+  g.update(NaN); assert.strictEqual(g.uniforms.uTime.value, 0.5, 'NaN dt does not poison time'); g.update(Infinity); assert.strictEqual(g.uniforms.uTime.value, 0.5, 'Infinity dt does not poison time');
+  g.update(0.25); assert(Math.abs(g.uniforms.uTime.value - 0.75) < 1e-9, 'time resumes after bad dt');
+  const tufts = g.stats().tufts, ver = g.mesh.instanceMatrix.version; assert(tufts > 1500);
+  P.pos.x = NaN; g.update(0.016); assert(Number.isFinite(g.uniforms.uPlayer.value.x), 'NaN player x never reaches the shader'); assert.strictEqual(g.stats().tufts, tufts, 'NaN player does not wipe the ring');
+  P.pos.x = 0; P.pos.z = Infinity; g.update(0.016); assert(Number.isFinite(g.uniforms.uPlayer.value.z), 'Infinity player z never reaches the shader'); P.pos.z = 0;
+  g.rebuild(NaN, 0); assert.strictEqual(g.stats().tufts, tufts, 'NaN rebuild keeps the ring'); assert.strictEqual(g.mesh.instanceMatrix.version, ver, 'NaN rebuild does not touch instances');
+  P.pos.x = 200 * U; g.update(0.016); assert(g.mesh.instanceMatrix.version > ver, 'ring still rebuilds after NaN inputs'); P.pos.x = 0;
+  g.setWind(0.4); assert.strictEqual(g.uniforms.uWind.value, 0.4, 'valid wind applies'); g.setWind(NaN); assert.strictEqual(g.uniforms.uWind.value, 0.4, 'NaN wind refused'); g.setWind(Infinity); assert.strictEqual(g.uniforms.uWind.value, 0.4, 'Infinity wind refused');
 });
 console.log(pass + ' passed');

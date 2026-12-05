@@ -152,7 +152,9 @@ function show(el, d, kind){
   return o;
 }
 async function jpost(url, body, headers){
-  const r = await fetch(url, { method:'POST', headers:Object.assign({'Content-Type':'application/json'}, headers||{}), body: body ? JSON.stringify(body) : undefined });
+  const h = Object.assign({'Content-Type':'application/json'}, headers||{});
+  try { const t = localStorage.getItem('shd_token'); if (t) h.Authorization = 'Bearer ' + t; } catch(e){}
+  const r = await fetch(url, { method:'POST', headers:h, body: body ? JSON.stringify(body) : undefined });
   const txt = await r.text();
   let d; try { d = JSON.parse(txt); } catch(e){ d = txt; }
   return { status: r.status, d, r };

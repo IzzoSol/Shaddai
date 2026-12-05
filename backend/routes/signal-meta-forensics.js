@@ -8,6 +8,20 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const { softAuth } = require('../auth-guard');
+
+// G1 SEV-5(b) (v) — transplanted 2026-11-24: this router is mounted WITHOUT
+// softAuth in prod — the gate is applied per route. /add-theme mutates the
+// shared in-memory META_THEMES (comment says "admin only") with no gate at
+// all. Signed-in floor: there is no dashboard/server caller, and no
+// verified-admin identity is wired into this router (requireAdminUser fails
+// closed with "admin not configured" in the deployed posture when neither
+// ADMIN_EMAILS nor ADMIN_TOKEN is set) — a stricter admin gate is a follow-up
+// once admin identity is configured, not a silent lockout here.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const DATA_DIR = path.join(__dirname, '../data');
 
@@ -301,7 +315,7 @@ router.get('/psychology', (req, res) => {
  * POST /api/signal-meta-forensics/add-theme
  * Add a new meta theme (admin only)
  */
-router.post('/add-theme', (req, res) => {
+router.post('/add-theme', softAuth, _requireSignedIn, (req, res) => {
   const { name, description, examples } = req.body;
   if (!name || !description) {
     return res.json({ error: 'Missing name or description' });
