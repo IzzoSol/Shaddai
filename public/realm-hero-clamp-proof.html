@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Realm Hero Clamp Proof — baked clips with/without stance clamp</title>
+<style>
+:root{--bg:#06080b;--panel:#0d1219;--line:#1d2733;--ink:#dfe7ee;--dim:#7a8794;--gold:#e8c45c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px system-ui,Segoe UI,sans-serif;overflow:hidden}
+#ui{position:fixed;top:0;left:0;right:0;background:rgba(13,18,25,.94);border-bottom:1px solid var(--line);padding:10px 12px;z-index:2;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h1{font-size:12px;letter-spacing:.14em;color:var(--gold);margin:0 8px 0 0}
+button{background:#101822;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
+button.on{border-color:var(--gold);color:var(--gold)}
+#readout{position:fixed;left:12px;bottom:10px;background:rgba(13,18,25,.92);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12px ui-monospace,monospace;white-space:pre;z-index:2}
+#status{color:var(--dim)}
+canvas{display:block}
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+</head>
+<body>
+<div id="ui">
+  <h1>REALM HERO CLAMP PROOF — BAKED CLIPS (PLAYER PATH)</h1>
+  <button data-clip="idle">Idle</button>
+  <button data-clip="run" class="on">Run</button>
+  <button id="clampBtn" class="on">Stance clamp: ON</button>
+  <span id="status">loading…</span>
+</div>
+<div id="readout">lowest toe/foot joint Y vs terrain y=0 (metres, 1.8 m proof scale)</div>
+<script src="/world-anim.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+function safeBox(obj){ const box = new THREE.Box3(), bb = new THREE.Box3(), bp = new THREE.Vector3();
+  obj.updateMatrixWorld(true);
+  obj.traverse(function(o){
+    if(o.isSkinnedMesh && o.skeleton && o.skeleton.bones){
+      let minY = Infinity, maxY = -Infinity, toeY = Infinity;
+      for(let i = 0; i < o.skeleton.bones.length; i++){ const b = o.skeleton.bones[i]; if(b && b.matrixWorld){ bb.makeEmpty(); bb.expandByPoint(bp.setFromMatrixPosition(b.matrixWorld)); box.union(bb); minY = Math.min(minY, bp.y); maxY = Math.max(maxY, bp.y); if(/toe|foot/i.test(b.name || '')) toeY = Math.min(toeY, bp.y); } }
+      if(isFinite(toeY) && isFinite(minY) && isFinite(maxY) && maxY > minY){ bb.makeEmpty(); bb.expandByPoint(bp.set(box.min.x, toeY - (maxY - minY) * 0.022, box.min.z)); box.union(bb); }
+      return; }
+    if(!o.isMesh || !o.geometry) return; const g = o.geometry; if(!g.boundingBox) g.computeBoundingBox(); if(!g.boundingBox) return; bb.copy(g.boundingBox).applyMatrix4(o.matrixWorld); box.union(bb); });
+  if(box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)); return box; }
+
+const BODIES = [
+  { label: 'ORACLE', url: '/assets/agents/ORACLE.glb', x: -2.7 },
+  { label: 'SHADDAI', url: '/assets/agents/SHADDAI.glb', x: -0.9 },
+  { label: 'Oracle-arch', url: '/assets/forge-models/oracle-final.glb', x: 0.9 },
+  { label: 'Harvester', url: '/assets/forge-models/harvester-final.glb', x: 2.7 },
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06080b);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.05, 6.4);
+camera.lookAt(0, 0.85, 0);
+scene.add(new THREE.HemisphereLight(0xdfe7ee, 0x1a2433, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 5, 4); scene.add(key);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x14202e, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+scene.add(new THREE.GridHelper(12, 24, 0xe8c45c, 0x27364a));
+
+const draco = new DRACOLoader(); draco.setDecoderPath('/vendor/three/addons/libs/draco/');
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco); loader.setMeshoptDecoder(MeshoptDecoder);
+const _v = new THREE.Vector3();
+const footY = (b) => { b.updateWorldMatrix(true, false); return _v.setFromMatrixPosition(b.matrixWorld).y; };
+const lowest = (e) => Math.min(...e.feet.map(footY));
+
+let clipName = 'run', clampOn = true;
+const entries = [];
+for (const def of BODIES) {
+  const g = await loader.loadAsync(def.url);
+  const body = g.scene;
+  const feet = []; body.traverse((n) => { if (n.isBone && /toe|foot/i.test(n.name || '')) feet.push(n); });
+  const sz = new THREE.Vector3(); safeBox(body).getSize(sz);
+  body.scale.multiplyScalar(1.8 / (sz.y || 1));
+  body.updateMatrixWorld(true);
+  body.position.set(def.x, -safeBox(body).min.y, 0);
+  body.updateMatrixWorld(true);
+  const clamp = window.buildStanceClamp({ THREE, model: body });   // built at rest pose, as _setupPlayerRig does
+  const mixer = new THREE.AnimationMixer(body);
+  scene.add(body);
+  entries.push({ ...def, body, feet, clamp, mixer, clips: g.animations, action: null });
+}
+function playClip(name) {
+  clipName = name;
+  for (const e of entries) {
+    e.mixer.stopAllAction();
+    if (e.clamp) e.clamp.reset();
+    const clip = e.clips.find((c) => c.name === name);
+    e.action = clip ? e.mixer.clipAction(clip) : null;
+    if (e.action) { e.action.reset(); e.action.play(); }
+  }
+}
+function step(dt, render) {
+  for (const e of entries) { e.mixer.update(dt); if (clampOn && e.clamp) e.clamp.apply(dt); e.body.updateMatrixWorld(true); }
+  if (render) renderer.render(scene, camera);
+}
+function sample() {
+  const out = { clip: clipName, clamp: clampOn, minFootY: {} };
+  for (const e of entries) out.minFootY[e.label] = +lowest(e).toFixed(4);
+  document.getElementById('readout').textContent =
+    'lowest toe/foot joint Y vs terrain y=0 (metres, 1.8 m proof scale)\n' +
+    'clip=' + clipName + '  stanceClamp=' + (clampOn ? 'ON' : 'OFF') + '\n' +
+    entries.map((e) => e.label.padEnd(12) + out.minFootY[e.label].toFixed(4)).join('\n');
+  return out;
+}
+function seekMinFoot() {
+  playClip(clipName);
+  const frames = 480;   // 8 s at 60 fps: several full cycles; search steps skip rendering (SwiftShader), only the frozen frame renders
+  let best = Infinity, bestFrame = 0;
+  for (let i = 0; i < frames; i++) {
+    step(1 / 60, false);
+    const m = Math.min(...entries.map(lowest));
+    if (m < best) { best = m; bestFrame = i; }
+  }
+  playClip(clipName);
+  for (let i = 0; i <= bestFrame; i++) step(1 / 60, false);
+  renderer.render(scene, camera);
+  return sample();
+}
+document.querySelectorAll('[data-clip]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-clip]').forEach((x) => x.classList.remove('on')); b.classList.add('on');
+  playClip(b.dataset.clip); seekMinFoot();
+}));
+document.getElementById('clampBtn').addEventListener('click', (ev) => {
+  clampOn = !clampOn;
+  ev.target.textContent = 'Stance clamp: ' + (clampOn ? 'ON' : 'OFF');
+  ev.target.classList.toggle('on', clampOn);
+  seekMinFoot();
+});
+playClip('run');
+seekMinFoot();
+document.getElementById('status').textContent = 'ready — baked hero path, lowest-foot frame';
+window.__proof = {
+  ready: true,
+  setClip: (n) => { playClip(n); },
+  setClamp: (on) => { clampOn = !!on; const b = document.getElementById('clampBtn'); b.textContent = 'Stance clamp: ' + (clampOn ? 'ON' : 'OFF'); b.classList.toggle('on', clampOn); },
+  seekMinFoot,
+  sample,
+};
+</script>
+</body>
+</html>

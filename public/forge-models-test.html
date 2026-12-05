@@ -36,6 +36,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const stage = document.getElementById('stage');
@@ -61,6 +62,7 @@ const rim = new THREE.DirectionalLight(0xff2bd6, 0.8); rim.position.set(-4, 2, -
 const grid = new THREE.GridHelper(10, 20, 0x14304a, 0x0e1c2e); scene.add(grid);
 
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder); // forge GLBs are meshopt+webp (same loader config as realm agentBodyLoader)
 const clock = new THREE.Clock();
 let current = null, mixer = null;
 
@@ -70,10 +72,10 @@ function load(url, fallback) {
     if (current) scene.remove(current);
     if (mixer) { mixer.stopAllAction(); mixer = null; }
     current = gltf.scene;
-    // play embedded animation clips if the model has any (rigged models)
+    // play embedded animation clips if the model has any (rigged models) — prefer walk, else first clip
     if (gltf.animations && gltf.animations.length) {
       mixer = new THREE.AnimationMixer(current);
-      mixer.clipAction(gltf.animations[0]).play();
+      mixer.clipAction(gltf.animations.find(c => c.name === 'walk') || gltf.animations[0]).play();
     }
     // center + scale to ~1.6 units tall
     const box = new THREE.Box3().setFromObject(current);
@@ -84,7 +86,7 @@ function load(url, fallback) {
     current.position.sub(center.multiplyScalar(s));
     current.position.y += (size.y * s) / 2;
     scene.add(current);
-    statusEl.textContent = url.split('/').pop() + (gltf.animations.length ? ' (animated)' : '');
+    statusEl.textContent = url.split('/').pop() + (gltf.animations.length ? ` (animated · ${gltf.animations.length} clips)` : '');
   }, undefined, (err) => { if (fallback) { load(fallback); } else { statusEl.textContent = 'Load error: ' + err.message; } });
 }
 
@@ -118,15 +120,16 @@ window.addEventListener('resize', () => {
       const btn = document.createElement('button');
       btn.className = 'arch';
       btn.innerHTML = `${a.thumb ? `<img src="${a.thumb}" alt="">` : ''}<span>${a.name || k}</span>`;
-      const walk = a.glb.replace(/\.glb$/, '-walk.glb');   // prefer the animated walk version
+      // manifest glb is the proven -final set (23 clips incl. walk) — load it directly;
+      // the old -walk derivation no-ops on the ?v= query and is no longer needed
       btn.onclick = () => {
         document.querySelectorAll('.arch').forEach(e => e.classList.remove('active'));
         btn.classList.add('active');
-        load(walk, a.glb);
+        load(a.glb);
       };
       list.appendChild(btn);
       btn.dataset.arch = k;
-      if (i === 0) { btn.classList.add('active'); load(walk, a.glb); }
+      if (i === 0) { btn.classList.add('active'); load(a.glb); }
     });
     // optional ?arch=<code> preselect (used by the dashboard forge "3D VIEW" button)
     const want = new URLSearchParams(location.search).get('arch');

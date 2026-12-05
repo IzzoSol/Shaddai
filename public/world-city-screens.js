@@ -48,7 +48,7 @@
     c.fillStyle = '#05070c'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#27e0ff'; c.font = '700 34px system-ui'; c.fillText('SHADDAI NEWS', 28, 50);
     c.fillStyle = N.state === 'ready' ? '#2cff9a' : '#ff6a5a'; c.font = '600 18px system-ui'; c.fillText(N.state === 'ready' ? '● LIVE' : (N.state === 'offline' ? '● FEED OFFLINE' : '● LOADING'), W - 210, 46);
-    var heads = items.length ? items.map(function (n) { return n.title; }) : ['Welcome to SHADDAI City — the Underground Bazaar lift is at the centre plaza', 'Colosseum bracket opens', 'Edge realms sighted beyond the rim — sealed for now'];
+    var heads = items.length ? items.map(function (n) { return n.title; }) : ['Welcome to SHADDAI City — the Underground Marketplace lift is at the centre plaza', 'Colosseum bracket opens', 'Edge realms sighted beyond the rim — sealed for now'];
     var k = Math.floor(t / 6) % heads.length;
     for (var i = 0; i < 4; i++) {
       var hd = heads[(k + i) % heads.length], y = 110 + i * 82;

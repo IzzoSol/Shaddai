@@ -4,15 +4,21 @@
 // express app pointed at a TEMP COPY of the registry (never touches the real file).
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const http = require('http');
 const express = require('express');
 
 // ── set up a temp registry and point the router's __dirname at it ──
 // The router resolves portal-registry.json relative to its own __dirname, so we
-// copy a seed registry beside a temp copy of the router. The temp dir lives INSIDE
-// backend/ so node's module resolution still walks up to backend/node_modules (express).
-const tmpDir = fs.mkdtempSync(path.join(__dirname, '.portal-test-'));
+// copy a seed registry beside a temp copy of the router. The temp dir lives on
+// os.tmpdir() (/tmp, outside the /home disk quota — an in-tree mkdtemp threw
+// EDQUOT -122 in the G3 gate re-run 2026-11-23). Node module resolution is kept
+// working by symlinking the repo-root node_modules into the temp dir (express
+// lives there, not under backend/), so the copied router still resolves
+// 'express' exactly as before.
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-test-'));
+fs.symlinkSync(path.join(__dirname, '..', 'node_modules'), path.join(tmpDir, 'node_modules'), 'dir');
 const seed = {
   portals: [
     { id: 'seed-a', name: 'Seed A', operator: null, url: null, position: [200, 0, 0], color: '#27e0ff', entry_fee_usdc: 0, type: 'native', tags: ['x'] },
@@ -23,6 +29,8 @@ fs.writeFileSync(path.join(tmpDir, 'portal-registry.json'), JSON.stringify(seed,
 const routerSrc = fs.readFileSync(path.join(__dirname, 'portal-admin-routes.js'), 'utf8');
 const routerTmpPath = path.join(tmpDir, 'portal-admin-routes.js');
 fs.writeFileSync(routerTmpPath, routerSrc);
+fs.mkdirSync(path.join(tmpDir, 'lib'));
+fs.writeFileSync(path.join(tmpDir, 'lib', 'portal-admin-binding.js'), fs.readFileSync(path.join(__dirname, 'lib', 'portal-admin-binding.js'), 'utf8'));
 
 const ADMIN_TOKEN = 'test-secret-123';
 process.env.ADMIN_TOKEN = ADMIN_TOKEN;
@@ -62,12 +70,21 @@ function req(server, method, urlPath, { body, token } = {}) {
     assert.strictEqual(res.body.portals.length, 1, 'seed portal present');
     ok('GET /api/portals lists seed');
 
-    // 2) OPEN TESTING MODE: create WITHOUT token is allowed
+    // 2) GATED: create WITHOUT token is refused, nothing persisted
     res = await req(server, 'POST', '/api/portals', { body: { name: 'No Auth' } });
-    assert.strictEqual(res.status, 201, 'create without token → 201 (open mode)');
-    ok('POST without token allowed (open testing mode)');
-    // clean up the no-auth portal so later counts stay predictable
-    await req(server, 'DELETE', '/api/portals/' + res.body.portal.id);
+    assert.strictEqual(res.status, 403, 'create without token → 403');
+    res = await req(server, 'GET', '/api/portals');
+    assert.strictEqual(res.body.portals.length, 1, 'refused create persisted nothing');
+    ok('POST without token refused (403, zero writes)');
+
+    // 2b) wrong token refused; ADMIN_TOKEN unset fails closed 503
+    res = await req(server, 'POST', '/api/portals', { token: 'wrong-token', body: { name: 'Wrong' } });
+    assert.strictEqual(res.status, 403, 'create with wrong token → 403');
+    delete process.env.ADMIN_TOKEN;
+    res = await req(server, 'POST', '/api/portals', { token: ADMIN_TOKEN, body: { name: 'Unconfigured' } });
+    assert.strictEqual(res.status, 503, 'ADMIN_TOKEN unset → 503 fail closed');
+    process.env.ADMIN_TOKEN = ADMIN_TOKEN;
+    ok('wrong token 403; unconfigured admin 503');
 
     // 3) create WITH token
     res = await req(server, 'POST', '/api/portals', { token: ADMIN_TOKEN, body: { name: 'My Portal', url: 'https://example.com', type: 'game', access: 'credits', doc: 'hello' } });
@@ -99,9 +116,11 @@ function req(server, method, urlPath, { body, token } = {}) {
     assert.strictEqual(res.status, 404, 'update missing → 404');
     ok('PUT unknown id → 404');
 
-    // 7) OPEN TESTING MODE: delete without token is allowed
+    // 7) GATED: delete without token refused; with token allowed
     res = await req(server, 'DELETE', '/api/portals/' + newId);
-    assert.strictEqual(res.status, 200, 'delete without token → 200 (open mode)');
+    assert.strictEqual(res.status, 403, 'delete without token → 403');
+    res = await req(server, 'DELETE', '/api/portals/' + newId, { token: ADMIN_TOKEN });
+    assert.strictEqual(res.status, 200, 'delete with token → 200');
     assert.strictEqual(res.body.removed.id, newId, 'removed correct portal');
     ok('DELETE removes portal');
 

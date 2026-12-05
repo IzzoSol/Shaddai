@@ -45,8 +45,11 @@ E.setTier('POTATO'); // add cap 2800
 const cap = A.cap; A.head = cap - 10;
 const w = E.burst('levelup', { x: 5, y: 5, z: 5 }, { count: 100 });
 t('wraps ring', w === 35 && A.head === 25);
-const rs = A.aP0.updateRanges, last2 = rs.slice(-2);
-t('wrap splits into two ranges', last2.length === 2 && last2[0].start === (cap - 10) * 3 && last2[0].count === 30 && last2[1].start === 0 && last2[1].count === 75);
+const rs = A.aP0.updateRanges;
+// FPS 2026-11-28: pending ranges merge when contiguous, so assert coverage of the wrapped span
+// ([(cap-10)*3, cap*3) and [0, 75)) instead of an exact two-range split.
+const covers = (a, b) => rs.some(r => r.start <= a && r.start + r.count >= b);
+t('wrap ranges cover both spans', covers((cap - 10) * 3, cap * 3) && covers(0, 75));
 // count never exceeds cap even with absurd overrides on a tiny tier
 t('never exceeds system cap', E.burst('portal', { x: 0, y: 0, z: 0 }, { count: 1e6 }) <= V.CAPS.portal);
 // many bursts: ranges list stays bounded

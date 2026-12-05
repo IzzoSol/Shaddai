@@ -19,6 +19,16 @@ router.use(softAuth);
 // Cache scope = the verified, signed-in user. Guests/anonymous get shared (deterministic) entries only.
 function _scope(req) { return (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId : null; }
 
+// G1 SEV-5(b) (ii) — transplanted 2026-11-24: /chat and /task answered anon
+// (200, cache scoped to the shared 'local' identity) and /record let anon
+// plant entries under that shared scope. All three now require a verified
+// session (anon 401); the dashboard calls them through the AUTH SHIM, which
+// attaches the token when signed in, so signed-in flows keep working.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
+
 // Pull the last user message text out of an OpenAI-style messages array.
 function lastUserPrompt(messages) {
   if (!Array.isArray(messages)) return '';
@@ -31,7 +41,7 @@ function lastUserPrompt(messages) {
 
 // POST /api/aura/chat { messages, system?, prefer_free? }
 // → { ok, cached:true, response, method, tokens_saved } on a hit, else { ok, cached:false }
-router.post('/chat', (req, res) => {
+router.post('/chat', _requireSignedIn, (req, res) => {
   try {
     const prompt = lastUserPrompt(req.body && req.body.messages);
     if (!prompt) return res.json({ ok: true, cached: false });
@@ -45,7 +55,9 @@ router.post('/chat', (req, res) => {
 });
 
 // POST /api/aura/record { prompt, answer } — store a provider answer for reuse.
-router.post('/record', (req, res) => {
+// Adjacent fix (same file/class as /chat: anon could plant cache entries under
+// the shared 'local' scope) — same signed-in gate.
+router.post('/record', _requireSignedIn, (req, res) => {
   try {
     const { prompt, answer } = req.body || {};
     const sc = _scope(req);
@@ -102,7 +114,7 @@ router.get('/health', (req, res) => res.json({ ok: true, status: 'online', layer
 // POST /api/aura/task { task, agent?, context?, prefer_free? }
 //   Try the free path (cache/compute) on the task text. HIT → cached answer for $0;
 //   MISS → { ok:true, cached:false } so the dashboard runs its own LLM chain, then records.
-router.post('/task', (req, res) => {
+router.post('/task', _requireSignedIn, (req, res) => {
   try {
     const prompt = (req.body && (req.body.task || req.body.prompt)) || '';
     if (!prompt) return res.json({ ok: true, cached: false });

@@ -1,9 +1,23 @@
+const { describe, test, beforeEach, afterEach, before: beforeAll, after: afterAll } = require('node:test');
+const { expect, jest } = require('../jest-shim.cjs');
 const request = require('supertest');
 const express = require('express');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const OUTPUT_DIR = path.join(__dirname, '..', '..', 'public', 'sites');
+// Generated sites go to a scratch dir under os.tmpdir() (SHADDAI_SITES_DIR
+// override in quickstart-routes.js), so the REAL public/sites tree is
+// never touched and the suite stays green when the /home disk quota is
+// exhausted (G3 test-hygiene fix 2 of 6, 2026-11-23).
+let OUTPUT_DIR = path.join(__dirname, '..', '..', 'public', 'sites');
+let tmpSitesDir = null; // scratch dir under os.tmpdir(), created in beforeAll
+
+beforeAll(() => {
+  tmpSitesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaddai-test-sites-'));
+  process.env.SHADDAI_SITES_DIR = tmpSitesDir;
+  OUTPUT_DIR = tmpSitesDir;
+});
 
 function buildApp() {
   const app = express();
@@ -13,14 +27,10 @@ function buildApp() {
 }
 
 afterAll(() => {
-  // Clean up any site dirs this test run created.
-  try {
-    for (const d of fs.readdirSync(OUTPUT_DIR)) {
-      if (d.startsWith('test-quickstart-')) {
-        fs.rmSync(path.join(OUTPUT_DIR, d), { recursive: true, force: true });
-      }
-    }
-  } catch (_) {}
+  // Nothing real was touched (all sites went to the scratch dir); drop
+  // the env override and remove the scratch dir.
+  delete process.env.SHADDAI_SITES_DIR;
+  if (tmpSitesDir) fs.rmSync(tmpSitesDir, { recursive: true, force: true });
 });
 
 describe('GET /api/quickstart/usecases', () => {
@@ -37,6 +47,7 @@ describe('POST /api/quickstart/run/make-website', () => {
   test('writes a real HTML file under public/sites and returns its URL', async () => {
     const res = await request(buildApp())
       .post('/api/quickstart/run/make-website')
+      .set('x-user-id', 'user-site')
       .send({
         answers: {
           siteName: 'Test-Quickstart-Site',
@@ -59,6 +70,7 @@ describe('POST /api/quickstart/run/make-website', () => {
   test('rejects a missing siteName with a 400, does not write a file', async () => {
     const res = await request(buildApp())
       .post('/api/quickstart/run/make-website')
+      .set('x-user-id', 'user-site')
       .send({ answers: { tagline: 'no name given' } });
     expect(res.status).toBe(400);
     expect(res.body.ok).toBe(false);
@@ -83,6 +95,7 @@ describe('POST /api/quickstart/run/:id for an unknown id', () => {
   test('returns 404', async () => {
     const res = await request(buildApp())
       .post('/api/quickstart/run/not-a-real-usecase')
+      .set('x-user-id', 'user-site')
       .send({ answers: {} });
     expect(res.status).toBe(404);
     expect(res.body.ok).toBe(false);
@@ -168,5 +181,22 @@ describe('auth gate on the run endpoint', () => {
     const res = await request(buildApp()).get('/api/quickstart/usecases');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
+  });
+
+  test('rejects an anonymous caller with 401 even when REQUIRE_AUTH is off', async () => {
+    delete process.env.REQUIRE_AUTH;
+    const res = await request(buildApp())
+      .post('/api/quickstart/run/make-website')
+      .send({ answers: { siteName: 'Test-Quickstart-Anon', about: 'x' } });
+    expect(res.status).toBe(401);
+    expect(res.body.ok).toBe(false);
+  });
+
+  test('anonymous agents list carries the council only, no forged agents', async () => {
+    delete process.env.REQUIRE_AUTH;
+    const res = await request(buildApp()).get('/api/quickstart/agents');
+    expect(res.status).toBe(200);
+    expect(res.body.agents.length).toBeGreaterThan(0);
+    expect(res.body.agents.every((a) => a.isCustom === false)).toBe(true);
   });
 });

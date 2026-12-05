@@ -7,8 +7,19 @@ const express = require('express');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const { softAuth } = require('./auth-guard');
 
 const router = express.Router();
+
+// G1 SEV-4 S4 2026-11-22: shared signed-in gate for the create-video route —
+// same predicate as the Forge (req.isAuthenticated + a userId other than
+// the anonymous 'local' bucket, else 401). The router is mounted in prod
+// WITHOUT softAuth (server-production.js), so both are applied here, on the
+// route, matching the fixture's mount.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 // In-memory job tracking (would use database in production)
 const videoJobs = new Map();
@@ -55,7 +66,11 @@ function callPythonService(method, args) {
  * POST /api/skills/turtle/create-video
  * Generate video from topic or script
  */
-router.post('/create-video', async (req, res) => {
+router.post('/create-video', softAuth, _requireSignedIn, async (req, res) => {
+  // G1 SEV-4 S4 2026-11-22: anon queued video generation (probe A23: anon 200,
+  // job queued + placeholder mp4 written). Signed-in only; the job is stamped
+  // with the verified session identity. No dashboard caller (caller census
+  // 2026-11-22), so the 401 costs no live flow.
   try {
     const {
       topic,
@@ -82,6 +97,7 @@ router.post('/create-video', async (req, res) => {
       videoId,
       status: 'queued',
       progress: 0,
+      owner: req.userId,
       createdAt: new Date().toISOString(),
       request: { topic, script, duration, template, style, language, numFrames, voiceGender }
     };

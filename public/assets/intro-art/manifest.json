@@ -1,0 +1,325 @@
+{
+  "date": "2026-11-30",
+  "source": "own GLB graphic cover renders (render-cover.cjs)",
+  "heroes": [
+    {
+      "id": "shaddai",
+      "name": "SHADDAI",
+      "file": "shaddai-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/SHADDAI.glb"
+    },
+    {
+      "id": "zerox",
+      "name": "ZEROX",
+      "file": "zerox-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/ZEROX.glb"
+    },
+    {
+      "id": "oracle",
+      "name": "ORACLE",
+      "file": "oracle-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/ORACLE.glb"
+    },
+    {
+      "id": "nexus",
+      "name": "NEXUS",
+      "file": "nexus-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/NEXUS.glb"
+    },
+    {
+      "id": "turtle",
+      "name": "TURTLE",
+      "file": "turtle-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/TURTLE.glb"
+    },
+    {
+      "id": "quill",
+      "name": "QUILL",
+      "file": "quill-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/QUILL.glb"
+    },
+    {
+      "id": "pikadon",
+      "name": "PIKADON",
+      "file": "pikadon-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/agents/PIKADON.glb"
+    },
+    {
+      "id": "vanguard",
+      "name": "Vanguard",
+      "file": "vanguard-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/vanguard-final.glb"
+    },
+    {
+      "id": "ghost",
+      "name": "Ghost",
+      "file": "ghost-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/ghost-final.glb"
+    },
+    {
+      "id": "artisan",
+      "name": "Artisan",
+      "file": "artisan-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/artisan-final.glb"
+    },
+    {
+      "id": "oracle-forge",
+      "name": "Oracle",
+      "file": "oracle-forge-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/oracle-final.glb"
+    },
+    {
+      "id": "street-deity",
+      "name": "Street-Deity",
+      "file": "street-deity-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/street-deity-final.glb"
+    },
+    {
+      "id": "gaia-link",
+      "name": "Gaia-Link",
+      "file": "gaia-link-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/gaia-link-final.glb"
+    },
+    {
+      "id": "psionic",
+      "name": "Psionic",
+      "file": "psionic-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/psionic-final.glb"
+    },
+    {
+      "id": "harvester",
+      "name": "Harvester",
+      "file": "harvester-hero.webp",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900,
+      "glb": "/assets/forge-models/harvester-final.glb"
+    }
+  ],
+  "portraits": [
+    {
+      "id": "shaddai",
+      "file": "shaddai-portrait.png",
+      "glb": "/assets/agents/SHADDAI.glb"
+    },
+    {
+      "id": "zerox",
+      "file": "zerox-portrait.png",
+      "glb": "/assets/agents/ZEROX.glb"
+    },
+    {
+      "id": "oracle",
+      "file": "oracle-portrait.png",
+      "glb": "/assets/agents/ORACLE.glb"
+    },
+    {
+      "id": "nexus",
+      "file": "nexus-portrait.png",
+      "glb": "/assets/agents/NEXUS.glb"
+    },
+    {
+      "id": "turtle",
+      "file": "turtle-portrait.png",
+      "glb": "/assets/agents/TURTLE.glb"
+    },
+    {
+      "id": "quill",
+      "file": "quill-portrait.png",
+      "glb": "/assets/agents/QUILL.glb"
+    },
+    {
+      "id": "pikadon",
+      "file": "pikadon-portrait.png",
+      "glb": "/assets/agents/PIKADON.glb"
+    },
+    {
+      "id": "vanguard",
+      "file": "vanguard-portrait.png",
+      "glb": "/assets/forge-models/vanguard-final.glb"
+    },
+    {
+      "id": "ghost",
+      "file": "ghost-portrait.png",
+      "glb": "/assets/forge-models/ghost-final.glb"
+    },
+    {
+      "id": "artisan",
+      "file": "artisan-portrait.png",
+      "glb": "/assets/forge-models/artisan-final.glb"
+    },
+    {
+      "id": "oracle-forge",
+      "file": "oracle-forge-portrait.png",
+      "glb": "/assets/forge-models/oracle-final.glb"
+    },
+    {
+      "id": "street-deity",
+      "file": "street-deity-portrait.png",
+      "glb": "/assets/forge-models/street-deity-final.glb"
+    },
+    {
+      "id": "gaia-link",
+      "file": "gaia-link-portrait.png",
+      "glb": "/assets/forge-models/gaia-link-final.glb"
+    },
+    {
+      "id": "psionic",
+      "file": "psionic-portrait.png",
+      "glb": "/assets/forge-models/psionic-final.glb"
+    },
+    {
+      "id": "harvester",
+      "file": "harvester-portrait.png",
+      "glb": "/assets/forge-models/harvester-final.glb"
+    }
+  ],
+  "realms": [
+    {
+      "id": "grid",
+      "name": "The Grid",
+      "file": "realm-grid.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "desert",
+      "name": "Sand Sea",
+      "file": "realm-desert.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "arctic",
+      "name": "Arctic Vault",
+      "file": "realm-arctic.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "void",
+      "name": "Deep Void",
+      "file": "realm-void.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "volcano",
+      "name": "Emberfall",
+      "file": "realm-volcano.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "forest",
+      "name": "Quill Forest",
+      "file": "realm-forest.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "meadow",
+      "name": "Meadowfields",
+      "file": "realm-meadow.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "ocean",
+      "name": "Crystal Sea",
+      "file": "realm-ocean.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "suburb",
+      "name": "The Suburbs",
+      "file": "realm-suburb.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "darkforest",
+      "name": "Darkforest",
+      "file": "realm-darkforest.png",
+      "nameInImage": true,
+      "coverArt": true,
+      "width": 1600,
+      "height": 900
+    }
+  ]
+}

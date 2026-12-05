@@ -3,6 +3,7 @@
 In Blender (MCP execute or the Text editor):  exec(open(r"C:/Users/Brittany/Shaddai-3d/tools/blender_dress.py").read())
   dress_add("volcano", "/assets/models/fal/prop-crate.glb", x=22, z=128, yaw=0, h=1.2, col=0.8)
   dress_export()          # -> public/assets/world/realm-dress-v1.json (read by public/world-realm-dress.js)
+Realm-landmark col is measured at export (Pass 14), not read from dress_col — see _measured_landmark_col.
 
 Frame = world-realm-kits.js station-local METRES: station at the origin, Blender X = local x (along the track),
 Blender -Y = local z (toward the lift / city), Z-rotation = yaw (same sign as three's rotation.y).
@@ -10,10 +11,31 @@ Every asset is imported ONCE into a hidden _A_<file> collection, normalized exac
 feet at z=0), and placed as a collection instance. Per instance custom props: dress_file, dress_h (metres) or scale, dress_col.
 Move/rotate instances freely in Blender, then dress_export() — the game shows what the scene shows.
 """
-import bpy, json, math, os, mathutils
+import bpy, json, math, os, sys, mathutils
 
 DRESS_ROOT = r"C:/Users/Brittany/Shaddai-3d/public"
 DRESS_OUT = DRESS_ROOT + "/assets/world/realm-dress-v1.json"
+
+# Pass 14 (2026-11-28): realm-landmark col is MEASURED at export (tools/dress_landmark_col.py,
+# same doorway-capped rule as tools/gen-realm-towns.cjs), never read from the dress_col prop —
+# the .blend props still carry the pre-Pass-12 r12, so trusting them would silently revert
+# Pass 12 on re-export. dress_col still owns every non-landmark instance.
+try:
+    _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+except NameError:  # exec(open(...).read()) in Blender's Text editor has no __file__
+    _TOOLS_DIR = r"C:/Users/Brittany/Shaddai-3d/tools"
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+try:
+    from dress_landmark_col import landmark_col as _landmark_col
+except Exception:
+    _landmark_col = None
+
+
+def _measured_landmark_col(file, h):
+    if _landmark_col is None:
+        raise RuntimeError("dress_export: tools/dress_landmark_col.py not importable from " + _TOOLS_DIR + " — refusing to export landmark col from stale dress_col props")
+    return round(float(_landmark_col(DRESS_ROOT + file, h)), 2)
 
 
 def _src():
@@ -72,8 +94,10 @@ def dress_export(path=DRESS_OUT):
             if not e.instance_collection or "dress_file" not in e.instance_collection:
                 continue
             raw = e.instance_collection["raw_h"]
-            row = {"file": e.instance_collection["dress_file"], "x": round(e.location.x, 2), "z": round(-e.location.y, 2),
-                   "yaw": round(math.degrees(e.rotation_euler.z), 1), "h": round(raw * e.scale.x, 3), "col": round(float(e.get("dress_col", 0)), 2)}
+            _file = e.instance_collection["dress_file"]; _h = round(raw * e.scale.x, 3)
+            _col = _measured_landmark_col(_file, _h) if "realm_landmarks" in _file else round(float(e.get("dress_col", 0)), 2)
+            row = {"file": _file, "x": round(e.location.x, 2), "z": round(-e.location.y, 2),
+                   "yaw": round(math.degrees(e.rotation_euler.z), 1), "h": _h, "col": _col}
             rows.append(row)
         out["realms"][realm] = rows
     # MERGE (2026-10-23): entries written by other tools carry a "batch" tag (viewer-*, fixq-*, final-*) or are K29 district files -

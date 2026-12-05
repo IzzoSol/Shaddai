@@ -45,8 +45,10 @@ router.post('/killswitch', requireAdmin, json, (req, res) => {
   res.json({ ok: true, killSwitch: state.killSwitch, by: 'PIKADON' });
 });
 
-// Paper-mode toggle. Body {on:true|false}.
-router.post('/paper', json, (req, res) => {
+// Paper-mode toggle. Body {on:true|false}. Admin-gated like the kill-switch:
+// paper mode is a safety posture (simulation vs awaiting-user-signature), so
+// an anonymous caller must never flip it.
+router.post('/paper', requireAdmin, json, (req, res) => {
   state.paperMode = (req.body && typeof req.body.on === 'boolean') ? req.body.on : !state.paperMode;
   state.updated = Date.now();
   res.json({ ok: true, paperMode: state.paperMode });

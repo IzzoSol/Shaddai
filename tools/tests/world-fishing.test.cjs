@@ -30,4 +30,33 @@ t('rewards: Sparks value + raw-fish lures (taming), rare pearl/river-glass, void
   const r = seeded(21); const a = F.rewards('tuna', 12, r); assert(a.sparks > 100 && a.items['raw-fish'] >= 5 && a.length_cm > 50); let dust = 0, pearl = 0, glass = 0; for (let i = 0; i < 3000; i++) { const v = F.rewards('voidEel', 4, r); if (v.items['void-dust']) dust++; if (v.items.pearl) pearl++; const g = F.rewards('goldenCarp', 3, r); if (g.items['river-glass']) glass++; } assert(dust > 150 && dust < 600, 'void dust ~12%: ' + dust); assert(pearl > 20 && pearl < 120, 'pearl ~2%: ' + pearl); assert(glass > 80 && glass < 300, 'river glass ~6%: ' + glass); assert(!F.rewards('tuna', 12, seeded(1)).items['void-dust']);
   assert.deepStrictEqual(F.rewards('mullet', 1, seeded(5)), F.rewards('mullet', 1, seeded(5)));
 });
+t('presentation cues derive from the existing 17-species table; fights open with a readable bite beat before the reel phase', () => {
+  assert.strictEqual(Object.keys(F.SPECIES).length, 17);
+  assert.strictEqual(F.rarityLabel('silverside'), 'Common'); assert.strictEqual(F.fightLabel('silverside'), 'Gentle');
+  assert.strictEqual(F.rarityLabel('tarpon'), 'Legendary'); assert.strictEqual(F.fightLabel('tarpon'), 'Fierce');
+  assert.strictEqual(F.tensionBand(0.02), 'slack'); assert.strictEqual(F.tensionBand(0.5), 'green'); assert.strictEqual(F.tensionBand(1.0), 'danger');
+  const cue = F.catchCue('tuna', 8); assert.strictEqual(cue.name, 'Blackfin Tuna'); assert.strictEqual(cue.value, F.fishValue('tuna', 8)); assert.deepStrictEqual(F.biteCue('tuna', 8), cue);
+  const f = F.createFight('mullet', 1, 1, seeded(4)); const bite = f.state(); assert.strictEqual(bite.phase, 'bite'); assert.strictEqual(bite.band, 'green'); assert.strictEqual(bite.staminaK, 1);
+  let o = bite; for (let i = 0; i < 40 && o.phase === 'bite'; i++) o = f.step(1 / 60, false); assert.notStrictEqual(o.phase, 'bite');
+});
+t('speciesLook covers exactly the existing 17 species with readable profiles/colours, and changes no fight numbers', () => {
+  const ids = Object.keys(F.SPECIES); assert.strictEqual(ids.length, 17);
+  const profiles = new Set();
+  ids.forEach(id => { const l = F.speciesLook(id); assert(l && l.species === id && l.name === F.SPECIES[id].name, id); assert(['slim', 'standard', 'deep', 'long', 'eel'].includes(l.profile), id + ' profile'); assert(Number.isInteger(l.body) && Number.isInteger(l.fin) && l.finK > 0 && l.swimK > 0, id + ' colours'); profiles.add(l.profile); });
+  assert(profiles.size >= 4, 'profiles vary: ' + [...profiles].join(','));
+  assert.strictEqual(F.speciesLook('voidEel').profile, 'eel'); assert.strictEqual(F.speciesLook('yellowtail').fin, 0xf2c230);
+  assert.strictEqual(F.speciesLook('nope'), null);
+  assert.strictEqual(F.SPECIES.tuna.price, 16); assert.strictEqual(F.SPECIES.tarpon.fight, 1); assert.strictEqual(F.SPECIES.voidEel.drops['void-dust'], 0.12);
+});
+t('speciesLook mark descriptors are species-distinct, presentation-only, and copy-isolated', () => {
+  const marked = ['silverside', 'mullet', 'grunt', 'grouper', 'salmon', 'arcticChar', 'riverTrout'];
+  marked.forEach(id => { const l = F.speciesLook(id); assert(l.mark && l.mark.kind && Number.isInteger(l.mark.color), id + ' mark'); assert((l.mark.stripes || []).length + (l.mark.spots || []).length > 0, id + ' pattern'); });
+  assert.strictEqual(F.speciesLook('grunt').mark.kind, 'longitudinal'); assert.strictEqual(F.speciesLook('grunt').mark.stripes.length, 4);
+  assert.strictEqual(F.speciesLook('silverside').mark.kind, 'lateral-band'); assert.strictEqual(F.speciesLook('grouper').mark.kind, 'blotch');
+  assert.strictEqual(F.speciesLook('arcticChar').mark.kind, 'pale-spot'); assert.strictEqual(F.speciesLook('salmon').mark.kind, 'speckle');
+  ['yellowtail', 'hogfish', 'jack', 'tuna', 'tarpon', 'iceCod', 'glacierPike', 'goldenCarp', 'voidEel', 'starFin'].forEach(id => assert.strictEqual(F.speciesLook(id).mark, null, id + ' unmarked'));
+  const a = F.speciesLook('grunt'); a.mark.stripes[0].fy = 99; a.mark.color = 0;
+  const b = F.speciesLook('grunt'); assert.strictEqual(b.mark.stripes[0].fy, -0.32); assert.strictEqual(b.mark.color, 0x2f7fe0);
+  assert.strictEqual(Object.keys(F.SPECIES).length, 17); assert.strictEqual(F.SPECIES.grunt.price, 7);
+});
 console.log(pass + ' passed');

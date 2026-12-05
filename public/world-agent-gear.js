@@ -69,6 +69,24 @@
     },
     equipped: function (model) {
       var out = {}; model.traverse(function (o) { if (o.userData && o.userData.gearSlot) out[o.userData.gearSlot] = o.name; }); return out;
+    },
+    /* ITEMS SHEET visuals (owner 2026-11-28): functional effects live in WorldGadgets; these are the closest kit bodies on the agent. */
+    ITEM_VISUALS: {
+      'tac-computer': 'acc_wrist_bangles_L', 'psi-helmet': 'acc_head_visor', 'zero-g-pack': 'acc_back_backpack',
+      'long-comms': 'acc_neck_chain', 'translator': 'acc_neck_cowl', 'respirator': 'acc_neck_cowl',
+      'holoprojector': 'acc_wrist_bangles_R', 'med-scanner': 'acc_wrist_holo_band', 'mil-scanner': 'acc_head_headphones',
+      'rappel-belt': 'acc_waist_utility_belt', 'gravbelt': 'acc_waist_utility_belt', 'jetpack': 'acc_back_backpack'
+    },
+    equipForItem: function (model, itemId) { var name = api.ITEM_VISUALS[itemId]; return name ? api.equip(model, name) : null; },
+    equipOwned: function (model, ownedIds) {
+      var order = ['jetpack', 'respirator', 'translator', 'long-comms', 'mil-scanner', 'psi-helmet', 'tac-computer', 'med-scanner', 'holoprojector', 'rappel-belt', 'gravbelt', 'zero-g-pack'];
+      var set = {}; (ownedIds || []).forEach(function (id) { set[id] = 1; });
+      var want = {};   // slot:bone -> visual name; later order wins shared slots (backpack, belt, cowl), as before
+      order.forEach(function (id) { if (!set[id]) return; var name = api.ITEM_VISUALS[id], s = name && src[name]; if (s) want[s.userData.slot + ':' + s.userData.bone] = name; });
+      var now = api.equipped(model);
+      Object.keys(now).forEach(function (key) { if (want[key] !== now[key]) api.unequip(model, key); });   // revoked/sold gear leaves the body too
+      order.forEach(function (id) { if (set[id]) api.equipForItem(model, id); });
+      return api.equipped(model);
     }
   };
   root.WorldAgentGear = api;

@@ -1,36 +1,236 @@
 {
   "servers": [
     {
-      "id": "filesystem",
-      "transport": "stdio",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.0",
+        "data"
+      ],
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\Brittany\\Desktop\\SHADDAI MASTER FINAL BUILD\\backend\\data"],
       "description": "Read/write files in the SHADDAI data directory",
-      "disabled": false
+      "disabled": false,
+      "id": "filesystem",
+      "transport": "stdio"
     },
     {
-      "id": "fetch",
-      "transport": "stdio",
-      "command": "python",
-      "args": ["-m", "mcp_server_fetch"],
+      "args": [
+        "--from",
+        "mcp-server-fetch==2026.11.18",
+        "mcp-server-fetch"
+      ],
+      "command": "uvx",
       "description": "Fetch and convert web pages to markdown",
-      "disabled": false
+      "disabled": false,
+      "id": "fetch",
+      "transport": "stdio"
     },
     {
-      "id": "memory",
-      "transport": "stdio",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-memory@2.2.1"
+      ],
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-memory"],
       "description": "Persistent knowledge-graph memory for agents",
-      "disabled": false
+      "disabled": false,
+      "id": "memory",
+      "transport": "stdio"
     },
     {
+      "description": "Example HTTP/SSE MCP server (replace url, then enable)",
+      "disabled": true,
+      "headers": {},
       "id": "example-http",
       "transport": "http",
-      "url": "https://example.com/mcp",
+      "url": "https://example.com/mcp"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/gmail.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/gmail.compose",
+          "https://www.googleapis.com/auth/gmail.modify"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Gmail MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
       "headers": {},
-      "description": "Example HTTP/SSE MCP server (replace url, then enable)",
-      "disabled": true
+      "id": "google-gmail",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/drive.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/drive.file"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Drive MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-drive",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/drive.readonly",
+          "https://www.googleapis.com/auth/documents.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/documents"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Docs MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-docs",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/drive.readonly",
+          "https://www.googleapis.com/auth/spreadsheets.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/spreadsheets"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Sheets MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-sheets",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/drive.readonly",
+          "https://www.googleapis.com/auth/presentations.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/presentations"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Slides MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-slides",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+          "https://www.googleapis.com/auth/calendar.events.freebusy",
+          "https://www.googleapis.com/auth/calendar.events.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/calendar.events"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Calendar MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-calendar",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/chat.spaces.readonly",
+          "https://www.googleapis.com/auth/chat.memberships.readonly",
+          "https://www.googleapis.com/auth/chat.messages.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/chat.messages.create",
+          "https://www.googleapis.com/auth/chat.users.readstate",
+          "https://www.googleapis.com/auth/chat.users.spacesettings"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Chat MCP (catalogue-only pending PIKADON audit, owner OAuth setup, and Chat app setup for writes)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-chat",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://chatmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "auth": {
+        "clientRequirement": "Use this client for an AI-powered agent",
+        "provider": "google",
+        "scopesDefault": [
+          "https://www.googleapis.com/auth/tasks.readonly"
+        ],
+        "scopesWriteSeparateApproval": [
+          "https://www.googleapis.com/auth/tasks"
+        ],
+        "type": "oauth2"
+      },
+      "catalogueOnly": true,
+      "description": "Google Tasks MCP (catalogue-only pending PIKADON audit and owner OAuth setup)",
+      "disabled": true,
+      "headers": {},
+      "id": "google-tasks",
+      "pikadonAuditPassed": false,
+      "requiresPikadonAudit": true,
+      "transport": "http",
+      "url": "https://tasksmcp.googleapis.com/mcp/v1"
     }
   ]
 }

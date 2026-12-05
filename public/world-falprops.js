@@ -35,6 +35,10 @@
     { id: 'prop-neon-tree', m: { h: 6 },   at: [ring(130, 6, Math.PI / 6)[1], ring(130, 6, Math.PI / 6)[3], ring(130, 6, Math.PI / 6)[5], [0, -60], [40, -40], [-20, -50]], col: 0.18 },
     { id: 'prop-signpost',  m: { h: 3.5 }, at: signs, col: 0.25, faceRoad: true },
     { id: 'prop-crate',     m: { h: 1.2 }, at: [[36, 110], [44, 118], [30, 122], [-86, 124]], col: 0.7 },
+    // furniture-props lane 2026-11-28: two shipped fal props that were never referenced anywhere, wired onto the
+    // plaza approaches (positions checked clear of the plaza disc R90, stalls R72, signs, trees, crates, shop/arcade)
+    { id: 'prop-statue-shaddai', m: { h: 9 },  at: [[0, -135]], col: 0.5 },
+    { id: 'prop-holo-fountain',  m: { len: 10 }, at: [[0, 145]], col: 0.85 },
     // hub-dock held back: the harbor already has a dock + boats there (probe-overlap); it goes to the ocean farm field next
   ];
 
@@ -45,7 +49,7 @@
   if (typeof location !== 'undefined' && /[?&]falbld=0\b/.test(location.search)) ITEMS = ITEMS.filter(function (it) { return it.id !== 'bld-shop' && it.id !== 'bld-arcade'; });
 
   // pre-measured footprint radius (units) for colliders, from each model's real size and aspect
-  var ASPECT = { 'bld-shop': 1.0, 'bld-arcade': 0.96, 'prop-neon-tree': 1.22, 'prop-signpost': 0.62, 'prop-crate': 1.4, 'hub-dock': 1 };   // width/height, measured in-world (probe-falprops)
+  var ASPECT = { 'bld-shop': 1.0, 'bld-arcade': 1.1, 'prop-neon-tree': 0.96, 'prop-signpost': 0.62, 'prop-crate': 1.0, 'hub-dock': 1, 'prop-statue-shaddai': 0.53, 'prop-holo-fountain': 0.99 };   // width/height (max horizontal side / height); Pass 5 (2026-11-28) re-measured from GLB bounds: arcade 0.96→1.1 (collider was 13% under the walls), neon-tree 1.22→0.96, crate 1.4→1.0 (collider was 40% oversize); signpost unchanged (1.5u floor dominates)
   ITEMS.forEach(function (it) {
     if (!it.col) return;
     var halfW = ((it.m.h || it.m.len) * PM * (ASPECT[it.id] || 1)) / 2;

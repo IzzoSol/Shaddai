@@ -24,11 +24,22 @@ const crypto  = require('crypto');
 
 const router   = express.Router();
 
-// Deterministic revalidation for the polled chat GET (BACKEND_PERF §7
-// item 4): ETag is already emitted; Cache-Control: private, no-cache makes
-// browsers revalidate (→ 0-byte 304 when unchanged) instead of heuristic
-// freshness. Off-switch: SHADDAI_API_NOCACHE_HDR=0.
-const polledJson = (res) => { if (process.env.SHADDAI_API_NOCACHE_HDR !== '0') res.set('Cache-Control', 'private, no-cache'); };
+// Identity binding (G1(iii), 2026-11-26): softAuth attaches the verified
+// session (if any) so POST can stamp verified:true and prefer the
+// account's profile displayName over a caller-named one. Guest posting
+// stays open by design; guests are stamped verified:false.
+const { softAuth } = require('../auth-guard');
+const { resolveChatActor } = require('./chat-actor-binding');
+router.use(softAuth);
+
+const PROFILES_FILE = path.join(__dirname, '../data/profiles.json');
+function lookupDisplayName(uid) {
+  try {
+    const all = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
+    const p = all && all[uid];
+    return (p && typeof p.displayName === 'string') ? p.displayName : '';
+  } catch (_) { return ''; }
+}
 const CHAT_FILE = path.join(__dirname, '../data/chat.json');
 
 // ── Constants ──────────────────────────────────────────────────────────────
@@ -121,7 +132,6 @@ function ts2epoch(s) {
 
 // ── GET /:channel ─────────────────────────────────────────────────────────
 router.get('/:channel', (req, res) => {
-  polledJson(res);
   const { channel } = req.params;
   if (!CHANNEL_RE.test(channel)) {
     return res.status(400).json({ error: 'Invalid channel id' });
@@ -166,11 +176,13 @@ router.post('/:channel', (req, res) => {
     return res.status(400).json({ error: 'Message blocked by content filter' });
   }
 
+  const actor = resolveChatActor(req, rawName, lookupDisplayName);
   const message = {
     id:   crypto.randomBytes(8).toString('hex'),
-    name: rawName,
+    name: actor.name,
     text: scan.text,
     at:   Date.now(),
+    verified: actor.verified,
   };
 
   const chanKey = channel.toLowerCase();

@@ -44,12 +44,25 @@ function errStatus(e) {
   return 500;
 }
 
+// G1 VALID-PAYLOAD FIX 2026-11-24: anon minted referral codes with a null or
+// caller-named owner (live-proven 2026-11-23). Same predicate as the SEV-4
+// gates: softAuth already ran, so a real signed-in identity means
+// req.isAuthenticated + a userId other than the anonymous 'local' bucket.
+// Owner comes from the verified session only — the body ownerUserId fallback
+// is gone. Dashboard caller public/affiliate.html must send a real session
+// (it now attaches the shd_token Bearer when signed in); self-asserted
+// x-user-id + body owner no longer mint a code.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return fail(res, 401, 'sign_in_required', 'sign in required');
+}
+
 // ── create / reuse a code ────────────────────────────────────────────────
-router.post('/api/referral/code', softAuth, json, async (req, res) => {
+router.post('/api/referral/code', softAuth, _requireSignedIn, json, async (req, res) => {
   try {
     const { agentId, agentDid, campaignId } = req.body || {};
-    // Prefer the authenticated user as owner; fall back to explicit body owner.
-    const ownerUserId = (req.user && (req.user.uid || req.user.sub)) || (req.body && req.body.ownerUserId) || null;
+    // Owner is the verified session identity only — never a body field.
+    const ownerUserId = req.userId;
     if (!agentId) return fail(res, 400, 'validation', 'agentId required');
     const rec = await referral.createCode({ agentId, ownerUserId, agentDid, campaignId });
     return ok(res, { ok: true, code: rec });

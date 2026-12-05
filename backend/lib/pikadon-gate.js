@@ -15,10 +15,10 @@
  *   3. GATE    — the FREE-FUNNEL + X402-ON-PREMIUM policy: by default every
  *               route passes (free), keeping acquisition open; ONLY when
  *               X402_ENABLED==='true' do premium pay-per-call items actually
- *               require an X-PAYMENT header and return 402 when absent.
+ *               require an X-PAYMENT header and return 402 when absent. When
+ *               payments are ON but the x402 lib is missing/invalid, the gate
+ *               fails CLOSED with 503 — never free.
  */
-
-const express = require('express');
 
 // --- audit sink: prefer the winston audit logger from security-hardening, else console
 let auditLogger = null;
@@ -89,16 +89,29 @@ function x402Limiter(opts) { return moneyLimiter(opts); }
  * - X402_ENABLED === 'true'  → require an X-PAYMENT header and verify it for the
  *   priced key, else 402 (the standard pay-per-call rail). Mirrors
  *   lib/x402.requirePayment but kept local so the emit policy is explicit here.
+ * - X402_ENABLED === 'true' but the x402 lib is missing/invalid (or its
+ *   requirements builder throws) → 503, fail closed. The operator turned
+ *   payments ON; passing free would silently give premium away. 503, not
+ *   402: the fault is ours, not the payer's. `opts.loadX402` exists so tests
+ *   can inject loader failures without touching the real lib.
  */
 function premiumGate(priceKey, opts = {}) {
   const enabled = () => process.env.X402_ENABLED === 'true';
+  const loadX402 = typeof opts.loadX402 === 'function' ? opts.loadX402 : () => require('./x402');
   return async (req, res, next) => {
     if (!enabled()) return next();
     let x;
-    try { x = require('./x402'); } catch (_) { return next(); } // no x402 lib → free
-    if (!x || typeof x.verifyPayment !== 'function' || typeof x.paymentRequirements !== 'function') return next();
+    try { x = loadX402(); } catch (_) { x = null; }
+    if (!x || typeof x.verifyPayment !== 'function' || typeof x.paymentRequirements !== 'function') {
+      auditMoney('503_X402_UNAVAILABLE', req, { priceKey });
+      return res.status(503).json({ error: 'Payment verification unavailable' });
+    }
     const resourceUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
-    const reqs = x.paymentRequirements(priceKey, resourceUrl);
+    let reqs;
+    try { reqs = x.paymentRequirements(priceKey, resourceUrl); } catch (_) {
+      auditMoney('503_X402_UNAVAILABLE', req, { priceKey });
+      return res.status(503).json({ error: 'Payment verification unavailable' });
+    }
     const header = req.headers['x-payment'];
     if (!header) {
       auditMoney('402_REQUIRED', req, { priceKey });
@@ -109,6 +122,11 @@ function premiumGate(priceKey, opts = {}) {
       auditMoney('402_INVALID', req, { priceKey });
       return res.status(402).json({ x402Version: (x.X402_VERSION || 'v2'), error: 'payment invalid or unsettled', accepts: [reqs] });
     }
+    // Mark the verified settlement on the request so downstream handlers can
+    // record money ONLY when a payment actually settled — never on free-funnel
+    // calls (X402 disabled), which would mint ledger credit from nothing.
+    req.x402Settled = true;
+    req.x402PriceKey = priceKey;
     res.setHeader('X-PAYMENT-RESPONSE', Buffer.from(JSON.stringify({ settled: true, resource: priceKey, at: Date.now() })).toString('base64'));
     next();
   };

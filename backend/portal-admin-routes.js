@@ -3,12 +3,13 @@
 //   The world reads portals read-only via GET /api/grid/portals (federation-routes.js).
 //   This router lets an admin add / edit / remove the curated native portals.
 //   Reads are open; writes (POST/PUT/DELETE) require header x-admin-token === process.env.ADMIN_TOKEN.
-//   If ADMIN_TOKEN is unset, writes are allowed but responses carry a { warning } (dev mode).
+//   If ADMIN_TOKEN is unset, writes fail CLOSED (503) — see lib/portal-admin-binding.js (G1(iii)).
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const json = express.json();
+const { portalAdminDecision } = require('./lib/portal-admin-binding');
 
 const REGISTRY = path.join(__dirname, 'portal-registry.json');
 
@@ -35,21 +36,26 @@ function writeRegistry(db) {
   }
 }
 
-// ── auth: writes require x-admin-token === ADMIN_TOKEN (dev mode if unset) ──
+// ── auth: writes require x-admin-token === ADMIN_TOKEN (fail closed) ──
 const TYPES = ['link', 'game', 'agent-station', 'claimable'];
 const ACCESS = ['public', 'credits', 'agent-only', 'admin'];
 
 function requireAdmin(req, res, next) {
-  // OPEN FOR TESTING: write routes are intentionally unguarded so the admin
-  // UI buttons work without a token. Re-enable the token check before prod.
-  res.locals.adminWarning = 'write routes are OPEN (no admin token required) — testing mode.';
+  const d = portalAdminDecision(req);
+  if (!d.ok) return res.status(d.status).json({ ok: false, error: d.error });
   return next();
 }
 
-// attach the dev-mode warning to a response body if present
-function withWarn(res, body) {
-  if (res.locals && res.locals.adminWarning) body.warning = res.locals.adminWarning;
-  return body;
+// Writes are low-volume operator actions; cap token guessing + floods.
+const _writeHits = new Map();
+function writeLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const hits = (_writeHits.get(key) || []).filter((t) => now - t < 60000);
+  if (hits.length >= 20) return res.status(429).json({ ok: false, error: 'rate limit' });
+  hits.push(now);
+  _writeHits.set(key, hits);
+  return next();
 }
 
 // place a new portal on the NEXUS ring (radius ~34) at the next clear angular slot.
@@ -100,7 +106,7 @@ router.get('/api/portals', (req, res) => {
 });
 
 // ── POST /api/portals — create one ──
-router.post('/api/portals', requireAdmin, json, (req, res) => {
+router.post('/api/portals', writeLimit, requireAdmin, json, (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ error: 'body must be a JSON object' });
   }
@@ -112,11 +118,11 @@ router.post('/api/portals', requireAdmin, json, (req, res) => {
   }
   db.portals.push(portal);
   if (!writeRegistry(db)) return res.status(500).json({ error: 'failed to persist registry' });
-  res.status(201).json(withWarn(res, { ok: true, portal }));
+  res.status(201).json({ ok: true, portal });
 });
 
 // ── PUT /api/portals/:id — merge-update an existing portal ──
-router.put('/api/portals/:id', requireAdmin, json, (req, res) => {
+router.put('/api/portals/:id', writeLimit, requireAdmin, json, (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ error: 'body must be a JSON object' });
   }
@@ -144,17 +150,17 @@ router.put('/api/portals/:id', requireAdmin, json, (req, res) => {
   const updated = Object.assign({}, existing, patch, { id: existing.id });
   db.portals[idx] = updated;
   if (!writeRegistry(db)) return res.status(500).json({ error: 'failed to persist registry' });
-  res.json(withWarn(res, { ok: true, portal: updated }));
+  res.json({ ok: true, portal: updated });
 });
 
 // ── DELETE /api/portals/:id — remove one ──
-router.delete('/api/portals/:id', requireAdmin, (req, res) => {
+router.delete('/api/portals/:id', writeLimit, requireAdmin, (req, res) => {
   const db = readRegistry();
   const idx = db.portals.findIndex(p => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'portal not found: ' + req.params.id });
   const [removed] = db.portals.splice(idx, 1);
   if (!writeRegistry(db)) return res.status(500).json({ error: 'failed to persist registry' });
-  res.json(withWarn(res, { ok: true, removed }));
+  res.json({ ok: true, removed });
 });
 
 module.exports = router;

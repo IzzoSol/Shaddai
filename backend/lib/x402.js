@@ -5,7 +5,10 @@
  * client retries with `X-PAYMENT` header; server verifies/settles, sets
  * `X-PAYMENT-RESPONSE`. x402 is the PRIMARY rail; MoonPay is the secondary option.
  *
- * SAFETY: dev-permissive. Charges NOTHING unless X402_ENABLED==='true'.
+ * SAFETY: dev-permissive OUTSIDE production only. Charges NOTHING unless
+ * X402_ENABLED==='true', but in production (NODE_ENV==='production') the
+ * payment gate FAILS CLOSED: requirePayment refuses with 503 while payments
+ * are disabled, and a payment header never verifies without a facilitator.
  * Free things (basic chat, free Pollinations images) are NOT listed here —
  * only scarce compute (premium models, real music, voice, premium image).
  */
@@ -27,6 +30,7 @@ const USDC_ADDRESS = {
 };
 
 function enabled()   { return process.env.X402_ENABLED === 'true'; }
+function isProd()    { return process.env.NODE_ENV === 'production'; }
 function network()   { return process.env.X402_NETWORK || 'base'; }       // base | base-sepolia | solana
 function asset()     { return process.env.X402_ASSET   || 'USDC'; }       // human-readable symbol
 function assetAddress() {                                                 // v2 `asset` = token contract/mint address
@@ -101,11 +105,14 @@ function discovery() {
 /**
  * Verify a submitted X-PAYMENT header.
  * - If a facilitator URL is configured → POST to its /verify (real settlement).
- * - Else (dev) → accept any non-empty header so flows can be exercised locally.
+ * - Else outside production (dev) → accept any non-empty header so flows can
+ *   be exercised locally. In production with no facilitator there is no way
+ *   to settle, so verification FAILS CLOSED — a caller-named header blob must
+ *   never read as a settled payment.
  */
 async function verifyPayment(header, key, requirements) {
   const fac = facilitator();
-  if (!fac) return Boolean(header); // dev-permissive
+  if (!fac) return isProd() ? false : Boolean(header); // dev-permissive, prod fail-closed
   try {
     const r = await fetch(fac.replace(/\/$/, '') + '/verify', {
       method: 'POST',
@@ -120,11 +127,18 @@ async function verifyPayment(header, key, requirements) {
 
 /**
  * Express middleware factory. Gates a route behind x402 payment for `key`.
- * No-op (free) unless X402_ENABLED==='true'.
+ * No-op (free) outside production unless X402_ENABLED==='true'. In
+ * production with payments disabled the gated work must not run free for
+ * unauthenticated callers, so the gate refuses with 503 instead.
  */
 function requirePayment(key) {
   return async (req, res, next) => {
-    if (!enabled()) return next();
+    if (!enabled()) {
+      if (isProd()) {
+        return res.status(503).json({ x402Version: X402_VERSION, error: 'x402 payments not enabled' });
+      }
+      return next();
+    }
     const resourceUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
     const reqs = paymentRequirements(key, resourceUrl);
     const header = req.headers['x-payment'];

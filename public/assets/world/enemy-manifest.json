@@ -83,5 +83,15 @@
     "id": "gate_guardian",
     "src": "/assets/world/enemy-gate_guardian.png",
     "prompt": "8-bit pixel-art game monster sprite, voxel render, front view, full body centered, flat dark-green solid background, crisp blocky pixels, subtle 2-light iso shading, thick dark outline, single subject, no text, no watermark, no border. an enormous ancient stone gate guardian golem, crimson runes glowing, boss, 512x512"
+  },
+  "tower_knight": {
+    "id": "tower_knight",
+    "src": "/assets/world/enemy-tower_knight.png",
+    "prompt": "Original code-drawn sprite (lane 16R8, 2026-11-29; generator gen_ward_sprites.py, no external art): blocky pixel-art castle knight, front view, full body, slate-steel plate with gold trim, gold plume and visor slit, tower shield with gold tower glyph, longsword, thick dark outline, 200x200"
+  },
+  "basement_guard": {
+    "id": "basement_guard",
+    "src": "/assets/world/enemy-basement_guard.png",
+    "prompt": "Original code-drawn sprite (lane 16R8, 2026-11-29; generator gen_ward_sprites.py, no external art): blocky pixel-art basement guard, front view, full body, dark iron cap, orange eyes, magenta scarf, amber lantern with halo, raised club, thick dark outline, 200x200"
   }
 }

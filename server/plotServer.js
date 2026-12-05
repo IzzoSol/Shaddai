@@ -27,6 +27,30 @@ function broadcast(event) {
   }
 }
 
+// SEV-4 SLICE 2 (2026-11-22, transplanted 2026-11-24): identity from the
+// server only — req.userId (prod softAuth) first, x-user-id header in
+// non-prod (same rule as agentBodies.js/agentServer.js). 'local' is not
+// an identity.
+function uidOf(req) {
+  const fromAuth = String(req.userId || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const h = isProd ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+  const u = fromAuth || h;
+  return (!u || u.length > 128 || u === 'local') ? '' : u;
+}
+function loadChars() { const f = path.join(DATA_DIR, 'characters.json'); try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return {}; } }
+
+// SEV-4 SLICE 2: session-identity gate.
+function ownChar(req, res, characterId) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  const char = loadChars()[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 /* Plot price and idle-yield config */
 const PLOT_COST = 100;             // Sparks (matches starting capital)
 /* FAUCET FIX (2026-09-28): was 0.02/s = 1,728 Sparks/day PER PLOT, uncapped (83-minute payback). Now ~72/day per plot, max 3 plots,
@@ -40,6 +64,7 @@ router.get('/list', (req, res) => {
   try {
     const { characterId } = req.query;
     if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2 (fix 2026-11-24): plots are per-character data — the last ungated read in the 22-route remainder. Anon -> 401, forged -> 403, owner -> 200.
     const db = loadPlots();
     res.json({ success: true, plots: Object.values(db).filter(p => p.ownerId === characterId) });
   } catch (e) { console.error(e); res.status(500).json({ success: false, error: e.message }); }
@@ -49,6 +74,7 @@ router.post('/buy', (req, res) => {
   try {
     const { characterId, plotId } = req.body;
     if (!characterId || !plotId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadPlots();
     if (db[plotId]) return res.status(409).json({ success: false, error: 'Plot already owned' });
     if (Object.values(db).filter(p => p.ownerId === characterId).length >= MAX_PLOTS_PER_CHARACTER) return res.status(409).json({ success: false, code: 'PLOT_CAP', error: 'Plot cap reached (' + MAX_PLOTS_PER_CHARACTER + ' per character)', cap: MAX_PLOTS_PER_CHARACTER });
@@ -75,6 +101,7 @@ router.post('/assign', (req, res) => {
   try {
     const { characterId, plotId, agentId } = req.body;
     if (!characterId || !plotId || !agentId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2 — the owner check below is only meaningful once characterId is session-bound.
     const db = loadPlots();
     const plot = db[plotId];
     if (!plot) return res.status(404).json({ success: false, error: 'Plot not found' });
@@ -92,6 +119,7 @@ router.post('/collect', (req, res) => {
   try {
     const { characterId, plotId } = req.body;
     if (!characterId || !plotId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2 — the owner check below is only meaningful once characterId is session-bound.
     const db = loadPlots();
     const plot = db[plotId];
     if (!plot) return res.status(404).json({ success: false, error: 'Plot not found' });

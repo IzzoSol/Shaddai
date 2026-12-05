@@ -45,6 +45,7 @@ function safeTools(list) {
 
 // Real dashboard tool loadout an imported Grok bot can use (must exist in TOOLS).
 const DEFAULT_TOOLS = ['search_web', 'fetch_price', 'wikipedia_search'];
+const PERSONA_CAP = 500; // imported persona limit; preview enforces it visibly (no silent slice at the import door)
 
 function registerEngineAgent(bot, persona) {
   try {
@@ -84,7 +85,7 @@ function buildAndRegisterBot({ name, persona, tools, ownerId, apiKey }) {
     ownerId,
     name: String(name).slice(0, 40),
     model: 'grok',
-    persona: String(persona || 'Imported Grok-powered agent').slice(0, 500),
+    persona: String(persona || 'Imported Grok-powered agent').slice(0, PERSONA_CAP),
     toolsList: safeTools(tools),
     systemPrompt: '',
     hasKey: !!apiKey
@@ -168,4 +169,9 @@ router.post('/chat', needAuth, express.json({ limit: '64kb' }), async (req, res)
   }
 });
 
+router.SAFE_TOOLS = SAFE_TOOLS;
+router.safeTools = safeTools;
+router.DEFAULT_TOOLS = DEFAULT_TOOLS;
+router.buildAndRegisterBot = buildAndRegisterBot;
+router.PERSONA_CAP = PERSONA_CAP;
 module.exports = router;
