@@ -1,0 +1,60 @@
+/* wallet — full app screen layout: rail nav, top bar, balance stat row,
+   transactions table + top-up/activity column. Layout only; controls come
+   from sh-ui.css. Mirrors the ops-console screen's geometry. */
+.swl{height:100vh;display:grid;grid-template-columns:232px 1fr;background:#06080d;color:var(--shui-ink);
+  font-family:var(--shui-font);overflow:hidden}
+.swl-rail{border-right:1px solid var(--shui-line);background:#080b10;display:flex;flex-direction:column;min-height:0}
+.swl-brand{display:flex;align-items:center;gap:10px;padding:16px 16px 14px;border-bottom:1px solid var(--shui-line)}
+.swl-brand .mark{width:30px;height:30px;border-radius:9px;flex:0 0 auto;
+  background:radial-gradient(circle at 32% 30%, #7dffd9, var(--shui-accent) 55%, #047857);
+  box-shadow:0 0 16px color-mix(in srgb, var(--shui-accent) 55%, transparent)}
+.swl-brand b{font:700 15px var(--shui-font);letter-spacing:.14em}
+.swl-brand small{display:block;font:600 9px var(--shui-mono);letter-spacing:.24em;color:var(--shui-muted);text-transform:uppercase}
+.swl-nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.swl-nav .lbl{font:600 10px var(--shui-mono);letter-spacing:.22em;color:var(--shui-muted);text-transform:uppercase;padding:10px 8px 5px}
+.swl-nav a{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;color:var(--shui-muted);
+  text-decoration:none;font:600 13px var(--shui-font);letter-spacing:.04em;border:1px solid transparent}
+.swl-nav a:hover{color:var(--shui-ink);background:var(--shui-raised)}
+.swl-nav a.on{color:var(--shui-accent-ink);background:var(--shui-accent)}
+.swl-nav a .dot{width:7px;height:7px;border-radius:50%;background:var(--shui-line-strong);margin-left:auto}
+.swl-nav a .dot.run{background:var(--shui-accent);box-shadow:0 0 8px var(--shui-accent)}
+.swl-nav a.on .dot{background:var(--shui-accent-ink);box-shadow:none}
+.swl-rail .sp{flex:1}
+.swl-user{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--shui-line)}
+.swl-user .av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#ffce63,#b97f16);flex:0 0 auto}
+.swl-user b{font-size:13px;display:block}
+.swl-user small{color:var(--shui-muted);font:600 10px var(--shui-mono);letter-spacing:.08em}
+
+.swl-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.swl-top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--shui-line);
+  background:rgba(6,8,13,.82);backdrop-filter:blur(8px)}
+.swl-top h2{margin:0;font:700 16px var(--shui-font);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.swl-top .grow{flex:1}
+.swl-top .shui-field{max-width:300px}
+.swl-body{overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:16px}
+.swl-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.swl-stat{border:1px solid var(--shui-line);border-radius:12px;background:var(--shui-bg);padding:14px 16px;position:relative;overflow:hidden}
+.swl-stat::before{content:"";position:absolute;inset:0 0 auto;height:2px;
+  background:linear-gradient(90deg, var(--shui-accent), transparent 70%)}
+.swl-stat.gold::before{background:linear-gradient(90deg, #ffce63, transparent 70%)}
+.swl-stat .k{font:600 10px var(--shui-mono);letter-spacing:.2em;color:var(--shui-muted);text-transform:uppercase}
+.swl-stat .v{font:700 30px var(--shui-font);margin:5px 0 3px}
+.swl-stat .d{font-size:12px;color:var(--shui-muted)}
+.swl-cols{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
+.swl-panel{border:1px solid var(--shui-line);border-radius:12px;background:var(--shui-bg);overflow:hidden}
+.swl-panel>header{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--shui-line)}
+.swl-panel>header h3{margin:0;font:700 13px var(--shui-font);letter-spacing:.12em;text-transform:uppercase;color:var(--shui-accent)}
+.swl-panel>header .grow{flex:1}
+.swl-feed{list-style:none;margin:0;padding:8px 0}
+.swl-feed li{display:flex;gap:10px;padding:9px 16px;font-size:13px;line-height:1.45}
+.swl-feed li + li{border-top:1px solid rgba(120,150,140,.10)}
+.swl-feed .fd{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:0 0 auto;background:var(--shui-accent)}
+.swl-feed .fd.gold{background:#ffce63}
+.swl-feed .fd.dim{background:var(--shui-line-strong)}
+.swl-feed small{display:block;color:var(--shui-muted);font:600 10px var(--shui-mono);letter-spacing:.08em}
+.swl-strip{position:relative;height:86px;border-bottom:1px solid var(--shui-line);overflow:hidden}
+.swl-strip .cap{position:absolute;left:16px;bottom:10px;z-index:2;font:600 10px var(--shui-mono);
+  letter-spacing:.2em;text-transform:uppercase;color:#fdf3da;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+@media (max-width:1080px){ .swl-stats{grid-template-columns:repeat(2,1fr)} .swl-cols{grid-template-columns:1fr} }
+@media (max-width:760px){ .swl{grid-template-columns:60px 1fr} .swl-brand b,.swl-brand small,.swl-nav a span,.swl-nav .lbl,.swl-user div{display:none}
+  .swl-stats{grid-template-columns:1fr} }

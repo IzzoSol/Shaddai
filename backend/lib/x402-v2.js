@@ -1,6 +1,9 @@
 // x402-v2.js — wallet sessions + dynamic payTo + multi-chain settlement routing.
 //   BACKWARD-COMPATIBLE: off-chain settlement still flows through the REAL existing
-//   x402 ledger (POST /api/x402/charge). on-chain (base/solana) are stubs for now.
+//   x402 ledger (in-process chargeCredits; wallet-routes verified the wallet
+//   session before debit, and the public /api/x402/charge route is now
+//   session-bound, so trusted settlement must not ride an HTTP self-call).
+//   on-chain (base/solana) are stubs for now.
 //   - resolvePayTo(sellerId)     → seller's payout target (stub: off-chain id for now)
 //   - CHAIN_HANDLERS             → { offchain, base, solana } settlement adapters
 //   - debit({chain,...})         → routes to the chosen chain handler
@@ -8,6 +11,8 @@
 //   - verifySession(token)       → decoded payload or null
 let _fetch = global.fetch;
 try { if (typeof _fetch !== 'function') _fetch = require('node-fetch'); } catch (e) {}
+const jwt = require('jsonwebtoken');
+let x402 = null; try { x402 = require('../x402-routes'); } catch (e) { /* ledger unavailable — offchain fails closed below */ }
 
 // SECURITY: wallet sessions were signed with a public fallback ('shaddai-dev-secret'), so anyone could forge one
 // in production. Now: X402_SECRET, else a key derived from JWT_SECRET (separate label, so tokens can't be swapped),
@@ -29,21 +34,21 @@ function resolvePayTo(sellerId) {
 // CHAIN_HANDLERS — one settlement adapter per chain. offchain is REAL (hits the ledger);
 // base/solana are simulated stubs (no RPC calls) until on-chain settlement lands.
 const CHAIN_HANDLERS = {
-  // offchain — settle via the REAL x402 ledger over HTTP. Returns { chain, txId, balance }.
+  // offchain — settle via the REAL x402 ledger in-process. Returns { chain, txId, balance }.
   async offchain(opts = {}) {
     const { user = 'guest', amount, reason, payee } = opts;
-    const res = await _fetch(BASE + '/api/x402/charge', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user, amount, reason, payee }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error((data && data.error) || ('x402 charge failed (' + res.status + ')'));
-      err.status = res.status; err.data = data;
+    if (!x402 || typeof x402.chargeCredits !== 'function') {
+      const err = new Error('x402 ledger unavailable');
+      err.status = 503; err.data = {};
       throw err;
     }
-    return { chain: 'offchain', txId: (data.tx && data.tx.id) || null, balance: data.balance };
+    const { status, body } = await x402.chargeCredits({ user, amount, reason, payee });
+    if (status >= 400 || !body.ok) {
+      const err = new Error((body && body.error) || ('x402 charge failed (' + status + ')'));
+      err.status = status; err.data = body;
+      throw err;
+    }
+    return { chain: 'offchain', txId: (body.tx && body.tx.id) || null, balance: body.balance };
   },
 
   // base — STUB. Logs intent, returns a mock receipt. No chain RPC.

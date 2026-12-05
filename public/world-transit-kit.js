@@ -45,7 +45,9 @@
     if (!gltf) return false;
     var model = gltf.scene; model.scale.setScalar(PM);
     model.rotation.y = Math.PI / 2;                       // kit track axis (Z) -> station local +x
-    model.position.set(0, st.top - 1.0 * PM, 0);
+    // LANE 10: kit platform edges sit 5.0 m from the centreline (vertex audit); shift 0.55 m
+    // toward the track so the boarding edge matches the code platform/walk strip (4.45 m).
+    model.position.set(0, st.top - 1.0 * PM, -0.55 * PM);
     st.group.add(model);
     st.group.traverse(function (o) { if (o.userData && (o.userData.codeCanopy || o.userData.codePlatform)) o.visible = false; });
     return true;

@@ -17,13 +17,30 @@
   function tag(root) {
     [].forEach.call(root.children, function (c) {
       if (!/^DIV$/.test(c.tagName) || c.classList.contains('mk-subtabs')) return;
-      var kids = [].filter.call(c.children, function (k) { return k.tagName === 'DIV'; }), isGrid = kids.length > 1 && getComputedStyle(c).display === 'grid';
-      if (isGrid) { c.setAttribute('data-mk-grid', '1'); kids.forEach(function (k) { if (k.hasAttribute('data-mk-mod')) return; var txt = (k.innerText || k.textContent || '').slice(0, 120), r = RULES.filter(function (x) { return x[0].test(txt); })[0]; if (r) k.setAttribute('data-mk-mod', r[1]); }); }
-      else if (!c.hasAttribute('data-mk-mod')) { var txt2 = (c.innerText || c.textContent || '').slice(0, 120), r2 = RULES.filter(function (x) { return x[0].test(txt2); })[0]; if (r2) c.setAttribute('data-mk-mod', r2[1]); }
+      var kids = [].filter.call(c.children, function (k) { return k.tagName === 'DIV'; });
+      // Fast path: once a container is classified, only untagged kids need work.
+      // textContent (not innerText) avoids forcing layout on every mutation.
+      var isGrid = c.hasAttribute('data-mk-grid') || (kids.length > 1 && getComputedStyle(c).display === 'grid');
+      if (isGrid) { c.setAttribute('data-mk-grid', '1'); kids.forEach(function (k) { if (k.hasAttribute('data-mk-mod')) return; var txt = (k.textContent || '').slice(0, 120), r = RULES.filter(function (x) { return x[0].test(txt); })[0]; if (r) k.setAttribute('data-mk-mod', r[1]); }); }
+      else if (!c.hasAttribute('data-mk-mod')) { var txt2 = (c.textContent || '').slice(0, 120), r2 = RULES.filter(function (x) { return x[0].test(txt2); })[0]; if (r2) c.setAttribute('data-mk-mod', r2[1]); }
+    });
+  }
+  var _tagQueued = false;
+  function queueTag(root) {
+    if (_tagQueued) return; _tagQueued = true;
+    requestAnimationFrame(function () { _tagQueued = false; tag(root); markGrids(root, root.getAttribute('data-mk-tab') || cur()); });
+  }
+  function markGrids(root, t) {
+    // Replaces a CSS :has() rule (style-recalc cost on every mutation):
+    // a grid is empty when none of its tagged kids belong to the active tab.
+    [].forEach.call(root.querySelectorAll('[data-mk-grid]'), function (g) {
+      var any = [].some.call(g.children, function (k) { return !k.hasAttribute('data-mk-mod') || k.getAttribute('data-mk-mod') === t; });
+      if (any) g.removeAttribute('data-mk-empty'); else g.setAttribute('data-mk-empty', '1');
     });
   }
   function select(root, bar, t) {
     root.setAttribute('data-mk-tab', t); try { localStorage.setItem('shd_mk_tab', t); } catch (e) { /* ignore */ }
+    markGrids(root, t);
     [].forEach.call(bar.querySelectorAll('button'), function (b) { var on = b.getAttribute('data-t') === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
   }
   function build() {
@@ -32,7 +49,7 @@
     TABS.forEach(function (t) { var b = h('button', { type: 'button', role: 'tab', class: 'mk-tab', 'data-t': t[0], onclick: function () { select(root, bar, t[0]); } }); b.innerHTML = ic(t[2]) + '<span></span>'; b.querySelector('span').textContent = t[1]; bar.appendChild(b); });
     bar.addEventListener('keydown', function (e) { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; var bs = [].slice.call(bar.querySelectorAll('button')), i = bs.indexOf(document.activeElement); if (i < 0) return; var n = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; n.focus(); n.click(); });
     root.parentNode.insertBefore(bar, root); tag(root); select(root, bar, cur());
-    try { new MutationObserver(function () { tag(root); }).observe(root, { childList: true, subtree: false }); } catch (e) { /* ignore */ }
+    try { new MutationObserver(function () { queueTag(root); }).observe(root, { childList: true, subtree: false }); } catch (e) { /* ignore */ }
   }
   function boot() { build(); var t = 0, iv = setInterval(function () { build(); if (document.getElementById('pipelineSentiment') && document.getElementById('pipelineSentiment').dataset.mk || ++t > 60) clearInterval(iv); }, 500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

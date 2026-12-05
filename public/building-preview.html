@@ -91,7 +91,7 @@ function addBtn(label, cx, cz){
   b.onclick = () => flyToDoor(cx, cz); bwrap.appendChild(b);
 }
 S.forEach(s => addBtn(s.code, s.pos[0], s.pos[1]));
-const bz = layout && layout.landmark && layout.landmark('bazaar'); if (bz && bz.pos) addBtn('BAZAAR', bz.pos[0], bz.pos[1]);
+const bz = layout && layout.landmark && layout.landmark('bazaar'); if (bz && bz.pos) addBtn('MARKETPLACE', bz.pos[0], bz.pos[1]);
 addBtn('◎ ALL', 0, 0);
 
 const _from = new THREE.Vector3(), _to = new THREE.Vector3(); let _fly = 0;

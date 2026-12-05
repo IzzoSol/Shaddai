@@ -1,0 +1,60 @@
+/* pricing-band — three-tier pricing band with a billing-period toggle.
+   The middle card is the gold "start here" card. Cards reveal in stagger
+   when the band scrolls into view; reduced motion shows them statically. */
+.spb{position:relative;background:#06080d;color:var(--shui-ink);padding:72px 0 60px;overflow:hidden}
+.spb::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(720px 340px at 50% -6%, color-mix(in srgb, var(--shui-accent) 9%, transparent), transparent 65%)}
+.spb-head{position:relative;max-width:1060px;margin:0 auto;padding:0 24px;text-align:center}
+.spb-kicker{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--shui-line-strong);
+  border-radius:999px;background:rgba(4,10,8,.55);font:600 11px var(--shui-mono);
+  letter-spacing:.22em;text-transform:uppercase;color:var(--shui-accent)}
+.spb-kicker::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--shui-accent);
+  box-shadow:0 0 10px var(--shui-accent)}
+.spb-head h2{margin:22px 0 0;font:700 clamp(28px, 4vw, 44px)/1.08 var(--shui-font);letter-spacing:.02em;text-transform:uppercase}
+.spb-head h2 .gold{color:#ffce63}
+.spb-head p{margin:14px auto 0;max-width:52ch;color:var(--shui-muted);font-size:15px;line-height:1.6}
+.spb-toggle{display:inline-flex;gap:2px;margin-top:26px;padding:4px;border-radius:calc(var(--shui-radius) + 2px);
+  background:var(--shui-raised);border:1px solid var(--shui-line)}
+.spb-toggle button{min-height:34px;padding:0 16px;border:0;border-radius:var(--shui-radius);background:transparent;
+  color:var(--shui-muted);font:600 12px var(--shui-font);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.spb-toggle button:hover{color:var(--shui-ink)}
+.spb-toggle button.on{background:var(--shui-accent);color:var(--shui-accent-ink)}
+.spb-toggle button:focus-visible{outline:0;box-shadow:var(--shui-focus)}
+.spb-toggle .save{color:#ffce63;font-family:var(--shui-mono);letter-spacing:0;text-transform:none}
+.spb-toggle button.on .save{color:var(--shui-accent-ink)}
+.spb-grid{position:relative;max-width:1060px;margin:38px auto 0;padding:0 24px;display:grid;
+  grid-template-columns:repeat(3, 1fr);gap:16px;align-items:stretch}
+.spb-card{position:relative;border:1px solid var(--shui-line);border-radius:14px;background:var(--shui-bg);
+  padding:24px 22px;display:flex;flex-direction:column;gap:12px;
+  opacity:0;transform:translateY(16px);transition:opacity .7s ease, transform .7s cubic-bezier(.19,1,.22,1);
+  transition-delay:calc(var(--i, 0) * 110ms)}
+.spb.in .spb-card{opacity:1;transform:none}
+.spb-card .spb-name{font:600 11px var(--shui-mono);letter-spacing:.22em;text-transform:uppercase;color:var(--shui-muted)}
+.spb-price{display:flex;align-items:baseline;gap:3px}
+.spb-price .cur{font:700 18px var(--shui-font);color:var(--shui-muted)}
+.spb-price .amt{font:700 46px/1 var(--shui-font);color:var(--shui-ink)}
+.spb-price .amt.tick{animation:spb-tick .38s cubic-bezier(.19,1,.22,1)}
+@keyframes spb-tick{0%{transform:translateY(7px);opacity:.25}100%{transform:none;opacity:1}}
+.spb-price .per{font:600 11px var(--shui-mono);letter-spacing:.08em;color:var(--shui-muted)}
+.spb-blurb{margin:0;font-size:13.5px;line-height:1.55;color:var(--shui-muted)}
+.spb-card ul{list-style:none;margin:2px 0 6px;padding:12px 0 0;border-top:1px solid var(--shui-line);
+  display:flex;flex-direction:column;gap:8px;flex:1}
+.spb-card li{font-size:13.5px;color:var(--shui-ink);display:flex;gap:9px;align-items:baseline}
+.spb-card li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--shui-accent);flex:0 0 auto;
+  transform:translateY(-2px);box-shadow:0 0 7px color-mix(in srgb, var(--shui-accent) 60%, transparent)}
+.spb-card .shui-btn{margin-top:auto;min-height:42px}
+.spb-card .shui-btn.gold{background:#ffce63;color:#191104}
+.spb-card.hot{border-color:color-mix(in srgb, #ffce63 55%, transparent);
+  background:linear-gradient(180deg, rgba(255,206,99,.07), rgba(255,206,99,0) 55%), var(--shui-bg);
+  box-shadow:0 18px 44px -20px rgba(0,0,0,.85), 0 0 26px -10px rgba(255,206,99,.35)}
+.spb-card.hot .spb-name{color:#ffce63}
+.spb-card.hot li::before{background:#ffce63;box-shadow:0 0 7px rgba(255,206,99,.6)}
+.spb-flag{position:absolute;top:-11px;left:22px;padding:3px 10px;border-radius:999px;background:#ffce63;color:#191104;
+  font:700 10px var(--shui-mono);letter-spacing:.14em;text-transform:uppercase}
+.spb-note{position:relative;max-width:1060px;margin:26px auto 0;padding:0 24px;text-align:center;
+  color:var(--shui-muted);font-size:12.5px}
+@media (max-width:860px){ .spb-grid{grid-template-columns:1fr;max-width:480px} }
+@media (prefers-reduced-motion: reduce){
+  .spb-card{opacity:1;transform:none;transition:none}
+  .spb-price .amt.tick{animation:none}
+}

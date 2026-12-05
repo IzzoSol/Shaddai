@@ -12,7 +12,7 @@ stub(path.join(lib, 'agent-forge.js'), {
   removeAgent: (id, owner) => (agents[id] && agents[id].owner === owner ? (delete agents[id], { ok: true }) : { ok: false, error: 'not found' }),
   listMine: () => [], TRAITS: {}
 });
-stub(path.join(backend, 'grok-connect.js'), { buildAndRegisterBot: ({ name, tools }) => ({ bot: { id: 'grok_' + (++n), name, hasKey: false }, tools: (tools || []).filter(t => t !== 'trade') }) });
+stub(path.join(backend, 'grok-connect.js'), { SAFE_TOOLS: new Set(['search_web']), DEFAULT_TOOLS: ['search_web'], PERSONA_CAP: 500, buildAndRegisterBot: ({ name, tools }) => ({ bot: { id: 'grok_' + (++n), name, hasKey: false }, tools: (tools || []).filter(t => t !== 'trade') }) });
 stub(path.join(backend, 'auth-guard.js'), { softAuth: (req, _res, next) => { const u = req.headers['x-test-user']; req.userId = u || 'local'; req.isAuthenticated = !!u; next(); } });
 
 const express = require('express');

@@ -1,0 +1,94 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>lane11 centre harness</title>
+<style>html,body{margin:0;background:#0d1626;overflow:hidden}#tag{position:fixed;left:8px;top:6px;color:#7fe;font:12px monospace;z-index:99999}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script></head>
+<body><div id="tag">HARNESS lane11-centre (evidence only — not the game)</div>
+<script src="/world-layout.js"></script>
+<script src="/world-buildings.js"></script>
+<script src="/world-collision.js"></script>
+<script src="/world-elevators.js"></script>
+<script src="/world-underground-bazaar.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.97;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1626);
+scene.fog = new THREE.Fog(0x0d1626, 1200, 5200);
+scene.add(new THREE.AmbientLight(0x445566, 0.85));
+scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x202838, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(300, 500, 200); scene.add(sun);
+const sun2 = new THREE.DirectionalLight(0xcfe2ff, 0.6); sun2.position.set(-300, 300, -200); scene.add(sun2);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 72).rotateX(-Math.PI/2),
+  new THREE.MeshStandardMaterial({color:0x0c1119, roughness:0.95, metalness:0.02}));
+ground.position.y = -0.15; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.5, 9000);
+const layout = window.WORLD_LAYOUT;
+const playerPos = new THREE.Vector3(0, 2, 70);
+window.__w3dDebug = { scene, camera, renderer, THREE, playerPos };
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message||e).slice(0,200)));
+let buildings = null, elevators = null, marketplace = null, buildingsDone = false;
+try {
+  buildings = window.buildWorldBuildings(THREE, scene, layout, () => 0,
+    { load(){}, setDRACOLoader(){} }, () => { buildingsDone = true; });
+} catch (e) { errors.push('buildings: ' + e.message); }
+try {
+  elevators = window.buildWorldElevators({ THREE, scene, layout, playerPos, getGroundY: () => 0 });
+} catch (e) { errors.push('elevators: ' + e.message); }
+try {
+  marketplace = await window.WorldUndergroundBazaar.build({ THREE, GLTFLoader, meshopt: MeshoptDecoder, scene,
+    heightAt: () => 0, getPlayer: () => playerPos, setPlayer: (x,y,z) => playerPos.set(x,y,z),
+    isInside: () => false, anchor: () => ({x:0, z:0}) });
+} catch (e) { errors.push('bazaar: ' + e.message); }
+function setCam(px,py,pz, tx,ty,tz){ camera.position.set(px,py,pz); camera.lookAt(tx,ty,tz); camera.updateMatrixWorld(true); }
+function setFog(near, far){ scene.fog.near = near; scene.fog.far = far; }
+function prep(){ if(!marketplace) return null; marketplace.tick(10); marketplace.tick(15); marketplace.tick(20); marketplace.tick(25); return marketplace.stats(); }
+function step(n){ for(let i=0;i<n;i++){ const t = 10 + i/30; if(buildings) buildings.update(t); if(elevators) elevators.update(1/30, t); if(marketplace) marketplace.tick(t); } renderer.render(scene,camera); }
+function diag(){
+  let meshes=0, banners=[], shields=0, roads=[], observatory=[], pads=[];
+  const named = { rings:0, runners:0, runnerGlows:0, arrival:0, arrivalPlatform:0, market:0, polish:0,
+    trimInstances:null, capstoneRing:0, capstoneInlay:0, skyPad:0 };
+  scene.traverse(o=>{
+    if(o.isMesh) meshes++;
+    const n = o.name||'';
+    if(n.startsWith('bazaar-mainfloor-ring-')) named.rings++;
+    if(/^bazaar-mainfloor-runner-\d+$/.test(n)) named.runners++;
+    if(n.startsWith('bazaar-mainfloor-runner-glow-')) named.runnerGlows++;
+    if(n==='bazaar-mainfloor-arrival-strip') named.arrival++;
+    if(n==='bazaar-platform-arrival-strip') named.arrivalPlatform++;
+    if(n==='bazaar-market-dressing') named.market++;
+    if(n==='pyramid-polish') named.polish++;
+    if(n==='pyramid-polish-trim') named.trimInstances = (typeof o.count==='number') ? o.count : null;
+    if(n==='bazaar-platform-capstone-ring') named.capstoneRing++;
+    if(n==='bazaar-platform-capstone-inlay') named.capstoneInlay++;
+    if(n==='bazaar-sky-pad') named.skyPad++;
+    if(n.startsWith('mainfloor-road-') && n.includes('slab')) roads.push(n);
+    if(n.startsWith('sky-observatory')) observatory.push(n);
+    if(/takeoff|hover.*pad|pad.*hover/i.test(n)) pads.push(n);
+    if(o.isMesh && o.material && o.material.map && o.material.map.image && /banners/.test(o.material.map.image.src||''))
+      banners.push({src:(o.material.map.image.src||'').split('/').pop(), complete:!!o.material.map.image.complete,
+        pos:[+o.position.x.toFixed(1),+o.position.y.toFixed(1),+o.position.z.toFixed(1)]});
+    if(o.isMesh && o.renderOrder===5 && o.material && o.material.isMeshBasicMaterial) shields++;
+  });
+  return { meshes, banners, shields, roads, observatory, pads,
+    bazaar: marketplace ? marketplace.stats() : null,
+    stalls: marketplace ? marketplace.stalls() : null,
+    named,
+    groupVisible: marketplace ? marketplace.group.visible : null,
+    health: window.__buildingsHealth || null,
+    markers: buildings ? buildings.markers : null,
+    hubMonument: window.__hubMonument ? {cx:window.__hubMonument.cx, cz:window.__hubMonument.cz, plazaR:window.__hubMonument.plazaR, stallR:window.__hubMonument.stallR} : null,
+    sky: window.SHADDAI_SKY ? {nexusY:window.SHADDAI_SKY.nexusY, nexusR:window.SHADDAI_SKY.nexusR} : null,
+    sectors: layout.sectors.map(s=>({code:s.code, pos:s.pos})),
+    errors };
+}
+const C = { THREE, scene, camera, renderer, buildings, elevators, marketplace, setCam, setFog, prep, step, diag,
+  get ready(){ return buildingsDone && !!window.__buildingsHealth && !!marketplace && marketplace.stats().loaded === true; } };
+window.__centre = C;
+setCam(560,300,560, 0,50,0); step(2);
+</script></body></html>

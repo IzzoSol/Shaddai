@@ -56,10 +56,14 @@ runAll('academy-instance', {
     const src = fs.readFileSync(SERVER, 'utf8');
     assert.ok(/app\.use\('\/api\/school'/.test(src), 'school router is not mounted');
     assert.ok(/createSchoolRouter/.test(src));
-    assert.ok(/runner:\s*[\w.]*getRunner\(\)/.test(src), 'the agent runner must be passed to the school router');
-    // Owner decision (docs/V119-WORKLIST.md WP7): the bot-side /xagent surface stays
-    // OFF until it is signed off, so no agentAuth is passed to the school router yet.
-    assert.ok(!/createSchoolRouter\(\{[^}]*agentAuth:/.test(src), 'bot routes must stay off until WP7');
+    assert.ok(/runner:\s*_schoolInst\.getRunner\(\)/.test(src), 'the agent runner must be passed to the school router (namespaced via the academy instance)');
+    // agentAuth is DELIBERATELY withheld: the bot-side /xagent surface stays
+    // OFF until WP7 is signed off (owner decision, see the mount comments in
+    // server-production.js and docs/V119-WORKLIST.md WP7). This assertion pins
+    // the withholding - if WP7 lands, passing agentAuth here is a deliberate,
+    // test-visible change, never an accident. (Stage 16, I-30.)
+    const mountCall = src.slice(src.indexOf('createSchoolRouter('), src.indexOf('createSchoolRouter(') + 400);
+    assert.ok(!/agentAuth\s*:/.test(mountCall), 'agentAuth must stay withheld from the school router until WP7');
     assert.ok(src.indexOf("app.use('/api/school'") > src.indexOf("app.use('/api/academy'"));
   }
 });

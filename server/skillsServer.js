@@ -58,10 +58,34 @@ function mirrorTotalLevel(characterId, totalLevel) {
   }
 }
 
+// SEV-4 SLICE 2 (2026-11-22, transplanted 2026-11-24): identity from the
+// server only — req.userId (prod softAuth) first, x-user-id header in
+// non-prod (same rule as agentBodies.js/agentServer.js). 'local' is not
+// an identity.
+function uidOf(req) {
+  const fromAuth = String(req.userId || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const h = isProd ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+  const u = fromAuth || h;
+  return (!u || u.length > 128 || u === 'local') ? '' : u;
+}
+// SEV-4 SLICE 2: session-identity gate.
+function ownChar(req, res, characterId) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  if (!fs.existsSync(CHARS_FILE)) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  const char = loadJson(CHARS_FILE)[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 router.get('/state', (req, res) => {
   try {
     const { characterId } = req.query;
     if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(SKILLS_FILE);
     const rec = ensureCharSkills(db, characterId);
     saveJson(SKILLS_FILE, db);
@@ -75,6 +99,7 @@ router.post('/train', (req, res) => {
   try {
     const { characterId, skill } = req.body;
     if (!characterId || !skill) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     if (!SKILLS.includes(skill)) return res.status(400).json({ success: false, error: 'Unknown skill' });
 
     const db = loadJson(SKILLS_FILE);

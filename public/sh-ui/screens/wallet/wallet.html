@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wallet — screen demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="wallet.css">
+<style>body{margin:0}</style>
+</head>
+<body>
+<div class="swl">
+
+  <aside class="swl-rail">
+    <div class="swl-brand">
+      <div class="mark"></div>
+      <div><b>SHADDAI</b><small>Wallet</small></div>
+    </div>
+    <nav class="swl-nav">
+      <div class="lbl">Office</div>
+      <a href="#"><span>Overview</span></a>
+      <a href="#"><span>Agents</span><i class="dot run"></i></a>
+      <a href="#"><span>Workflows</span></a>
+      <a href="#"><span>Library</span></a>
+      <div class="lbl">Money</div>
+      <a href="#" class="on"><span>Wallet</span></a>
+      <a href="#"><span>Billing</span></a>
+      <a href="#"><span>Earnings</span></a>
+    </nav>
+    <div class="sp"></div>
+    <div class="swl-user">
+      <div class="av"></div>
+      <div><b>Operator</b><small>PRO PLAN</small></div>
+    </div>
+  </aside>
+
+  <main class="swl-main">
+    <div class="swl-top">
+      <h2>Wallet</h2>
+      <span class="grow"></span>
+      <input class="shui-field" type="search" placeholder="Search transactions…">
+      <div class="shui-tabs" role="tablist">
+        <button class="on" role="tab" aria-selected="true">All</button>
+        <button role="tab">In</button>
+        <button role="tab">Out</button>
+      </div>
+      <button class="shui-btn">Add Sparks</button>
+    </div>
+
+    <div class="swl-body">
+      <div class="swl-stats">
+        <div class="swl-stat gold"><div class="k">Sparks balance</div><div class="v">412</div><div class="d">1 Spark = $1 · fixed, never a token</div></div>
+        <div class="swl-stat"><div class="k">SOL balance</div><div class="v">2.408</div><div class="d">Connected wallet · mainnet</div></div>
+        <div class="swl-stat"><div class="k">Spent this month</div><div class="v">96.3</div><div class="d">Sparks across 214 runs</div></div>
+        <div class="swl-stat"><div class="k">Realm earnings</div><div class="v">18.5</div><div class="d">Sparks from plot + crew work</div></div>
+      </div>
+
+      <div class="swl-cols">
+        <section class="swl-panel">
+          <header><h3>Transactions</h3><span class="grow"></span><span class="shui-badge ok">SYNCED</span></header>
+          <table class="shui-table">
+            <thead><tr><th>When</th><th>What</th><th>Agent</th><th>Status</th><th>Amount</th></tr></thead>
+            <tbody>
+              <tr><td>09:41</td><td>Shorts batch render</td><td>NEXUS</td><td><span class="shui-badge">RUN</span></td><td>−0.4</td></tr>
+              <tr><td>09:12</td><td>Coliseum shift payout</td><td>COURIER</td><td><span class="shui-badge ok">IN</span></td><td>+6.0</td></tr>
+              <tr><td>08:57</td><td>Market scan</td><td>ZEROX</td><td><span class="shui-badge">RUN</span></td><td>−0.3</td></tr>
+              <tr><td>Yesterday</td><td>Top up — card</td><td>—</td><td><span class="shui-badge ok">IN</span></td><td>+50.0</td></tr>
+              <tr><td>Yesterday</td><td>Skill purchase — Clipper Pro</td><td>TURTLE</td><td><span class="shui-badge warn">REVIEW</span></td><td>−12.0</td></tr>
+              <tr><td>Yesterday</td><td>Outbound send</td><td>PIKADON</td><td><span class="shui-badge bad">REFUSED</span></td><td>0.0</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <section class="swl-panel">
+            <div class="swl-strip" data-shui-bg="ember-drift"><span class="cap">Top up · ember-drift</span></div>
+            <div style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+              <button class="shui-btn">Add 50 Sparks</button>
+              <button class="shui-btn ghost">Custom amount</button>
+            </div>
+          </section>
+          <section class="swl-panel">
+            <header><h3>Activity</h3></header>
+            <ul class="swl-feed">
+              <li><i class="fd"></i><div>Crew payout landed from the racetrack<small>32 MIN AGO</small></div></li>
+              <li><i class="fd gold"></i><div>Top up confirmed<small>YESTERDAY · RECEIPT SAVED</small></div></li>
+              <li><i class="fd dim"></i><div>Weekly statement compiled<small>MONDAY</small></div></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+<script src="../../backgrounds/ember-drift/ember-drift.js"></script>
+</body>
+</html>

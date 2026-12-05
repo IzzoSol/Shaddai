@@ -8,7 +8,7 @@
    of them needs a durable record with a SEAT NUMBER.
 
    The cap is enforced here rather than in Stripe. A Payment Link has no
-   inventory, so seat 21 can absolutely be sold; when that happens the money is
+   inventory, so seat 101 can absolutely be sold; when that happens the money is
    already taken and refusing the record would be the worst possible outcome.
    Instead an over-cap purchase is recorded as `overflow: true` with its real
    ordinal — the buyer still gets everything, and the owner gets an explicit
@@ -25,7 +25,7 @@ const path = require('path');
 const FILE = path.join(__dirname, '..', 'data', 'founders.json');
 
 /** The promise on pricing.html. Changing this changes what was sold. */
-const SEATS = 20;
+const SEATS = 100;
 
 function read() {
   try {

@@ -55,6 +55,15 @@ function validateSkill(input) {
 
   skill.summary = str(input.summary, 'summary', MAX.summary);
 
+  // Value gate: delta states what this lesson teaches beyond the base model.
+  // Optional for legacy skills; the marketplace requires it for new listings.
+  if (input.delta !== undefined) {
+    const d = typeof input.delta === 'string' ? stripMarkup(input.delta) : '';
+    if (!d) errors.push('delta required when present');
+    else if (d.length > MAX.summary) errors.push('delta too long (max ' + MAX.summary + ')');
+    else skill.delta = d;
+  }
+
   const L = input.lesson || {};
   skill.lesson = {
     prompt_template: str(L.prompt_template, 'lesson.prompt_template', MAX.prompt),

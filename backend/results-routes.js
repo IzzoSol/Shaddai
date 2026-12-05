@@ -1,12 +1,23 @@
 // results-routes.js — persistent "Results Inbox" for SHADDAI.
 //   Workflow / agent-chain runs POST their final result here so it survives reloads.
-//   Data stored as backend/data/results.json (atomic write, capped to newest ~500).
+//   Data stored as backend/data/results.json (atomic write; newest ~500 per owner).
+//   SECURITY (G1(iii), 2026-11-26): every route binds to the verified
+//   session via lib/results-owner-binding. Anonymous/guest callers get
+//   401 before any store work; reads/deletes are owner-only; legacy
+//   ownerless records fail closed (never listed or deleted here).
 //   POST   /api/results        {workflowId,title,agents,input,output,steps} -> {ok,id}
-//   GET    /api/results[?limit] -> {ok, results:[...]}  (newest first)
-//   DELETE /api/results/:id     -> {ok, removed}
+//   GET    /api/results[?limit] -> {ok, results:[...]}  (own results, newest first)
+//   DELETE /api/results/:id     -> {ok, removed}       (own result only)
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const {
+  resolveResultsActor,
+  planResultsCreate,
+  visibleResults,
+  applyOwnerCap,
+  planResultsDelete,
+} = require('./lib/results-owner-binding');
 const router = express.Router();
 const json = express.json({ limit: '2mb' });
 
@@ -39,9 +50,11 @@ function str(v, max) {
   return s;
 }
 
-// ── POST /api/results — append a saved result ──
+// ── POST /api/results — append a saved result for the verified owner ──
 router.post('/api/results', json, function (req, res) {
   try {
+    var actor = resolveResultsActor(req);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
     var b = req.body || {};
     var rec = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -60,41 +73,44 @@ router.post('/api/results', json, function (req, res) {
           })
         : []
     };
+    var planned = planResultsCreate(actor, b, rec);
+    if (!planned.ok) return res.status(planned.status).json({ ok: false, error: planned.message });
     var arr = loadJSON();
-    arr.unshift(rec);
-    if (arr.length > CAP) arr = arr.slice(0, CAP);
-    saveJSON(arr);
-    res.json({ ok: true, id: rec.id });
+    arr.unshift(planned.record);
+    arr = applyOwnerCap(actor, arr, CAP);
+    if (!saveJSON(arr)) return res.status(500).json({ ok: false, error: 'save_failed' });
+    res.json({ ok: true, id: planned.record.id });
   } catch (e) {
     try { console.warn('[results] POST failed', e && e.message); } catch (_) {}
-    res.status(200).json({ ok: false, error: 'save_failed' });
+    res.status(500).json({ ok: false, error: 'save_failed' });
   }
 });
 
-// ── GET /api/results — newest first, optional ?limit ──
+// ── GET /api/results — own results, newest first, optional ?limit ──
 router.get('/api/results', function (req, res) {
   try {
-    var arr = loadJSON();
-    var limit = parseInt(req.query.limit, 10);
-    if (limit > 0 && limit < arr.length) arr = arr.slice(0, limit);
-    res.json({ ok: true, results: arr });
+    var actor = resolveResultsActor(req);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+    var results = visibleResults(actor, loadJSON(), req.query.limit);
+    res.json({ ok: true, count: results.length, results: results });
   } catch (e) {
-    res.json({ ok: true, results: [] });
+    res.status(500).json({ ok: false, error: 'load_failed' });
   }
 });
 
-// ── DELETE /api/results/:id ──
+// ── DELETE /api/results/:id — own result only; foreign/missing/legacy 404 ──
 router.delete('/api/results/:id', function (req, res) {
   try {
-    var id = String(req.params.id || '');
-    var arr = loadJSON();
-    var before = arr.length;
-    arr = arr.filter(function (r) { return r && r.id !== id; });
-    var removed = before - arr.length;
-    if (removed) saveJSON(arr);
-    res.json({ ok: true, removed: removed });
+    var actor = resolveResultsActor(req);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+    var planned = planResultsDelete(actor, loadJSON(), req.params.id);
+    if (!planned.ok) {
+      return res.status(planned.status).json({ ok: false, error: planned.message, removed: 0 });
+    }
+    if (!saveJSON(planned.records)) return res.status(500).json({ ok: false, error: 'delete_failed' });
+    res.json({ ok: true, removed: planned.removed });
   } catch (e) {
-    res.status(200).json({ ok: false, error: 'delete_failed' });
+    res.status(500).json({ ok: false, error: 'delete_failed' });
   }
 });
 

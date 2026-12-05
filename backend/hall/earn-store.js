@@ -42,9 +42,9 @@ function shiftDay(key, delta) {
   return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
 }
 
-function msUntilNextDay(claimedDay) {
+function msUntilNextDay(claimedDay, now = Date.now()) {
   const next = new Date(shiftDay(claimedDay, 1) + 'T00:00:00');
-  const ms = next.getTime() - Date.now();
+  const ms = next.getTime() - new Date(now).getTime();
   return ms > 0 ? ms : 0;
 }
 
@@ -70,15 +70,17 @@ function createEarnStore(file = DEFAULT_FILE) {
     dayKey,
 
     // Pure read of a uid's earn snapshot — never mutates the store.
-    get(uid) {
+    // `now` is injectable like claimDaily/recordWin so snapshots can be
+    // evaluated as of the same calendar day the ledger entries were made.
+    get(uid, now = new Date()) {
       const e = read()[String(uid)] || {};
-      const today = dayKey();
+      const today = dayKey(now);
       return {
         streak: e.streak || 0,
         lastWinDay: e.lastWinDay || null,
         dailyClaimed: e.dailyClaimed || null,
         dailyClaimedToday: e.dailyClaimed === today,
-        nextDailyMs: e.dailyClaimed ? msUntilNextDay(e.dailyClaimed) : 0,
+        nextDailyMs: e.dailyClaimed ? msUntilNextDay(e.dailyClaimed, now) : 0,
       };
     },
 

@@ -25,4 +25,20 @@ test('cars stay above the ground and below the sky ceiling', () => {
   const sc = scene(), T = HC.buildTraffic({ THREE, scene: sc, heightAt: () => 30, getPlayer: () => ({ pos: { x: 0, z: 0 } }) }); for (let i = 0; i < 50; i++) T.update(0.2);
   const m = T.group.children.find(c => c.name === 'air-sedan'), a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) { const y = a[i * 16 + 13]; assert.ok(y > 30 + 4 * U && y < 30 + 70 * U, 'y ' + y); }
 });
+test('interior seats (2026-11-28): rider sits IN the ship/car, head under the canopy, feet inside the hull', () => {
+  // enclosed types: glass canopy top (kit glassGeo bbox) must clear a seated head (saddle + 0.9 m);
+  // every type: feet (saddle - 0.42 m) stay at/above the hull floor (body bbox min y ~0.26 with thrusters, hull loft floor 0.5)
+  HC.TYPES.forEach(t => {
+    const g = HC.buildGroup(THREE, t.id), sad = g.userData.saddle.position, k = HC.kit(THREE, t.id);
+    assert.ok(sad.y - 0.42 >= 0.5 - 0.02, t.id + ' feet below hull floor: ' + (sad.y - 0.42).toFixed(2));
+    if (t.bike) return;   // light-cycle rider sits ON the bike
+    if (t.id === 'roadster') { assert.ok(sad.y < 1.1, 'roadster hips inside the open cockpit'); return; }
+    if (t.id === 'bus' || t.id === 'van') { assert.ok(sad.y + 0.9 < 0.5 + t.h * 0.9, t.id + ' head under roof'); assert.ok(sad.z > 0, t.id + ' driver seat up front'); return; }
+    assert.ok(k.glassGeo, t.id + ' has glass');
+    k.glassGeo.computeBoundingBox();
+    const top = k.glassGeo.boundingBox.max.y;
+    assert.ok(sad.y + 0.9 < top, t.id + ' head ' + (sad.y + 0.9).toFixed(2) + ' pokes canopy top ' + top.toFixed(2));
+    assert.ok(sad.z >= k.glassGeo.boundingBox.min.z && sad.z <= k.glassGeo.boundingBox.max.z, t.id + ' seat z inside cabin');
+  });
+});
 console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

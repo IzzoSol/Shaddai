@@ -47,7 +47,7 @@
           '<li>All 7 agents + 5,361 skills</li>' +
           '<li>The Forge — build agents</li>' +
           '<li>Workflow Gallery (real multi-agent chains)</li>' +
-          '<li>The 3D World + Bazaar browsing</li>' +
+          '<li>The 3D World + Marketplace browsing</li>' +
           '<li>Runs on YOUR free Groq / Ollama key</li>' +
           '<li>Fair-use limits</li>' +
           '</ul>'
@@ -66,7 +66,7 @@
           '<li>Scheduled / always-on automation</li>' +
           '<li>Hosted image + video generation<br>(monthly credit allotment)</li>' +
           '<li>Unlimited saved agents</li>' +
-          '<li>SELL agents &amp; skill packs in the Bazaar</li>' +
+          '<li>SELL agents &amp; skill packs in the Marketplace</li>' +
           '<li>Priority queue</li>' +
           '</ul>'
       )

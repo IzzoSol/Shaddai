@@ -55,4 +55,12 @@ t('unknown item or missing bone returns null, never throws', () => {
   const a = agent(); assert.strictEqual(G.equip(a, 'acc_nope'), null);
   G._add(gearNode('acc_tail_x', 'Tail', 'tail', [0, 0, 0])); assert.strictEqual(G.equip(a, 'acc_tail_x'), null);
 });
+G._add(gearNode('acc_back_backpack', 'Spine02', 'back', [0, 0, -0.15]));
+t('equipOwned reconciles: granted gear appears, revoked gear leaves, shared slots hold one visual', () => {
+  const a = agent();
+  assert.deepStrictEqual(G.equipOwned(a, ['tac-computer']), { 'wrist:LeftForeArm': 'acc_wrist_bangles_L' });
+  assert.deepStrictEqual(G.equipOwned(a, []), {}, 'revoke clears the visual');
+  assert.deepStrictEqual(G.equipOwned(a, ['jetpack', 'zero-g-pack']), { 'back:Spine02': 'acc_back_backpack' }, 'one backpack visual for both');
+  assert.deepStrictEqual(G.equipOwned(a, ['tac-computer']), { 'wrist:LeftForeArm': 'acc_wrist_bangles_L' }, 'stale backpack removed on re-equip');
+});
 console.log(`${pass} passed, 0 failed`);

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>settings — screen demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="settings.css">
+<style>body{margin:0}</style>
+</head>
+<body>
+<div class="sst">
+
+  <aside class="sst-rail">
+    <div class="sst-brand">
+      <div class="mark"></div>
+      <div><b>SHADDAI</b><small>Settings</small></div>
+    </div>
+    <nav class="sst-nav">
+      <div class="lbl">Office</div>
+      <a href="#"><span>Overview</span></a>
+      <a href="#"><span>Agents</span><i class="dot run"></i></a>
+      <a href="#"><span>Workflows</span></a>
+      <a href="#"><span>Library</span></a>
+      <div class="lbl">Account</div>
+      <a href="#"><span>Wallet</span></a>
+      <a href="#"><span>Billing</span></a>
+      <a href="#" class="on"><span>Settings</span></a>
+    </nav>
+    <div class="sp"></div>
+    <div class="sst-user">
+      <div class="av"></div>
+      <div><b>Operator</b><small>PRO PLAN</small></div>
+    </div>
+  </aside>
+
+  <main class="sst-main">
+    <div class="sst-top">
+      <h2>Settings</h2>
+      <span class="grow"></span>
+      <span class="shui-badge ok">SAVED</span>
+      <button class="shui-btn">Save changes</button>
+    </div>
+
+    <div class="sst-body">
+      <section class="sst-panel">
+        <header><h3>Profile</h3></header>
+        <div class="sst-form">
+          <div class="sst-row">
+            <div><label class="shui-label" for="sst-name">Display name</label>
+            <input class="shui-field" id="sst-name" type="text" value="Operator"></div>
+            <div><label class="shui-label" for="sst-handle">Handle</label>
+            <input class="shui-field" id="sst-handle" type="text" value="@operator"></div>
+          </div>
+          <div><label class="shui-label" for="sst-email">Email</label>
+          <input class="shui-field" id="sst-email" type="email" value="operator@example.com"></div>
+          <div><label class="shui-label" for="sst-bio">What your agents should know about you</label>
+          <textarea class="shui-field" id="sst-bio" rows="3">Founder. Prefers short answers, receipts over claims, paper before live.</textarea></div>
+        </div>
+      </section>
+
+      <section class="sst-panel">
+        <header><h3>Preferences</h3></header>
+        <div class="sst-form">
+          <div>
+            <span class="shui-label">Accent</span>
+            <div class="shui-tabs" role="tablist">
+              <button class="on" role="tab" aria-selected="true">Emerald</button>
+              <button role="tab">Gold</button>
+            </div>
+          </div>
+          <div>
+            <span class="shui-label">Home mode</span>
+            <div class="shui-tabs" role="tablist">
+              <button class="on" role="tab" aria-selected="true">Simple</button>
+              <button role="tab">Full dashboard</button>
+            </div>
+          </div>
+          <label class="sst-switch-row">
+            <span><b>Ambient motion</b><small>Shader backdrops animate; off renders still frames.</small></span>
+            <span class="sst-switch"><input type="checkbox" checked><i></i></span>
+          </label>
+          <label class="sst-switch-row">
+            <span><b>Auto-post scheduling</b><small>Agents may queue posts for your approval window.</small></span>
+            <span class="sst-switch"><input type="checkbox"><i></i></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="sst-panel">
+        <header><h3>Connected accounts + API keys</h3><span class="grow"></span><button class="shui-btn soft sm">New key</button></header>
+        <table class="shui-table">
+          <thead><tr><th>Service</th><th>Key</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>Model provider A</td><td class="sst-mono">sk-••••••••4f2a</td><td><span class="shui-badge ok">CONNECTED</span></td><td><button class="shui-btn ghost sm">Revoke</button></td></tr>
+            <tr><td>Model provider B</td><td class="sst-mono">key-••••••••91cd</td><td><span class="shui-badge ok">CONNECTED</span></td><td><button class="shui-btn ghost sm">Revoke</button></td></tr>
+            <tr><td>Local models</td><td class="sst-mono">on-device</td><td><span class="shui-badge warn">SETUP</span></td><td><button class="shui-btn ghost sm">Configure</button></td></tr>
+          </tbody>
+        </table>
+        <p class="sst-hint">Keys are stored encrypted, shown once, and never leave your account. Bring-your-own-key runs are billed at the run fee only.</p>
+      </section>
+
+      <section class="sst-panel danger">
+        <header><h3>Danger zone</h3></header>
+        <div class="sst-form" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <p style="margin:0;flex:1;min-width:220px;font-size:13px;color:var(--shui-muted);line-height:1.55">
+            Deleting the account removes your agents' office, library and history. Exported receipts stay yours.</p>
+          <button class="shui-btn danger">Delete account</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>

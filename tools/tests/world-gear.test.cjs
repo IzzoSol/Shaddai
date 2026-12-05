@@ -35,5 +35,12 @@ const V = G.buildVisuals({ THREE, scene, getAvatar: () => av });
 G.equip('aegis'); V.update(0.016);
 t('visuals follow the avatar and show the barrier', V.group.position.x === 5 && V.group.children.some(c => c.visible));
 G.absorb(10); V.update(0.016); t('hit flash brightens the barrier', V.group.children.some(c => c.material && c.material.opacity > 0.3));
-V.dispose(); t('visuals dispose', !scene.children.includes(V.group));
+// r3: trail + ember boots now have worn visuals (were catalog-only)
+G.grant('trail-neon'); G.grant('ember-boots');   // grant: the Sparks ledger above is already spent down
+av.position.set(8, 0, 7); V.update(0.016); av.position.set(11, 0, 7); V.update(0.2);
+t('neon trail drops a visible ground disc as the avatar moves', scene.children.some(c => c.visible && c.material && c.material.opacity > 0.1 && c.geometry && c.geometry.type === 'CircleGeometry'));
+t('ember boots glow at the feet when equipped', V.group.children.filter(c => c.visible && c.material && c.material.color && c.material.color.getHex() === 0xff7a2a).length === 2);
+G.unequip('boots'); V.update(0.016);
+t('boots glow hides on unequip', V.group.children.filter(c => c.visible && c.material && c.material.color && c.material.color.getHex() === 0xff7a2a).length === 0);
+V.dispose(); t('visuals dispose (group + trail pool leave the scene)', !scene.children.includes(V.group) && !scene.children.some(c => c.geometry && c.geometry.type === 'CircleGeometry'));
 console.log(bad ? 'FAIL' : 'ok', ok, 'pass'); process.exit(bad ? 1 : 0);

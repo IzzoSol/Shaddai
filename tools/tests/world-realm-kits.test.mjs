@@ -15,6 +15,7 @@ const transit = { stations: [station('forge', 'volcano', 1000, 0, 0.3), station(
 transit.stations[2].onRing = false;
 class Loader {
   load(url, ok, _p, err) {
+    url = url.split('?')[0];   // 2026-11-28: kit URLs carry ?v= cache-busters; match on the path like a server would
     if (url.endsWith('shaddai_realm_props_v01.glb')) { const s = new THREE.Group(); ['emberfall_rune_pad', 'emberfall_obsidian_spire', 'emberfall_ember_vent', 'emberfall_lava_rock', 'desert_sand_arch', 'desert_hoodoo'].forEach((n) => s.add(node('prop_' + n))); return ok({ scene: s }); }
     if (url.endsWith('shaddai_realm_buildings_volcano_v01.glb')) { const s = new THREE.Group(); ['shop', 'hall', 'tower'].forEach((k) => s.add(node('shaddai_bld_volcano_' + k))); return ok({ scene: s }); }
     err(new Error('404 ' + url));                                          // desert buildings + desert mesa missing on purpose

@@ -3,7 +3,12 @@
 const express = require('express');
 const router = express.Router();
 const engine = require('./battle-engine');
+const { shouldRecordBattle } = require('./lib/battle-log-binding');
 const json = express.json();
+// Recording is a persistent write behind the leaderboard learner:
+// cap simulate posts like the arcade score writes (20/min/IP).
+let simulateLimit = (req, _res, next) => next();
+try { simulateLimit = require('./auth-guard').rateLimit({ windowMs: 60000, max: 20 }); } catch (_) {}
 
 // Available skill files + agents + loadout limit (for the loadout picker UI).
 router.get('/skills', (req, res) => res.json({ ok: true, skills: engine.listSkills(), agents: engine.agents(), loadoutMax: engine.LOADOUT_MAX, statKeys: engine.STAT_KEYS }));
@@ -14,13 +19,16 @@ router.get('/loadout', (req, res) => {
   res.json({ ok: true, agent: req.query.agent || null, ...engine.getLoadoutStats(req.query.agent, skills) });
 });
 
-// Simulate a match between two builds; logs the outcome to your data by default.
-router.post('/simulate', json, (req, res) => {
+// Simulate a match between two builds. The sim stays guest-playable,
+// but recording into the leaderboard store binds to a verified session:
+// anonymous/guest matches return a result without persisting it.
+router.post('/simulate', simulateLimit, json, (req, res) => {
   try {
     const { a, b, log = true } = req.body || {};
     if (!a || !b || !a.agent || !b.agent) return res.status(400).json({ ok: false, error: 'need { a:{agent,skills[]}, b:{agent,skills[]} }' });
     const result = engine.simulateMatch(a, b, {});
-    if (log) result.match = engine.record(result);
+    result.recorded = shouldRecordBattle(req, log);
+    if (result.recorded) result.match = engine.record(result);
     res.json({ ok: true, result });
   } catch (e) { res.status(500).json({ ok: false, error: String(e.message || e) }); }
 });
