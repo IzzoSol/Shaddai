@@ -2353,27 +2353,25 @@ app.get('/api/market/file', async (req, res) => {
   if (!fs.existsSync(glbPath)) return res.status(404).end();
   res.sendFile(glbPath);
 });
-// POST /api/forge/upload — save a GLB model file (open for now; gating can be added later)
-app.post('/api/forge/upload', express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res) => {
-  const buf = req.body;
-  if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'no data' });
-  const safeName = path.basename(Date.now().toString(36) + '.glb');
-  const dest = path.join(__dirname, '..', 'public', 'assets', 'forge-models', safeName);
-  try {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, buf);
-    // Append to manifest.json
-    const manifestPath = path.join(__dirname, '..', 'public', 'assets', 'forge-models', 'manifest.json');
-    let manifest = { archetypes: {} };
-    try { if (fs.existsSync(manifestPath)) manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch (e) {}
-    const newId = safeName.replace('.glb', '').toLowerCase();
-    if (!manifest.archetypes[newId]) {
-      manifest.archetypes[newId] = { glb: '/assets/forge-models/' + safeName, thumb: '/assets/forge-models/' + safeName.replace('.glb', '.png') || '/assets/forge-models/placeholder.png', name: newId.replace(/^./, newId[0].toUpperCase()) };
-    }
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    res.json({ ok: true, id: newId });
-  } catch (e) { res.status(500).json({ ok: false, error: String(e && e.message || e) }); }
-});
+// POST /api/forge/upload — save a user GLB model (S-1 lockdown: signed-in
+// only, rate limited, 25 MB cap, glTF magic + structure check, per-user
+// quota, non-public storage; uploads are served via /api/forge/models/).
+const _forgeUpload = require('./lib/gltf-validate').createForgeUploadHandlers({ storeDir: path.join(__dirname, 'data', 'forge-uploads') });
+const _forgeRaw = express.raw({ type: ['model/gltf-binary', 'model/gltf+json'], limit: '25mb' });
+const _forgeRawGuard = (req, res, next) => {
+  // Size cap checked before the body is read: reject on Content-Length
+  // first; the raw parser's 25mb limit is the backstop for chunked bodies.
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > 25 * 1024 * 1024) {
+    return res.status(413).json({ ok: false, error: 'model too large (25 MB max)' });
+  }
+  return _forgeRaw(req, res, (err) => {
+    if (err) return res.status(err.type === 'entity.too.large' ? 413 : 400).json({ ok: false, error: err.type === 'entity.too.large' ? 'model too large (25 MB max)' : 'could not read upload' });
+    return next();
+  });
+};
+app.post('/api/forge/upload', softAuth, require('./auth-guard').requireUser, require('./auth-guard').rateLimit({ windowMs: 3600000, max: 10 }), _forgeRawGuard, _forgeUpload.upload);
+app.get('/api/forge/models/:file', softAuth, require('./auth-guard').requireUser, _forgeUpload.serve);
 // AURA self-improvement: background auto-warm (no-op unless AURA_AUTOWARM=true)
 try { require('./lib/ops-registry').boot('aura-warmer', () => require('./aura-warmer').startAutoWarm()); } catch (_) {}
 // Plug-in Payments — /api/stripe/{config,plans,create-checkout,verify}: hosted checkout links
