@@ -30,6 +30,10 @@
   };
   var ORDER = ['mummy', 'imp', 'wraith', 'stalker'], ORDER_ALL = ORDER.concat(['wolf', 'golem', 'spitter', 'scorpion']);
   var TUNE = { campsN: 8, perCamp: 4, ringExtraM: 420, ring2N: 8, ring2ExtraM: 1400, ring2PerCamp: 5, aggroM: 40, leashM: 95, reachM: 2.6, windup: 0.6, cd: 1.9, maxAttackers: 2, respawnS: 90, simM: 260, showM: 520, wanderM: 11 };
+  // SCENT_MAX_S — Scent-Away cap (2026-12-07): the gadget grants 90 s; a tampered
+  // setScentless(1e308) used to mask scent near-forever. Seconds above this cap,
+  // or non-finite / non-number input, are refused with the prior scent kept.
+  var SCENT_MAX_S = 600;
 
   root.buildWorldMobs = function (o) {
     var THREE = o.THREE, scene = o.scene, hAt = o.heightAt, T = o.terrainMeta || {}, GRID = T.grid_r_m || 1600, WL = (T.water_level_m != null ? T.water_level_m : 0);
@@ -163,7 +167,7 @@
     function nearestCamp(pos) { var b = null, bd = 1e12; camps.forEach(function (c) { var d = Math.hypot(pos.x - c.x, pos.z - c.z); if (d < bd) { bd = d; b = c; } }); if (!b) return null; var nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000, alive = 0, next = 1e9;
       b.mobs.forEach(function (m) { if (!m.dead) alive++; else next = Math.min(next, m.respawnAt - nowS); }); return { id: b.id, kind: b.kind, name: TYPES[b.kind].name, distM: Math.round(bd / U), alive: alive, total: b.mobs.length, respawnIn: alive < b.mobs.length ? Math.max(0, Math.round(next)) : null, x: b.x, z: b.z }; }
     function blips(P, rU) { var out = []; camps.forEach(function (c) { if (!c.near) return; c.mobs.forEach(function (m) { if (m.dead) return; if (Math.hypot(m.x - P.x, m.z - P.z) <= rU * 1.6) out.push({ x: m.x, z: m.z, kind: 'enemy', type: m.kind }); }); }); return out; }
-    return { setSafeFn: function (f) { safeFn = f; }, blips: blips, setScentless: function (sec) { scentUntil = nowS() + Math.max(0, sec || 0); return scentUntil; }, isScentless: function () { return nowS() < scentUntil; }, TYPES: TYPES, update: update, meleeHit: meleeHit, boltHit: boltHit, camps: function () { return camps.map(function (c) { return { id: c.id, kind: c.kind, x: c.x, z: c.z }; }); }, nearestCamp: nearestCamp, stats: function () { return { camps: camps.length, mobs: st.spawned, kills: st.kills, hits: st.hits }; },
+    return { setSafeFn: function (f) { safeFn = (typeof f === 'function') ? f : null; }, blips: blips, setScentless: function (sec) { if (typeof sec !== 'number' || !isFinite(sec) || sec <= 0 || sec > SCENT_MAX_S) return scentUntil; scentUntil = nowS() + sec; return scentUntil; }, isScentless: function () { return nowS() < scentUntil; }, TYPES: TYPES, update: update, meleeHit: meleeHit, boltHit: boltHit, camps: function () { return camps.map(function (c) { return { id: c.id, kind: c.kind, x: c.x, z: c.z }; }); }, nearestCamp: nearestCamp, stats: function () { return { camps: camps.length, mobs: st.spawned, kills: st.kills, hits: st.hits }; },
       on: function (e, f) { (listeners[e] = listeners[e] || []).push(f); }, TYPES: TYPES, TUNE: TUNE, group: group,
       // test hooks
       _mobs: function () { var a = []; camps.forEach(function (c) { c.mobs.forEach(function (m) { a.push(m); }); }); return a; }, _hit: hit, dispose: function () { scene.remove(group); } };
