@@ -53,6 +53,11 @@
   'use strict';
   var PM = 7 / 1.8, G = 9.81, IOR = 1.333, TWO_PI = Math.PI * 2;
 
+  // Strict-number guard (2026-12-07 main-module port of the move-to-main api-finite
+  // semantics): typeof number + finite — a string/boolean/object must never coerce
+  // into time, position or sun state via global isFinite.
+  function finNum(v) { return typeof v === 'number' && isFinite(v); }
+
   // ───────────────────────────── spectrum (port of OceanFFT.js SPECTRUM WGSL + updateSpectrumUniforms) ──
   // Tidewater's two wave systems, verbatim defaults (OceanFFT constructor).
   var LOCAL_SYS = { scale: 1, windSpeed: 7, windDirection: 25, fetch: 120, spreadBlend: 0.85, swell: 0.05, peakEnhancement: 3.3, shortWavesFade: 0.01 };
@@ -196,7 +201,7 @@
   // Built from the functions' own source, so there is one copy of the math. ?waterworker=0 or no Worker = old synchronous bake.
   var _bakeWorker = null, _bakeSeq = 0, _bakeCb = {};
   function bakeAsync(job, args, done) {
-    var sync = function () { done(job === 'foam' ? bakeFoam(args.size) : accumulateDetail(args.comps, args.size)); };
+    var sync = function () { done(job === 'foam' ? { data: bakeFoam(args.size) } : accumulateDetail(args.comps, args.size)); };   // foam returns a bare Uint8Array; landed() reads r.data (the Worker path already wraps it — the sync fallback must too, or the no-Worker foam bake throws)
     if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || (typeof location !== 'undefined' && /[?&]waterworker=0\b/.test(location.search))) return sync();
     try {
       if (!_bakeWorker) {
@@ -662,6 +667,8 @@
 
   // ───────────────────────────── time of day ──
   function sunDirectionForTime(f, out) {   // f: 0 midnight · 0.25 sunrise · 0.5 noon · 0.75 sunset
+    if (!finNum(f)) f = 0.42;   // finite guard: a NaN/coerced phase must never NaN the sun direction
+    if (f < 0 || f > 1) f = ((f % 1) + 1) % 1;   // phase guard: a huge finite phase wraps instead of overflowing the trig products
     var el = Math.sin((f - 0.25) * TWO_PI), az = f * TWO_PI + 0.6, ea = el * 1.2;   // noon ≈ 69° high
     var c = Math.cos(ea);
     out = out || [0, 0, 0]; out[0] = Math.cos(az) * c; out[1] = Math.sin(ea); out[2] = Math.sin(az) * c;
@@ -819,6 +826,18 @@
     // ---- CPU mirror of the vertex shader (boats, swimmers, splash spawn)
     var _s = { depth: 0, mask: 0 }, _d = [0, 0, 0];
     function smooth(e0, e1, x) { var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
+    // Phase-overflow guard (2026-12-07 main-module port of the move-to-main api-finite
+    // slice): a huge finite t (or coordinate) can overflow the Gerstner phase product to
+    // Infinity, and sin/cos(Infinity) NaNs heights. The direct phase is returned
+    // bit-identically whenever it is finite; only an overflowed phase is rebuilt from
+    // per-component remainders, which stay finite.
+    function waveTh(w, x, z, t) {
+      var th = (w.k / PM) * (w.dx * x + w.dz * z) - w.omega * t + w.phase;
+      if (isFinite(th)) return th;
+      var per = TWO_PI / w.omega, tt = (per > 0 && isFinite(per)) ? t % per : 0;
+      var sx = ((w.k / PM) * (w.dx * x)) % TWO_PI, sz = ((w.k / PM) * (w.dz * z)) % TWO_PI;
+      return sx + sz - w.omega * tt + w.phase;
+    }
     function dispAt(body, x, z, t, out) {
       sampleBake(body.bk, x, z, _s);
       var mask = _s.mask >= 0.5 ? 1 : 0, depth = _s.depth, amp = body.per.uAmp.value, maxL = body.per.uMaxLambda.value;
@@ -829,7 +848,7 @@
         var lk = 1 - smooth(0.6, 1.0, lamU / maxL);
         var sh = (w.floor * smooth(0, 0.6, depth)) + (1 - w.floor * smooth(0, 0.6, depth)) * smooth(0, w.d0, depth);
         var att = sh * lk * amp; if (att <= 0) continue;
-        var th = (w.k / PM) * (w.dx * x + w.dz * z) - w.omega * t + w.phase, s = Math.sin(th), c = Math.cos(th);
+        var th = waveTh(w, x, z, t), s = Math.sin(th), c = Math.cos(th);
         out[1] += w.amp * PM * att * c;
         out[0] -= w.dx * w.chop * PM * att * s; out[2] -= w.dz * w.chop * PM * att * s;
       }
@@ -845,6 +864,7 @@
       best.d = Math.sqrt(best.d); return best;
     }
     function bodyAt(x, z) {
+      if (!finNum(x) || !finNum(z)) return null;   // strict position guard: a string/null/boolean sample reads off-water, never coerced to the origin
       for (var i = 0; i < bodies.length; i++) {
         var B = bodies[i];
         if (B.type === 'river') { var h = riverHit(B, x, z); if (h.d <= B.rv.width * 0.5 && heightAt(x, z) < h.level) return { B: B, level: h.level }; continue; }
@@ -855,21 +875,42 @@
     }
 
     var curT = 0, todSet = false;
+    // Finite-time guard (2026-12-07 main-module port of the 2026-12-03 guard): a NaN/Infinity
+    // clock sample must never propagate — NaN heights pass the host's `w != null ? w :
+    // fallback` checks and poison boat/reef placement, and NaN mesh Y erases the water.
+    // Bad times fall back to the last finite time. Valid times untouched.
+    function finT(t) { return finNum(t) ? t : curT; }   // strict: string/boolean/object clocks fall back too, never coerce into state
+    var _sunP = new THREE.Vector3(), _sunQ = new THREE.Vector3(), _camP = new THREE.Vector3();   // preallocated: update() runs every frame
+    // Finite-sun guard (2026-12-07 main-module port of the 2026-12-04 guard): a NaN/Infinity/zero
+    // sun sample must never reach the shared uSunDir uniform — the shader normalizes it per
+    // pixel, so one bad sample NaNs the whole surface. Keep the last finite direction;
+    // normal finite samples copy bit-identically.
+    function setSunDir(v) {
+      if (!isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return;
+      var ls = v.lengthSq();
+      if (ls > 0 && isFinite(ls)) { U.uSunDir.value.copy(v).normalize(); return; }
+      var m = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));   // overflow/underflow lengths: scale first
+      if (m > 0 && isFinite(m)) U.uSunDir.value.set(v.x / m, v.y / m, v.z / m).normalize();
+      // zero vector carries no direction: keep the last finite sun
+    }
     var api = {
       group: group, uniforms: U, waves: waves,
       update: function (t, dt) {
-        curT = t; U.uTime.value = t;
+        if (finNum(t)) curT = t; U.uTime.value = curT;
         if (opts.sun && opts.sun.isDirectionalLight) {   // the world owns the light: follow it
-          var p = new THREE.Vector3(), q = new THREE.Vector3();
-          opts.sun.getWorldPosition(p); opts.sun.target.getWorldPosition(q);
-          U.uSunDir.value.copy(p.sub(q).normalize());
-        } else if (opts.sun && opts.sun.isVector3 && !todSet) U.uSunDir.value.copy(opts.sun).normalize();
+          opts.sun.getWorldPosition(_sunP); opts.sun.target.getWorldPosition(_sunQ);
+          setSunDir(_sunP.sub(_sunQ));
+        } else if (opts.sun && opts.sun.isVector3 && !todSet) setSunDir(opts.sun);
         if (camera) {
-          var cp = new THREE.Vector3(); camera.getWorldPosition(cp);
-          bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = cp.x; m.position.z = cp.z; }); });
+          camera.getWorldPosition(_camP);
+          // Finite-camera guard (2026-12-04, pulled into this port): a NaN/Infinity camera
+          // sample must never NaN the follow meshes (a NaN mesh position erases the ocean);
+          // keep the last finite follow position.
+          if (isFinite(_camP.x) && isFinite(_camP.z)) bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = _camP.x; m.position.z = _camP.z; }); });
         }
       },
       setTimeOfDay: function (f) {
+        if (!finNum(f)) return;   // keep the last sun/colours: a NaN/coerced phase would NaN every water uniform
         f = ((f % 1) + 1) % 1;
         var d = sunDirectionForTime(f), e = d[1], night = e < 0;
         // below the horizon the moon (opposite side) lights the water
@@ -883,7 +924,7 @@
       // Surface height (game units) at world x,z — the SAME Gerstner sum as the vertex shader, inverted
       // for the horizontal (choppy) displacement by fixed-point iteration. null when not over water.
       waterHeightAt: function (x, z, t) {
-        if (t == null) t = curT;
+        t = finT(t);
         var hit = bodyAt(x, z); if (!hit) return null;
         var B = hit.B; if (B.type === 'river') return hit.level;
         var px = x, pz = z;
