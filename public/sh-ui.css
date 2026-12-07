@@ -1,11 +1,13 @@
-/* public/sh-ui.css — Shaddai design tokens (Phase 1, tokens ONLY).
+/* public/sh-ui.css — Shaddai design tokens (Phase 1, tokens) + UI spacing
+ * audit section (2026-12-06, stacked on PR #19).
  *
- * This file defines CSS custom properties and NOTHING else: no component
- * styles, no selectors other than :root, no @media, no @import.
- * It is not linked from public/index.html yet — linking comes in a later
- * PR, so merging this changes no visuals anywhere.
+ * The :root block below defines CSS custom properties (Phase 1, PR #19).
+ * The section after it is the UI spacing audit refill: 44px+ tap targets,
+ * readable type floors, and spacing/organization rules. It is not linked
+ * from public/index.html yet — linking comes in a later PR, so merging
+ * this changes no visuals anywhere.
  *
- * Values are the ones already in use across the dashboard work:
+ * Token values are the ones already in use across the dashboard work:
  *   - spacing scale and 44px tap floor: UI spacing audit 2026-12-06
  *     (RECEIPT-ui-spacing-audit-2026-12-06.md)
  *   - dock height / dock z-index: mobile dock fix lane
@@ -33,4 +35,200 @@
 
   /* Minimum interactive tap target (44px floor from the 2026-12-06 audit) */
   --tap-target-min: 44px;
+}
+
+/* UI audit/improve refill (2026-12-06): spacing, organization, and
+   readability pass. Stacks on the tokens :root block above (PR #19): the
+   44px+ target bar here is the same floor the audit measured (it supersedes
+   the dashboard's legacy 40px floor wherever this file is linked); deep
+   surfaces keep their functions and the six top-button variants stay
+   unselected. Presentation only. */
+#topBar button, #topBar a[href], #mainNav button, #sbNav button,
+.view button, .view summary, .view [role="button"],
+.modal button, .shd-window button, #worldsPinGate button,
+.view input:not([type="hidden"]), .view select, .view textarea,
+.settings-title[tabindex] {
+  min-height: 44px !important;
+  box-sizing: border-box !important;
+}
+.view button, .view summary, .view [role="button"],
+.modal button, .shd-window button, #worldsPinGate button,
+.view select, .settings-title[tabindex] {
+  min-width: 44px !important;
+}
+.view input[type="checkbox"], .view input[type="radio"] {
+  width: 44px !important; height: 44px !important;
+  min-width: 44px !important; min-height: 44px !important;
+}
+.view input[type="range"] { height: 44px !important; min-height: 44px !important; }
+
+/* Control type floor: inline 7–11px labels and legacy micro-controls now
+   read at the same size as the rest of the dashboard. */
+.view button[style*="font-size"], .view input[style*="font-size"],
+.view select[style*="font-size"], .view textarea[style*="font-size"],
+.bo-tab, .bo-btn, .bo-in, .bp-btn, .e5-deploy, .e5-toolsbtn,
+.op-action, .av-open, .ag-view-tab, .dsp-chip, .dsp-all, .dsp-reset,
+.sh-alt-btn, #settingsView #setTabs .setTab {
+  font-size: 12.5px !important;
+  line-height: 1.25 !important;
+}
+.view input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.view select, .view textarea { font-size: 12.5px !important; }
+.bo-tab, .bo-btn, .bp-btn, .e5-deploy, .e5-toolsbtn,
+.dsp-chip, .dsp-all, .sh-alt-btn {
+  display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  padding: 0 14px !important;
+}
+.dsp-reset { padding: 0 10px !important; }
+.bo-in { padding: 10px 12px !important; }
+#agentsView .op-action, #agentsView .av-open { min-height: 46px !important; }
+.bo-src { font-size: 11.5px !important; line-height: 1.45 !important; }
+summary.bo-src {
+  display: flex !important; align-items: center !important;
+  min-height: 44px !important; padding: 10px 12px !important;
+  font-size: 12.5px !important; cursor: pointer !important;
+}
+.settings-title[tabindex] {
+  min-height: 48px !important; padding-block: 10px !important; line-height: 1.25 !important;
+}
+.wz-tile { min-height: 56px !important; padding: 12px 14px !important; }
+.wz-tile small { font-size: 11.5px !important; line-height: 1.4 !important; }
+
+/* Breathing room: navigation rows, tab groups, card actions, and table
+   actions no longer sit flush against each other. */
+#sbNav .sb-list { display: flex !important; flex-direction: column !important; gap: 4px !important; }
+.bo-tabs, .bo-import-row { gap: 8px !important; }
+.bo-cols { gap: 12px !important; }
+.card-head { gap: 12px !important; flex-wrap: wrap !important; }
+.card-head > div { gap: 8px !important; }
+#agentsView .data-table td:last-child { gap: 8px !important; }
+#dashLauncher { gap: 14px !important; }
+#dashLauncherMeta { gap: 10px 16px !important; }
+
+/* Readable supporting text on Dash, Agents, and Settings. */
+#dashLauncherMeta .dl-title, #missionClock, #dashLauncherMeta .dl-mrr,
+#agentPulseLine span, .agent-stat, .quick-meta {
+  font-size: 11.5px !important; line-height: 1.4 !important;
+}
+#dashLauncherMeta .dl-title, #dashLauncherMeta .dl-mrr { opacity: .92 !important; }
+#dashLauncher .dl-lbl { font-size: 12px !important; letter-spacing: .12em !important; }
+#dashLauncher .dl-badge { font-size: 11px !important; padding: 4px 8px !important; }
+.op-chip, .op-tool, .agent-api-badge, .skill-chip {
+  font-size: 11.5px !important; line-height: 1.35 !important; padding: 5px 8px !important;
+}
+.op-chips, .agent-api-badges { gap: 6px !important; }
+.operator-dossier [style*="font-size"], .op-sec-label, .op-stat {
+  font-size: 11.5px !important; line-height: 1.4 !important;
+}
+.operator-dossier > div[style*="padding:11px"] { padding: 16px !important; }
+.op-connect-head {
+  min-height: 44px !important; padding: 10px 12px !important;
+  font-size: 11.5px !important; line-height: 1.35 !important;
+}
+.data-table { font-size: 12px !important; line-height: 1.45 !important; }
+.data-table th { font-size: 11px !important; padding: 12px 10px !important; }
+.data-table td { padding: 12px 10px !important; }
+#agentsView .data-table td span[style*="font-size"] { font-size: 11px !important; }
+#agentsView .data-table select { max-width: 100% !important; }
+.sk-name { line-height: 1.25 !important; }
+.sk-desc, .sh-theme-desc, .sh-theme-state, .sh-alt-row, #settingsView small {
+  font-size: 11.5px !important; line-height: 1.45 !important;
+}
+.sh-theme-opt { min-height: 88px !important; padding: 14px !important; }
+.sh-theme-name { font-size: 13px !important; line-height: 1.3 !important; }
+#settingsView #setTabs .setTab small { font-size: 11.5px !important; }
+#settingsView #setTabs .setTab.on small {
+  color: rgba(3, 24, 14, .84) !important; opacity: 1 !important;
+}
+#profileTierBadge { font-size: 11px !important; }
+
+/* Bot Ops form organization: fields keep usable widths instead of
+   squeezing placeholder text into the remaining flex space. */
+#boBody .bo-card > div[style*="display:flex"] { gap: 10px !important; }
+#boTaskText { flex: 1 1 280px !important; min-width: 0 !important; }
+#boPr { flex: 1 1 220px !important; min-width: 0 !important; }
+#boBot, #boEst { flex: none !important; }
+
+@media (max-width: 760px) {
+  .view input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .view select, .view textarea { font-size: 16px !important; }
+  #dashLauncher { gap: 10px !important; }
+  #boBody .bo-card > div[style*="display:flex"] {
+    display: grid !important; grid-template-columns: minmax(0, 1fr) 88px !important; gap: 10px !important;
+  }
+  #boBot, #boTaskText, #boPr { grid-column: 1 / -1 !important; width: 100% !important; }
+  #boEst { width: 88px !important; }
+  #boBody .bo-btn { width: 100% !important; }
+
+  /* Agent management becomes one readable card per agent on phones;
+     no 1,000px table is hidden off the right edge. */
+  #agentsView .data-table { display: block !important; width: 100% !important; }
+  #agentsView .data-table thead { display: none !important; }
+  #agentsView .data-table tbody { display: grid !important; gap: 12px !important; }
+  #agentsView .data-table tr {
+    display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 4px !important;
+    padding: 12px 14px !important; border: 1px solid rgba(0, 229, 160, .22) !important;
+    border-radius: 12px !important; background: rgba(255, 255, 255, .025) !important;
+  }
+  #agentsView .data-table td {
+    display: flex !important; align-items: center !important; gap: 12px !important;
+    min-width: 0 !important; padding: 8px 0 !important;
+  }
+  #agentsView .data-table td::before {
+    flex: 0 0 96px !important; color: var(--text-muted, #9fb4a8) !important;
+    font-size: 11px !important; font-weight: 700 !important; letter-spacing: .06em !important;
+    text-transform: uppercase !important;
+  }
+  #agentsView .data-table td:nth-child(1)::before { content: "Agent"; }
+  #agentsView .data-table td:nth-child(2)::before { content: "Domain"; }
+  #agentsView .data-table td:nth-child(3)::before { content: "Role"; }
+  #agentsView .data-table td:nth-child(4)::before { content: "Model"; }
+  #agentsView .data-table td:nth-child(5)::before { content: "Status"; }
+  #agentsView .data-table td:nth-child(6)::before { content: "Mem"; }
+  #agentsView .data-table td:nth-child(7)::before { content: "Actions"; }
+  #agentsView .data-table td.e5-agent-expand::before,
+  #agentsView .data-table tr.e5-forged-head td::before { content: none !important; }
+  #agentsView .data-table td select { flex: 1 1 auto !important; min-width: 0 !important; }
+  #agentsView .data-table td:last-child { flex-wrap: wrap !important; }
+}
+
+/* UI audit addendum (2026-12-06): Agents carries an ID-scoped legacy
+   40px rule, so its controls need the same specificity to reach 44px.
+   The management table is fixed-layout on desktop and fully wrapping
+   cards on phones, keeping every action inside the card. */
+#agentsView button, #agentsView summary, #agentsView [role="button"],
+#agentsView input:not([type="hidden"]), #agentsView select, #agentsView textarea {
+  min-height: 44px !important;
+}
+#agentsView .data-table { table-layout: fixed !important; width: 100% !important; max-width: 100% !important; }
+#agentsView .data-table th:nth-child(1) { width: 18% !important; }
+#agentsView .data-table th:nth-child(2) { width: 10% !important; }
+#agentsView .data-table th:nth-child(3) { width: 15% !important; }
+#agentsView .data-table th:nth-child(4) { width: 15% !important; }
+#agentsView .data-table th:nth-child(5) { width: 10% !important; }
+#agentsView .data-table th:nth-child(6) { width: 6% !important; }
+#agentsView .data-table th:nth-child(7) { width: 26% !important; }
+#agentsView .data-table .bp-btn { width: 100% !important; max-width: 100% !important; }
+#agentsView .data-table td[style*="font-size"],
+#agentsView span[style*="font-size"] { font-size: 11.5px !important; line-height: 1.4 !important; }
+#settingsView .skin-opt .sk-desc { font-size: 11.5px !important; line-height: 1.45 !important; }
+#settingsView .skin-opt span[style*="font-size"] { font-size: 11px !important; }
+#sbNav .sb-list { gap: 8px !important; }
+
+@media (max-width: 760px) {
+  #agentsView button, #agentsView summary, #agentsView [role="button"],
+  #agentsView input:not([type="hidden"]), #agentsView select, #agentsView textarea {
+    min-height: 48px !important;
+  }
+  #boBody .bo-card > div[style*="display:flex"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  #boEst { width: 100% !important; }
+  #agentsView .data-table, #agentsView .data-table tbody,
+  #agentsView .data-table tr, #agentsView .data-table td {
+    max-width: 100% !important; box-sizing: border-box !important;
+  }
+  #agentsView .data-table td { flex-wrap: wrap !important; overflow-wrap: anywhere !important; }
+  #agentsView .data-table td > * { min-width: 0 !important; }
+  #agentsView .tbl-scroll { overflow-x: visible !important; }
+  #agentsView .tbl-scroll > table { min-width: 0 !important; width: 100% !important; }
+  #agentsView .tbl-scroll td { white-space: normal !important; }
 }

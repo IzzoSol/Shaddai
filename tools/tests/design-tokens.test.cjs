@@ -1,9 +1,10 @@
 'use strict';
 /* tools/tests/design-tokens.test.cjs — design-token contract for public/sh-ui.css.
    Run: node tools/tests/design-tokens.test.cjs
-   Pins the Phase 1 token values (spacing, radius, dock, tap target) and
-   asserts the file is tokens ONLY: a single :root block, no component
-   selectors, no @media, no @import. */
+   Pins the Phase 1 token values (spacing, radius, dock, tap target) inside
+   the :root block. The file also carries the UI spacing audit section after
+   :root (stacked on PR #19, pinned by tools/tests/ui-spacing-audit.test.cjs),
+   so the tokens-only assertions scope to the :root block, not the whole file. */
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -15,6 +16,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('ok - ' + name); }
   catch (e) { fail++; console.log('FAIL - ' + name + ': ' + e.message); }
 }
+
 
 function rootBlock() {
   const m = css.match(/:root\s*\{([\s\S]*?)\}/);
@@ -62,15 +64,16 @@ test('exactly 12 tokens, no extras', () => {
   assert.strictEqual(tokens.length, 12, 'token count is 12, got ' + tokens.length + ': ' + tokens.join(', '));
 });
 
-test('tokens only: single :root rule, no component styles', () => {
+test('tokens only in :root: first rule block, no component styles inside it', () => {
   const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(stripped.trimStart().startsWith(':root'), ':root is first rule');
   assert.strictEqual((stripped.match(/:root/g) || []).length, 1, 'one :root');
-  assert.strictEqual((stripped.match(/\{/g) || []).length, 1, 'one rule block');
-  assert.ok(!stripped.includes('@media'), 'no @media');
-  assert.ok(!stripped.includes('@import'), 'no @import');
-  assert.ok(!stripped.includes('!important'), 'no !important');
-  assert.ok(!/\.[a-zA-Z][\w-]*\s*\{/.test(stripped), 'no class selectors');
-  assert.ok(!/#[a-zA-Z][\w-]*\s*\{/.test(stripped), 'no id selectors');
+  const block = rootBlock();
+  assert.ok(!block.includes('@media'), 'no @media in :root');
+  assert.ok(!block.includes('@import'), 'no @import in :root');
+  assert.ok(!block.includes('!important'), 'no !important in :root');
+  assert.ok(!/\.[a-zA-Z][\w-]*\s*\{/.test(block), 'no class selectors in :root');
+  assert.ok(!/#[a-zA-Z][\w-]*\s*\{/.test(block), 'no id selectors in :root');
 });
 
 console.log(`design-tokens: ${pass} passed, ${fail} failed`);
