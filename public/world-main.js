@@ -954,7 +954,7 @@ window.__worldBuilt = false;
     // GAMEPLAY SYSTEMS FIRST (mobs + mounts + store panel): they load right after the city actions, ahead of the heavy visual extras (fill / clusters / dragons / wildlife)
     .then(_ldStep('mobs', function(api){   // WILDERNESS MOBS (world-mobs.js): 8 camps, themed enemies, Sparks loot, respawn timer
       if(!api) return api;
-      return _loadScript('/world-mobs.js?v=20261024a', 'low').then(function(){
+      return _loadScript('/world-mobs.js?v=20261207a', 'low').then(function(){
         window.__mobs = window.buildWorldMobs({ THREE, scene, camera, heightAt: api.heightAt, terrainMeta: _v4Meta || null,
           extraCamps: [{ id: 'citadel-guard', kind: 'skeleton', x: 0, z: -4060 * V4_U, n: 6, spread_m: 9 }],   /* 2026-10-24 skeleton guard in front of the citadel gate (aggro only within 10 m) */
           getPlayer: ()=> ({ pos: playerPos, alive: !(_interiors && _interiors.isInside()) && (window.__playerHP == null || window.__playerHP > 0) && (!window.WorldCombatMode || window.WorldCombatMode.mobsTarget()) }),
