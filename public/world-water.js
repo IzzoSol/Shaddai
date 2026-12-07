@@ -196,7 +196,7 @@
   // Built from the functions' own source, so there is one copy of the math. ?waterworker=0 or no Worker = old synchronous bake.
   var _bakeWorker = null, _bakeSeq = 0, _bakeCb = {};
   function bakeAsync(job, args, done) {
-    var sync = function () { done(job === 'foam' ? bakeFoam(args.size) : accumulateDetail(args.comps, args.size)); };
+    var sync = function () { done(job === 'foam' ? { data: bakeFoam(args.size) } : accumulateDetail(args.comps, args.size)); };   // foam wraps like the Worker path (2026-12-07): bakeFoam returns a bare Uint8Array but landed() reads r.data — the bare array threw in the deferred bake, left the foam flat and bakesLeft stuck
     if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || (typeof location !== 'undefined' && /[?&]waterworker=0\b/.test(location.search))) return sync();
     try {
       if (!_bakeWorker) {
