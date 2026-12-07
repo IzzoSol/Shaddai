@@ -1,0 +1,36 @@
+/* public/sh-ui.css — Shaddai design tokens (Phase 1, tokens ONLY).
+ *
+ * This file defines CSS custom properties and NOTHING else: no component
+ * styles, no selectors other than :root, no @media, no @import.
+ * It is not linked from public/index.html yet — linking comes in a later
+ * PR, so merging this changes no visuals anywhere.
+ *
+ * Values are the ones already in use across the dashboard work:
+ *   - spacing scale and 44px tap floor: UI spacing audit 2026-12-06
+ *     (RECEIPT-ui-spacing-audit-2026-12-06.md)
+ *   - dock height / dock z-index: mobile dock fix lane
+ * These tokens unblock the buildings / weapons / forest-edge / stores
+ * re-derives, which will consume them instead of hard-coded values.
+ */
+
+:root {
+  /* Spacing scale */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  /* Corner radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-full: 999px;
+
+  /* Dock (SHADDAI/SHOP bottom dock) */
+  --dock-h: 72px;
+  --z-dock: 40;
+
+  /* Minimum interactive tap target (44px floor from the 2026-12-06 audit) */
+  --tap-target-min: 44px;
+}
