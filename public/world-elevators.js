@@ -715,10 +715,56 @@
       return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     }
 
+    // ── buildCustomLift cfg validation — fail closed ──────────────────────
+    // buildCustomLift used to take its cfg raw: a NaN stop poisoned the pad Y
+    // through update(), 1e308 highY made an infinite span + 1e308 rail
+    // columns, NaN startYNorm spawned the pad at NaN, stopPause 1e308 dwelled
+    // ~forever, startDir 0 never moved, descending stops inverted the run,
+    // and a null cfg threw. All call sites are internal literals, so this is
+    // latent — but a future host-driven call must not poison the platform
+    // list. Invalid cfg is refused (returns null, no platform pushed);
+    // valid cfgs build bit-identically to before. A present-but-malformed
+    // `stops` (non-array, < 2 entries, non-ascending, non-finite) now
+    // refuses instead of silently falling back to a 2-point lift.
+    // Bounds: world radius ~1600 (pads |x|,|z| <= 2000); PLAZA_Y is 200, so
+    // lift Ys live in [-100, 1000] with headroom; pauses cap at 600 s
+    // (same cap as the scent seam); at most 16 stops.
+    var LIFT_X_MAX = 2000;
+    var LIFT_Y_MIN = -100, LIFT_Y_MAX = 1000;
+    var LIFT_STOPS_MAX = 16;
+    var LIFT_PAUSE_MAX_S = 600;
+    function _liftFin(v, lo, hi) { return (typeof v === 'number') && isFinite(v) && v >= lo && v <= hi; }
+    function _validLiftCfg(cfg) {
+      if (!cfg || typeof cfg !== 'object') return false;
+      if (!_liftFin(cfg.padX, -LIFT_X_MAX, LIFT_X_MAX)) return false;
+      if (!_liftFin(cfg.padZ, -LIFT_X_MAX, LIFT_X_MAX)) return false;
+      if (!_liftFin(cfg.baseY, LIFT_Y_MIN, LIFT_Y_MAX)) return false;
+      if (cfg.stops != null) {
+        if (!Array.isArray(cfg.stops) || cfg.stops.length < 2 || cfg.stops.length > LIFT_STOPS_MAX) return false;
+        for (var i = 0; i < cfg.stops.length; i++) {
+          if (!_liftFin(cfg.stops[i], LIFT_Y_MIN, LIFT_Y_MAX)) return false;
+          if (i > 0 && !(cfg.stops[i] > cfg.stops[i - 1])) return false;
+        }
+      } else {
+        if (!_liftFin(cfg.lowY, LIFT_Y_MIN, LIFT_Y_MAX)) return false;
+        if (!_liftFin(cfg.highY, LIFT_Y_MIN, LIFT_Y_MAX)) return false;
+        if (!(cfg.highY > cfg.lowY)) return false;
+      }
+      if (cfg.colHeight != null) {
+        if ((typeof cfg.colHeight !== 'number') || !isFinite(cfg.colHeight) || cfg.colHeight <= 0 || cfg.colHeight > 2000) return false;
+      }
+      if (cfg.startYNorm != null && !_liftFin(cfg.startYNorm, 0, 1)) return false;
+      if (cfg.startDir != null && cfg.startDir !== 1 && cfg.startDir !== -1) return false;
+      if (cfg.stopPause != null && !_liftFin(cfg.stopPause, 0, LIFT_PAUSE_MAX_S)) return false;
+      if (cfg.startPause != null && !_liftFin(cfg.startPause, 0, LIFT_PAUSE_MAX_S)) return false;
+      return true;
+    }
+
     // ── buildCustomLift(cfg) — a vertical lift with an arbitrary lowY/highY.
     // Same platform shape/fields as buildVerticalElevator() so update() and the
     // API treat it identically. Optionally `locked` (parked + un-boardable).
     function buildCustomLift(cfg) {
+      if (!_validLiftCfg(cfg)) return null;
       var padX = cfg.padX, padZ = cfg.padZ;
       var gy   = cfg.baseY;
       // MULTI-STOP support: cfg.stops = ascending [y0, y1, y2 …] floors the lift
@@ -1939,6 +1985,10 @@
       nearestInfo:     nearestInfo,
       forceBoardBuilding: forceBoardBuilding,
       hasBuildingLift: function (code) { return !!_buildingLifts[String(code || '').toUpperCase()]; },
+      // Test hook (cf. world-mobs _mobs/_hit): buildCustomLift is closure-
+      // internal, so the suite drives it through this hook. Same function the
+      // constructor's internal call sites use; invalid cfg returns null.
+      _buildCustomLift: buildCustomLift,
     };
 
     // Expose a stable global so world-interiors.js (built BEFORE this module) can
