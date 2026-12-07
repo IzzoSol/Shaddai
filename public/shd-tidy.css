@@ -14,12 +14,20 @@
 #officeLibrary>*,#officeSkills>*,#officeProjects>*,#officeBilling>*{width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box;flex:0 0 auto!important}
 
 /* ── Floating dock: one compact row bottom-right, never over the page's own controls ── */
+/* Mobile dock fix (2026-12-06, muse/2-mobile-dock-fix): closes the known phone
+   dock-overlap limit from the spacing audit (da1538cd). Dock height and layer
+   are tokens; the scroll area reserves the dock height plus the OS safe-area
+   inset, in both nav positions (default 72px, navpos-bottom was 56px). The
+   44px dock targets re-apply the da1538cd 44px floor to the dock buttons,
+   which that audit left at 36px. Presentation only. */
+:root{ --dock-h:72px; --sh-z-dock:9000; }
 #shdOnboardBtn{display:none!important}                       /* legacy "?" help button — the setup wizard replaced it */
-#popChatBtn,#shopFab{position:fixed!important;bottom:12px!important;height:36px!important;min-height:0!important;padding:0 14px!important;font-size:11px!important;letter-spacing:.08em;border-radius:999px!important;z-index:9000;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+#popChatBtn,#shopFab{position:fixed!important;bottom:12px!important;height:44px!important;min-height:44px!important;padding:0 14px!important;font-size:11px!important;letter-spacing:.08em;border-radius:999px!important;z-index:var(--sh-z-dock);box-shadow:0 4px 18px rgba(0,0,0,.45)}
 #shopFab{right:12px!important}
 #popChatBtn{right:128px!important}
 #popChatBtn img,#shopFab img{height:16px!important;width:16px!important}
-#mainArea{padding-bottom:72px!important}
+#mainArea{padding-bottom:calc(var(--dock-h, 72px) + env(safe-area-inset-bottom, 0px))!important}
+body.navpos-bottom #mainArea{padding-bottom:calc(var(--dock-h, 72px) + env(safe-area-inset-bottom, 0px))!important}
 
 /* ── One entry point per destination (sidebar): Worlds is the single door; City / Rooms / Economy
    are tabs INSIDE it. Sentiment lives inside Markets. 2D Forge / 2D realm / Pixel Forge are retired. ── */
