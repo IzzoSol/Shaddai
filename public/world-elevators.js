@@ -715,22 +715,73 @@
       return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     }
 
+    // ── LIFT-CFG BOUNDS (2026-12-07, lift-cfg slice) ───────────────────────
+    // Caps for buildCustomLift cfg — ~5x headroom over the real call sites
+    // (world half-size 380, observatory PLAZA_Y 200, real stopPause 3.6 s,
+    // real colHeight 54 / ~202 default). Strict finite-number check: the
+    // typeof guard makes the global isFinite() coercion moot (isFinite(null)
+    // is true, so a bare isFinite gate would park a lift at y 0).
+    var LIFT_XZ_MAX    = 2000;
+    var LIFT_Y_MIN     = -100;
+    var LIFT_Y_MAX     = 1000;
+    var LIFT_COL_MAX   = 500;
+    var LIFT_PAUSE_MAX = 60;
+    var LIFT_STOPS_MAX = 16;
+    function _liftFin(v, lo, hi) {
+      return (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi);
+    }
+
     // ── buildCustomLift(cfg) — a vertical lift with an arbitrary lowY/highY.
     // Same platform shape/fields as buildVerticalElevator() so update() and the
     // API treat it identically. Optionally `locked` (parked + un-boardable).
     function buildCustomLift(cfg) {
+      // ── CFG VALIDATION — fail closed on hostile cfg ──────────────────────
+      // A bad cfg used to register a broken lift (NaN pad, off-world run,
+      // near-forever dwell) or throw mid-build and brick the elevators module.
+      // Required geometry must be finite + in range or the build is refused
+      // (null, nothing registered); an optional field that is PRESENT but
+      // invalid vetoes the build too — absent fields take their documented
+      // defaults.
+      if (!cfg || typeof cfg !== 'object') return null;
       var padX = cfg.padX, padZ = cfg.padZ;
       var gy   = cfg.baseY;
+      if (!_liftFin(padX, -LIFT_XZ_MAX, LIFT_XZ_MAX)) return null;
+      if (!_liftFin(padZ, -LIFT_XZ_MAX, LIFT_XZ_MAX)) return null;
+      if (!_liftFin(gy, LIFT_Y_MIN, LIFT_Y_MAX)) return null;
       // MULTI-STOP support: cfg.stops = ascending [y0, y1, y2 …] floors the lift
       // visits in sequence (dwelling at each). lowY/highY derive from the extremes
       // so the shared platform fields + ride-detection stay identical to a 2-point lift.
-      var stops = (cfg.stops && cfg.stops.length >= 2) ? cfg.stops.slice() : null;
-      var lowY  = stops ? stops[0]            : cfg.lowY;
-      var highY = stops ? stops[stops.length - 1] : cfg.highY;
+      var stops = null, lowY, highY;
+      if (cfg.stops != null) {
+        if (!Array.isArray(cfg.stops) || cfg.stops.length < 2 || cfg.stops.length > LIFT_STOPS_MAX) return null;
+        for (var _si = 0; _si < cfg.stops.length; _si++) {
+          if (!_liftFin(cfg.stops[_si], LIFT_Y_MIN, LIFT_Y_MAX)) return null;
+          if (_si > 0 && !(cfg.stops[_si] > cfg.stops[_si - 1])) return null; // strictly ascending
+        }
+        stops = cfg.stops.slice();
+        lowY  = stops[0];
+        highY = stops[stops.length - 1];
+      } else {
+        lowY  = cfg.lowY;
+        highY = cfg.highY;
+        if (!_liftFin(lowY, LIFT_Y_MIN, LIFT_Y_MAX)) return null;
+        if (!_liftFin(highY, LIFT_Y_MIN, LIFT_Y_MAX)) return null;
+        if (!(highY > lowY)) return null; // degenerate / inverted run refused
+      }
       // Visible rail-column height can be capped (cfg.colHeight) so a tall multi-stop
       // shaft doesn't spear the whole building — the pad rides on beyond the columns
       // as a glowing disc. Defaults to spanning the full run.
       var colHeight = (cfg.colHeight != null) ? cfg.colHeight : ((highY - gy) + 2.2);
+      if (!(_liftFin(colHeight, 0, LIFT_COL_MAX) && colHeight > 0)) return null;
+      // Optional timing: present-but-invalid vetoes; absent takes the default.
+      var startYNorm = (cfg.startYNorm != null) ? cfg.startYNorm : 0;
+      if (!_liftFin(startYNorm, 0, 1)) return null;
+      var startDir = (cfg.startDir != null) ? cfg.startDir : 1;
+      if (startDir !== 1 && startDir !== -1) return null;
+      var stopPause = (cfg.stopPause != null) ? cfg.stopPause : ELEV_PAUSE;
+      if (!_liftFin(stopPause, 0, LIFT_PAUSE_MAX)) return null;
+      var startPause = (cfg.startPause != null) ? cfg.startPause : ELEV_PAUSE;
+      if (!_liftFin(startPause, 0, LIFT_PAUSE_MAX)) return null;
 
       var columnData = [];
       for (var i = 0; i < 3; i++) {
@@ -747,8 +798,6 @@
       // run on OPPOSITE timing (one at the top while the other is at the
       // bottom). The initial pad Y is derived from the eased start-norm so the
       // pad spawns at its true phase position (no first-frame jump).
-      var startYNorm = (cfg.startYNorm != null) ? cfg.startYNorm : 0;
-      var startDir   = (cfg.startDir   != null) ? cfg.startDir   : 1;
       var eY0        = smoother(startYNorm);
       // Multi-stop lifts always spawn docked at the lowest floor (stop 0).
       var startY     = stops ? stops[0] : (lowY + (highY - lowY) * eY0);
@@ -775,9 +824,9 @@
         stops:     stops,     // ascending floor Ys, e.g. [ground, interior, observatory]
         curStop:   0,         // index of the floor currently rested at / departing from
         segNorm:   0,         // 0..1 progress within the active stop→stop segment
-        stopPause: (cfg.stopPause != null) ? cfg.stopPause : ELEV_PAUSE, // dwell at each floor
+        stopPause: stopPause, // dwell at each floor (validated above)
         // Locked lift stays parked at lowY forever (huge dwell never elapses).
-        pauseT:    cfg.locked ? 1e9 : ((cfg.startPause != null) ? cfg.startPause : ELEV_PAUSE),
+        pauseT:    cfg.locked ? 1e9 : startPause,
         isRiding:  false,
         locked:    !!cfg.locked,
         // interiorOnly: this lift is a building's private sky-shaft — it only
@@ -1939,6 +1988,9 @@
       nearestInfo:     nearestInfo,
       forceBoardBuilding: forceBoardBuilding,
       hasBuildingLift: function (code) { return !!_buildingLifts[String(code || '').toUpperCase()]; },
+      // Test seam (world-mobs _mobs/_hit precedent): lets the lift-cfg suite drive
+      // buildCustomLift directly with hostile cfg. Not used by the game itself.
+      _buildCustomLift: buildCustomLift,
     };
 
     // Expose a stable global so world-interiors.js (built BEFORE this module) can
