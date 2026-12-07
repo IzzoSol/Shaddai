@@ -31,6 +31,7 @@
 window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, onComplete) {
   try { window.__scene = scene; } catch (e) {}   // expose for collision-footprint measuring + diagnostics
   var _t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  var _lastT = 0;   // last finite frame clock — update(t) reuses it on a bad clock (2026-12-07 buildings slice)
   var _now = function(){ return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
   var _PERF = false; try { _PERF = /[?&]perf\b/.test(location.search); } catch (e) {}
   // Chunked scheduler: build the heavy towers a few frames apart so the intro warp RAF never
@@ -87,26 +88,89 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     }).then(r => r.json());
   }
 
+  /* payload seam (2026-12-06 buildings slice): feed payloads are external
+     data — malformed rows must fail closed at ingestion AND at draw time.
+     Before this, a null news/trending/CVE row threw inside _drawScreen,
+     which _screenTick calls from update() (world-main calls it unguarded,
+     so one bad row aborted the rest of the frame), a non-numeric Fear &
+     Greed score painted a fake 0 gauge (9999 clamped to a fake 100), and
+     bad chart candles/price/symbol threw or painted NaN geometry. Cleaners
+     keep only rows/values the screens can honestly draw; a payload with
+     nothing drawable sets the *Err flag and keeps the last good data.
+     Valid payloads clean to bit-identical draws. */
+  const _scrNum = (v) => typeof v === 'number' && isFinite(v);
+  function _cleanCoinFeed(j) {
+    if (!j || !Array.isArray(j.candles)) return null;
+    const candles = [];
+    for (const k of j.candles) if (k && _scrNum(k.c) && k.c > 0 && k.c <= 1e9) candles.push({ c: k.c });
+    if (candles.length < 2) return null;
+    const price = (_scrNum(j.price) && j.price > 0 && j.price <= 1e9) ? j.price : candles[candles.length - 1].c;
+    const change24h = (_scrNum(j.change24h) && j.change24h >= -100 && j.change24h <= 1e6) ? j.change24h : null;
+    return { symbol: (typeof j.symbol === 'string' && j.symbol) ? j.symbol : null, price, change24h, candles };
+  }
+  function _cleanNewsRows(rows) {
+    const out = [];
+    if (Array.isArray(rows)) for (const r of rows) if (r && typeof r.title === 'string' && r.title.trim() !== '') out.push({ title: r.title });
+    return out;
+  }
+  function _cleanFear(r) {
+    const today = r && r.today;
+    if (!today || typeof today !== 'object') return null;
+    const raw = today.score;
+    const numeric = _scrNum(raw) || (typeof raw === 'string' && raw.trim() !== '' && isFinite(Number(raw)));
+    if (!numeric) return null;
+    const score = parseInt(raw, 10);
+    if (!(score >= 0 && score <= 100)) return null;
+    return { today: { score, label: typeof today.label === 'string' ? today.label : '' } };
+  }
+  function _cleanTrending(rows) {
+    const out = [];
+    if (Array.isArray(rows)) for (const r of rows) {
+      if (!r || typeof r !== 'object') continue;
+      const name = typeof r.name === 'string' ? r.name : '';
+      const symbol = typeof r.symbol === 'string' ? r.symbol : '';
+      if (name || symbol) out.push({ name, symbol });
+    }
+    return out;
+  }
+  function _cleanCve(r) {
+    if (!r || !Array.isArray(r.cves)) return null;
+    const cves = [];
+    for (const it of r.cves) {
+      if (!it || typeof it !== 'object' || typeof it.cve !== 'string' || it.cve === '') continue;
+      cves.push({
+        cve: it.cve,
+        cvss: (_scrNum(it.cvss) || (typeof it.cvss === 'string' && it.cvss !== '')) ? it.cvss : '?',
+        severity: typeof it.severity === 'string' ? it.severity : '',
+      });
+    }
+    if (!cves.length) return null;
+    return { query: typeof r.query === 'string' ? r.query : '', count: (_scrNum(r.count) && r.count > 0) ? r.count : cves.length, cves };
+  }
+
   // One fetcher per data CATEGORY. Each resolves AFTER caching (data or *Err flag).
   const CAT_FETCH = {
     coins: () => Promise.all(SCREEN_COINS.map(id =>
       fetch('/api/markets/ohlc?symbol=' + id).then(r => r.json()).then(j => {
-        if (j && j.ok && Array.isArray(j.candles) && j.candles.length) {
-          screenState.data.coins[id] = j; screenState.data.coinErr[id] = false;
+        const clean = (j && j.ok) ? _cleanCoinFeed(j) : null;
+        if (clean) {
+          screenState.data.coins[id] = clean; screenState.data.coinErr[id] = false;
         } else { screenState.data.coinErr[id] = true; }
       }).catch(() => { screenState.data.coinErr[id] = true; }))),
     news: () => fetch('/api/news/crypto').then(r => r.json()).then(j => {
-      if (j && j.ok && Array.isArray(j.news) && j.news.length) {
-        screenState.data.news = j.news; screenState.data.newsSource = j.source || 'CRYPTO'; screenState.data.newsErr = false;
+      const rows = (j && j.ok) ? _cleanNewsRows(j.news) : [];
+      if (rows.length) {
+        screenState.data.news = rows; screenState.data.newsSource = (typeof j.source === 'string' && j.source) ? j.source : 'CRYPTO'; screenState.data.newsErr = false;
       } else { screenState.data.newsErr = true; }
     }).catch(() => { screenState.data.newsErr = true; }),
     fear: () => _toolRun('get_fear_greed').then(j => {
-      const r = j && j.ok && j.result;
-      if (r && r.today && r.today.score != null) { screenState.data.fear = r; screenState.data.fearErr = false; }
+      const clean = (j && j.ok) ? _cleanFear(j.result) : null;
+      if (clean) { screenState.data.fear = clean; screenState.data.fearErr = false; }
       else { screenState.data.fearErr = true; }
     }).catch(() => { screenState.data.fearErr = true; }),
     trending: () => _toolRun('get_trending').then(j => {
-      if (j && j.ok && Array.isArray(j.result) && j.result.length) { screenState.data.trending = j.result; screenState.data.trendErr = false; }
+      const rows = (j && j.ok) ? _cleanTrending(j.result) : [];
+      if (rows.length) { screenState.data.trending = rows; screenState.data.trendErr = false; }
       else { screenState.data.trendErr = true; }
     }).catch(() => { screenState.data.trendErr = true; }),
     wiki: () => _toolRun('get_wikipedia_summary', { topic: 'Bitcoin' }).then(j => {
@@ -116,7 +180,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     cve: () => _toolRun('cve_lookup', { keyword: 'openssl' }).then(j => {
       let r = j && j.ok && j.result;
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }
-      if (r && Array.isArray(r.cves) && r.cves.length) { screenState.data.cve = r; screenState.data.cveErr = false; }
+      const clean = _cleanCve(r);
+      if (clean) { screenState.data.cve = clean; screenState.data.cveErr = false; }
       else { screenState.data.cveErr = true; }
     }).catch(() => { screenState.data.cveErr = true; }),
   };
@@ -127,7 +192,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Fetch ONE category (throttled to 60s, de-duped across all lounges), then
   // repaint just that category's screens when fresh data lands.
   function _screenFetchCat(cat, t) {
-    if (!cat) return;
+    if (!Object.prototype.hasOwnProperty.call(CAT_FETCH, cat)) return;
     const st = screenState.cat[cat] || (screenState.cat[cat] = { last: -1e9, busy: false });
     if (st.busy || (t - st.last) < 60 || typeof fetch !== 'function') return;
     st.busy = true; st.last = t;
@@ -148,14 +213,18 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Draw a live price chart (area+line of candle closes) onto the screen canvas.
   function _drawChart(s) {
     const feed = screenState.data.coins[s.coin];
-    if (!feed) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
+    if (!feed || !Array.isArray(feed.candles)) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
     const c = s.ctx, W = s.canvas.width, H = s.canvas.height;
-    const closes = feed.candles.map(k => k.c);
+    const closes = [];
+    for (const k of feed.candles) if (k && _scrNum(k.c) && k.c > 0 && k.c <= 1e9) closes.push(k.c);
+    if (closes.length < 2) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
     let lo = Infinity, hi = -Infinity;
     for (const v of closes) { if (v < lo) lo = v; if (v > hi) hi = v; }
     if (!(hi > lo)) hi = lo + 1;
-    const up = (feed.change24h || 0) >= 0;
-    const line = up ? '#39ff9e' : '#ff5d6c';
+    const chg = (_scrNum(feed.change24h) && feed.change24h >= -100 && feed.change24h <= 1e6) ? feed.change24h : null;
+    const price = (_scrNum(feed.price) && feed.price > 0 && feed.price <= 1e9) ? feed.price : closes[closes.length - 1];
+    const up = chg != null && chg >= 0;
+    const line = chg == null ? '#9fb3c8' : up ? '#39ff9e' : '#ff5d6c';
     const padT = 84, padB = 30, padX = 18;
     const plotW = W - padX * 2, plotH = H - padT - padB;
     const X = i => padX + (i / (closes.length - 1)) * plotW;
@@ -173,17 +242,17 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
                                : '$' + n.toFixed(4);
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     c.fillStyle = s.accent; c.font = 'bold 34px Orbitron, monospace';
-    c.fillText((feed.symbol || s.coin).toUpperCase(), 22, 46);
+    c.fillText(((typeof feed.symbol === 'string' && feed.symbol) ? feed.symbol : s.coin).toUpperCase(), 22, 46);
     c.fillStyle = '#eaf3ff'; c.font = 'bold 30px "Share Tech Mono", monospace';
-    c.fillText(fmt(feed.price), 22, 74);
+    c.fillText(fmt(price), 22, 74);
     c.fillStyle = line; c.font = 'bold 24px "Share Tech Mono", monospace'; c.textAlign = 'right';
-    c.fillText((up ? '▲ +' : '▼ ') + (feed.change24h || 0).toFixed(2) + '%', W - 22, 60);
+    c.fillText(chg == null ? '24h —' : (up ? '▲ +' : '▼ ') + chg.toFixed(2) + '%', W - 22, 60);
     // area fill
     c.beginPath(); c.moveTo(X(0), Y(closes[0]));
     for (let i = 1; i < closes.length; i++) c.lineTo(X(i), Y(closes[i]));
     c.lineTo(X(closes.length - 1), padT + plotH); c.lineTo(X(0), padT + plotH); c.closePath();
     const grad = c.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, up ? 'rgba(57,255,158,0.34)' : 'rgba(255,93,108,0.34)');
+    grad.addColorStop(0, chg == null ? 'rgba(159,179,200,0.34)' : up ? 'rgba(57,255,158,0.34)' : 'rgba(255,93,108,0.34)');
     grad.addColorStop(1, 'rgba(6,10,20,0.02)');
     c.fillStyle = grad; c.fill();
     // line
@@ -210,8 +279,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('◈ ' + (screenState.data.newsSource || 'CRYPTO') + ' NEWS', 22, 34);
 
-    const news = screenState.data.news;
-    if (!news) { _screenPlaceholder(s, screenState.data.newsErr ? '— offline —' : 'loading…'); return; }
+    const news = _cleanNewsRows(screenState.data.news);
+    if (!news.length) { _screenPlaceholder(s, screenState.data.newsErr ? '— offline —' : 'loading…'); return; }
 
     const top = 72, bottom = H - 10, viewH = bottom - top;
     const rowH = 74;                                   // headline block height (2 lines)
@@ -262,10 +331,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 30px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     c.fillText('◈ FEAR & GREED', 22, 44);
-    const d = screenState.data.fear;
+    const d = _cleanFear(screenState.data.fear);
     if (!d) { _screenPlaceholder(s, screenState.data.fearErr ? '— offline —' : 'loading…'); return; }
-    const score = Math.max(0, Math.min(100, parseInt(d.today.score, 10) || 0));
-    const label = d.today.label || '';
+    const score = d.today.score;
+    const label = d.today.label;
     const col = score < 25 ? '#ff5d6c' : score < 45 ? '#ff9f43' : score < 55 ? '#ffd24a' : score < 75 ? '#7ed957' : '#39ff9e';
     const cx = W / 2, cy = H - 68, R = 148;
     c.lineWidth = 22; c.lineCap = 'round';
@@ -291,8 +360,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 28px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('◈ TRENDING NOW', 22, 34);
-    const list = screenState.data.trending;
-    if (!list) { _screenPlaceholder(s, screenState.data.trendErr ? '— offline —' : 'loading…'); return; }
+    const list = _cleanTrending(screenState.data.trending);
+    if (!list.length) { _screenPlaceholder(s, screenState.data.trendErr ? '— offline —' : 'loading…'); return; }
     c.textBaseline = 'alphabetic';
     const rows = Math.min(7, list.length), top = 90, rowH = 32;
     for (let i = 0; i < rows; i++) {
@@ -337,10 +406,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 26px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('⚠ THREAT MONITOR', 22, 34);
-    const d = screenState.data.cve;
+    const d = _cleanCve(screenState.data.cve);
     if (!d) { _screenPlaceholder(s, screenState.data.cveErr ? '— offline —' : 'loading…'); return; }
     const cves = d.cves;
-    const sevCol = sv => /crit/i.test(sv) ? '#ff3b3b' : /import|high/i.test(sv) ? '#ff8c3b' : /mod|medium/i.test(sv) ? '#ffd24a' : '#7ed957';
+    const sevCol = sv => /crit/i.test(String(sv || '')) ? '#ff3b3b' : /import|high/i.test(String(sv || '')) ? '#ff8c3b' : /mod|medium/i.test(String(sv || '')) ? '#ffd24a' : '#7ed957';
     c.textBaseline = 'alphabetic';
     if (s.mode === 'scroll') {
       const top = 72, bottom = H - 28, viewH = bottom - top, rowH = 64, total = Math.max(1, cves.length * rowH);
@@ -1205,8 +1274,15 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
 
   // ── FACADE TEXTURE REGISTRY ───────────────────────────────────────────────
-  const facadeRegistry = {};
+  // Null-prototype table + own-entry reads (2026-12-07): a plain {} let
+  // prototype-named codes ('constructor', '__proto__', 'toString', …) read
+  // inherited Object.prototype members as entries, so applyFacadeTexture
+  // threw (mats.forEach is not a function) and regFacade could touch the
+  // prototype chain. Prototype-named codes now fail closed as a no-op.
+  const facadeRegistry = Object.create(null);
   function regFacade(code, mat) {
+    if (typeof code !== 'string' || !code) return;
+    if (!mat || typeof mat !== 'object') return;
     (facadeRegistry[code] = facadeRegistry[code] || []).push(mat);
   }
 
@@ -5181,7 +5257,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // Accepts either a single THREE.Texture (legacy: sets map only) or an object
     // { map, normalMap, roughnessMap } for full PBR override per building code.
     applyFacadeTexture(code, texOrObj) {
-      const mats = facadeRegistry[code] || [];
+      // Own-entry seam: prototype-named codes ('constructor', '__proto__', …)
+      // and non-string codes fail closed as a safe no-op instead of reading
+      // inherited Object.prototype members as a material list.
+      if (typeof code !== 'string' || !code) return;
+      const mats = Object.prototype.hasOwnProperty.call(facadeRegistry, code)
+        ? facadeRegistry[code] : [];
+      if (!Array.isArray(mats)) return;
       mats.forEach(m => {
         if (texOrObj && typeof texOrObj === 'object' && !(texOrObj instanceof THREE.Texture)) {
           if (texOrObj.map)          { m.map = texOrObj.map; }
@@ -5195,6 +5277,16 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     },
 
     update(t) {
+      /* finite seam (2026-12-07 buildings slice): t is the frame clock from
+         world-main.js:7601, and a poisoned clock (NaN / ±Infinity / non-number)
+         flowed straight into the per-frame animation — spinner rotation.y went
+         NaN (t * ry) and landmark/trim-ring opacities went NaN through
+         Math.sin(NaN), so the monument halo, holo board and pulsing trims
+         vanished until the next finite frame. Same failure mode the 2026-12-04
+         elevators slice fixed for pads/doors/rider. Bad t reuses the last
+         finite time (the scene holds its pose for that frame); valid t passes
+         through bit-identical. */
+      if (typeof t === 'number' && isFinite(t)) _lastT = t; t = _lastT;
       for (const s  of spinners)  s.o.rotation.y = t * s.ry;
       for (const lm of landmarks) lm.mat.opacity = lm.baseOpacity * (0.72 + 0.28 * Math.sin(t * 1.6 + lm.phase));
       for (const tr of trimRings) tr.ring.material.opacity = tr.baseOpacity * (0.75 + 0.25 * Math.sin(t * 1.8 + tr.phase));
