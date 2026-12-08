@@ -6545,6 +6545,58 @@ function _lightPoolStep(dt){
   for(let i = 0; i < POOL_N; i++){ const L = st.pool[i], o = i < st.bn ? st.bo[i] : null;
     if(o){ o.getWorldPosition(L.position); L.color.copy(o.color); L.intensity = o.intensity; L.distance = o.distance; L.decay = o.decay; } else L.intensity = 0; }
 }
+// [SPAWN-GUARD-BEGIN] P0 (2026-12-08): "_spawnBusy is not defined" fired 101x with red banner.
+// Root cause: _spawnBusy existed only as a const inside animate(), so any other scope referencing
+// the bare name threw. Fix: module-level busy flag + re-entry guard. _spawnGuard refuses nested
+// entry, always resets the flag in finally (even when fn throws), logs once per session, and
+// never throws into the frame loop. animate()'s sky-dive state is _spawnAnimating (separate).
+let _spawnBusy = false;
+let _spawnGuardLogged = false;
+// window.__spawnBusy is animate()'s sky-dive flag (isAnimating()) read by ?room=/?goto= deep
+// links — the guard must NEVER write it. The guard flag is INTERNAL only (module-level
+// _spawnBusy above): no window flag for the guard at all.
+// Swallowed errors are not hidden silently: counted in window.__spawnGuardErrors with the last
+// message in window.__spawnGuardLastError (error reporting for ?debug), and a small quiet corner
+// notice is shown in prod instead of the red errBox banner.
+try{ if(typeof window.__spawnGuardErrors !== 'number') window.__spawnGuardErrors = 0; if(!('__spawnGuardLastError' in window)) window.__spawnGuardLastError = null; }catch(_){}
+function _spawnQuietNotice(){
+  try{
+    if(typeof document === 'undefined' || !document || !document.body || !document.createElement) return false;
+    var n = document.getElementById ? document.getElementById('spawnQuietNotice') : null;
+    if(!n){
+      n = document.createElement('div');
+      n.id = 'spawnQuietNotice';
+      n.setAttribute && n.setAttribute('role', 'status');
+      n.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99998;max-width:min(80vw,340px);background:rgba(20,26,34,.92);color:#cfd8e3;border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:7px 10px;font:11px/1.4 system-ui,sans-serif;opacity:.94;pointer-events:none';
+      document.body.appendChild(n);
+    }
+    var count = (typeof window.__spawnGuardErrors === 'number' ? window.__spawnGuardErrors : 0);
+    var debug = false;
+    try{ debug = /[?&]debug\b/.test((typeof location !== 'undefined' && location && location.search) || ''); }catch(_){}
+    n.textContent = 'Spawn hiccup — counted (\u00d7' + count + ').' + (debug && window.__spawnGuardLastError ? ' ' + window.__spawnGuardLastError : ' Add ?debug for detail.');
+    n.style.display = 'block';
+    return true;
+  }catch(_){ return false; }
+}
+try{ window.__spawnQuietNotice = _spawnQuietNotice; }catch(_){}
+function _spawnGuard(fn){
+  if(_spawnBusy){
+    if(!_spawnGuardLogged){ _spawnGuardLogged = true; try{ console.warn('[spawn-guard] re-entrant spawn update refused'); }catch(_){} }
+    return false;
+  }
+  _spawnBusy = true;
+  try{
+    return fn();
+  }catch(e){
+    try{ window.__spawnGuardErrors = (typeof window.__spawnGuardErrors === 'number' ? window.__spawnGuardErrors : 0) + 1; window.__spawnGuardLastError = e && e.message ? String(e.message) : String(e); }catch(_){}
+    _spawnQuietNotice();
+    if(!_spawnGuardLogged){ _spawnGuardLogged = true; try{ console.warn('[spawn-guard] spawn update failed (suppressed):', e && e.message ? e.message : e); }catch(_){} }
+    return false;
+  }finally{
+    _spawnBusy = false;
+  }
+}
+// [SPAWN-GUARD-END]
 function animate(){
   requestAnimationFrame(animate);
   if(_perfOn){ var _pn=performance.now(); if(_perfLast && _pn-_perfLast>50) console.warn('[perf] long frame '+Math.round(_pn-_perfLast)+' ms at '+Math.round(_pn)+' ms'); _perfLast=_pn; }
@@ -6584,7 +6636,7 @@ function animate(){
   _updateGovernor(dt);   // FPS governor: auto-adjusts pixelRatio/bloom/cullR every frame (cheap EMA)
   if(_DYNRES_ON) _DynRes.sample(dt * 1000);   // WAVE3 JOB 4: adaptive resolution inside the tier (?dynres=0 = never called, original path)
   // SKY-DIVE SPAWN: drives portal markers + the sky/descent camera. While animating it OWNS the camera.
-  if(worldSpawn) worldSpawn.update(dt, clock.elapsedTime);
+  if(worldSpawn) _spawnGuard(function(){ worldSpawn.update(dt, clock.elapsedTime); });
   if(_elevators) _elevators.update(dt, clock.elapsedTime);   // moving platforms carry the player + set elevator groundY
   if(window.WorldPVS) window.WorldPVS.update(camera);   // C-6 PVS-lite: hides raster-proven-invisible low cells (500 ms / 10 m gates inside; fails open)
   if(_elevators){
@@ -6593,15 +6645,15 @@ function animate(){
       if(_ni && _ni.label){ _liftPrompt.style.display='block'; _liftPrompt.textContent='▸ Press R to ride  ·  '+_ni.label; } else _liftPrompt.style.display='none';
     } else _liftPrompt.style.display='none';
   }
-  const _spawnBusy = !!(worldSpawn && worldSpawn.isAnimating());
-  window.__spawnBusy = _spawnBusy;   // read by the ?room=colosseum deep link (never enter a room mid-sky-dive)
-  if(_spawnBusy) window.__spawnEverBusy = true;   // one-shot latch: true once the sky-dive has actually run (?goto= readiness gate — see below)
+  const _spawnAnimating = !!(worldSpawn && worldSpawn.isAnimating());
+  window.__spawnBusy = _spawnAnimating;   // read by the ?room=colosseum deep link (never enter a room mid-sky-dive)
+  if(_spawnAnimating) window.__spawnEverBusy = true;   // one-shot latch: true once the sky-dive has actually run (?goto= readiness gate — see below)
   // MAGLEV (world-transit.js): trains move BEFORE the player so a rider walking the aisle never lags the car a frame
-  if(window.__worldTransitApi && !_spawnBusy) window.__worldTransitApi.update(clock.elapsedTime, dt);
+  if(window.__worldTransitApi && !_spawnAnimating) window.__worldTransitApi.update(clock.elapsedTime, dt);
   const _onTrain = _onTrainNow();
   if(_onTrain && _look.init){ const _tyd = window.__worldTransitApi.aboardYawDelta(); _look.yaw += _tyd; _look.tYaw += _tyd; }   // the view turns with the train
   if(_onTrain !== _trainWasOn){ if(_onTrain){ _trainPrevTP = thirdPerson; thirdPerson = false; } else if(_trainPrevTP !== null){ thirdPerson = _trainPrevTP; _trainPrevTP = null; } _trainWasOn = _onTrain; }   // cabin = 1st person (V still toggles)
-  if(!_spawnBusy) _applyLook(dt);   // damped mouse-look → drives camera orientation before movement reads it
+  if(!_spawnAnimating) _applyLook(dt);   // damped mouse-look → drives camera orientation before movement reads it
   // movement (manual, relative to camera yaw)
   camera.getWorldDirection(fwd); fwd.y=0; fwd.normalize();
   right.crossVectors(fwd, camera.up).normalize();
@@ -6646,7 +6698,7 @@ function animate(){
   if(window.__crowd && !(_interiors && _interiors.isInside())){ try{ window.__crowd.update(dt); }catch(e){ console.warn('[crowd] disabled after error', e && e.message); window.__crowd = null; } }   // citizens
   if(window.__skateJam){ try{ window.__skateJam.update(dt); }catch(e){ console.warn('[skatejam] disabled after error', e && e.message); window.__skateJam = null; } }   // skate jam run + hoverboard HUD (speed lines, stamina)
   if(window.__raceChallenge){ try{ window.__raceChallenge.update(dt); }catch(e){ console.warn('[racechallenge] disabled after error', e && e.message); window.__raceChallenge = null; } }   // challenge races: countdown, rivals, checkpoints, payout   // MOUNTS (world-mount-ride.js)
-_pctlOn = !!_pctl && !_spawnBusy && !window.__noWalk && !(window.WorldSit && window.WorldSit.isSeated()) && !bikeMode && !(veh.bike && veh.bike.isRiding()) && !(hover && hover.isRiding()) && !veh.mode
+_pctlOn = !!_pctl && !_spawnAnimating && !window.__noWalk && !(window.WorldSit && window.WorldSit.isSeated()) && !bikeMode && !(veh.bike && veh.bike.isRiding()) && !(hover && hover.isRiding()) && !veh.mode
           && !(_interiors && _interiors.isInside()) && !(_elevators && _elevators.isRiding()) && !(_rideOn()) && !_onTrain;
 _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY() : null;
   if((controls.isLocked || _touchCtrl.on) && !_uiOpen){
@@ -6824,7 +6876,7 @@ const _pDip = _pctlActive ? _pctlOut.compression * 0.35 * V4_U : 0;   // landing
 const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             // exact feet for the avatar (never the eased camera height)          // VEHICLE-HOOK: flight altitude when flying the craft, else ground
   // Ease the ground height so walking over terrain undulations glides instead of jittering the view.
   // SNAP (no ease) on spawn, flight, interior teleports, elevators, or any big jump so those don't slide.
-  if(_smoothBaseY===undefined || _spawnBusy || _onTrain || (veh && veh.mode) || (hover && hover.isRiding()) || (_elevators && _elevators.isRiding()) ||
+  if(_smoothBaseY===undefined || _spawnAnimating || _onTrain || (veh && veh.mode) || (hover && hover.isRiding()) || (_elevators && _elevators.isRiding()) ||
      (_interiors && _interiors.isInside()) || (_rideOn()) || Math.abs(_rawBaseY - _smoothBaseY) > 4){
     _smoothBaseY = _rawBaseY;
   } else {
@@ -6869,7 +6921,7 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     }
   }
   _updateCombat(dt);   // projectiles + static-body lunge/flip fallback (always runs)
-  if(_spawnBusy){
+  if(_spawnAnimating){
     // sky-dive / descent controls the camera this frame — skip normal placement
     playerAvatar.visible=false;
   } else if(thirdPerson){
@@ -6987,18 +7039,18 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     _tk('perfguard', function(){ if(window.__perfGuard === undefined && window.WorldPerfGuard) window.__perfGuard = window.WorldPerfGuard.attach({ THREE, scene, camera, renderer }) || false;
       if(window.__perfGuard) window.__perfGuard.tick(dt); }); }   // speck cull (< 2 px meshes skip their draw) + skinned-mesh bounds guard
   if(MAP_V4){ if(_v4Sky) _v4Sky.update(dt, playerPos); if(_v4T) _v4T.update(t, dt); if(_v4Water) _v4Water.update(t, dt); if(_v4Fill) _v4Fill.update(t, dt, camera.position); if(window.__w3dDebug.clustersV4 && window.__w3dDebug.clustersV4.update) window.__w3dDebug.clustersV4.update(t, dt, camera.position); if(window.__w3dDebug.gridFabricV4 && window.__w3dDebug.gridFabricV4.update) window.__w3dDebug.gridFabricV4.update(t, dt, camera.position); }
-  if(MAP_V4 && window.__dragons && !_spawnBusy) window.__dragons.update(dt);
-  if(MAP_V4 && window.__wildlife && !_spawnBusy) window.__wildlife.update(dt);
-  if(MAP_V4 && window.__cityV3 && !_spawnBusy) window.__cityV3.update(dt);
-  if(MAP_V4 && window.__interiorsV3 && !_spawnBusy) window.__interiorsV3.update(dt);
+  if(MAP_V4 && window.__dragons && !_spawnAnimating) window.__dragons.update(dt);
+  if(MAP_V4 && window.__wildlife && !_spawnAnimating) window.__wildlife.update(dt);
+  if(MAP_V4 && window.__cityV3 && !_spawnAnimating) window.__cityV3.update(dt);
+  if(MAP_V4 && window.__interiorsV3 && !_spawnAnimating) window.__interiorsV3.update(dt);
   if(MAP_V4 && window.__hudV4) window.__hudV4.update(dt);
   if(MAP_V4 && window.__voidCastle) window.__voidCastle.update(t, dt);
-  if(MAP_V4 && window.__skyTraffic) window.__skyTraffic.update(dt);   // outside _spawnBusy: bars stay live during a sky-dive
+  if(MAP_V4 && window.__skyTraffic) window.__skyTraffic.update(dt);   // outside _spawnAnimating: bars stay live during a sky-dive
   if(_dragonKB){ playerPos.x += _dragonKB.x*dt; playerPos.z += _dragonKB.z*dt; if((_dragonKB.t -= dt) <= 0) _dragonKB = null; }
   // ENTRY-LAG FIX: during the sky-dive / descent, the heavy per-frame work (NPC AI, building &
   // biome animation, theme particles, minimap redraw) is invisible/irrelevant — skip it and render
   // cheap so the fall is buttery. Everything resumes the instant you land.
-  if(_spawnBusy){
+  if(_spawnAnimating){
     // Enter low-res spawn mode ONCE, not every frame. renderer.setPixelRatio() reallocates the WebGL
     // drawing buffer on every call, so firing it each descent frame was itself a per-frame hitch during
     // the exact "coming into the world is laggy" window. Downshift a single time on spawn entry.
