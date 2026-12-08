@@ -6552,21 +6552,48 @@ function _lightPoolStep(dt){
 // never throws into the frame loop. animate()'s sky-dive state is _spawnAnimating (separate).
 let _spawnBusy = false;
 let _spawnGuardLogged = false;
+// window.__spawnBusy is animate()'s sky-dive flag (isAnimating()) read by ?room=/?goto= deep
+// links — the guard must NEVER write it. The guard flag is INTERNAL only (module-level
+// _spawnBusy above): no window flag for the guard at all.
+// Swallowed errors are not hidden silently: counted in window.__spawnGuardErrors with the last
+// message in window.__spawnGuardLastError (error reporting for ?debug), and a small quiet corner
+// notice is shown in prod instead of the red errBox banner.
+try{ if(typeof window.__spawnGuardErrors !== 'number') window.__spawnGuardErrors = 0; if(!('__spawnGuardLastError' in window)) window.__spawnGuardLastError = null; }catch(_){}
+function _spawnQuietNotice(){
+  try{
+    if(typeof document === 'undefined' || !document || !document.body || !document.createElement) return false;
+    var n = document.getElementById ? document.getElementById('spawnQuietNotice') : null;
+    if(!n){
+      n = document.createElement('div');
+      n.id = 'spawnQuietNotice';
+      n.setAttribute && n.setAttribute('role', 'status');
+      n.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99998;max-width:min(80vw,340px);background:rgba(20,26,34,.92);color:#cfd8e3;border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:7px 10px;font:11px/1.4 system-ui,sans-serif;opacity:.94;pointer-events:none';
+      document.body.appendChild(n);
+    }
+    var count = (typeof window.__spawnGuardErrors === 'number' ? window.__spawnGuardErrors : 0);
+    var debug = false;
+    try{ debug = /[?&]debug\b/.test((typeof location !== 'undefined' && location && location.search) || ''); }catch(_){}
+    n.textContent = 'Spawn hiccup — counted (\u00d7' + count + ').' + (debug && window.__spawnGuardLastError ? ' ' + window.__spawnGuardLastError : ' Add ?debug for detail.');
+    n.style.display = 'block';
+    return true;
+  }catch(_){ return false; }
+}
+try{ window.__spawnQuietNotice = _spawnQuietNotice; }catch(_){}
 function _spawnGuard(fn){
   if(_spawnBusy){
     if(!_spawnGuardLogged){ _spawnGuardLogged = true; try{ console.warn('[spawn-guard] re-entrant spawn update refused'); }catch(_){} }
     return false;
   }
   _spawnBusy = true;
-  try{ window.__spawnBusy = true; }catch(_){}
   try{
     return fn();
   }catch(e){
+    try{ window.__spawnGuardErrors = (typeof window.__spawnGuardErrors === 'number' ? window.__spawnGuardErrors : 0) + 1; window.__spawnGuardLastError = e && e.message ? String(e.message) : String(e); }catch(_){}
+    _spawnQuietNotice();
     if(!_spawnGuardLogged){ _spawnGuardLogged = true; try{ console.warn('[spawn-guard] spawn update failed (suppressed):', e && e.message ? e.message : e); }catch(_){} }
     return false;
   }finally{
     _spawnBusy = false;
-    try{ window.__spawnBusy = false; }catch(_){}
   }
 }
 // [SPAWN-GUARD-END]
