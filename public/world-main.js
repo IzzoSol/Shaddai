@@ -6245,6 +6245,16 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
     if(B){ window.__gridCity = B; console.info('[city-builder] celled city:', B.stats.cells, 'cells,', B.stats.tiers, 'tiers,', B.stats.lamps, 'lamps,', B.stats.visibleDrawCalls, 'visible draw calls at spawn (max ' + B.stats.drawCallsMax + ', naive ' + B.stats.naiveDrawCalls + ')');
       setInterval(function(){ try{ if(playerPos) B.update(playerPos.x, playerPos.z); }catch(e){} }, 150); }
     window.__cityBuilderDone = true; }).catch(function(e){ console.warn('[city-builder]', e && e.message); window.__cityBuilderDone = true; }); }, 1000); })();
+// INNER CITY FINISH (2026-12-08, Izzo reference): tree-lined ring road, pitched stall
+// canopies, lit gateway arcs, warm ring lamps, water-ring glow (world-inner-city-finish.js,
+// instanced, +10 draw calls; standalone canal/stalls/pylons where agent-wings is absent). ?innercity=0 off.
+(function bootInnerCityFinish(){ if(/[?&]innercity=0\b/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
+  if(!window.__loadPlayable || !worldTerrain || !worldTerrain.heightAt) return; clearInterval(iv);
+  _loadScript('/world-inner-city-finish.js?v=20261208a').then(function(){
+    if(!window.buildWorldInnerCityFinish) return;
+    const F = window.buildWorldInnerCityFinish({ THREE, scene, heightAt: function(x, z){ return worldTerrain.heightAt(x, z); } });
+    if(F) console.info('[inner-city-finish] wired:', F.stats().mode, F.stats().trees, 'ring trees,', F.stats().canopies, 'canopies,', F.stats().drawCalls, 'draw calls');
+  }).catch(function(e){ console.warn('[inner-city-finish]', e && e.message); }); }, 1000); })();
 // DISTRICT SIGNS (2026-10-16): holo pylon per Grid district + a toast when you cross into one (world-districts.js, data = Blender-authored districts-v1.json)
 (function bootDistricts(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.__loadPlayable || !_v4T || !_v4T.heightAt) return; clearInterval(iv);
