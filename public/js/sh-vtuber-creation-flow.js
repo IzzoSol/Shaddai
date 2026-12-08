@@ -23,15 +23,28 @@
 
   function keyStatus() {
     var s = (root && root.__SH_KEY_STATUS__) || {};
+    if (!s || typeof s !== 'object') s = {};
     function one(k) {
-      var v = s[k] || {};
+      var v = (s[k] && typeof s[k] === 'object') ? s[k] : {};
       return { connected: v.connected === true,
                credits: (typeof v.credits === 'number' && isFinite(v.credits)) ? v.credits : null };
     }
     return { tripo: one('tripo'), meshy: one('meshy') };
   }
+  /* A mesh counts as real ONLY when a backend verified it. Mock/sample/
+     placeholder results (e.g. meshy-service mock URL, mock:true) and any
+     unverified link are blocked — never surfaced as a real model. */
+  function verifiedMesh(mesh) {
+    if (!mesh || typeof mesh !== 'object' || mesh.verified !== true) return false;
+    if (mesh.mock === true || mesh.sample === true) return false;
+    var probe = [mesh.url, mesh.glbUrl, mesh.jobId, mesh.status, mesh.message]
+      .filter(function (x) { return typeof x === 'string'; }).join(' ');
+    if (/mock|sample|placeholder|fake/i.test(probe)) return false;
+    var url = mesh.url || mesh.glbUrl;
+    return typeof url === 'string' && url.length > 0;
+  }
   function meshGate(ks) {
-    ks = ks || keyStatus();
+    if (!ks || typeof ks !== 'object' || !ks.tripo || !ks.meshy) ks = keyStatus();
     var any = ks.tripo.connected || ks.meshy.connected;
     if (!any) return { ok: false, state: 'NOT CONNECTED',
       reason: 'Connect a Tripo or Meshy key once in Connectors — it then works across dashboard tools. No key is entered here.' };
@@ -82,7 +95,7 @@
       { id: 2, key: 'views', title: 'Eight views', label: 'BLOCKED',
         note: 'View prompts are written for you here (real). Drawing the 8 images needs an image provider — none is picked yet, so no images are faked.' },
       { id: 3, key: 'mesh', title: 'Build the mesh', label: mg.ok ? 'PROPOSAL' : 'BLOCKED',
-        note: mg.state + ' — ' + mg.reason },
+        note: mg.state + ' — ' + mg.reason + ' Sample or mock mesh links are blocked here and never shown as a real model.' },
       { id: 4, key: 'proportions', title: 'Proportions', label: loaded ? 'REAL' : 'SIM',
         note: loaded ? 'Sliders drive the loaded VRM live.'
                     : 'Sliders drive the labelled sample preview and save to your draft. Load a VRM and they drive the real model.' },
@@ -100,12 +113,12 @@
     env = env || {};
     if (!validateModelInfo(draft && draft.modelInfo).ok)
       return { ok: false, reason: 'Add model name + author first.' };
-    if (!draft.mesh && !env.hasModelFile)
-      return { ok: false, reason: 'No model file yet — a listing needs the actual model, not a draft.' };
+    if (!verifiedMesh(draft && draft.mesh) && env.hasModelFile !== true)
+      return { ok: false, reason: 'No verified model file yet — a listing needs the actual model, not a draft or a sample/mock link.' };
     if (!(typeof env.price === 'number' && env.price > 0))
       return { ok: false, reason: 'Set a listing price — pricing is your call, never assumed.' };
-    if (!env.signedIn) return { ok: false, reason: 'Sign in first.' };
-    if (!env.hasMarket) return { ok: false, reason: 'Marketplace module not loaded on this surface.' };
+    if (env.signedIn !== true) return { ok: false, reason: 'Sign in first.' };
+    if (env.hasMarket !== true) return { ok: false, reason: 'Marketplace module not loaded on this surface.' };
     return { ok: true, reason: 'Ready to list.' };
   }
   function saveToGallery(draft, storage) {
@@ -119,6 +132,8 @@
     try { gallery = JSON.parse(store.getItem('shaddai.gallery') || '[]'); } catch (e) { gallery = []; }
     if (!Array.isArray(gallery)) gallery = [];
     var entry = { name: draft.modelInfo.name.trim(), role: 'VTuber model draft',
+      label: verifiedMesh(draft.mesh) ? 'Verified model draft' : 'SIM draft — no verified model file',
+      mesh: verifiedMesh(draft.mesh) ? draft.mesh : null,
       emoji: '◆', kind: 'vtuber-draft', proportions: draft.proportions,
       modelInfo: draft.modelInfo, featureList: draft.featureList || '',
       createdAt: new Date().toISOString() };
@@ -126,15 +141,19 @@
     store.setItem('shaddai.gallery', JSON.stringify(gallery));
     return { ok: true, entry: entry, count: gallery.length };
   }
-  function exportDraft(draft) { /* REAL: the draft itself, honestly named. */
+  function exportDraft(draft) { /* REAL: the draft itself, honestly named.
+       Unverified/mock mesh links are stripped, never exported as real. */
+    var clean = JSON.parse(JSON.stringify(draft || {}));
+    if (!verifiedMesh(clean.mesh)) { clean.mesh = null;
+      clean.meshNote = 'No verified model file — sample/mock links are blocked, not exported.'; }
     return { filename: (String((draft.modelInfo || {}).name || 'vtuber').trim() || 'vtuber')
         .replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() + '-draft.json',
       mime: 'application/json',
-      text: JSON.stringify(draft, null, 2) };
+      text: JSON.stringify(clean, null, 2) };
   }
 
   /* ---------- UI (gold/emerald medallion treatment, ship gate) ---------- */
-  var CSS = '.shvc{color-scheme:dark;font-family:Georgia,serif;color:#f3e9cf;background:radial-gradient(120% 140% at 50% 0%,#123528 0%,#08130d 60%);border:1px solid #c9a227;border-radius:18px;padding:18px;box-shadow:0 0 0 1px #0d2b1d,0 18px 50px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,215,130,.35)}'
+  var CSS = '.shvc{--gold:#c9a227;--gold-hi:#ffe9a8;--emerald:var(--shui-accent,#00e5a0);--silver:#e8edf2;color-scheme:dark;font-family:Georgia,serif;color:#f3e9cf;background:radial-gradient(120% 140% at 50% 0%,#123528 0%,#08130d 60%);border:1px solid #c9a227;border-radius:18px;padding:18px;box-shadow:0 0 0 1px #0d2b1d,0 18px 50px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,215,130,.35)}'
     + '.shvc h2{margin:0 0 4px;font-size:22px;letter-spacing:.04em;color:#ffe9a8}'
     + '.shvc .sub{color:#b9d8c4;font-size:13px;margin-bottom:14px}'
     + '.shvc .keys{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}'
@@ -142,8 +161,8 @@
     + '.shvc .key b{color:#ffe9a8}.shvc .st{font-size:11px;letter-spacing:.12em}'
     + '.shvc .step{border:1px solid rgba(201,162,39,.45);border-radius:14px;padding:12px 14px;margin:10px 0;background:linear-gradient(165deg,rgba(16,44,31,.85),rgba(5,16,10,.92))}'
     + '.shvc .step h3{margin:0;font-size:16px;color:#ffe9a8;display:flex;gap:10px;align-items:center}'
-    + '.shvc .medal{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center;color:#08130d;font-weight:bold;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 55%,#7a5c10);box-shadow:0 0 10px rgba(46,255,170,.45),inset 0 0 0 2px rgba(8,19,13,.35)}'
-    + '.shvc .tag{margin-left:auto;font-size:10px;letter-spacing:.14em;padding:3px 9px;border-radius:999px;border:1px solid #2e7d5b;color:#7dffc4}'
+    + '.shvc .medal{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center;color:#08130d;font-weight:bold;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 55%,#7a5c10);border:2px solid var(--silver);box-shadow:0 0 0 1px #7a5c10,0 0 12px rgba(0,229,160,.5),inset 0 0 0 2px rgba(8,19,13,.35)}'
+    + '.shvc .tag{margin-left:auto;font-size:10px;letter-spacing:.14em;padding:3px 9px;border-radius:4px;border:1px solid #2e7d5b;color:#7dffc4}'
     + '.shvc .tag.bad{border-color:#8a6d1f;color:#ffd76a}.shvc .note{color:#cfe6d6;font-size:13px;margin:8px 0}'
     + '.shvc button{background:linear-gradient(180deg,#1d5c3e,#0d3524);color:#ffe9a8;border:1px solid #c9a227;border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit}'
     + '.shvc button:disabled{opacity:.45;cursor:not-allowed}'
@@ -151,10 +170,11 @@
     + '.shvc .views{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}'
     + '.shvc .view{aspect-ratio:3/4;border:1px dashed rgba(201,162,39,.6);border-radius:10px;display:grid;place-items:center;text-align:center;font-size:11px;color:#b9d8c4;padding:6px}'
     + '.shvc .stage{position:relative;border:1px solid #2e7d5b;border-radius:14px;min-height:190px;padding-top:36px;display:grid;place-items:center;background:radial-gradient(80% 90% at 50% 20%,#17402c,#050f09)}'
-    + '.shvc .sample{position:absolute;z-index:2;top:8px;left:8px;font-size:10px;letter-spacing:.14em;color:#08130d;background:#ffd76a;border-radius:999px;padding:3px 9px;font-weight:bold}'
+    + '.shvc .sample{position:absolute;z-index:2;top:8px;left:8px;font-size:10px;letter-spacing:.14em;color:#08130d;background:#ffd76a;border-radius:4px;padding:3px 9px;font-weight:bold}'
     + '.shvc .sil{width:110px;height:170px;background:linear-gradient(180deg,#eafff2,#7dffc4 34%,#2e7d5b 72%,#0d3524);clip-path:polygon(38% 0,62% 0,66% 14%,88% 24%,96% 58%,84% 60%,78% 40%,74% 100%,58% 100%,50% 62%,42% 100%,26% 100%,22% 40%,16% 60%,4% 58%,12% 24%,34% 14%);filter:drop-shadow(0 0 18px rgba(46,255,170,.55));transition:transform .15s}'+'.shvc input[type=file]::file-selector-button{background:linear-gradient(180deg,#1d5c3e,#0d3524);color:#ffe9a8;border:1px solid #c9a227;border-radius:8px;padding:6px 12px;font-family:inherit;cursor:pointer}'
     + '.shvc label.sl{display:flex;align-items:center;gap:10px;font-size:13px;margin:6px 0}'
     + '.shvc label.sl span{width:86px;color:#ffe9a8}.shvc input[type=range]{flex:1;accent-color:#c9a227}'
+    + '.shvc button:focus-visible,.shvc input:focus-visible,.shvc textarea:focus-visible{outline:2px solid var(--emerald);outline-offset:2px}'
     + '.shvc .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.shvc .msg{font-size:13px;color:#7dffc4;margin-top:8px;min-height:18px}';
 
   function mount(container, opts) {
@@ -169,7 +189,7 @@
       doc.head.appendChild(st);
     }
     container.className = 'shvc';
-    container.innerHTML = '';
+    container.replaceChildren(); /* DOM only — user text always via textContent */
     function el(tag, cls, text) {
       var e = doc.createElement(tag); if (cls) e.className = cls;
       if (text != null) e.textContent = text; return e;
@@ -216,6 +236,8 @@
     feats.setAttribute('aria-label', 'Features to keep');
     file.addEventListener('change', function () {
       var f = file.files && file.files[0]; if (!f) return;
+      if (!/^image\//.test(f.type || '') || f.size > 15 * 1024 * 1024) {
+        file.value = ''; say('Not picked: choose an image under 15 MB.'); return; }
       draft.imageName = f.name; draft.steps.source = 'done';
       var r = new root.FileReader();
       r.onload = function () { img.src = r.result; img.style.display = 'block'; };
@@ -245,6 +267,9 @@
     meshBtn.disabled = true; /* backend route unbuilt — always fail-closed here */
     meshBtn.title = mg.reason;
     bodies.mesh.appendChild(meshBtn);
+    bodies.mesh.appendChild(el('div', 'note',
+      verifiedMesh(draft.mesh) ? 'Verified model file on this draft.'
+        : 'No verified model file. Any sample/mock mesh link is BLOCKED and will not be shown, saved, exported, or listed as real.'));
 
     /* 4 proportions + sample stage */
     var stage = el('div', 'stage');
@@ -313,7 +338,7 @@
       var out = exportDraft(draft);
       var a = doc.createElement('a');
       a.href = root.URL.createObjectURL(new root.Blob([out.text], { type: out.mime }));
-      a.download = out.filename; a.click();
+      a.download = out.filename; a.click(); setTimeout(function () { root.URL.revokeObjectURL(a.href); }, 1000);
       say('Draft exported as ' + out.filename + '. VRM export is PROPOSAL — no writer yet.');
     });
     var vrmBtn = el('button', null, 'Export VRM (PROPOSAL)');
@@ -335,7 +360,7 @@
     EXPRESSIONS: EXPRESSIONS, keyStatus: keyStatus, meshGate: meshGate,
     createDraft: createDraft, viewPrompts: viewPrompts,
     validateProportions: validateProportions, validateModelInfo: validateModelInfo,
-    steps: steps, marketplaceGate: marketplaceGate, saveToGallery: saveToGallery,
+    steps: steps, verifiedMesh: verifiedMesh, marketplaceGate: marketplaceGate, saveToGallery: saveToGallery,
     exportDraft: exportDraft, mount: mount };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ShVtuberCreationFlow;
 })(typeof window !== 'undefined' ? window : globalThis);

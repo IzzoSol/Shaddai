@@ -57,7 +57,7 @@ t('loaded VRM flips proportions/rigging/expressions to REAL', () => {
 });
 t('marketplace gate refuses draft-only, unpriced, signed-out', () => {
   const d = F.createDraft(); d.modelInfo = { name: 'Mara', author: 'Izzo' };
-  assert.match(F.marketplaceGate(d, {}).reason, /No model file/);
+  assert.match(F.marketplaceGate(d, {}).reason, /No verified model file/);
   assert.match(F.marketplaceGate(d, { hasModelFile: true }).reason, /price/);
   assert.match(F.marketplaceGate(d, { hasModelFile: true, price: 10 }).reason, /Sign in/);
   assert.ok(F.marketplaceGate(d, { hasModelFile: true, price: 10, signedIn: true, hasMarket: true }).ok);
@@ -83,5 +83,47 @@ t('draft export is honest JSON, never .vrm', () => {
   assert.strictEqual(out.filename, 'mara-vale-draft.json');
   assert.strictEqual(JSON.parse(out.text).kind, 'vtuber-draft');
 });
+
+t('mock/sample/unverified mesh never passes marketplace gate', () => {
+  const env = { price: 10, signedIn: true, hasMarket: true };
+  for (const mesh of [
+    { mock: true, verified: true, glbUrl: '/api/agent/x/body.glb', jobId: 'mock-x-1' },
+    { verified: true, url: 'https://example.test/sample-model.glb' },
+    { url: 'https://example.test/real.glb' },
+    'https://example.test/real.glb', null]) {
+    const d = F.createDraft(); d.modelInfo = { name: 'Mara', author: 'Izzo' }; d.mesh = mesh;
+    assert.strictEqual(F.verifiedMesh(mesh), false);
+    assert.ok(!F.marketplaceGate(d, env).ok, JSON.stringify(mesh));
+  }
+  const d = F.createDraft(); d.modelInfo = { name: 'Mara', author: 'Izzo' };
+  d.mesh = { verified: true, url: 'https://cdn.example.test/mara.glb' };
+  assert.ok(F.marketplaceGate(d, env).ok);
+  // truthy-but-not-true env flags fail closed
+  assert.ok(!F.marketplaceGate(F.createDraft(), { hasModelFile: 'yes', price: 10, signedIn: 1, hasMarket: true }).ok);
+});
+t('mock mesh stripped from export + Gallery, labelled SIM draft', () => {
+  const store = { m: {}, getItem(k) { return this.m[k] || null; }, setItem(k, v) { this.m[k] = v; } };
+  const d = F.createDraft(); d.modelInfo = { name: 'Mara', author: 'Izzo' };
+  d.mesh = { mock: true, glbUrl: '/api/agent/x/body.glb' };
+  const out = JSON.parse(F.exportDraft(d).text);
+  assert.strictEqual(out.mesh, null); assert.match(out.meshNote, /blocked/);
+  assert.ok(!JSON.stringify(out).includes('body.glb'));
+  assert.ok(F.saveToGallery(d, store).ok);
+  const g = JSON.parse(store.m['shaddai.gallery'])[0];
+  assert.strictEqual(g.mesh, null); assert.match(g.label, /SIM draft/);
+});
+t('malformed gate inputs fail closed, never throw', () => {
+  assert.strictEqual(F.meshGate({}).ok, false);
+  assert.strictEqual(F.meshGate(null).ok, false);
+  assert.strictEqual(F.meshGate({ tripo: null, meshy: 'x' }).ok, false);
+  assert.ok(!F.marketplaceGate(null, null).ok);
+  assert.ok(!F.saveToGallery(null, null).ok);
+});
+t('source scan: no eval / innerHTML / Function / document.write', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../public/js/sh-vtuber-creation-flow.js'), 'utf8');
+  assert.ok(!/\beval\s*\(|innerHTML|outerHTML|insertAdjacentHTML|document\.write|new Function/.test(src));
+  assert.match(src, /textContent/);
+});
+
 console.log(`vtuber-creation-flow: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
