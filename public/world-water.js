@@ -53,6 +53,11 @@
   'use strict';
   var PM = 7 / 1.8, G = 9.81, IOR = 1.333, TWO_PI = Math.PI * 2;
 
+  // Strict-number guard (2026-12-07 main-module port of the move-to-main api-finite
+  // semantics): typeof number + finite — a string/boolean/object must never coerce
+  // into time, position or sun state via global isFinite.
+  function finNum(v) { return typeof v === 'number' && isFinite(v); }
+
   // ───────────────────────────── spectrum (port of OceanFFT.js SPECTRUM WGSL + updateSpectrumUniforms) ──
   // Tidewater's two wave systems, verbatim defaults (OceanFFT constructor).
   var LOCAL_SYS = { scale: 1, windSpeed: 7, windDirection: 25, fetch: 120, spreadBlend: 0.85, swell: 0.05, peakEnhancement: 3.3, shortWavesFade: 0.01 };
@@ -196,7 +201,7 @@
   // Built from the functions' own source, so there is one copy of the math. ?waterworker=0 or no Worker = old synchronous bake.
   var _bakeWorker = null, _bakeSeq = 0, _bakeCb = {};
   function bakeAsync(job, args, done) {
-    var sync = function () { done(job === 'foam' ? { data: bakeFoam(args.size) } : accumulateDetail(args.comps, args.size)); };   // foam wraps like the Worker path (2026-12-07): bakeFoam returns a bare Uint8Array but landed() reads r.data — the bare array threw in the deferred bake, left the foam flat and bakesLeft stuck
+    var sync = function () { done(job === 'foam' ? { data: bakeFoam(args.size) } : accumulateDetail(args.comps, args.size)); };   // foam returns a bare Uint8Array; landed() reads r.data (the Worker path already wraps it — the sync fallback must too, or the no-Worker foam bake throws)
     if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || (typeof location !== 'undefined' && /[?&]waterworker=0\b/.test(location.search))) return sync();
     try {
       if (!_bakeWorker) {
@@ -303,7 +308,15 @@
   // 7 vertices across. Each vertex carries flow (tangent·speed, m/s), across-coordinate (−1..1, for bank
   // foam) and water depth (m) below it — rivers don't need a depth texture.
   function buildRiver(THREE, b, heightAt) {
-    var pts = b.path.map(function (p) { return [p[0], p[1]]; }), lv = Array.isArray(b.level) ? b.level.slice() : null;
+    // Finite guard (2026-12-04, ported 2026-12-07): a NaN/Infinity path point must not erase or NaN the
+    // ribbon — bad points drop out (their per-point levels drop with them); fewer
+    // than 2 finite points means no river body at all.
+    var rawPts = Array.isArray(b.path) ? b.path : [], lvRaw = Array.isArray(b.level) ? b.level : null;
+    var pts = [], lv = lvRaw ? [] : null;
+    rawPts.forEach(function (p, i) {
+      if (p && isFinite(p[0]) && isFinite(p[1])) { pts.push([p[0], p[1]]); if (lv) lv.push(lvRaw[i]); }
+    });
+    if (pts.length < 2) return null;
     for (var it = 0; it < 2 && pts.length > 2; it++) {   // Chaikin: rounded bends, no kinks in the strip
       var np = [pts[0]], nl = lv ? [lv[0]] : null;
       for (var i = 0; i < pts.length - 1; i++) {
@@ -315,7 +328,8 @@
       pts = np; lv = nl;
     }
     var cum = [0]; for (i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    var total = cum[cum.length - 1], W = b.width || 10 * PM, step = Math.min(W * 0.5, 8 * PM), n = Math.max(2, Math.ceil(total / step) + 1);
+    // Finite guard: a non-finite/non-positive width reads as the standard channel.
+    var total = cum[cum.length - 1], W = (isFinite(b.width) && b.width > 0) ? b.width : 10 * PM, step = Math.min(W * 0.5, 8 * PM), n = Math.max(2, Math.ceil(total / step) + 1);
     var sec = [], seg = 0;
     for (i = 0; i < n; i++) {
       var s = total * i / (n - 1); while (seg < pts.length - 2 && cum[seg + 1] < s) seg++;
@@ -332,12 +346,15 @@
         var bank = Math.min(heightAt(x + bx, z + bz), heightAt(x - bx, z - bz));
         level = Math.max(heightAt(x, z) + 0.3 * PM, bank - 0.25 * PM);
       }
+      // Finite guard: a bad explicit/array/auto level holds the previous section's
+      // level (0 at the source) instead of NaNing every vertex downstream.
+      if (!isFinite(level)) level = sec.length ? sec[sec.length - 1].level : 0;
       sec.push({ x: x, z: z, level: level });
     }
     // water never flows uphill: levels are clamped non-increasing downstream (path[0] = source)
     for (i = 1; i < n; i++) sec[i].level = Math.min(sec[i].level, sec[i - 1].level);
     var A = 6, nv = n * (A + 1), pos = new Float32Array(nv * 3), flow = new Float32Array(nv * 2), across = new Float32Array(nv), depth = new Float32Array(nv), spc = new Float32Array(nv), idx = [];
-    var base = b.flowSpeed || 1.2;
+    var base = (isFinite(b.flowSpeed) && b.flowSpeed > 0) ? b.flowSpeed : 1.2;   // finite guard: bad flow reads as the standard current
     for (i = 0; i < n; i++) {
       var pa = sec[Math.max(0, i - 1)], pb = sec[Math.min(n - 1, i + 1)], tx = pb.x - pa.x, tz = pb.z - pa.z, tl = Math.hypot(tx, tz) || 1;
       tx /= tl; tz /= tl; sec[i].tx = tx; sec[i].tz = tz;
@@ -349,7 +366,8 @@
         // flow slows toward the banks (friction), like the real velocity profile across a channel
         var prof = speed * (1 - 0.6 * u * u);
         flow[v * 2] = tx * prof; flow[v * 2 + 1] = tz * prof;
-        across[v] = u; depth[v] = (sec[i].level - heightAt(vx, vz)) / PM; spc[v] = step;
+        var dv = (sec[i].level - heightAt(vx, vz)) / PM;
+        across[v] = u; depth[v] = isFinite(dv) ? dv : 0; spc[v] = step;   // finite guard: unknown ground reads as surface depth, never NaN
       }
     }
     for (i = 0; i < n - 1; i++) for (j = 0; j < A; j++) {
@@ -383,7 +401,10 @@
       for (var i = 0; i < res; i++) {
         var x = minX + (i + 0.5) * sx, k = j * res + i, m;
         if (cr) { while (p < cr.length && cr[p] <= x) p++; m = (cr.length - p) & 1; } else m = inside(x, z) ? 1 : 0;
-        var d = Math.max(-60, Math.min(400, (level - heightAt(x, z)) / PM));
+        // Finite guard (2026-12-04): unknown ground (NaN heightAt) bakes dry (-60,
+        // the land floor) — a NaN texel would poison the shader and the CPU mirror.
+        var dRaw = (level - heightAt(x, z)) / PM;
+        var d = isFinite(dRaw) ? Math.max(-60, Math.min(400, dRaw)) : -60;
         dep[k] = d; msk[k] = m;
         hf[k * 2] = THREE.DataUtils.toHalfFloat(d); hf[k * 2 + 1] = m ? H1 : H0;
       }
@@ -662,6 +683,8 @@
 
   // ───────────────────────────── time of day ──
   function sunDirectionForTime(f, out) {   // f: 0 midnight · 0.25 sunrise · 0.5 noon · 0.75 sunset
+    if (!finNum(f)) f = 0.42;   // finite guard: a NaN/coerced phase must never NaN the sun direction
+    if (f < 0 || f > 1) f = ((f % 1) + 1) % 1;   // phase guard: a huge finite phase wraps instead of overflowing the trig products
     var el = Math.sin((f - 0.25) * TWO_PI), az = f * TWO_PI + 0.6, ea = el * 1.2;   // noon ≈ 69° high
     var c = Math.cos(ea);
     out = out || [0, 0, 0]; out[0] = Math.cos(az) * c; out[1] = Math.sin(ea); out[2] = Math.sin(az) * c;
@@ -674,6 +697,16 @@
     { e: 0.0, zen: [0.05, 0.08, 0.2], hor: [0.85, 0.42, 0.24], sun: [1.1, 0.45, 0.18], irr: [0.12, 0.1, 0.14] },
     { e: 0.3, zen: [0.12, 0.3, 0.7], hor: [0.6, 0.7, 0.8], sun: [1.25, 1.2, 1.1], irr: [0.3, 0.4, 0.6] }
   ];
+
+  // visual-anchor 2026-12-05 (ported 2026-12-07): CPU mirror of the shader Beer-Lambert term so
+  // depth-driven water color is testable without a GPU. Coefficients match MAIN's current
+  // uAbsorption/uScattering defaults (0.46, 0.05, 0.085 / 0.010, 0.030, 0.022) — NOT the
+  // older values realm-latest's mirror still carries (0.42, 0.075, 0.035 / 0.012, 0.018, 0.024).
+  var ABSORPTION = [0.46, 0.05, 0.085], SCATTERING = [0.010, 0.030, 0.022];
+  function depthAbsorption(depthM) {
+    var d = (typeof depthM === 'number' && isFinite(depthM)) ? Math.max(0, depthM) : 0;
+    return ABSORPTION.map(function (a, i) { return Math.exp(-(a + SCATTERING[i]) * d); });
+  }
 
   window.buildWorldWater = function (opts) {
     var THREE = opts.THREE, scene = opts.scene, camera = opts.camera, renderer = opts.renderer;
@@ -691,7 +724,8 @@
     // detail = 128 grey with scale ~0 (flat, no ripples), foam = 0 (no foam). Results fill the same textures in place.
     var dcA = detailComps(lp, TILE1, 3, 8, rand), dcB = detailComps(lp, TILE1, 8, 20, rand);
     var bandA = { scale: 1e-6, omega: dcA.omega }, bandB = { scale: 1e-6, omega: dcB.omega };
-    var aniso = renderer && renderer.capabilities ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+    var anisoRaw = renderer && renderer.capabilities ? renderer.capabilities.getMaxAnisotropy() : 4;
+    var aniso = isFinite(anisoRaw) ? Math.max(1, Math.min(8, anisoRaw)) : 4;   // finite guard: a NaN anisotropy must never reach the textures
     function repTex(data, size) {
       var t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -728,9 +762,9 @@
       uSkyIrr: { value: new THREE.Vector3(0.3, 0.4, 0.6) },
       uAbsorption: { value: new THREE.Vector3(0.46, 0.05, 0.085) },    // 2026-10-23 owner ref (emerald sparkle water): green carries, blue is absorbed (was 0.42, 0.075, 0.035)
       uScattering: { value: new THREE.Vector3(0.010, 0.030, 0.022) },  // emerald in-scatter, lit-from-within (was 0.012, 0.018, 0.024)
-      uBackscatter: { value: 0.035 }, uSSS: { value: 1.0 }, uRoughness: { value: 0.022 }, uWindSpeed: { value: opts.windSpeed || 7 },
+      uBackscatter: { value: 0.035 }, uSSS: { value: 1.0 }, uRoughness: { value: 0.022 }, uWindSpeed: { value: (opts.windSpeed && isFinite(opts.windSpeed)) ? opts.windSpeed : 7 },
       uFoamBias: { value: 0.58 }, uFoamIntensity: { value: 1.0 }, uReflection: { value: 1.0 },
-      uScatterGain: { value: opts.scatterGain != null ? opts.scatterGain : 1.4 }   // >1 lifts the physically dark deep sea a touch for a game camera
+      uScatterGain: { value: (opts.scatterGain != null && isFinite(opts.scatterGain)) ? opts.scatterGain : 1.4 }   // >1 lifts the physically dark deep sea a touch for a game camera; finite guard: bad gains read as standard
     };
     var dummyDepth = new THREE.DataTexture(new Uint16Array([0, 0]), 1, 1, THREE.RGFormat, THREE.HalfFloatType); dummyDepth.needsUpdate = true;
 
@@ -762,12 +796,19 @@
       });
       order += 2; return ms;
     }
-    var farR = opts.farRadius || (camera && camera.far) || 20000;
+    // Finite guard (2026-12-04): an Infinity far radius fed radialGrid an unbounded
+    // ring loop (million-float geometry ending in NaN) — bad radii read as camera.far.
+    var farR = (isFinite(opts.farRadius) && opts.farRadius > 0) ? opts.farRadius
+      : ((camera && isFinite(camera.far) && camera.far > 0) ? camera.far : 20000);
 
-    (opts.bodies || []).forEach(function (b) {
-      var level = typeof b.level === 'number' ? b.level : 0;
+    (Array.isArray(opts.bodies) ? opts.bodies : []).forEach(function (b) {
+      if (!b || typeof b !== 'object') return;
+      // Finite guard: a non-finite numeric level reads as 0 (the missing-level
+      // default) instead of NaNing the mesh Y and every sampled height.
+      var level = (typeof b.level === 'number' && isFinite(b.level)) ? b.level : 0;
       if (b.type === 'river') {
         var rv = buildRiver(THREE, b, heightAt);
+        if (!rv) return;   // fewer than 2 finite path points: no river body
         var mats = makeMaterials(2, {
           uAmp: { value: 0 }, uMaxLambda: { value: 1 }, uDepthTex: { value: dummyDepth }, uDepthBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
           uDetail: { value: 0.7 }, uShoreFoam: { value: 0.0 }
@@ -776,26 +817,42 @@
         return;
       }
       // ocean / lake: bounds + inside test + depth bake
+      // Finite guards (2026-12-04): bad polygon points drop out (fewer than 3
+      // finite points = no body), a bad centre coordinate reads as 0, and a
+      // non-finite/non-positive radius reads as the standard 1000 — NaN bounds
+      // otherwise NaN the bake, the bounds uniform, and the mesh position.
       var inside, bounds, pad;
       if (b.polygon) {
-        var xs = b.polygon.map(function (p) { return p[0]; }), zs = b.polygon.map(function (p) { return p[1]; });
+        if (!Array.isArray(b.polygon)) return;
+        var poly = b.polygon.filter(function (p) { return p && isFinite(p[0]) && isFinite(p[1]); });
+        if (poly.length < 3) return;
+        var xs = poly.map(function (p) { return p[0]; }), zs = poly.map(function (p) { return p[1]; });
         bounds = [Math.min.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, xs), Math.max.apply(null, zs)];
-        inside = function (x, z) { return pointInPoly(b.polygon, x, z); };
-        inside.row = function (z) { return polyRowCrossings(b.polygon, z); };
+        inside = function (x, z) { return pointInPoly(poly, x, z); };
+        inside.row = function (z) { return polyRowCrossings(poly, z); };
       } else {
-        var c = b.center || [0, 0], R = b.radius || 1000;
+        var cRaw = b.center || [0, 0];
+        var c = [isFinite(cRaw[0]) ? cRaw[0] : 0, isFinite(cRaw[1]) ? cRaw[1] : 0];
+        var R = (isFinite(b.radius) && b.radius > 0) ? b.radius : 1000;
         bounds = [c[0] - R, c[1] - R, c[0] + R, c[1] + R];
         inside = function (x, z) { return (x - c[0]) * (x - c[0]) + (z - c[1]) * (z - c[1]) <= R * R; };
       }
       var ext = Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]);
+      if (!isFinite(ext) || ext <= 0) return;   // degenerate shape: no body (bounds uniform would be Infinity)
       var isLake = b.type === 'lake';
-      var res = b.depthRes || Math.max(32, Math.min(isLake ? 256 : (opts.depthRes || 1024), Math.ceil(ext / (1.5 * PM))));
+      // Finite guard: depthRes Infinity threw on the bake allocation — direct
+      // resolutions clamp to the 32..2048 budget, bad values take the computed res.
+      // (Main keeps its 1024 ocean default cap; realm-latest's is 2048.)
+      var capRes = isLake ? 256 : ((isFinite(opts.depthRes) && opts.depthRes > 0) ? Math.floor(opts.depthRes) : 1024);
+      var res = (isFinite(b.depthRes) && b.depthRes > 0)
+        ? Math.max(32, Math.min(2048, Math.floor(b.depthRes)))
+        : Math.max(32, Math.min(capRes, Math.ceil(ext / (1.5 * PM))));   // 2026-11-28: ocean 1024→2048 halves shore texel (~9.4 m→4.7 m on the realm sector) so the waterline/foam stop stepping
       pad = 2 * ext / res;   // 2 texels outside the shape so ClampToEdge reads mask = 0 beyond the bounds
       bounds = [bounds[0] - pad, bounds[1] - pad, bounds[2] + pad, bounds[3] + pad];
       var tb = performance.now();
       var bk = bakeDepth(THREE, heightAt, bounds, res, level, inside);
       timings.bodies.push(b.type + ' ' + res + '² ' + Math.round(performance.now() - tb) + 'ms');
-      var R0 = isLake ? (b.radius || 200) : 0;
+      var R0 = isLake ? ((isFinite(b.radius) && b.radius > 0) ? b.radius : 200) : 0;   // finite guard: bad lake radius reads as the standard 200
       var per = {
         uAmp: { value: (b.waveScale != null ? b.waveScale : 1) * (isLake ? 0.3 : 1) },
         // lakes: only waves shorter than a quarter of the lake (≤ 12 m) — no ocean swell in a pond
@@ -805,7 +862,8 @@
       };
       var mats2 = makeMaterials(0, per), geo, meshes;
       if (isLake) {
-        var cc = b.center || [0, 0];
+        var ccRaw = b.center || [0, 0];
+        var cc = [isFinite(ccRaw[0]) ? ccRaw[0] : 0, isFinite(ccRaw[1]) ? ccRaw[1] : 0];   // finite guard: bad centre reads as origin, never a NaN mesh position
         geo = radialGrid(THREE, R0 * 1.02, 96, Math.max(1.2 * PM, R0 / 60));
         geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R0 * 1.05 + 10);
         meshes = addPair(geo, mats2, { type: 'lake', pos: [cc[0], level, cc[1]] });
@@ -819,6 +877,18 @@
     // ---- CPU mirror of the vertex shader (boats, swimmers, splash spawn)
     var _s = { depth: 0, mask: 0 }, _d = [0, 0, 0];
     function smooth(e0, e1, x) { var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
+    // Phase-overflow guard (2026-12-07 main-module port of the move-to-main api-finite
+    // slice): a huge finite t (or coordinate) can overflow the Gerstner phase product to
+    // Infinity, and sin/cos(Infinity) NaNs heights. The direct phase is returned
+    // bit-identically whenever it is finite; only an overflowed phase is rebuilt from
+    // per-component remainders, which stay finite.
+    function waveTh(w, x, z, t) {
+      var th = (w.k / PM) * (w.dx * x + w.dz * z) - w.omega * t + w.phase;
+      if (isFinite(th)) return th;
+      var per = TWO_PI / w.omega, tt = (per > 0 && isFinite(per)) ? t % per : 0;
+      var sx = ((w.k / PM) * (w.dx * x)) % TWO_PI, sz = ((w.k / PM) * (w.dz * z)) % TWO_PI;
+      return sx + sz - w.omega * tt + w.phase;
+    }
     function dispAt(body, x, z, t, out) {
       sampleBake(body.bk, x, z, _s);
       var mask = _s.mask >= 0.5 ? 1 : 0, depth = _s.depth, amp = body.per.uAmp.value, maxL = body.per.uMaxLambda.value;
@@ -829,7 +899,7 @@
         var lk = 1 - smooth(0.6, 1.0, lamU / maxL);
         var sh = (w.floor * smooth(0, 0.6, depth)) + (1 - w.floor * smooth(0, 0.6, depth)) * smooth(0, w.d0, depth);
         var att = sh * lk * amp; if (att <= 0) continue;
-        var th = (w.k / PM) * (w.dx * x + w.dz * z) - w.omega * t + w.phase, s = Math.sin(th), c = Math.cos(th);
+        var th = waveTh(w, x, z, t), s = Math.sin(th), c = Math.cos(th);
         out[1] += w.amp * PM * att * c;
         out[0] -= w.dx * w.chop * PM * att * s; out[2] -= w.dz * w.chop * PM * att * s;
       }
@@ -845,6 +915,7 @@
       best.d = Math.sqrt(best.d); return best;
     }
     function bodyAt(x, z) {
+      if (!finNum(x) || !finNum(z)) return null;   // strict position guard: a string/null/boolean sample reads off-water, never coerced to the origin
       for (var i = 0; i < bodies.length; i++) {
         var B = bodies[i];
         if (B.type === 'river') { var h = riverHit(B, x, z); if (h.d <= B.rv.width * 0.5 && heightAt(x, z) < h.level) return { B: B, level: h.level }; continue; }
@@ -855,21 +926,42 @@
     }
 
     var curT = 0, todSet = false;
+    // Finite-time guard (2026-12-07 main-module port of the 2026-12-03 guard): a NaN/Infinity
+    // clock sample must never propagate — NaN heights pass the host's `w != null ? w :
+    // fallback` checks and poison boat/reef placement, and NaN mesh Y erases the water.
+    // Bad times fall back to the last finite time. Valid times untouched.
+    function finT(t) { return finNum(t) ? t : curT; }   // strict: string/boolean/object clocks fall back too, never coerce into state
+    var _sunP = new THREE.Vector3(), _sunQ = new THREE.Vector3(), _camP = new THREE.Vector3();   // preallocated: update() runs every frame
+    // Finite-sun guard (2026-12-07 main-module port of the 2026-12-04 guard): a NaN/Infinity/zero
+    // sun sample must never reach the shared uSunDir uniform — the shader normalizes it per
+    // pixel, so one bad sample NaNs the whole surface. Keep the last finite direction;
+    // normal finite samples copy bit-identically.
+    function setSunDir(v) {
+      if (!isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return;
+      var ls = v.lengthSq();
+      if (ls > 0 && isFinite(ls)) { U.uSunDir.value.copy(v).normalize(); return; }
+      var m = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));   // overflow/underflow lengths: scale first
+      if (m > 0 && isFinite(m)) U.uSunDir.value.set(v.x / m, v.y / m, v.z / m).normalize();
+      // zero vector carries no direction: keep the last finite sun
+    }
     var api = {
       group: group, uniforms: U, waves: waves,
       update: function (t, dt) {
-        curT = t; U.uTime.value = t;
+        if (finNum(t)) curT = t; U.uTime.value = curT;
         if (opts.sun && opts.sun.isDirectionalLight) {   // the world owns the light: follow it
-          var p = new THREE.Vector3(), q = new THREE.Vector3();
-          opts.sun.getWorldPosition(p); opts.sun.target.getWorldPosition(q);
-          U.uSunDir.value.copy(p.sub(q).normalize());
-        } else if (opts.sun && opts.sun.isVector3 && !todSet) U.uSunDir.value.copy(opts.sun).normalize();
+          opts.sun.getWorldPosition(_sunP); opts.sun.target.getWorldPosition(_sunQ);
+          setSunDir(_sunP.sub(_sunQ));
+        } else if (opts.sun && opts.sun.isVector3 && !todSet) setSunDir(opts.sun);
         if (camera) {
-          var cp = new THREE.Vector3(); camera.getWorldPosition(cp);
-          bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = cp.x; m.position.z = cp.z; }); });
+          camera.getWorldPosition(_camP);
+          // Finite-camera guard (2026-12-04, pulled into this port): a NaN/Infinity camera
+          // sample must never NaN the follow meshes (a NaN mesh position erases the ocean);
+          // keep the last finite follow position.
+          if (isFinite(_camP.x) && isFinite(_camP.z)) bodies.forEach(function (B) { if (B.follow) B.meshes.forEach(function (m) { m.position.x = _camP.x; m.position.z = _camP.z; }); });
         }
       },
       setTimeOfDay: function (f) {
+        if (!finNum(f)) return;   // keep the last sun/colours: a NaN/coerced phase would NaN every water uniform
         f = ((f % 1) + 1) % 1;
         var d = sunDirectionForTime(f), e = d[1], night = e < 0;
         // below the horizon the moon (opposite side) lights the water
@@ -883,7 +975,7 @@
       // Surface height (game units) at world x,z — the SAME Gerstner sum as the vertex shader, inverted
       // for the horizontal (choppy) displacement by fixed-point iteration. null when not over water.
       waterHeightAt: function (x, z, t) {
-        if (t == null) t = curT;
+        t = finT(t);
         var hit = bodyAt(x, z); if (!hit) return null;
         var B = hit.B; if (B.type === 'river') return hit.level;
         var px = x, pz = z;
@@ -906,5 +998,6 @@
     return api;
   };
   window.buildWorldWater.sunDirectionForTime = sunDirectionForTime;
+  window.buildWorldWater.depthAbsorption = depthAbsorption;
   window.buildWorldWater.PM = PM;
 })();
