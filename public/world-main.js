@@ -579,6 +579,7 @@ const V4_U = 7/1.8;                       // units per metre (scale law) — ter
 let _v4T = null, _v4Water = null, _v4Meta = null, _v4Fill = null;
 let _v4Sky = null;                        // MAP v4 sky/day-night (world-sky-v4.js)   // terrain api / water api / terrain.json once loaded
 window.__MAP_V4 = MAP_V4;
+const CENTRE_EXCESS = /[?&]excess=1(?:&|$|#)/.test(location.search); // Izzo 2026-12-08: centre excess cut by default; ?excess=1 restores
 if(MAP_V4){
   camera.near = 1.5; camera.far = window.__qFar || 48000; camera.updateProjectionMatrix();   // near 0.5->1.5 (0.38 m): 3x finer depth at 5 km, kills the far z-fight shimmer on roads/track decks   // ~39 000-unit-wide world (half 19 444)
   window.__w3dDebug.mapV4 = true;
@@ -872,7 +873,7 @@ window.__worldBuilt = false;
       if(window.WorldRealmRoads) window.WorldRealmRoads.build({ THREE, scene, transit: window.__worldTransitApi, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0),
         waterAt: function(x,z){ let y = null; const r = window.__rivers && window.__rivers.at(x,z); if(r != null) y = r; if(_v4Water && _v4Water.isWater && _v4Water.isWater(x,z)){ const w = _v4Water.waterHeightAt(x,z); if(w != null && (y == null || w > y)) y = w; } return y; } }).catch(function(e){ console.warn('[realm-roads]', e && e.message); });   /* 2026-10-23 roads to every realm + Skyline Spur rail */
       if(window.WorldEdgeRealms) window.WorldEdgeRealms.build({ THREE, GLTFLoader, scene, meta: _v4Meta, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isOnFoot: function(){ return !bikeMode && !veh.mode && !(hover && hover.isRiding && hover.isRiding()) && !_rideOn(); } }).catch(function(e){ console.warn('[edge-realms]', e && e.message); });   // 2026-10-23 K31 edge realms
-      if(window.WorldUndergroundBazaar) window.WorldUndergroundBazaar.build({ THREE, GLTFLoader, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isInside: function(){ return !!(_interiors && _interiors.isInside()); },
+      if(CENTRE_EXCESS && window.WorldUndergroundBazaar) window.WorldUndergroundBazaar.build({ THREE, GLTFLoader, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; }, isInside: function(){ return !!(_interiors && _interiors.isInside()); },
         setPlayer: function(x,y,z){ playerPos.set(x,y,z); if(_pctl) _pctl.setPos(x,y,z); } }).catch(function(e){ console.warn('[bazaar]', e && e.message); });   // 2026-10-23 K32 underground bazaar
       try{ if(window.WorldCityScreens) window.WorldCityScreens.build({ THREE, scene, heightAt: (x,z)=> (worldTerrain && worldTerrain.heightAt ? worldTerrain.heightAt(x,z) : 0), getPlayer: function(){ return playerPos; } }); }catch(e){ console.warn('[screens]', e && e.message); }   // ZEROX market wall + SHADDAI news screen (live free feeds)   // 2026-10-22 Blender-authored realm dressing (realm-dress-v1.json)
       })();
@@ -2117,7 +2118,7 @@ window.__worldBuilt = false;
     // pad pulse + billboard label + screen breathing glow (cheap; no allocation)
     const pulse=0.5+0.5*Math.sin(t*2.2);
     disc.material.opacity=0.14+0.10*pulse; ring.material.opacity=0.5+0.2*pulse;
-    padBeam.material.opacity=0.08+0.05*pulse; padBeam.rotation.y=t*0.3;
+    padBeam.material.opacity=CENTRE_EXCESS?0.08+0.05*pulse:0; padBeam.rotation.y=t*0.3; // cut: sky beams
     padLabel.position.y=3.4+Math.sin(t*1.6)*0.25; padLabel.lookAt(camera.position.x,padLabel.position.y,camera.position.z);
     if(dryT<0){ glowMat.opacity=0.26+0.10*pulse; screenLight.intensity=0.7+0.2*pulse; }
     else { // "drying" shimmer sweep, then settle
@@ -2870,7 +2871,7 @@ MODEL_CONFIG.forEach((cfg, idx) => {
   placeholder.scale.set(cfg.scale, cfg.scale, cfg.scale);
   placeholder.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
   placeholder.userData.isPlaceholder = true;
-  scene.add(placeholder);
+  placeholder.visible = CENTRE_EXCESS; scene.add(placeholder); // cut: white placeholder boxes/diamond
   models[cfg.name] = { model: placeholder, config: cfg, type: cfg.type, isPlaceholder: true };
 
   // Try to load real model asynchronously (replace placeholder if successful)
@@ -3344,7 +3345,7 @@ const NEWS = { pos:new THREE.Vector3(-54,0,-74), items:[], idx:0 };
 // floating HTML `newsLabel` overlay (positioned at NEWS.pos below) + the full-screen N-feed panel.
 // So the mesh was pure visual clutter. Data pipeline (fetch/render/label) is left fully intact.
 const newsLabel=document.createElement('div'); newsLabel.className='lbl'; labelLayer.appendChild(newsLabel);
-function renderNewsLabel(){ const it=NEWS.items[NEWS.idx%Math.max(1,NEWS.items.length)]; if(!it){ return; }
+function renderNewsLabel(){ if(!CENTRE_EXCESS){ newsLabel.style.display='none'; return; } const it=NEWS.items[NEWS.idx%Math.max(1,NEWS.items.length)]; if(!it){ return; }
   newsLabel.innerHTML='<div class="nm" style="color:#ff7a18;font-size:14px;text-shadow:0 0 12px #ff7a18">📰 SHADDAI NEWS</div>'+
     '<div class="sk" style="font-size:11px;max-width:360px;white-space:normal;line-height:1.4">'+it.title+'</div>'+
     '<div class="tag" style="opacity:1">press N for the full feed</div>'; }
@@ -3490,7 +3491,7 @@ setInterval(()=>{ if(NEWS.items.length){ NEWS.idx++; renderNewsLabel(); } }, 600
 
 // ── THE BAZAAR — a walkable 3D marketplace zone (stalls you walk to; [F] to buy) ──
 const BAZAAR = { pos:new THREE.Vector3(-100,0,100), stalls:[], near:null };   // SOUTH-WEST (−X=west, +Z=south) — matches the UI note "the green ring & arch, south-west". Was (-100,-100) = NW, which rendered "at the top". Floor/ring/arch/stalls all derive from BAZAAR.pos so they move together.
-{ // zone floor + glow ring + entrance arch
+if(CENTRE_EXCESS){ // cut: duplicate bazaar zone (centre marketplace kept)
   const floor=new THREE.Mesh(new THREE.CircleGeometry(34,48), new THREE.MeshStandardMaterial({color:0x0a1810,emissive:0x00e5a0,emissiveIntensity:0.09,roughness:0.85}));
   floor.rotation.x=-Math.PI/2; floor.position.set(BAZAAR.pos.x,0.05,BAZAAR.pos.z); scene.add(floor);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(34,0.3,8,72), new THREE.MeshBasicMaterial({color:0x00e5a0,toneMapped:false})); ring.rotation.x=Math.PI/2; ring.position.set(BAZAAR.pos.x,0.35,BAZAAR.pos.z); scene.add(ring);
@@ -3499,7 +3500,7 @@ const BAZAAR = { pos:new THREE.Vector3(-100,0,100), stalls:[], near:null };   //
   const top=new THREE.Mesh(new THREE.BoxGeometry(23,1.3,1.3),aMat); top.position.set(BAZAAR.pos.x,15,BAZAAR.pos.z+32); scene.add(top);
 }
 // stalls arranged in a ring inside the zone — each holds one live listing
-for(let i=0;i<8;i++){
+for(let i=0;CENTRE_EXCESS&&i<8;i++){ // cut: duplicate bazaar stalls (centre marketplace stall ring kept)
   const a=(i/8)*Math.PI*2, sx=BAZAAR.pos.x+Math.cos(a)*20, sz=BAZAAR.pos.z+Math.sin(a)*20;
   const col=new THREE.Color().setHSL(i/8,0.7,0.55), g=new THREE.Group(); g.position.set(sx,0,sz); g.rotation.y=-a+Math.PI/2;
   const counter=new THREE.Mesh(new THREE.BoxGeometry(4,1.4,2), new THREE.MeshStandardMaterial({color:0x10141f,emissive:col,emissiveIntensity:0.3,metalness:0.5,roughness:0.5})); counter.position.y=0.7; g.add(counter);

@@ -5126,7 +5126,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       const lr = Math.sqrt(lx * lx + lz * lz) || 1;
       const qsx = lx + (lx / lr) * 165;                 // ~165u further out along the radius (was 130; pushed out so it clears the now-bigger library faceR≈118)
       const qsz = lz + (lz / lr) * 165;
-      _buildQuillStudy(qsx, qsz);
+      if(/[?&]excess=1(?:&|$|#)/.test(location.search)) _buildQuillStudy(qsx, qsz); // cut: extra office
     },
   ];
 
