@@ -137,8 +137,8 @@ class CDP {
       console.error('[probe] ' + name + ' census ' + JSON.stringify(census));
       const c = census.hubCentre || [0, 0];
       const views = [
-        { name: 'centre', cam: [c[0] + 300, 210, c[1] + 300], tgt: [c[0], 25, c[1]] },
-        { name: 'dup-bazaar', cam: [-100 + 95, 75, 100 + 95], tgt: [-100, 2, 100] },
+        { name: 'centre', cam: [c[0] + 430, 95, c[1] + 430], tgt: [c[0], 35, c[1]] },
+        { name: 'dup-bazaar', cam: [-100 + 170, 150, 100 + 170], tgt: [-100, 2, 100] },
       ];
       const shots = {};
       for (const v of views) {
