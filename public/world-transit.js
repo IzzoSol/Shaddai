@@ -45,12 +45,15 @@
     // deck rides a constant height ~9 m above the highest ground under the ring (smooth, level line)
     var gMax = 0; pylons.forEach(function (p) { gMax = Math.max(gMax, heightAt(p[0], p[1])); });
     var DECK_Y = gMax + 9 * PM, DECK_W = 10 * PM, DECK_T = 1.4 * PM;
+    // Cheap glass by default: transmission > 0 makes three re-render opaque
+    // geometry (~+800 counted calls, SIM 2026-12-08). ?glass=hq restores it.
+    var GLASS_HQ = /[?&]glass=hq\b/.test(location.search);
     var M = {
       concrete: new THREE.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.55, metalness: 0.35 }),
       white: new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.22, metalness: 0.25 }),
       gold: new THREE.MeshStandardMaterial({ color: 0xe8c45c, roughness: 0.3, metalness: 0.8, emissive: 0x3a2a08, emissiveIntensity: 0.4 }),
       rail: new THREE.MeshStandardMaterial({ color: 0x5fe0ff, emissive: 0x5fe0ff, emissiveIntensity: 1.6, roughness: 0.2 }),
-      glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.05, metalness: 0, transmission: 0.6, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.08, metalness: 0, transmission: GLASS_HQ ? 0.6 : 0, transparent: true, opacity: 0.35, envMapIntensity: 1.2, side: THREE.DoubleSide }),
       window: new THREE.MeshStandardMaterial({ color: 0x0b1a26, emissive: 0x5fe0ff, emissiveIntensity: 0.9, roughness: 0.1 }),
     };
     // ── viaduct deck: an annulus band + parapet walls + gold edge lines ──
