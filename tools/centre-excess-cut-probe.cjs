@@ -52,6 +52,11 @@ window.__ceProbe = (function () {
       newsLabel: news, errorBannerText: banner,
     };
   }
+  function freeze() {
+    window.requestAnimationFrame = function () { return 0; };
+    if (renderer.setAnimationLoop) renderer.setAnimationLoop(null);
+    return 'frozen';
+  }
   function shoot(cam, tgt) {
     var sp = document.getElementById('spawnPicker');
     if (sp) sp.style.display = 'none';
@@ -59,8 +64,6 @@ window.__ceProbe = (function () {
       var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
       if (cs.position === 'fixed' && r.width > innerWidth * 0.8 && r.height > innerHeight * 0.8) el.style.display = 'none';
     });
-    window.requestAnimationFrame = function () { return 0; };
-    if (renderer.setAnimationLoop) renderer.setAnimationLoop(null);
     renderer.setSize(960, 540, false);
     camera.aspect = 960 / 540; camera.updateProjectionMatrix();
     camera.position.set(cam[0], cam[1], cam[2]);
@@ -72,7 +75,7 @@ window.__ceProbe = (function () {
     var i = renderer.info;
     return { calls: i.render.calls, triangles: i.render.triangles };
   }
-  return { census: census, shoot: shoot };
+  return { census: census, freeze: freeze, shoot: shoot };
 })();
 'installed'`;
 
@@ -141,9 +144,10 @@ class CDP {
         { name: 'dup-bazaar', cam: [-100 + 170, 150, 100 + 170], tgt: [-100, 2, 100] },
       ];
       const shots = {};
+      await cdp.eval(sessionId, 'window.__ceProbe.freeze()', 60000);
+      await sleep(3000);
       for (const v of views) {
         shots[v.name] = await cdp.eval(sessionId, `window.__ceProbe.shoot(${JSON.stringify(v.cam)},${JSON.stringify(v.tgt)})`, 600000);
-        await sleep(1500);
         const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
         const fp = path.join(outDir, name + '-' + v.name + '.png');
         fs.writeFileSync(fp, Buffer.from(shot.data, 'base64'));
