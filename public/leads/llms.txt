@@ -1,0 +1,27 @@
+# Shaddai Lead Desk
+
+> Lead Desk finds people publicly asking for what you sell, shows the reason beside each lead, and prepares draft replies for a human to send. It is a standalone, installable web app (PWA) at /leads/.
+
+Last updated: 2026-12-10
+
+## What it does
+- Buyer-intent sweeps over public sources: Hacker News, Stack Exchange, Mastodon, and search-engine discovery of public Reddit posts (link + snippet). Reddit OAuth is optional and off unless the operator supplies approved credentials.
+- Every lead shows a real source link, a verbatim quote, a 0-100 intent score, and the reasons for that score. Weak matches are counted and auditable in a Dropped tab.
+- On-device outreach memory (contacted/skipped/blocked) with cooldowns and undo history. Only hashed ids leave the device for dedupe.
+- Draft-only outreach queue: approve or deny each draft, then copy the text or open the original post and reply yourself.
+- End-to-end encrypted, revocable, expiring share links; CSV / Sheets / Notion / JSON export; offline saved leads.
+
+## Data handling
+- Leads, memory and drafts live in the user's browser (IndexedDB) by default.
+- No personal contact data is collected or displayed: only public handle, public post URL and quote.
+- Share links are encrypted in the browser; the server stores ciphertext only, with a TTL.
+- Core use needs no wallet, token or AI key. Model help is bring-your-own-key, with a no-key heuristic fallback.
+
+## What it does NOT do
+- It never sends, posts, replies, DMs, emails or texts anyone. There is no auto-send path.
+- It does not scrape logged-in pages or use managed/fake accounts.
+- It does not invent leads, counts, dates or testimonials. Example rows are labelled "Example format — not real people" and excluded from totals. Unknown dates are shown as "date unknown".
+- A nightly sweep / morning summary is not shipped yet; sweeps are on demand.
+
+## Comparison
+- Factual, dated comparison with studio by sharenow: /leads/compare.html (their facts checked 2026-12-10 against their own pricing and features pages).
