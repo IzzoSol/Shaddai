@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Shared shortlist — Lead Desk</title>
+<style>
+  :root{--ink:#0b0f14;--panel:#121a22;--line:#22303d;--text:#e8f1f2;--muted:#9db4ba;--teal:#2dd4bf;--violet:#a78bfa;--bad:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
+  main{max-width:820px;margin:0 auto}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 12px}
+  .quote{font-size:17px;margin:0 0 8px}
+  .meta{color:var(--muted);font-size:14px}
+  .meta a{color:var(--teal)}
+  .chip{display:inline-block;border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 10px;font-size:13px;margin-right:8px}
+  .reasons{color:var(--muted);font-size:14px;margin:8px 0 0;padding-left:18px}
+  #status{color:var(--muted)}
+  #status.bad{color:var(--bad)}
+  label{display:block;margin:0 0 8px}
+  input{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--ink);color:var(--text);padding:10px 12px;font-size:16px}
+  button{min-height:44px;border:0;border-radius:10px;background:var(--teal);color:#04211c;font-weight:600;padding:10px 18px;margin-top:12px;cursor:pointer}
+  .note{color:var(--muted);font-size:14px;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Shared shortlist</h1>
+  <p class="sub" id="expiry">Loading…</p>
+  <p id="status" role="status"></p>
+  <form id="passcode-form" hidden>
+    <label for="passcode">This link needs a passcode</label>
+    <input id="passcode" type="password" autocomplete="off" required>
+    <button type="submit">Open shortlist</button>
+  </form>
+  <section id="leads" aria-live="polite"></section>
+  <p class="note">Read-only. This page decrypts in your browser — the key is in the link
+  itself and is never sent to the server. Links reset if the server restarts.</p>
+</main>
+<script>
+'use strict';
+/* Lead Desk slice 5 — private expiring share link (viewer + create helper).
+   Snapshot is AES-GCM encrypted in the browser; the key lives only in the
+   URL fragment. Optional passcode wraps the key (PBKDF2 + AES-GCM).
+   Nothing here sends anything to anyone: a human copies and sends the link. */
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s) => {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+};
+
+/* Only quotes + links are shared. Notes and drafts never leave the device. */
+function pickShareFields(leads) {
+  return (leads || []).slice(0, 200).map((l) => ({
+    author: l.author || '', source: l.source || '', url: l.url || '',
+    quote: l.quote || '', postedAt: l.postedAt || null,
+    score: typeof l.score === 'number' ? l.score : null,
+    intent: l.intent || '', reasons: Array.isArray(l.reasons) ? l.reasons : [],
+    problemTag: l.problemTag || '',
+  }));
+}
+
+async function deriveWrapKey(passcode, salt) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(passcode), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+/* Used by the Lead Desk shell: encrypt, upload ciphertext, return the link.
+   The returned ownerToken revokes the link; keep it on-device. */
+async function createShareLink(leads, { ttlHours = 72, passcode = '', apiBase = '/api/leads' } = {}) {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = enc.encode(JSON.stringify({ leads: pickShareFields(leads), sharedAt: Date.now() }));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const rawKey = await crypto.subtle.exportKey('raw', key);
+  const res = await fetch(apiBase + '/share', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ciphertext: b64url(ciphertext), iv: b64url(iv), ttlHours, hasPasscode: !!passcode }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'share failed (' + res.status + ')');
+  let fragment;
+  if (passcode) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const wrapIv = crypto.getRandomValues(new Uint8Array(12));
+    const wrapKey = await deriveWrapKey(passcode, salt);
+    const wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: wrapIv }, wrapKey, rawKey);
+    fragment = data.id + '.p.' + b64url(salt) + '.' + b64url(wrapIv) + '.' + b64url(wrapped);
+  } else {
+    fragment = data.id + '.' + b64url(rawKey);
+  }
+  return {
+    url: location.origin + '/leads/share.html#' + fragment,
+    id: data.id, ownerToken: data.ownerToken, expiresAt: data.expiresAt,
+  };
+}
+
+async function revokeShareLink(id, ownerToken, apiBase = '/api/leads') {
+  const res = await fetch(apiBase + '/share/' + encodeURIComponent(id), {
+    method: 'DELETE', headers: { 'x-owner-token': ownerToken },
+  });
+  if (!res.ok) throw new Error('revoke failed (' + res.status + ')');
+  return res.json();
+}
+window.LeadShare = { createShareLink, revokeShareLink, pickShareFields };
+
+/* ---- viewer ---- */
+const statusEl = document.getElementById('status');
+const expiryEl = document.getElementById('expiry');
+const leadsEl = document.getElementById('leads');
+let countdownTimer = null;
+
+function fail(msg) {
+  statusEl.textContent = msg;
+  statusEl.className = 'bad';
+  expiryEl.textContent = '';
+}
+function showCountdown(expiresAt) {
+  const tick = () => {
+    const ms = expiresAt - Date.now();
+    if (ms <= 0) { clearInterval(countdownTimer); fail('This link has expired.'); leadsEl.textContent = ''; return; }
+    const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+    expiryEl.textContent = 'Expires in ' + (h ? h + 'h ' : '') + m + 'm · read-only';
+  };
+  tick();
+  countdownTimer = setInterval(tick, 30000);
+}
+function render(leads) {
+  leadsEl.textContent = '';
+  if (!leads.length) { statusEl.textContent = 'This shortlist is empty.'; return; }
+  statusEl.textContent = leads.length + (leads.length === 1 ? ' lead' : ' leads');
+  for (const l of leads) {
+    const card = document.createElement('article'); card.className = 'card';
+    const q = document.createElement('p'); q.className = 'quote'; q.textContent = '“' + l.quote + '”';
+    const meta = document.createElement('p'); meta.className = 'meta';
+    if (l.intent) { const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = l.intent + (l.score != null ? ' · ' + l.score : ''); meta.append(chip); }
+    meta.append(document.createTextNode((l.author ? l.author + ' · ' : '') + (l.source || '') + ' · ' +
+      (l.postedAt ? new Date(l.postedAt).toLocaleDateString() : 'date unknown') + ' · '));
+    if (/^https:\/\//.test(l.url || '')) {
+      const a = document.createElement('a');
+      a.href = l.url; a.textContent = 'source post'; a.rel = 'noopener noreferrer'; a.target = '_blank';
+      meta.append(a);
+    }
+    card.append(q, meta);
+    if (l.reasons && l.reasons.length) {
+      const ul = document.createElement('ul'); ul.className = 'reasons';
+      for (const r of l.reasons) { const li = document.createElement('li'); li.textContent = r; ul.append(li); }
+      card.append(ul);
+    }
+    leadsEl.append(card);
+  }
+}
+
+async function open() {
+  const parts = location.hash.slice(1).split('.');
+  const id = parts[0];
+  if (!id || parts.length < 2) { fail('This link is incomplete.'); return; }
+  let data;
+  try {
+    const res = await fetch('/api/leads/share/' + encodeURIComponent(id));
+    data = await res.json().catch(() => ({}));
+    if (res.status === 410) { fail(data.error === 'revoked' ? 'This link was revoked by its owner.' : 'This link has expired.'); return; }
+    if (!res.ok) { fail('This link was not found. It may have expired or the server restarted.'); return; }
+  } catch { fail('Could not reach the server.'); return; }
+  showCountdown(data.expiresAt);
+
+  const decryptWith = async (rawKey) => {
+    const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: unb64url(data.iv) }, key, unb64url(data.ciphertext));
+    render(JSON.parse(dec.decode(plain)).leads || []);
+  };
+
+  if (parts[1] === 'p') {
+    const form = document.getElementById('passcode-form');
+    form.hidden = false;
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const wrapKey = await deriveWrapKey(document.getElementById('passcode').value, unb64url(parts[2]));
+        const rawKey = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64url(parts[3]) }, wrapKey, unb64url(parts[4]));
+        form.hidden = true;
+        await decryptWith(rawKey);
+      } catch { fail('Wrong passcode.'); }
+    });
+  } else {
+    try { await decryptWith(unb64url(parts[1])); }
+    catch { fail('This link could not be decrypted.'); }
+  }
+}
+if (location.hash) open(); else fail('Open a share link to see a shortlist.');
+</script>
+</body>
+</html>
