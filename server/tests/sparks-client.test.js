@@ -43,6 +43,20 @@ test('signed-in spend: optimistic then confirmed; an over-spend the cache allowe
   const c = browser('real-uid-2'); await c.S.sync(); assert.equal(c.S.get(), 70, 'a second device sees the same truth');
 });
 
+test('signed-in negative add: fees debit server-side and do not return on sync', async () => {
+  const b = browser('real-uid-negadd'); await b.S.sync(); assert.equal(b.S.get(), 100);
+  b.S.add(-20, 'arcade', 'Arcade entry'); assert.equal(b.S.get(), 80, 'optimistic fee debit');
+  await settle(); assert.equal(b.S.get(), 80, 'fee confirmed by the server spend route');
+  await b.S.sync(); assert.equal(b.S.get(), 80, 'fee does not return on sync');
+  b.S.add(45, 'arcade', 'Arcade payout'); await settle(); assert.equal(b.S.get(), 125, 'listed payout kept after the fee debit');
+  await b.S.sync(); assert.equal(b.S.get(), 125);
+  b.S.add(-1000, '3d', 'spent in World 3D'); await settle(); assert.equal(b.S.get(), 125, 'insufficient negative add rolls back');
+  assert.ok(b.toasts.length >= 1);
+  b.S.add(-1.5, 'arcade', 'fractional fee'); assert.equal(b.S.get(), 125, 'fractional debit fails closed under the whole-Spark spend contract');
+  await settle(); assert.equal(b.S.get(), 125);
+  const c = browser('real-uid-negadd'); await c.S.sync(); assert.equal(c.S.get(), 125, 'a second device sees the debited truth');
+});
+
 test('signed-in earn: allow-listed kinds accepted, forged kinds/amounts rolled back', async () => {
   const b = browser('real-uid-3'); await b.S.sync();
   b.S.add(40, 'tactics'); await settle(); assert.equal(b.S.get(), 140);
