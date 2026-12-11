@@ -16,7 +16,7 @@
  *  Subscription lifecycle
  *    POST   /subscribe             — create subscription (Stripe or stub)
  *    POST   /subscribe/confirm     — confirm after Stripe payment intent
- *    POST   /upgrade               — change tier
+ *    POST   /upgrade               — start Stripe Checkout for a tier upgrade (402; never grants tier/credits itself — S1 lock)
  *    POST   /cancel                — cancel subscription
  *
  *  Invoices & payments
@@ -173,11 +173,14 @@ router.get('/tiers', (req, res) => {
 
 /**
  * POST /customer
- * Body: { email, name, tier? }
+ * Body: { email, name }
  * Registers a billing record (no live charge).
+ * S1 BILLING LOCK (audit 2026-12-10): always creates a FREE record. Any
+ * client-supplied `tier` in the body is ignored — paid tiers are granted
+ * ONLY by the signature-verified Stripe webhook or requireAdmin.
  */
 router.post('/customer', validateFields(['email', 'name']), handle(async (req, res) => {
-  const { email, name, tier } = req.body;
+  const { email, name } = req.body;
   const userId = req.userId;
   logger.info(`Creating customer for user ${userId}`);
 
@@ -186,7 +189,7 @@ router.post('/customer', validateFields(['email', 'name']), handle(async (req, r
     return res.status(200).json({ status: 'exists', message: 'Customer already registered', customer: existing });
   }
 
-  const customer = await billingService.createCustomer(userId, email, name, { tier });
+  const customer = await billingService.createCustomer(userId, email, name);
   res.status(201).json({ status: 'created', customer });
 }));
 
@@ -284,18 +287,41 @@ router.post('/subscribe/confirm', requireAdmin, validateFields(['subscriptionId'
 
 /**
  * POST /upgrade
- * Body: { newTier }
+ * Body: { newTier, successUrl?, cancelUrl? }
+ * S1 BILLING LOCK (audit 2026-12-10): this route NEVER changes tier or
+ * credits itself — the old code called updateSubscription() directly, so
+ * any client could self-grant Elite + 50,000 credits for free. It now only
+ * starts a Stripe Checkout session (402 Payment Required). Tier and credits
+ * change ONLY when the signature-verified Stripe webhook confirms payment
+ * (stripe-webhook.js), or via requireAdmin.
  */
 router.post('/upgrade', validateFields(['newTier']), handle(async (req, res) => {
   const { newTier } = req.body;
-  const validTiers  = Object.keys(billingService.TIER_CONFIG);
+  const validTiers  = Object.keys(billingService.TIER_CONFIG).filter(t => t !== 'free');
 
   if (!validTiers.includes(newTier)) {
-    return res.status(400).json({ error: `Invalid tier. Valid: ${validTiers.join(', ')}` });
+    return res.status(400).json({ error: `Invalid upgrade tier. Valid: ${validTiers.join(', ')} (downgrade via POST /cancel)` });
   }
 
-  const updated = await billingService.updateSubscription(req.userId, newTier);
-  res.json({ status: 'success', message: `Tier updated to ${newTier}`, customer: updated });
+  const session = await startCheckoutSession(req, newTier);
+
+  if (!session.configured) {
+    return res.status(402).json({
+      error:    'Payment required — Stripe checkout is not configured',
+      message:  session.message,
+      tier:     newTier,
+      checkout: '/api/billing/checkout'
+    });
+  }
+
+  return res.status(402).json({
+    status:      'payment_required',
+    message:     `Complete checkout to upgrade to ${newTier}. Tier and credits change only after verified payment.`,
+    tier:        newTier,
+    checkoutUrl: session.url,
+    sessionId:   session.sessionId,
+    checkout:    '/api/billing/checkout'
+  });
 }));
 
 /**
@@ -341,29 +367,24 @@ router.post('/payment-method', validateFields(['paymentMethodId']), handle(async
 }));
 
 /**
- * POST /checkout
- * Body: { tier, successUrl?, cancelUrl? }
- * Creates a Stripe Checkout session (or returns stub with instructions).
+ * startCheckoutSession(req, tier)
+ * Shared Checkout starter for POST /checkout and POST /upgrade.
+ * Returns { configured:false, tier, message } when Stripe/prices are not
+ * set up, else { configured:true, url, sessionId }.
+ * Stripe errors THROW (never swallowed) — the caller's handle() turns them
+ * into a 500, so a failed Checkout never looks like a grant.
  */
-router.post('/checkout', validateFields(['tier']), handle(async (req, res) => {
-  const { tier, successUrl, cancelUrl } = req.body;
-  const validTiers = Object.keys(billingService.TIER_CONFIG).filter(t => t !== 'free');
-
-  if (!validTiers.includes(tier)) {
-    return res.status(400).json({ error: `Checkout tier must be one of: ${validTiers.join(', ')}` });
-  }
-
+async function startCheckoutSession(req, tier) {
+  const { successUrl, cancelUrl } = req.body || {};
   const stripe   = billingService.getStripe();
   const priceId  = billingService.STRIPE_PRICES[tier];
 
   if (!stripe || !priceId) {
-    return res.json({
+    return {
       configured: false,
       tier,
-      message:    `Stripe not fully configured. Set STRIPE_SECRET_KEY and STRIPE_PRICE_${tier.toUpperCase()} in .env.`,
-      url:        null
-      // TODO: once keys are added this returns a real Stripe Checkout URL
-    });
+      message:    `Stripe not fully configured. Set STRIPE_SECRET_KEY and STRIPE_PRICE_${tier.toUpperCase()} in .env.`
+    };
   }
 
   // Ensure billing record + Stripe customer exist
@@ -387,7 +408,35 @@ router.post('/checkout', validateFields(['tier']), handle(async (req, res) => {
     metadata:             { tier, userId: req.userId }
   });
 
-  res.json({ configured: true, url: session.url, sessionId: session.id });
+  return { configured: true, url: session.url, sessionId: session.id };
+}
+
+/**
+ * POST /checkout
+ * Body: { tier, successUrl?, cancelUrl? }
+ * Creates a Stripe Checkout session (or returns stub with instructions).
+ */
+router.post('/checkout', validateFields(['tier']), handle(async (req, res) => {
+  const { tier } = req.body;
+  const validTiers = Object.keys(billingService.TIER_CONFIG).filter(t => t !== 'free');
+
+  if (!validTiers.includes(tier)) {
+    return res.status(400).json({ error: `Checkout tier must be one of: ${validTiers.join(', ')}` });
+  }
+
+  const session = await startCheckoutSession(req, tier);
+
+  if (!session.configured) {
+    return res.json({
+      configured: false,
+      tier,
+      message:    session.message,
+      url:        null
+      // TODO: once keys are added this returns a real Stripe Checkout URL
+    });
+  }
+
+  res.json({ configured: true, url: session.url, sessionId: session.sessionId });
 }));
 
 /**

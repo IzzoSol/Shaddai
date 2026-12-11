@@ -142,7 +142,12 @@ const webhookLog = {};
 // ── PERSISTENCE HELPERS ──────────────────────────────────────────────────────
 // Swap these four functions to use database-real.js when a DB is wired.
 
-const DATA_DIR = path.join(__dirname, 'data');
+// SHADDAI_DATA_DIR lets tests (and sandboxes) point billing's JSON store
+// at a scratch dir instead of the real backend/data files. Required by the
+// S1 test (backend/tests/billing-s1-lock.test.js), which sets it to a temp
+// dir before requiring this module. Prerequisite hunk for this PR only:
+// the local test-hygiene line never reached main.
+const DATA_DIR = process.env.SHADDAI_DATA_DIR ? path.resolve(process.env.SHADDAI_DATA_DIR) : path.join(__dirname, 'data');
 
 function _ensureDataDir() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch {}
@@ -434,7 +439,12 @@ function recordUsage({ userId, agent = 'unknown', brain = 'unknown', tokens = 0,
  */
 function _ensureUserRecord(userId, opts = {}) {
   if (customerDatabase[userId]) return;
-  const tier = opts.tier || 'free';
+  // S1 BILLING LOCK (audit 2026-12-10): tier is NEVER taken from a caller.
+  // Every record starts free; paid tiers are granted ONLY by the
+  // signature-verified Stripe webhook (stripe-webhook.js) or requireAdmin.
+  // All current callers already pass 'free'; opts.tier is ignored outright
+  // so no future caller can re-open the hole.
+  const tier = 'free';
   const tc   = TIER_CONFIG[tier] || TIER_CONFIG.free;
   customerDatabase[userId] = {
     userId,
@@ -464,7 +474,12 @@ async function createCustomer(userId, email, name, opts = {}) {
     return customerDatabase[userId];
   }
 
-  const tier = opts.tier || 'free';
+  // S1 BILLING LOCK (audit 2026-12-10): ignore opts.tier entirely.
+  // POST /customer always creates a FREE record — a client-supplied tier
+  // (e.g. tier:"elite") must never create a paid record with paid credits.
+  // Paid tiers are granted ONLY by the signature-verified Stripe webhook
+  // (stripe-webhook.js) or requireAdmin.
+  const tier = 'free';
   const tc   = TIER_CONFIG[tier] || TIER_CONFIG.free;
 
   customerDatabase[userId] = {
@@ -636,16 +651,17 @@ async function updateSubscription(userId, newTier) {
   const stripe = getStripe();
 
   if (stripe && cust.subscriptionId && STRIPE_PRICES[newTier]) {
-    try {
-      const sub   = await stripe.subscriptions.retrieve(cust.subscriptionId);
-      await stripe.subscriptions.update(cust.subscriptionId, {
-        items: [{ id: sub.items.data[0].id, price: STRIPE_PRICES[newTier] }],
-        proration_behavior: 'create_prorations',
-        metadata: { tier: newTier, updatedAt: new Date().toISOString() }
-      });
-    } catch (err) {
-      logger.warn(`Stripe subscription update failed (non-fatal): ${err.message}`);
-    }
+    // S1 BILLING LOCK (audit 2026-12-10): a failed Stripe update FAILS the
+    // grant — it is never warned-and-continued. The old swallow let a tier
+    // + credit top-up land with no charge when Stripe was down. Callers
+    // (verified webhook, admin) see the throw and retry/refuse; the local
+    // tier/credit change below never runs after a Stripe failure.
+    const sub   = await stripe.subscriptions.retrieve(cust.subscriptionId);
+    await stripe.subscriptions.update(cust.subscriptionId, {
+      items: [{ id: sub.items.data[0].id, price: STRIPE_PRICES[newTier] }],
+      proration_behavior: 'create_prorations',
+      metadata: { tier: newTier, updatedAt: new Date().toISOString() }
+    });
   }
 
   // Top up credits if upgrading
