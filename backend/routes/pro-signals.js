@@ -721,10 +721,13 @@ router.post('/zerox/pay-ask', express.json({ limit: '16kb' }), async (req, res) 
       } catch (e) { paidWith = null; }
     }
     // Fallback: a real USDC txn to the ZEROX wallet (proof recorded for reconciliation).
+    // Hoisted: proofKind below (line ~751) reads these outside the !paidWith
+    // block; block-scoped consts here used to throw ReferenceError -> 500 on
+    // every valid proof with no payer.
+    const looksLikeTxn = /^[A-Za-z0-9]{64,88}$/.test(proof);
+    const looksLikeSolscan = /solscan\.io\/tx\//i.test(proof);
     if (!paidWith) {
       if (!proof) return res.status(400).json({ ok: false, error: 'no credits on that wallet — paste the Solscan txn link of your $1 payment as proof' });
-      const looksLikeTxn = /^[A-Za-z0-9]{64,88}$/.test(proof);
-      const looksLikeSolscan = /solscan\.io\/tx\//i.test(proof);
       if (!looksLikeTxn && !looksLikeSolscan) {
         return res.status(400).json({ ok: false, error: 'that is not a Solscan transaction link or signature' });
       }
