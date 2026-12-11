@@ -7,7 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
-const { softAuth, requireAdmin, requireAdminUser, requireRealUser, rateLimit: _routeRateLimit } = require('./auth-guard');
+const { softAuth, requireAdmin, requireAdminUser, requireRealUser, isAdminUser, rateLimit: _routeRateLimit } = require('./auth-guard');
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
 router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner(req.userId || ''); } catch (_) {} next(); });
@@ -4317,25 +4317,78 @@ let _webhooks = loadJSON(WEBHOOKS_FILE, []);
 
 function saveWebhooks() { saveJSON(WEBHOOKS_FILE, _webhooks); }
 
+// S2 (audit 2026-12-10, slice A4) — webhook registry hardening.
+const crypto = require('crypto');
+const { deliverWebhook } = require('./lib/webhook-delivery');
+const WEBHOOKS_PER_USER_MAX = 10; // cap per user (S2)
+const WEBHOOK_EVENTS_MAX = 20;    // cap events per webhook
+
+// S2: strip the HMAC signing secret from EVERY outbound representation.
+// No response — list, get, create, delete — ever carries the secret value;
+// callers see only the `secretSet` boolean.
+function _publicWebhook(wh) {
+  if (!wh) return wh;
+  const { secret, ...rest } = wh;
+  return { ...rest, secretSet: !!secret };
+}
+
+// S2: the owner an event is attributable to, when it has one. Owner-tagged
+// events (e.g. billing:upgrade { userId }) go only to that owner's
+// webhooks. Public/system events (market:update, system:status, and the
+// marketplace job/bid events, whose payloads carry no owner and whose data
+// is public via the unauthenticated open-jobs endpoint) fan out to every
+// matching subscriber.
+function _eventOwner(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const o = payload.owner || payload.userId || payload.uid;
+  return typeof o === 'string' && o ? o : null;
+}
+
 async function fireWebhooks(eventType, payload) {
-  const matching = _webhooks.filter(w => !w.events || w.events.includes(eventType) || w.events.includes('*'));
+  const owner = _eventOwner(payload);
+  const matching = _webhooks.filter(w => {
+    if (!w || !w.url) return false;
+    // Owner-tagged events go only to the owner's webhooks. Ownerless legacy
+    // webhooks never receive owner-tagged events (unattributable).
+    if (owner && w.owner !== owner) return false;
+    const events = Array.isArray(w.events) ? w.events : [];
+    if (events.includes(eventType)) return true;
+    // '*' matches only for webhooks an admin explicitly created as wildcard
+    // (adminWildcard stamp at registration). A bare '*' subscription from
+    // before this fix no longer matches anything — fail closed.
+    if (events.includes('*') && w.adminWildcard === true) return true;
+    return false;
+  });
   for (const wh of matching) {
     try {
-      await axios.post(wh.url, { event: eventType, payload, timestamp: new Date().toISOString() }, {
-        timeout: 5000, headers: { 'X-SHADDAI-Event': eventType, 'Content-Type': 'application/json' }
-      });
+      // S2: signed HMAC delivery via safeFetch, no redirects (SSRF-safe).
+      await deliverWebhook(wh, eventType, payload);
       wh.lastFired = new Date().toISOString();
       wh.fireCount = (wh.fireCount || 0) + 1;
     } catch (e) {
-      wh.lastError = e.message;
+      wh.lastError = String((e && e.message) || e);
       wh.errorCount = (wh.errorCount || 0) + 1;
     }
   }
   if (matching.length > 0) saveWebhooks();
 }
 
-router.get('/webhooks', (req, res) => {
-  res.json({ webhooks: _webhooks.map(w => ({ ...w })), total: _webhooks.length });
+router.get('/webhooks', requireRealUser, (req, res) => {
+  // S2 2026-12-10: the list used to return EVERYONE's webhooks to any
+  // anonymous caller (URLs, event subscriptions, owners). Now real-user
+  // only and owner-scoped; secrets never leave the server (secretSet
+  // boolean only — see _publicWebhook). Ownerless legacy entries are
+  // invisible to everyone (they stay deletable via DELETE, as before).
+  const mine = _webhooks.filter(w => w && w.owner === req.userId);
+  res.json({ webhooks: mine.map(_publicWebhook), total: mine.length });
+});
+
+// S2 2026-12-10: single-webhook read, owner-scoped like the list.
+router.get('/webhooks/:id', requireRealUser, (req, res) => {
+  const wh = _webhooks.find(w => w.id === req.params.id);
+  if (!wh || !wh.owner) return res.status(404).json({ error: 'Webhook not found' });
+  if (wh.owner !== req.userId) return res.status(403).json({ error: 'not your webhook' });
+  res.json({ webhook: _publicWebhook(wh) });
 });
 
 // GET /api/persistence/health — is the free Firestore backup working? (ORACLE fix)
@@ -4379,8 +4432,12 @@ function _isSafeWebhookUrl(raw) {
   return true;
 }
 
-router.post('/webhooks', (req, res) => {
-  const { url, events, secret, name } = req.body;
+// S2 2026-12-10: guest identities cannot subscribe (requireRealUser — a
+// guest: JWT gets 401 here, not a webhook). '*' is admin-only, events must
+// be explicit, 10 webhooks max per user, and the secret is NEVER returned
+// in any response (not even once, at creation).
+router.post('/webhooks', requireRealUser, async (req, res) => {
+  const { url, events, secret, name } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url required' });
 
   // URL validation — must be http/https, no javascript:/data:, and not internal (SSRF).
@@ -4396,34 +4453,83 @@ router.post('/webhooks', (req, res) => {
     return res.status(400).json({ error: 'Webhook URL may not point to an internal/private address' });
   }
 
+  // Explicit event subscription required — the old default of ['*'] let any
+  // signed-in caller subscribe to everything.
+  if (!Array.isArray(events) || events.length === 0) {
+    return res.status(400).json({ error: 'events required: array of explicit event names (use names, not "*")' });
+  }
+  if (events.length > WEBHOOK_EVENTS_MAX) {
+    return res.status(400).json({ error: `at most ${WEBHOOK_EVENTS_MAX} events per webhook` });
+  }
+  const cleanEvents = [];
+  for (const e of events) {
+    if (typeof e !== 'string' || !e.trim()) return res.status(400).json({ error: 'events must be non-empty strings' });
+    cleanEvents.push(e.trim());
+  }
+  let adminWildcard = false;
+  if (cleanEvents.includes('*')) {
+    // '*' is admin-only (verified admin email or master admin header).
+    // Non-admin callers get 403 and nothing is registered.
+    if (!(await isAdminUser(req))) {
+      return res.status(403).json({ error: '"*" wildcard subscription is admin-only; subscribe to explicit events' });
+    }
+    adminWildcard = true;
+  }
+
+  // Cap: 10 webhooks per user.
+  const owned = _webhooks.filter(w => w && w.owner === req.userId).length;
+  if (owned >= WEBHOOKS_PER_USER_MAX) {
+    return res.status(403).json({ error: `webhook limit reached (${WEBHOOKS_PER_USER_MAX} per user)` });
+  }
+
+  if (secret !== undefined && (typeof secret !== 'string' || !secret || secret.length > 256)) {
+    return res.status(400).json({ error: 'secret must be a non-empty string (max 256 chars)' });
+  }
+
   const webhook = {
-    id: `wh_${Date.now()}`,
+    id: `wh_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`,
     name: name || url,
-    url, events: events || ['*'],
-    secret: secret || null,
+    url, events: cleanEvents,
+    // Per-webhook HMAC secret: caller-supplied, else server-generated so
+    // deliveries are always signed. Stored, never returned.
+    secret: secret || crypto.randomBytes(32).toString('hex'),
+    owner: req.userId,
+    ...(adminWildcard ? { adminWildcard: true } : {}),
     createdAt: new Date().toISOString(),
     fireCount: 0, errorCount: 0
   };
   _webhooks.push(webhook);
   saveWebhooks();
-  res.json({ webhook, message: 'Webhook registered' });
+  res.json({ webhook: _publicWebhook(webhook), message: 'Webhook registered' });
 });
 
-router.delete('/webhooks/:id', (req, res) => {
+// G1 SEV-4 S2 2026-11-22: DELETE /api/webhooks/:id was anon-delete-any (probe A4d:
+// anon deleted the probe webhook, 200). Signed-in + owner-only; ownerless
+// (pre-fix) entries stay deletable by any signed-in user so legacy webhooks
+// are not orphaned.
+// S2 2026-12-10: gate tightened to requireRealUser (guests cannot delete).
+router.delete('/webhooks/:id', requireRealUser, (req, res) => {
   const idx = _webhooks.findIndex(w => w.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Webhook not found' });
+  const wh = _webhooks[idx];
+  if (wh.owner && wh.owner !== req.userId) return res.status(403).json({ error: 'not your webhook' });
   _webhooks.splice(idx, 1);
   saveWebhooks();
   res.json({ deleted: true, id: req.params.id });
 });
 
-router.post('/webhooks/:id/test', async (req, res) => {
+// S2 2026-12-10: the test endpoint was anonymous and owner-blind (anyone
+// could make the server POST to any registered URL). Now requireRealUser +
+// owner-only, and delivery goes through the same signed safeFetch path as
+// live events — so a test proves the real delivery works.
+router.post('/webhooks/:id/test', requireRealUser, async (req, res) => {
   const wh = _webhooks.find(w => w.id === req.params.id);
-  if (!wh) return res.status(404).json({ error: 'Webhook not found' });
+  if (!wh || !wh.owner) return res.status(404).json({ error: 'Webhook not found' });
+  if (wh.owner !== req.userId) return res.status(403).json({ error: 'not your webhook' });
   if (!_isSafeWebhookUrl(wh.url)) return res.status(400).json({ error: 'Webhook target is an internal/private address — refusing to send' });
   try {
-    await axios.post(wh.url, { event: 'test', payload: { message: 'SHADDAI webhook test' }, timestamp: new Date().toISOString() }, { timeout: 5000, maxRedirects: 0 });
-    res.json({ success: true, url: wh.url });
+    const r = await deliverWebhook(wh, 'test', { message: 'SHADDAI webhook test' });
+    res.json({ success: true, url: wh.url, status: r.status });
   } catch (e) {
     fail(res, 500, 'internal_error', e.message, { success: false });
   }
