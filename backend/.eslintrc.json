@@ -1,10 +1,59 @@
 {
   "root": true,
-  "env": { "node": true, "es2024": true },
-  "parserOptions": { "ecmaVersion": 2024, "sourceType": "script" },
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "parserOptions": {
+    "ecmaVersion": 2024,
+    "sourceType": "script"
+  },
   "extends": "eslint:recommended",
   "rules": {
-    "no-unused-vars": ["warn", { "args": "none", "caughtErrors": "none" }],
-    "no-empty": ["error", { "allowEmptyCatch": true }]
-  }
+    "no-unused-vars": [
+      "warn",
+      {
+        "args": "none",
+        "caughtErrors": "none"
+      }
+    ],
+    "no-empty": [
+      "error",
+      {
+        "allowEmptyCatch": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.js",
+        "**/*.test.cjs",
+        "tests/**",
+        "test/**"
+      ],
+      "env": {
+        "jest": true
+      }
+    },
+    {
+      "files": [
+        "scripts/world-diagnose.js",
+        "scripts/_verify_world.js"
+      ],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": [
+        "media-engine/**/*.js",
+        "pikadon-middleware.js",
+        "**/*.mjs"
+      ],
+      "parserOptions": {
+        "sourceType": "module"
+      }
+    }
+  ]
 }
