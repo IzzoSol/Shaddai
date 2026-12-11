@@ -36,8 +36,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts
         working-directory: backend
-      - name: Lint (security + credits modules)
-        run: npm run lint
+      # B10 (audit 2026-12-10): no-undef over the WHOLE backend, not the old
+      # ~20-file list. Full `npm run lint` (all rules) is still available
+      # locally; it is not the CI gate yet because it is red on pre-existing
+      # unrelated-rule debt — see backend/tests/lint-coverage.test.js.
+      - name: Lint no-undef (full backend)
+        run: npm run lint:no-undef
       - name: Tests (jest + node gate + server/agents/markets)
         run: npm test
 

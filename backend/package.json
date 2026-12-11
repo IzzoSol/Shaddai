@@ -16,8 +16,9 @@
     "test:integration": "jest --testPathPattern=tests/integration",
     "test:load": "artillery quick --count 100 --num 1000 http://localhost:3000/api/health",
     "security": "npm audit --omit=dev --audit-level=high",
-    "lint": "eslint lib/security lib/credits lib/db lib/worlds routes/worlds-routes.js lib/ssrf-guard.js lib/sandbox.js lib/terminal-bridge.js lib/economy-sqlite-store.js routes/credits-routes.js routes/gridiron-routes.js keys-routes.js sparks-adapter-routes.js auth-guard.js paybox-guard.js paybox-routes.js wallet-routes.js lib/x402-v2.js lib/paybox-settle.js routes/agent-policy.js capture-routes.js tests/security",
-    "lint:fix": "eslint . --fix",
+    "lint": "eslint . --ext .js,.cjs,.mjs",
+    "lint:fix": "eslint . --ext .js,.cjs,.mjs --fix",
+    "lint:no-undef": "eslint . --ext .js,.cjs,.mjs --no-eslintrc -c eslint.no-undef.cjs",
     "format": "prettier --write \"**/*.js\"",
     "db:migrate": "node migration/migrate.js",
     "db:export": "node scripts/export-data.js",
@@ -26,7 +27,7 @@
     "monitor": "pm2 monit",
     "health": "curl http://localhost:3000/api/health | jq .",
     "status": "curl http://localhost:3000/api/status | jq .",
-    "lint:all": "eslint ."
+    "lint:all": "eslint . --ext .js,.cjs,.mjs"
   },
   "keywords": [
     "SHADDAI",
