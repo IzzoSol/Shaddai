@@ -92,8 +92,16 @@
     sync: sync,
     add: function (n, kind, note) {
       n = Math.round((n || 0) * 100) / 100; if (!n) return num(KEY);
-      var before = num(KEY), v = set(before + n); log(kind, n, note);
+      var before = num(KEY);
+      if (srv.mode === 'server' && n < 0) {
+        var spendAmt = -n;
+        // /sparks/spend is whole-Spark only (amt 1..100000 in both server routes);
+        // fail closed on fractional/oversize debits instead of under-debiting or local-debiting.
+        if (!(spendAmt >= 1 && spendAmt <= 100000 && Math.floor(spendAmt) === spendAmt)) { toast('Sparks: spend amount not supported by the server wallet'); return before; }
+      }
+      var v = set(before + n); log(kind, n, note);
       if (srv.mode === 'server' && n > 0) remote('/sparks/earn', { amount: n, kind: kind || 'misc', note: note || '' }, function () { set(before); }, 'that reward was not accepted');
+      else if (srv.mode === 'server' && n < 0) remote('/sparks/spend', { amount: -n, kind: kind || 'misc', note: note || '' }, function () { set(before); }, 'purchase refused');
       return v;
     },
     spend: function (n, kind, note) {
