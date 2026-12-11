@@ -2338,7 +2338,7 @@ async function _pollBoosts() {
   } catch (e) { console.warn('[tg-boosts] poll error:', e.message); }
 }
 
-let _timer = null, _bondTimer = null, _geckoTimer = null, _pipelineTimer = null, _boostTimer = null;
+let _timer = null, _bondTimer = null, _geckoTimer = null, _pipelineTimer = null, _boostTimer = null, _heliusTimer = null;
 function startTelegramSignals() {
   // 6-hour rotating FLUX brand background (feeds the SHADDAI Labs signal card)
   try { brandBg.start(); } catch (e) {}
