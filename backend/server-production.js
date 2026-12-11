@@ -38,7 +38,7 @@ const DatabaseReal = require('./database-real');
 const SkillOrchestrator = require('./skill-orchestrator');
 const SkillExecutorReal = require('./skill-executor-real');
 const AuthService = require('./auth-service');
-const { softAuth } = require('./auth-guard');
+const { softAuth, requireAdminUser } = require('./auth-guard');
 const BillingService = require('./billing-service');
 const SecurityHardening = require('./security-hardening');
 
@@ -2140,14 +2140,22 @@ try {
 // HELIUS LISTENER — on-chain watchers + webhook (adds read-only event dispatch).
 try {
   const helius = require('./lib/helius-listener');
+  const { heliusWebhookAuth, heliusWebhookHandler } = require('./helius-webhook');
   const gen = express.Router();
-  gen.get('/api/helius/watchers', (req, res) => res.json({ ok: true, watchers: helius.list() }));
-  gen.post('/api/helius/watch', express.json(), (req, res) => { const b = req.body || {}; res.json(helius.watch(b.wallet, b)); });
-  gen.post('/api/helius/unwatch', express.json(), (req, res) => { const b = req.body || {}; res.json(helius.unwatch(b.wallet)); });
-  gen.post('/api/helius/webhook', express.json(), async (req, res) => {
-    res.sendStatus(200);
-    setImmediate(() => helius.handle(req.body).catch(() => {}));
-  });
+  // Audit A3 (S5): watcher list/add/remove are admin-only — before this fix
+  // any anonymous POST could start/stop polling loops (RPC traffic + agent
+  // dispatch) for arbitrary wallets. requireAdminUser passes on a verified
+  // ADMIN_EMAILS login or the x-shaddai-admin master token, and fails closed
+  // (403 / 500-when-unconfigured-in-prod). The watcher count is capped at
+  // helius-listener MAX_WATCHERS (10); the cap breach answers 429.
+  gen.get('/api/helius/watchers', requireAdminUser, (req, res) => res.json({ ok: true, watchers: helius.list() }));
+  gen.post('/api/helius/watch', express.json(), requireAdminUser, (req, res) => { const b = req.body || {}; const r = helius.watch(b.wallet, b); if (!r.ok && r.limit) return res.status(429).json(r); res.json(r); });
+  gen.post('/api/helius/unwatch', express.json(), requireAdminUser, (req, res) => { const b = req.body || {}; res.json(helius.unwatch(b.wallet)); });
+  // G1 SEV-4 band (S5): pre-fix this accepted ANY anon POST with no auth at
+  // all. Helius authenticates deliveries via the authHeader value echoed as
+  // the Authorization header (see backend/helius-webhook.js) — verified
+  // against Helius's own docs, not HMAC. 503 when HELIUS_AUTH_HEADER unset.
+  gen.post('/api/helius/webhook', express.json(), heliusWebhookAuth, heliusWebhookHandler(helius));
   app.use(gen);
   console.log('[prod] Helius listener mounted (/api/helius/watch,webhook)');
 

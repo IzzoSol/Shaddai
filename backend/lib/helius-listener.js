@@ -18,6 +18,12 @@ const JUPITER_PROGRAM = 'JUP6LkbZbjS1jKKB3QNJzrRBVeKLrkQMZUyPWGcFkJn';
 
 const watchers = new Map(); // wallet -> { lastSig, timer, rpc, agent }
 
+// Audit A3 (S5): cap on concurrent watchers — each watcher is a live polling
+// loop + RPC traffic, so an unauthenticated (now admin-only) caller must not
+// be able to spin up unbounded loops. 10 covers the boot watchers (env
+// wallets, typically 1–3) plus a few operator-added ones.
+const MAX_WATCHERS = 10;
+
 function rpcCall(method, params, rpc) {
   return fetch(rpc, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -70,8 +76,10 @@ async function processTx(tx, agent) {
 
 /** Start polling a wallet for new transactions. */
 function watch(wallet, opts = {}) {
+  if (!wallet || typeof wallet !== 'string') return { ok: false, error: 'wallet required' };
   if (!process.env.HELIUS_API_KEY && !process.env.HELIUS_RPC_URL) return { ok: false, error: 'set HELIUS_API_KEY or HELIUS_RPC_URL' };
   if (watchers.has(wallet)) return { ok: true, already: true, wallet };
+  if (watchers.size >= MAX_WATCHERS) return { ok: false, error: 'watcher limit reached (max ' + MAX_WATCHERS + ')', limit: true };
   const rpc = opts.rpc || HELIUS_RPC();
   const agent = String(opts.agent || 'ZEROX').toUpperCase();
   const interval = opts.intervalMs || 30000;
@@ -120,4 +128,4 @@ async function handle(body, agent = 'ZEROX') {
   return results;
 }
 
-module.exports = { watch, unwatch, list, handle, processTx, detectEvents };
+module.exports = { watch, unwatch, list, handle, processTx, detectEvents, MAX_WATCHERS };
