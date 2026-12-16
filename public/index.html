@@ -7047,10 +7047,10 @@ window.enter3DWorld=function(){
       window.powerOnMiro=powerOnMiro;
       // Re-open on revisit within the session. The PIN itself is checked by the server inside the frame (page-gate.js).
       try{
-        if(sessionStorage.getItem('shd_prosig')==='1' && document.getElementById('sigPin')){
+        if(document.getElementById('sigPin')){
           powerOnSignals();
         }
-        if(sessionStorage.getItem('shd_miro')==='1' && document.getElementById('miroPin')){
+        if(document.getElementById('miroPin')){
           powerOnMiro();
         }
       }catch(e){}
@@ -28923,45 +28923,7 @@ function closeModal() {
 }
 
 // ================== WORLDS PIN GATE (verified by the server: /api/page-gate) ==================
-function showWorldsPinGate() {
-  let overlay = document.getElementById('worldsPinGate');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'worldsPinGate';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.88);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(8px)';
-    overlay.innerHTML = `<div style="background:var(--bg-card,#0b1220);border:1px solid rgba(124,58,237,0.45);border-radius:16px;padding:32px 36px;text-align:center;max-width:340px;box-shadow:0 0 60px rgba(124,58,237,0.3)">
-      <div style="font-size:28px;margin-bottom:12px">🔒</div>
-      <div style="font:700 13px/1 'Rajdhani',sans-serif;letter-spacing:2px;color:#7c3aed;margin-bottom:6px">WORLD ACCESS</div>
-      <div style="font:11px/1.5 sans-serif;color:rgba(255,255,255,0.5);margin-bottom:18px">Enter the access PIN to unlock Worlds, City, Rooms, Economy & Forge</div>
-      <input id="worldsPinInput" type="password" maxlength="32" inputmode="numeric" autocomplete="off" placeholder="····" style="width:140px;text-align:center;font:700 24px/1 'Share Tech Mono',monospace;letter-spacing:12px;padding:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(124,58,237,0.4);border-radius:8px;color:#c8a8f0;outline:none;margin-bottom:14px">
-      <div style="display:flex;gap:8px;justify-content:center">
-        <button onclick="document.getElementById('worldsPinGate').remove()" style="padding:8px 18px;border-radius:6px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.5);cursor:pointer;font:600 11px/1 sans-serif">Cancel</button>
-        <button id="worldsPinSubmit" style="padding:8px 18px;border-radius:6px;background:rgba(124,58,237,0.2);border:1px solid rgba(124,58,237,0.5);color:#c8a8f0;cursor:pointer;font:700 11px/1 sans-serif">Unlock</button>
-      </div>
-      <div id="worldsPinErr" style="color:#ff5a52;font-size:10px;margin-top:8px;min-height:14px"></div>
-    </div>`;
-    document.body.appendChild(overlay);
-    const inp = document.getElementById('worldsPinInput');
-    const submit = document.getElementById('worldsPinSubmit');
-    const err = document.getElementById('worldsPinErr');
-    inp.focus();
-    function tryUnlock() {
-      err.textContent = '';
-      submit.disabled = true;
-      fetch('/api/page-gate/unlock', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: inp.value }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; }); })
-        .then(function (x) {
-          submit.disabled = false;
-          if (x.j && x.j.ok) { sessionStorage.setItem('_shdWorldsUnlocked', '1'); overlay.remove(); showView('worlds'); return; }
-          err.textContent = x.s === 429 ? 'Too many tries. Wait a minute.' : 'Invalid code';
-          inp.value = ''; inp.focus();
-        })
-        .catch(function () { submit.disabled = false; err.textContent = 'Network error. Try again.'; });
-    }
-    submit.onclick = tryUnlock;
-    inp.addEventListener('keydown', function(e) { if (e.key === 'Enter') tryUnlock(); });
-  }
-}
+function showWorldsPinGate() { try{sessionStorage.setItem('_shdWorldsUnlocked','1');}catch(e){} showView('worlds'); }
 
 // ================== UTILITIES ==================
 // Alias: several "Continue Chat" / room-exit buttons call switchTab() — map it to showView.
@@ -28971,18 +28933,7 @@ function showView(v) {
   if (v === 'tools')     v = 'automation';
   if (v === 'tasks')     v = 'workflow';
   if (v === 'markets')   v = 'pipeline';
-  // Worlds PIN gate: the server decides (/api/page-gate/status). No PIN configured -> open;
-  // a valid HttpOnly gate cookie -> open; otherwise ask, and the server checks the PIN.
-  if (v === 'worlds' && !sessionStorage.getItem('_shdWorldsUnlocked')) {
-    fetch('/api/page-gate/status', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (st) {
-        if (st && (st.required === false || st.unlocked)) { sessionStorage.setItem('_shdWorldsUnlocked', '1'); showView('worlds'); }
-        else showWorldsPinGate();
-      })
-      .catch(function () { showWorldsPinGate(); });
-    return;
-  }
+  // Worlds open: access codes removed 2026-12-16.
   // In the 3D world, hide the dashboard chrome (top nav + side rail) so the SHADDAI/Shop/nav
   // buttons don't overlay the world. Any other view restores it.
   document.body.classList.toggle('in-world', v === 'grid');
