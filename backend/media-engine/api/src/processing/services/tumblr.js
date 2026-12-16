@@ -1,6 +1,6 @@
 import psl from "@imput/psl";
 
-const API_KEY = 'jrsCWX1XDuVxAFO4GkK147syAoN8BJZ5voz8tS80bPcj26Vc5Z';
+const API_KEY = process.env.TUMBLR_API_KEY || '';
 const API_BASE = 'https://api-http2.tumblr.com';
 
 function request(domain, id) {
