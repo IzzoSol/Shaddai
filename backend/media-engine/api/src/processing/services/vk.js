@@ -6,7 +6,7 @@ const authUrl = "https://api.vk.ru/method/auth.getAnonymToken";
 const videoApiUrl = "https://api.vkvideo.ru/method/video.get";
 
 const clientId = "51552953";
-const clientSecret = "qgr0yWwXCrsxA1jnRtRX";
+const clientSecret = process.env.VK_CLIENT_SECRET || "";
 const clientVersion = "5.274";
 
 // used in stream/shared.js for accessing media files
