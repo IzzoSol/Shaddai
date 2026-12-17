@@ -1,7 +1,7 @@
 // node tools/tests/world-race-kit.test.cjs — race kit dressing on a REAL built circuit (dragon-gate), fake kit GLBs
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
-const g2d = new Proxy({}, { get: () => function () { } });
+const THREE = require('./_three.cjs');
+const g2d = new Proxy({}, { get: (t, p) => p === 'measureText' ? (txt) => ({ width: String(txt).length * 10 }) : function () { } });
 const ctx = { console, THREE, Math, Promise, document: { createElement: () => ({ getContext: () => g2d, width: 0, height: 0 }), addEventListener() {} } };
 ctx.window = ctx; vm.createContext(ctx);
 for (const f of ['world-race.js', 'world-race-track.js', 'world-race-kit.js']) vm.runInContext(fs.readFileSync('public/' + f, 'utf8'), ctx);
@@ -24,7 +24,7 @@ let pass = 0; const t = async (n, fn) => { await fn(); pass++; console.log('  ok
   await t('code pylons/gantries/gates hidden and replaced one-for-one', () => {
     for (const n of ['track-pylons', 'track-gantries', 'track-gantry-lights', 'track-sector-gates']) assert.strictEqual(tr.group.getObjectByName(n).visible, false, n);
     assert.strictEqual(kit('race_pylon_foot').count, nPyl); assert.strictEqual(kit('race_gantry').count, nGan); assert.strictEqual(kit('race_checkpoint').count, nGate);
-    assert(kit('race_boost_ring').count === 4 && kit('start_gate').count === 1 && kit('grandstand') && kit('pits'));
+    assert(kit('race_boost_ring').count === 4 && kit('start_gate').count === 1 && r.group.getObjectByName('race-grandstand-building') && kit('pits'));
     assert.strictEqual(kit('race_boost_pad').count, 4, 'Blender boost pad on every code pad'); assert.strictEqual(tr.group.getObjectByName('track-boost').visible, false, 'flat decal hidden');
   });
   await t('each shaft reaches its fork head; foot sits on the ground', () => {

@@ -1,6 +1,6 @@
 /* world-reef.test.cjs — the reef station module: draw budget, pod layout, placement on the water, dispose. Run: node tools/tests/world-reef.test.cjs */
 const assert = require('assert'), path = require('path');
-const THREE = require(path.join(__dirname, '../ual/node_modules/three/build/three.cjs'));
+const THREE = require('./_three.cjs');
 const WorldReef = require(path.join(__dirname, '../../public/world-reef.js'));
 
 let pass = 0, fail = 0;
@@ -17,10 +17,10 @@ t('builds the station group with the expected parts', () => {
   assert.strictEqual(WorldReef.PODS.length, 5, 'five pods');
 });
 
-t('draw budget stays under 16 (5 pods + 5 glass bands + deck + rail + piles)', () => {
+t('draw budget is exactly 32 (documented budget in world-reef.js: pods/glass + instanced dressing + deck set)', () => {
   const r = WorldReef.create({ THREE, scene: null, U, x: 0, z: 0, waterY: flatWater });
-  assert.ok(r.draws <= 16, 'draws=' + r.draws);
-  assert.strictEqual(r.draws, 5 + 5 + 1 + 1 + 1 + 1, 'exact count (5 pods, 5 glass, deck, walkways, rail, piles)');
+  assert.ok(r.draws <= 32, 'draws=' + r.draws);
+  assert.strictEqual(r.draws, 5 + 5 + 3 + 1 + 11 + 7, 'exact count (pods, glass, rings/mullions/finials, band rims, door/porthole/seam/light sets, deck/trim/planks/walk/rail/piles/foam)');
 });
 
 t('pods sit on the water surface plus their height offset, not underground', () => {

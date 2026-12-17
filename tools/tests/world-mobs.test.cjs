@@ -1,5 +1,5 @@
 const assert = require('assert'), vm = require('vm'), fs = require('fs');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const canvasStub = { getContext: () => ({ fillStyle: '', fillRect() { }, save() { }, restore() { }, translate() { }, rotate() { } }), width: 0, height: 0 };
 const ctx = { console, THREE, performance, document: { createElement: () => Object.assign({}, canvasStub) } }; ctx.window = ctx; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('public/world-mobs.js', 'utf8'), ctx);
@@ -14,8 +14,8 @@ function mk() {
 const near = (r, kind) => { const m = r.list().find(g => g.userData.kind === kind); return m; };
 const tick = (r, sec, dt) => { for (let i = 0; i < sec / (dt || 0.05); i++) r.mobs.update(dt || 0.05); };
 
-t('roster: 9 enemy types (+ citadel skeleton guard, b7476d03), 16 camps, every camp has a companion type; golems only in the outer ring', () => {
-  const r = mk(); assert.strictEqual(Object.keys(r.mobs.TYPES).length, 9); assert(r.mobs.TYPES.skeleton, 'citadel skeleton type'); assert.strictEqual(r.mobs.camps().length, 16);
+t('roster: 23 enemy types (9 base + Tier A/B, 2026-11-28; + citadel skeleton guard, b7476d03), 16 camps, every camp has a companion type; golems only in the outer ring', () => {
+  const r = mk(); assert.strictEqual(Object.keys(r.mobs.TYPES).length, 23); assert(r.mobs.TYPES.skeleton, 'citadel skeleton type'); assert.strictEqual(r.mobs.camps().length, 16);
   const kinds = {}; r.list().forEach(g => { kinds[g.userData.kind] = (kinds[g.userData.kind] || 0) + 1; }); ['mummy', 'imp', 'wraith', 'stalker', 'wolf', 'spitter', 'scorpion', 'golem'].forEach(k => assert(kinds[k] > 0, 'missing ' + k));
   assert(kinds.wolf >= 2 && kinds.spitter >= 2 && kinds.golem >= 2, JSON.stringify(kinds));
 });

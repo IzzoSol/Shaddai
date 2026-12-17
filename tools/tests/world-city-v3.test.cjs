@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..', '..');
-const THREE = require(path.join(ROOT, 'tools', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 
 // ── minimal fake DOM + window (event target) ──
 function fakeEl(tag) {

@@ -4,7 +4,7 @@
 const path = require('path');
 const assert = require('assert');
 const ROOT = path.resolve(__dirname, '..', '..');
-const THREE = require(path.join(ROOT, 'tools/ual/node_modules/three/build/three.cjs'));
+const THREE = require('./_three.cjs');
 const IV3 = require(path.join(ROOT, 'public/world-interiors-v3.js'));
 const P = IV3;
 const U = P.U;
@@ -69,7 +69,8 @@ test('door gap sits on the exterior door (fabric: centre of the −Y/front wall;
     const it = data.fabric.items.find(i => b.id === 'fab:' + i.key + '@' + Math.round(i.x_m * 10) + ',' + Math.round(i.y_m * 10));
     // exactly what world-clusters-v4.js does to the model: position + rotation.y = −yaw; the GLB front (Blender −Y) is local +z
     o.position.set(it.x_m * U, 0, -it.y_m * U); o.rotation.set(0, -it.yaw * Math.PI / 180, 0); o.scale.setScalar(U); o.updateMatrixWorld(true);
-    v.set(0, 0, P.SC_TYPES[it.key].d / 2).applyMatrix4(o.matrixWorld);
+    const Bd = P.SC_MODEL_BOUNDS[it.key], sc = it.by_height ? it.len_m / Bd.h : it.len_m / Math.max(Bd.sx, Bd.sz); // clusters placement scale
+    v.set(0, 0, Bd.sz * sc / 2).applyMatrix4(o.matrixWorld);
     const L = LAYOUTS.get(b.id), d = P.toWorld(b, L.door.x, L.D / 2);
     assert.ok(Math.hypot(d[0] - v.x, d[1] - v.z) < 0.01, b.id + ' door off by ' + Math.hypot(d[0] - v.x, d[1] - v.z));
     assert.strictEqual(L.door.x, 0);

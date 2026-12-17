@@ -4,7 +4,7 @@
 const path = require('path');
 const assert = require('assert');
 const ROOT = path.resolve(__dirname, '..', '..');
-const THREE = require(path.join(ROOT, 'tools/ual/node_modules/three/build/three.cjs'));
+const THREE = require('./_three.cjs');
 const A = require(path.join(ROOT, 'public/world-athenaeum.js'));
 const { FACULTY } = require(path.join(ROOT, 'backend/lib/academy/faculty.js'));
 

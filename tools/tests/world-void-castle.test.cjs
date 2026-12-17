@@ -11,7 +11,7 @@ const vm = require('vm');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..', '..');
-const THREE = require(path.join(ROOT, 'tools', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 const META = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'assets', 'terrain', 'terrain.json'), 'utf8'));
 const U = 7 / 1.8;
 // a real gc() even without --expose-gc (so the allocation check is strict in a plain `node` run)

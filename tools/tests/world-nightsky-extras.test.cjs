@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const g2 = new Proxy({}, { get: (t, k) => k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() { } }) : () => { }), set: (t, k, v) => { t[k] = v; return true; } });
 const ctx = { console, THREE, document: { createElement: () => ({ width: 0, height: 0, getContext: () => g2 }) } }; ctx.window = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync('public/world-nightsky-extras.js', 'utf8'), ctx);
 const X = ctx.WorldNightSkyExtras; let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };

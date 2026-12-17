@@ -312,52 +312,50 @@ const ECON = {
     assert.ok(!fetchImpl.api().some(c => /open_tab|\/spend/.test(c.url)));
   });
 
-  await test('plots: counts from city.stats (plots-v4.json), deeds merge, claim names a real plot', async () => {
-    const city = { stats: () => ({ loaded: true, plots: 1275, plotsByState: { empty: 1270, claimed: 5, built: 0, listed: 0, lapsed: 0 } }) };
-    const routes = { 'GET /api/city-deeds': () => ({ body: { ok: true, deeds: {} } }) };
-    const { a, fetchImpl } = mk(routes, { city });
+  // Plots contract since 2026-11-30 (world-city-actions.js FAMILIES.plots): real
+  // catalog from GET /api/city-deeds/catalog, ring + SW kept distinct, claiming is
+  // dashboard-first — this panel never posts a buy; pricing unset disables claim.
+  const CATALOG = (pricingSet) => ({ body: { ok: true, pricing: { set: pricingSet },
+    counts: { total: 5, open: 3, claimed: 1, built: 1, other: 0 }, plots: [
+      { plotId: 'PLOT-R1-002', source: 'city-ring', state: 'open', claimable: true },
+      { plotId: 'PLOT-R1-003', source: 'city-ring', state: 'claimed', claimable: false },
+      { plotId: 'PLOT-SW-0001', source: 'city-sw', state: 'empty', claimable: true },
+      { plotId: 'PLOT-SW-0002', source: 'city-sw', state: 'empty', claimable: true },
+      { plotId: 'PLOT-SW-0003', source: 'city-sw', state: 'built', claimable: false } ] } });
+
+  await test('plots: catalog counts ring vs SW distinct, pricing unset disables claim, no buy posted', async () => {
+    const { a, fetchImpl } = mk({ 'GET /api/city-deeds/catalog': () => CATALOG(false) });
     await a.open(MK.DEED_OFFICE); await flush(20);
-    assert.ok(allText().indexOf('1275 plots') >= 0, allText());
-    assert.ok(fetchImpl.api().some(c => c.url === '/api/city-deeds'), 'deeds GET fired');
+    assert.ok(fetchImpl.api().some(c => c.method === 'GET' && c.url === '/api/city-deeds/catalog'), 'catalog GET fired');
+    assert.ok(allText().indexOf('2 district plots behind the city buildings') >= 0, allText());
+    assert.ok(allText().indexOf('3 plots in the south-west district') >= 0, allText());
+    assert.ok(byAct('claim').disabled, 'claim disabled while pricing is not set');
+    assert.ok(allText().indexOf('Plot claiming opens when pricing is set') >= 0, allText());
+    assert.strictEqual(fetchImpl.api().filter(c => c.method === 'POST').length, 0, 'panel never posts a buy');
+  });
+
+  await test('plots: pricing set enables claim, click goes to dashboard (still no buy POST)', async () => {
+    const { a, fetchImpl } = mk({ 'GET /api/city-deeds/catalog': () => CATALOG(true) });
+    await a.open(MK.DEED_OFFICE); await flush(20);
     const claim = byAct('claim');
-    assert.ok(claim && !claim.disabled, 'claim enabled with an empty plot available');
-    assert.ok(allText().indexOf('Claim PLOT-SW-0001') >= 0, allText());
-    // one deed merges empty -> claimed and the next plot becomes claimable
-    const r2 = mk({ 'GET /api/city-deeds': () => ({ body: { ok: true, deeds: { 'PLOT-SW-0001': { owner: 'u9', price: 4.37, at: '2026-11-15T00:00:00.000Z' } } } }) }, { city });
-    await r2.a.open(MK.DEED_OFFICE); await flush(20);
-    assert.ok(allText().indexOf('Claim PLOT-SW-0002') >= 0, allText());
-    const r3 = mk({});            // no city → reads plots-v4.json
-    await r3.a.open(MK.BUILDER_YARD); await flush(20);
-    assert.ok(/\d+ plots/.test(allText()), allText());
-    assert.ok(allText().indexOf('Civic Tower') >= 0);
-    assert.ok(byAct('claim').disabled, 'BUILDER_YARD keeps the disabled stub');
+    assert.ok(claim && !claim.disabled, 'claim enabled when pricing is set');
+    window.location.href = '';
+    claim.click(); await flush(20);
+    assert.strictEqual(window.location.href, '/#home', 'claiming happens on the dashboard');
+    assert.strictEqual(fetchImpl.api().filter(c => c.method === 'POST').length, 0, 'no /api/city-deeds/buy from the 3D panel');
   });
 
-  await test('plots: ?citydeeds=0 restores the old stub, no deeds fetch', async () => {
+  await test('plots: catalog unavailable falls back to city.stats / plots-v4.json, claim disabled', async () => {
     const city = { stats: () => ({ loaded: true, plots: 1275, plotsByState: { empty: 1270, claimed: 5, built: 0, listed: 0, lapsed: 0 } }) };
-    window.location.search = '?citydeeds=0';
-    try {
-      const { a, fetchImpl } = mk({ 'GET /api/city-deeds': () => ({ body: { ok: true, deeds: {} } }) }, { city });
-      await a.open(MK.DEED_OFFICE); await flush(20);
-      assert.ok(allText().indexOf('1275 plots') >= 0, allText());
-      assert.ok(byAct('claim').disabled, 'stub disabled under ?citydeeds=0');
-      assert.ok(!fetchImpl.api().some(c => c.url === '/api/city-deeds'), 'no deeds fetch under flag');
-    } finally { window.location.search = ''; }
-  });
-
-  await test('plots: claim button buys the named plot, re-renders claimed', async () => {
-    const city = { stats: () => ({ loaded: true, plots: 1275, plotsByState: { empty: 1270, claimed: 5, built: 0, listed: 0, lapsed: 0 } }) };
-    let deeds = {};
-    const routes = {
-      'GET /api/city-deeds': () => ({ body: { ok: true, deeds } }),
-      'POST /api/city-deeds/buy': (u, i, b) => { deeds[b.plotId] = { owner: 'u1', price: 4.37, at: '2026-11-15T00:00:00.000Z' }; return { body: { ok: true, plotId: b.plotId, owner: 'u1', price: 4.37, balance: 563 } }; }
-    };
-    const { a, fetchImpl } = mk(routes, { city });
+    const { a } = mk({}, { city });   // catalog 404 -> legacy counts
     await a.open(MK.DEED_OFFICE); await flush(20);
-    byAct('claim').click(); await flush(20);
-    assert.ok(fetchImpl.api().some(c => c.url === '/api/city-deeds/buy' && c.body && c.body.plotId === 'PLOT-SW-0001'), 'buy posted for PLOT-SW-0001');
-    assert.ok(allText().indexOf('Plot claimed: PLOT-SW-0001') >= 0, allText());
-    assert.ok(allText().indexOf('Claim PLOT-SW-0002') >= 0, allText());
+    assert.ok(allText().indexOf('1275 plots in the south-west district') >= 0, allText());
+    assert.ok(byAct('claim').disabled, 'legacy fallback keeps claim disabled');
+    const r3 = mk({});            // no city -> reads plots-v4.json
+    await r3.a.open(MK.BUILDER_YARD); await flush(20);
+    assert.ok(/\d+ plots in the south-west district/.test(allText()), allText());
+    assert.ok(allText().indexOf('Civic Tower') >= 0, allText());
+    assert.ok(byAct('claim').disabled, 'BUILDER_YARD keeps the disabled stub');
   });
 
   await test('locked skill → copy.locked, no requests', async () => {

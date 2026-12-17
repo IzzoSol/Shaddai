@@ -2,7 +2,7 @@
 /* tools/tests/world-hovercars.test.cjs — hover car kit + air traffic (REAL three.js build, vm context). Run: node tools/tests/world-hovercars.test.cjs */
 const path = require('path'), fs = require('fs'), vm = require('vm'), assert = require('assert');
 const ROOT = path.join(__dirname, '..', '..'), U = 7 / 1.8;
-const THREE = require(path.join(ROOT, 'tools', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 const win = { document: undefined }; const ctx = { window: win, Math, console }; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', 'world-hovercars.js'), 'utf8'), ctx, { filename: 'world-hovercars.js' });
 const HC = win.WorldHoverCars;

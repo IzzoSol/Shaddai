@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 function mkEl() { const dummy = () => ({ style: {}, innerHTML: '', textContent: '', dataset: {}, onclick: null, remove() { }, querySelector: () => dummy(), addEventListener() { }, appendChild() { }, closest: () => null }); const e = Object.assign(dummy(), { querySelector: () => shared, addEventListener() { } }); return e; }
 const shared = { style: {}, innerHTML: '', textContent: '', onclick: null, remove() { }, querySelector: () => shared };
 const store = {}, adds = [];

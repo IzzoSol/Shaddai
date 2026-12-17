@@ -1,6 +1,6 @@
 // node tools/tests/world-hoverboard-wallride.test.cjs — hoverboard WALL RIDES (pure module + a THREE check of the bank direction)
 const assert = require('assert'), path = require('path');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 global.window = global; require('../../public/world-hoverboard-wallride.js'); const WR = global.HoverboardWallRide;
 let pass = 0; const t = (n, f) => { f(); pass++; console.log('  ok  ' + n); };
 const U = 7 / 1.8, wall = { x0: 0, z0: 0, x1: 0, z1: 100 * U, y0: 0, y1: 10 * U };   // a face along +z at x = 0, 10 m tall

@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const store = {}; let sparks = 0;
 const ctx = { console, THREE, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => store[k] = v }, ShdSparks: { spend: n => { if (sparks < n) return false; sparks -= n; return true; } } };
 ctx.window = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync('public/world-campfire.js', 'utf8'), ctx);

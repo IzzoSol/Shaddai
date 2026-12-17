@@ -1,5 +1,5 @@
 // world-devkit.js — normal sanitizer (the zero-normal Bloom blow-out) + GLTFLoader patch + suspect cycling.
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const DK = require('../../public/world-devkit.js');
 let ok = 0, bad = 0;
 function t(n, c) { c ? ok++ : (bad++, console.log('FAIL', n)); }

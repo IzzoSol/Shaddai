@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const ctx = { console, THREE }; ctx.window = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync('public/world-grass.js', 'utf8'), ctx);
 const W = ctx.WorldGrass, U = 7 / 1.8; let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 const mk = (o) => { const scene = new THREE.Scene(), P = { pos: { x: 0, y: 0, z: 0 } }; const g = ctx.buildWorldGrass(Object.assign({ THREE, scene, heightAt: () => 0, getPlayer: () => P, quality: 'HIGH' }, o || {})); return { g, scene, P }; };

@@ -3,9 +3,9 @@
 // an Object3D vehicle, the real hoverboard, the real dragon-ride core and the real Grid Bike (world-actions.js).
 // Run: node tools/tests/world-riders.test.cjs < /dev/null
 const path = require('path'), assert = require('assert');
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const T = require('./_three.cjs');
 // world-actions.js builds a small DOM HUD — a stub is enough for veh.bike
-const el = () => ({ style: {}, appendChild() {}, addEventListener() {}, removeEventListener() {}, set textContent(v) {}, set innerHTML(v) {}, classList: { add() {}, remove() {}, contains() { return false; } } });
+const el = () => ({ style: {}, querySelector: () => el(), appendChild() {}, addEventListener() {}, removeEventListener() {}, set textContent(v) {}, set innerHTML(v) {}, classList: { add() {}, remove() {}, contains() { return false; } } });
 global.window = global;
 global.document = { createElement: el, body: el(), getElementById: el, activeElement: null, addEventListener() {} };
 global.addEventListener = () => {}; global.localStorage = { getItem() { return null; }, setItem() {} };
@@ -193,7 +193,7 @@ test('companion on a sky-traffic ship follows the ship; adoptModel swaps in a ri
     riders.update(1 / 60);
   }
   sv.socket('seat', sp, sq);
-  assert(sp.y > ship.y, 'seat is on top of the hull');
+  assert(sp.y > ship.y - 3.89 && sp.y < ship.y + 3.89, 'seat is inside the hull (interior seating, 2026-11-28): sp.y=' + sp.y + ' ship.y=' + ship.y);
   let hips = null; h.rider.traverse(o => { if (o.name === 'Hips') hips = o; });
   assert(hips, 'rigged body adopted');
   const hp = wp(hips);

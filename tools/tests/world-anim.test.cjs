@@ -17,7 +17,7 @@ const { PerformanceObserver } = require('perf_hooks');
 
 const ROOT = path.join(__dirname, '..', '..');
 const NM = path.join(ROOT, 'tools', 'ual', 'node_modules');
-const THREE = require(path.join(NM, 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 const META = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/anim/agent-clips.json'), 'utf8'));
 const GLB = path.join(ROOT, 'public/assets/anim/agent-clips.glb');
 const BONES = META.skeleton.bones;
@@ -35,9 +35,9 @@ const sandbox = { window: {} }; vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/world-anim.js'), 'utf8'), sandbox, { filename: 'world-anim.js' });
 const buildAgentAnimator = sandbox.window.buildAgentAnimator;
 
-let ESM, GLTFLoader, NodeIO;
+let ESM, GLTFLoader, NodeIO, MESHOPT = null;
 const ab = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-const parse = (buf) => new Promise((res, rej) => new GLTFLoader().parse(ab(buf), '', res, rej));
+const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); if (MESHOPT) l.setMeshoptDecoder(MESHOPT); l.parse(ab(buf), '', res, rej); }); // shipped GLBs use EXT_meshopt_compression
 // GLTFLoader builds ESM-three objects; re-create the clips on three.cjs so the mixer and clips share one THREE
 const toCjsClip = (c) => THREE.AnimationClip.parse(ESM.AnimationClip.toJSON(c));
 async function loadRig(file) {
@@ -51,9 +51,11 @@ const Y = new THREE.Vector3();
 const wpos = (o, v = new THREE.Vector3()) => { o.updateWorldMatrix(true, false); return v.setFromMatrixPosition(o.matrixWorld); };
 
 (async () => {
+  if (!fs.existsSync(path.join(NM, 'three/build/three.module.js'))) { console.log('SKIP: tools/ual/node_modules missing (gitignored; run npm ci in tools/ual) — 0 tests run'); return; }
   ESM = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
   ({ GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href));
   ({ NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href));
+  MESHOPT = (await import(pathToFileURL(require.resolve('meshoptimizer', { paths: [NM] })).href)).MeshoptDecoder; await MESHOPT.ready;
   const lib = await parse(fs.readFileSync(GLB));
   const clips = lib.animations.map(toCjsClip);
   const clipBy = Object.fromEntries(clips.map((c) => [c.name, c]));

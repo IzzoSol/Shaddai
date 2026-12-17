@@ -1,5 +1,5 @@
 // world-vfx.js — budgets, ring buffer, partial uploads, zero-alloc update, trails, soft material, draw budget.
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const V = require('../../public/world-vfx.js');
 let ok = 0, bad = 0;
 function t(n, c) { c ? ok++ : (bad++, console.log('FAIL', n)); }
@@ -43,6 +43,7 @@ t('per-category cap', E.burst('hit', { x: 0, y: 0, z: 0 }, { count: 9999 }) === 
 // ring wrap + range split at the tail
 E.setTier('POTATO'); // add cap 2800
 const cap = A.cap; A.head = cap - 10;
+A.aP0.clearUpdateRanges(); // renderer clears pending ranges on upload; isolate the wrap burst (mergeRange coalesces otherwise)
 const w = E.burst('levelup', { x: 5, y: 5, z: 5 }, { count: 100 });
 t('wraps ring', w === 35 && A.head === 25);
 const rs = A.aP0.updateRanges, last2 = rs.slice(-2);

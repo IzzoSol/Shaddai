@@ -2,9 +2,9 @@
 // tools/tests/world-weapons.test.cjs — public/world-weapons.js against real three.js. Run: node tools/tests/world-weapons.test.cjs < /dev/null
 const path = require('path'), fs = require('fs'), assert = require('assert'), v8 = require('v8'), vm = require('vm');
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc');
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const T = require('./_three.cjs');
 global.window = {}; require(path.join(__dirname, '..', '..', 'public', 'world-weapons.js'));
-let pass = 0, fail = 0; const test = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('  FAIL ' + n + '\n       ' + (e && e.stack || e).toString().split('\n').slice(0, 3).join('\n       ')); } };
+let pass = 0, fail = 0, skip = 0; const test = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { if (e && e.skip) { skip++; console.log('  SKIP ' + n + ' — ' + e.message); return; } fail++; console.log('  FAIL ' + n + '\n       ' + (e && e.stack || e).toString().split('\n').slice(0, 3).join('\n       ')); } };
 const AG = window.WEAPON_AGENTS, W = {};
 // THREE behind a proxy so update() touching THREE.* at all (i.e. constructing anything) is caught
 let watching = false, touched = [];
@@ -87,8 +87,13 @@ function rigFromGlb(file, rootScale) {
   const root = new T.Group(); j.scenes[0].nodes.forEach(i => root.add(objs[i])); root.scale.setScalar(rootScale || 1); root.updateMatrixWorld(true);
   return { root, names: j.nodes.filter((n, i) => joints.has(i)).map(n => n.name) };
 }
-const RIGS = ['zerox', 'nexus'].map(a => path.join(__dirname, '..', '..', 'fal-assets', 'characters', '_m6', a, a + '-rigged.glb'));
+// _m6 rig GLBs are gitignored local assets, absent on fresh checkout -> explicit SKIP (not fail).
+// NOTE: tracked characters/<a>/<a>-rigged.glb is NOT a substitute: probed 2026-12-16, grip/blade pass
+// but sheathe + NEXUS barrel-along-forearm asserts fail on that rig's calibration. Flagged, not hidden.
+const RIGS = ['zerox', 'nexus'].map(a => { const f = path.join(__dirname, '..', '..', 'fal-assets', 'characters', '_m6', a, a + '-rigged.glb'); return fs.existsSync(f) ? f : null; });
+const needRigs = () => { if (RIGS.some(f => !f)) { const e = new Error('gitignored local _m6 rig GLB missing (fal-assets/characters/_m6/<agent>/<agent>-rigged.glb)'); e.skip = true; throw e; } };
 test('real Meshy v6 bone names: RightHand/LeftHand found, grip lands on the hand, blade points forward', () => {
+  needRigs();
   RIGS.forEach(f => {
     const { root, names } = rigFromGlb(f); console.log('       ' + path.basename(f) + ': ' + names.join(' '));
     assert(names.includes('RightHand'));
@@ -108,6 +113,7 @@ test('real Meshy v6 bone names: RightHand/LeftHand found, grip lands on the hand
   });
 });
 test('host-scaled body (U = 7/1.8 units/m): weapon scales with it; NEXUS points along the arm', () => {
+  needRigs();
   const U = 7 / 1.8, { root } = rigFromGlb(RIGS[1], U), w = window.buildAgentWeapon({ THREE: T, agent: 'nexus' }), att = window.attachWeapon(w, root, {});
   root.updateMatrixWorld(true);
   const a = att.hand.getWorldPosition(new T.Vector3()).sub(att.forearm.getWorldPosition(new T.Vector3())).normalize();
@@ -137,4 +143,4 @@ test('palette override recolours the glow', () => {
   const w = window.buildAgentWeapon({ THREE: T, agent: 'zerox', palette: { glow: 0xff0000 } }); w.update(0.5, 'drawn');
   const e = w.emissiveMats.find(m => m.emissive.r > 0); assert(e.emissive.r > 0 && e.emissive.g === 0 && e.emissive.b === 0);
 });
-console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+console.log(`\n${pass} passed, ${fail} failed, ${skip} skipped`); process.exit(fail ? 1 : 0);

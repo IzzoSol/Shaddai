@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 let ok = 0, bad = 0;
 function t(n, c) { c ? ok++ : (bad++, console.log('FAIL', n)); }
 const canvasStub = { getContext: () => ({ fillRect() { }, strokeRect() { }, fillText() { } }), width: 0, height: 0 };

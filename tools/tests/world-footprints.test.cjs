@@ -1,6 +1,6 @@
 // node tools/tests/world-footprints.test.cjs — snow/sand footprints: stride, alternating feet, no air/teleport/idle prints, fade, one draw call
 const assert = require('assert'), path = require('path'); global.window = global;
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs')); require('../../public/world-footprints.js');
+const T = require('./_three.cjs'); require('../../public/world-footprints.js');
 const F = global.WorldFootprints, U = 7 / 1.8; let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 t('stepper: one print per stride of ground travel, feet alternate left/right of the track, oriented along travel', () => {
   const s = F.createStepper(), out = []; for (let i = 0; i <= 100; i++) { const r = s.update(0, i * 0.1, true, 0.016); if (r) out.push(r); }   // walk 10 m north-south (+z)

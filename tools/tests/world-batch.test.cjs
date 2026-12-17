@@ -1,6 +1,6 @@
 // node tools/tests/world-batch.test.cjs — static batcher: merges by material/shadow/cell, bakes world matrices exactly, skips moving/skinned/instanced/custom meshes
 const assert = require('assert'), path = require('path'); global.window = global;
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs')); require('../../public/world-batch.js'); const B = global.WorldBatch, U = 7 / 1.8;
+const T = require('./_three.cjs'); require('../../public/world-batch.js'); const B = global.WorldBatch, U = 7 / 1.8;
 let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 const matA = new T.MeshLambertMaterial({ color: 0xff0000 }), matB = new T.MeshLambertMaterial({ color: 0x00ff00 });
 const box = (m, x, y, z, s) => { const o = new T.Mesh(new T.BoxGeometry(1, 1, 1), m); o.position.set(x, y, z); if (s) o.scale.setScalar(s); o.rotation.y = x * 0.1; return o; };

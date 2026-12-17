@@ -1,6 +1,6 @@
 // node tools/tests/world-realm-homes.test.cjs — realm home kits incl. the new FORGE HOME: types, instanced draw calls, interior recipe + style registered
 const assert = require('assert'), path = require('path'); global.window = global;
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs')); global.THREE = T;
+const T = require('./_three.cjs'); global.THREE = T;
 require('../../public/world-realm-homes.js'); const mkpure = () => ({ STYLE_DEF: {}, FALLBACK: {}, RECIPES: {} }); let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 global.buildWorldInteriorsV3 = { pure: mkpure() };
 const scene = new T.Scene(), rh = global.buildWorldRealmHomes({ THREE: T, scene, heightAt: () => 0 });

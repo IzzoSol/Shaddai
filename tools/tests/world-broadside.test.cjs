@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const ctx = { console, THREE }; ctx.window = ctx; vm.createContext(ctx);
 const SRC = fs.readFileSync('public/world-broadside.js', 'utf8');
 vm.runInContext(fs.readFileSync('public/world-rng.js', 'utf8'), ctx); vm.runInContext(SRC, ctx);

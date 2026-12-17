@@ -24,7 +24,7 @@ const vm = require('vm');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..', '..');
-const THREE = require(path.join(ROOT, 'tools', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 
 const window = {};
 const ctx = { window, Math, console, fetch: undefined };   // `fetch` is set per-build below (lives in this SAME contextified sandbox)

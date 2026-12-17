@@ -1,7 +1,7 @@
 'use strict';
 // tools/tests/world-train-v2.test.cjs — public/world-train-v2.js against real three.js. Run: node tools/tests/world-train-v2.test.cjs
 const path = require('path'), assert = require('assert');
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const T = require('./_three.cjs');
 global.window = {}; require(path.join(__dirname, '..', '..', 'public', 'world-train-v2.js'));
 let pass = 0, fail = 0; const test = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('  FAIL ' + n + '\n       ' + e.message); } };
 const g = window.buildMaglevTrainV2({ THREE: T }), ud = g.userData, box = new T.Box3().setFromObject(g);
@@ -24,5 +24,5 @@ test('skin normals face outward', () => {
   assert(ok / n > 0.9, ok + '/' + n);
 });
 test('emissive materials exposed for the day/night ramp', () => assert(ud.emissiveMats.length >= 4 && ud.emissiveMats.every(m => m.emissiveIntensity > 0)));
-test('clone(true) keeps instanced seats (transit clones the model per track)', () => { const c = g.clone(true); let inst = 0; c.traverse(o => { if (o.isInstancedMesh) inst += o.count; }); assert.strictEqual(inst, ud.seats.length * 2); });
+test('clone(true) keeps instanced seats (transit clones the model per track)', () => { const c = g.clone(true); const counts = []; c.traverse(o => { if (o.isInstancedMesh) counts.push(o.count); }); assert.deepStrictEqual(counts, [ud.seats.length, ud.seats.length, ud.seats.length, ud.seats.length], 'base+back+pad+trim'); });
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

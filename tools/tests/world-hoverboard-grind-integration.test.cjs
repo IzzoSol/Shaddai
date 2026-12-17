@@ -1,7 +1,7 @@
 'use strict';
 // Integration: the REAL hoverboard physics + trick core + moves module (rails, manuals, grab names). node tools/tests/world-hoverboard-grind-integration.test.cjs
 const path = require('path'), assert = require('assert');
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const T = require('./_three.cjs');
 global.window = {};
 ['world-hoverboard-moves.js', 'world-hoverboards.js', 'world-hoverboard.js'].forEach(f => require(path.join(__dirname, '..', '..', 'public', f)));
 const U = 7 / 1.8; let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); process.exitCode = 1; } };

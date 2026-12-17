@@ -2,7 +2,7 @@
 // Bug: side was taken from bone POSITION for every bone, so a folded-arms idle (SHADDAI, ORACLE: right hand on the body's left)
 // wired handL = RightHand and the solver twisted the left forearm toward the right hand. Only the limb ROOT is picked by position now.
 const path = require('path'), fs = require('fs'), vm = require('vm'), assert = require('assert');
-const THREE = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE = require('./_three.cjs');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'world-actions.js'), 'utf8');
 const win = {}; vm.runInNewContext(src.slice(0, src.indexOf('window.buildWorldActions = function')), { window: win });
 let pass = 0, fail = 0; const t = (n, fn) => { try { fn(); pass++; console.log('  ok ', n); } catch (e) { fail++; console.log('  FAIL', n, '\n      ', e.message); process.exitCode = 1; } };

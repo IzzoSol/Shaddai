@@ -2,7 +2,7 @@
 // tools/tests/world-hoverboards.test.cjs — public/world-hoverboards.js (9 code-built boards, FX, trick core) and the
 // fly/trick upgrade of public/world-hoverboard.js, against real three.js. Run: node tools/tests/world-hoverboards.test.cjs < /dev/null
 const path = require('path'), assert = require('assert');
-const T = require(path.join(__dirname, '..', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const T = require('./_three.cjs');
 global.window = {};
 require(path.join(__dirname, '..', '..', 'public', 'world-hoverboards.js'));
 require(path.join(__dirname, '..', '..', 'public', 'world-hoverboard.js'));

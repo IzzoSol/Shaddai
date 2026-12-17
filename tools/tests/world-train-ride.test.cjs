@@ -12,7 +12,7 @@ const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PM = 7 / 1.8;
-const THREE_REAL = require(path.join(ROOT, 'tools', 'ual', 'node_modules', 'three', 'build', 'three.cjs'));
+const THREE_REAL = require('./_three.cjs');
 
 let pass = 0, fail = 0;
 function test(name, fn) {

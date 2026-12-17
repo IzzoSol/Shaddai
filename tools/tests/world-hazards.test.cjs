@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs'), assert = require('assert');
-const THREE = require('../ual/node_modules/three/build/three.cjs');
+const THREE = require('./_three.cjs');
 const ctx = { console, THREE }; ctx.window = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync('public/world-hazards.js', 'utf8'), ctx);
 const H = ctx.WorldHazards, T = H.TUNE, U = 7 / 1.8; let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 t('lava mask: molten orange-red only (not sand, grass, snow, asphalt, water), correct orientation', () => {
