@@ -14,7 +14,7 @@
   var PULSE = [110, 110, 130.81, 164.81];   // A2 A2 C3 E3 per beat
 
   function thudFreq(t) { // frequency envelope value at t seconds into the thud (exponential)
-    if (t <= 0) return THUD.f0; if (t >= THUD.dur) return THUD.f1;
+    if (!(typeof t === 'number' && isFinite(t)) || t <= 0) return THUD.f0; if (t >= THUD.dur) return THUD.f1;
     return THUD.f0 * Math.pow(THUD.f1 / THUD.f0, t / THUD.dur);
   }
 
@@ -57,6 +57,7 @@
       combat = pulseGain = pulseOsc = null; stems = 0;
     }
     function setLevel(v) {
+      if (!(typeof v === 'number' && isFinite(v))) return; // bad level reads as the frozen frame, never NaN gain
       level = v < 0 ? 0 : v > 1 ? 1 : v;
       if (combat) safe(function () { combat.gain.value = level * 0.12; });
     }
@@ -64,13 +65,15 @@
     function engage() { startExplore(); if (!engaged) { engaged = true; startCombatStem(); } else if (!stems) startCombatStem(); }
     function release() { engaged = false; }
     function update(dt) {
-      if (!(dt > 0)) return;
+      if (!(typeof dt === 'number' && isFinite(dt) && dt > 0)) return; // bad dt reads as the frozen frame (Infinity dt hung the beat loop forever)
       if (engaged) setLevel(level + dt / FADE_IN);
       else if (level > 0) { setLevel(level - dt / FADE_OUT); if (level <= 0) stopCombatStem(); }
       if (level > 0) {
         beatT += dt;
-        while (beatT >= BEAT) {
-          beatT -= BEAT; beats++;
+        if (!isFinite(beatT)) beatT = 0;
+        var n = Math.floor(beatT / BEAT); // arithmetic beats: same count/phase as the old loop, bounded work for huge dt; only the last pulse is audible (each cancels the previous)
+        if (n > 0) {
+          beatT -= n * BEAT; beats += n;
           if (pulseGain && ctx) safe(function () {
             var t = ctx.currentTime || 0;
             pulseOsc.frequency.setValueAtTime(PULSE[beats % PULSE.length], t);

@@ -42,8 +42,15 @@
     try { if (WO) snap.operatives = WO.list().map(function (o) { return { code: o.code, name: o.name, portrait: o.portrait, owned: !!o.owned, equipped: o.code === cur }; }); } catch (e) { }
     return snap;
   }
+  // Spectate ("watch, nothing saved"): never overwrite the player's saved
+  // snapshot or broadcast spectator state as if it were the player's.
+  function spectating() {
+    try { if (/[?&]spectate=1\b/.test((root.location && root.location.search) || '')) return true; } catch (e) { }
+    return get('shaddai.mode') === 'spectate';
+  }
   var lastJson = '';
   function publish(live) {
+    if (spectating()) return null;
     var snap = snapshot(live), j;
     try { j = JSON.stringify(snap); } catch (e) { return null; }
     var body = j.replace(/"at":\d+,/, '');                     // skip identical writes (only the clock moved)
@@ -138,6 +145,6 @@
     SNAP_KEY: SNAP_KEY, TIERS: TIERS, snapshot: snapshot, publish: publish, dashboardUrl: dashboardUrl, openDashboard: openDashboard,
     progress: function () { loadProgress(); return PROG; }, reloadProgress: function () { return loadProgress(true); },
     agents: function () { return AG; }, agentFor: agentFor, reloadAgents: loadAgents,
-    deepLink: deepLink, applyDeepLink: applyDeepLink, on: function (f) { listeners.push(f); }
+    deepLink: deepLink, applyDeepLink: applyDeepLink, spectating: spectating, on: function (f) { listeners.push(f); }
   };
 })(typeof window !== 'undefined' ? window : this);

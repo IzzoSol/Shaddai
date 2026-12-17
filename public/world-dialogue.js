@@ -233,11 +233,18 @@
       });
     }
     // SHADDAI no longer lives at the ground centre [0,0] — that plaza is now the open
-    // community forum / bazaar. The Source temple crowns the SKY OBSERVATORY deck
-    // (world-elevators.js: _plaza at y=200, _temple at local TEMPLE_X=95 → world XZ=[95,0]).
-    // Point the talk-target at the deck temple so "Talk to SHADDAI" fires up there, not
-    // when crossing the central forum. (nearestAgent also gates SHADDAI by altitude.)
-    if (map.SHADDAI) { map.SHADDAI.x = 95; map.SHADDAI.z = 0; }
+    // community forum / marketplace. The Source temple stands on the sky-temple island at
+    // XZ (0,-250) (world-elevators.js publishes SHADDAI_SKY.templeX/Z; island top y216).
+    // Point the talk-target at that temple anchor so "Talk to SHADDAI" fires at the
+    // temple, not at the stale pre-move deck spot [95,0]. SHADDAI_SKY may not exist
+    // yet on early frames, so fall back to the known temple spot — the same
+    // fallback pattern world-main.js and world-interiors.js use for SHADDAI's body
+    // and door. (nearestAgent also gates SHADDAI by altitude: y > 100.)
+    if (map.SHADDAI) {
+      var sky = (typeof window !== 'undefined') && window.SHADDAI_SKY;
+      map.SHADDAI.x = (sky && isFinite(sky.templeX)) ? sky.templeX : 0;
+      map.SHADDAI.z = (sky && isFinite(sky.templeZ)) ? sky.templeZ : -250;
+    }
     return map;
   }
 
@@ -439,9 +446,9 @@
       agents.forEach(function (ag) {
         var sec = sectorMap[ag.code];
         if (!sec) return;
-        // SHADDAI's temple sits ON the Sky Observatory deck (y≈200). Only offer the
-        // "Talk to SHADDAI" prompt when the player is actually up on the deck — never
-        // from the ground plaza that sits far below the temple's XZ. (y omitted → ground.)
+        // SHADDAI's temple stands on the sky-temple island (top y216). Only offer the
+        // "Talk to SHADDAI" prompt when the player is actually up at the temple — never
+        // from the ground far below the temple's XZ. (y omitted → ground.)
         if (ag.code === 'SHADDAI' && !(y > 100)) return;
         var dx = x - sec.x, dz = z - sec.z;
         var d2 = dx * dx + dz * dz;

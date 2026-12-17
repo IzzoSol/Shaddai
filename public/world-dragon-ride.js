@@ -53,7 +53,8 @@
     element: 'void', breathDrain: 0.18, breathTick: 0.25, breathPitch: 0.18, breathDpsMul: 1.0,
     // camera (metres): behind/above the saddle, pulls back with speed, lags smoothly
     camBack: 17, camUp: 6.5, camBackPerMS: 0.22, camLook: 12, camLag: 5, fovBase: 62, fovBoost: 12,
-    saddleUp: 0.34, saddleFwd: 0.08,   // × wingspan
+    bodyLift: 0.1005,   // × wingspan — visual lift so box-centred rig feet sit ON D.y (bind height/span 30.6/152.3 ≈ 0.2009, half = 0.1005; measured 2026-12-05). Without it the grounded ride dragon sank ~2.2 m at 22 m span.
+    saddleUp: 0.3005, saddleFwd: 0.155,   // × wingspan above the feet line — MEASURED 2026-11-28 back surface y=4.09/4.82/3.85 m above the old box-centre origin (mean 4.40 m = 0.20×22), plus bodyLift 0.1005 now that the visual feet sit on D.y (flap moves the back ±0.5 m; the breast-bone socket phase-locks when the model is loaded)
   };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -90,6 +91,7 @@
     var ARR = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, yaw: 0 };
     var CAM = { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, fov: T.fovBase, init: false };
     var SAD = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, bank: 0 };
+    var saddleOv = null;   // breast-bone phase-lock (visual sets it per frame; null = static fractions)
     var HUD = { riding: false, mode: 'none', stamina: 1, boosting: false, speed: 0, alt: 0, canDismount: false, perch: null };
     var NEAR = { name: null, kind: null, dist: 0, ok: false };
     var ZERO_IN = { fwd: false, back: false, left: false, right: false, climb: false, dive: false, breath: false };
@@ -106,8 +108,10 @@
     // walkable ground under (x, z): terrain, or a perch pad's top when inside its radius
     var _padHit = null;
     // yRef (optional): ignore pad tops above yRef + 1 m (you are under that crown, not on it)
+    var _lastGround = 0;
     function groundAt(x, z, yRef) {
       var h = heightAt(x, z); _padHit = null;
+      if (!isFinite(h)) h = isFinite(yRef) ? yRef : _lastGround; else _lastGround = h;   // NaN terrain fails closed to the last finite ground, never sinks the dragon
       for (var i = 0; i < pads.length; i++) {
         var p = pads[i], dx = x - p.x, dz = z - p.z;
         if (dx * dx + dz * dz <= p.r * p.r && p.y >= h - 0.5 * U && (yRef === undefined || p.y <= yRef + U)) { h = p.y; _padHit = p; }
@@ -279,6 +283,7 @@
     function writeSaddle() {
       var up = T.wingspan * T.saddleUp * U, fw = T.wingspan * T.saddleFwd * U;
       SAD.x = D.x + Math.sin(D.yaw) * fw; SAD.z = D.z + Math.cos(D.yaw) * fw; SAD.y = D.y + up;
+      if (saddleOv) { SAD.x = saddleOv.x; SAD.y = saddleOv.y; SAD.z = saddleOv.z; }   // breast-bone socket: rides the flap instead of sinking/floating
       SAD.yaw = D.yaw; SAD.pitch = D.pitch; SAD.bank = D.bank;
     }
     function updateCamera() {
@@ -325,7 +330,7 @@
       BREATH.t += dt;
       // mouth ahead of the saddle; axis = heading pitched breathPitch below the flight path
       var r = T.wingspan * 0.45 * U, cp = Math.cos(D.pitch);
-      BREATH.mouth.x = D.x + Math.sin(D.yaw) * cp * r; BREATH.mouth.y = D.y + Math.sin(D.pitch) * r - 0.6 * U; BREATH.mouth.z = D.z + Math.cos(D.yaw) * cp * r;
+      BREATH.mouth.x = D.x + Math.sin(D.yaw) * cp * r; BREATH.mouth.y = D.y + T.wingspan * T.bodyLift * U + Math.sin(D.pitch) * r - 0.6 * U; BREATH.mouth.z = D.z + Math.cos(D.yaw) * cp * r;   // mouth rides the lifted body (bodyLift), same offset from the box centre as before
       var ap = D.pitch - T.breathPitch, ca = Math.cos(ap);
       BREATH.axis.x = Math.sin(D.yaw) * ca; BREATH.axis.y = Math.sin(ap); BREATH.axis.z = Math.cos(D.yaw) * ca;
       if (BREATH.t < BREATH.next) return;
@@ -367,6 +372,7 @@
       state: function () { return st.arriving ? 'arriving' : st.riding ? D.mode : (D.parked ? 'parked' : 'none'); },
       stamina: function () { return st.stamina; }, boosting: function () { return st.boosting; },
       hud: hud, saddle: function () { return SAD; }, camera: function () { return CAM; }, groundAt: groundAt,
+      setSaddleOverride: function (x, y, z) { saddleOv = (x == null) ? null : { x: x, y: y, z: z }; if (saddleOv) { SAD.x = x; SAD.y = y; SAD.z = z; } },
       breath: function () { return BREATH; }, element: function () { return BREATH.element; }, setElement: function (el) { if (el) { BREATH.element = el; if (BREATH.on) elementProfile(); } },
       lastRefusal: function () { return st.refusal; }, on: on, off: off,
     };
@@ -377,14 +383,30 @@
     var THREE = opts.THREE, scene = opts.scene;
     if (!THREE || !scene) return null;
     var holder = new THREE.Group(); holder.name = 'dragon-ride'; holder.rotation.order = 'YXZ'; holder.visible = false; scene.add(holder);
-    var mixer = null, slots = {}, W = {}, ready = false, dead = false;
+    var mixer = null, slots = {}, W = {}, ready = false, dead = false, breast = null, _bt = new THREE.Vector3();
     var cw = root.WorldDragons && root.WorldDragons.clipWeights;
     if (opts.loader) opts.loader.load(opts.modelUrl || '/assets/creatures/dragon-rigged.glb', function (g) {
       if (dead) return;
       var sc = opts.cloneSkinned ? opts.cloneSkinned(g.scene) : g.scene;
       var box = new THREE.Box3().setFromObject(sc), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
       var s = 1 / Math.max(sz.x, 1e-6); sc.scale.multiplyScalar(s); sc.position.sub(c.multiplyScalar(s));
-      sc.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; });
+      sc.position.y += (sz.y / Math.max(sz.x, 1e-6)) / 2;   // feet on the holder origin: box-centring left them half a body-height below D.y (grounded ride dragon sank ~2.2 m at 22 m span)
+      sc.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; if (o.isBone && o.name === 'breast') breast = o; });
+      // Membrane finish (2026-12-05 keep-working): same luminance-mix the
+      // wild dragons carry — the membrane texture's tan/dark-red panels read
+      // as dark patches; halve the hue contrast, keep the detail. Cloned
+      // materials so the shared GLB materials stay untouched.
+      sc.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function (m, mi) {
+          if (!/\.003|membrane/i.test(m.name || '')) return;
+          var c = m.clone();
+          c.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat memLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.52, 0.44) * (0.35 + memLum * 1.15), 0.5);'); };
+          c.customProgramCacheKey = function () { return 'dragon-membrane-ride'; };
+          if (Array.isArray(o.material)) o.material[mi] = c; else o.material = c;
+        });
+      });
       holder.add(sc);
       if (g.animations && g.animations.length) {
         mixer = new THREE.AnimationMixer(sc);
@@ -419,6 +441,10 @@
           if (slots.fly) slots.fly.timeScale = W.flyScale;
           if (slots.walk) slots.walk.timeScale = W.walkScale;
           mixer.update(dt);
+        }
+        if (breast && core.setSaddleOverride) {   // phase-lock: saddle = breast bone + measured socket (surface = breast +0.55 m at z-0.15, wingspan 22 m)
+          breast.getWorldPosition(_bt); holder.worldToLocal(_bt); _bt.y += 0.55 / 22; _bt.z -= 0.15 / 22; holder.localToWorld(_bt);
+          core.setSaddleOverride(_bt.x, _bt.y, _bt.z);
         }
       },
       dispose: function () { dead = true; scene.remove(holder); if (mixer) mixer.stopAllAction(); if (fx) fx.dispose(); },

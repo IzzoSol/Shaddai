@@ -18,29 +18,52 @@
   'use strict';
   var M = 7 / 1.8;
   function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+  function fin(n, dflt) { return (typeof n === 'number' && isFinite(n)) ? n : dflt; }
+  function finPos(n, dflt) { var v = fin(n, dflt); return (v > 0) ? v : dflt; }
+  // Finite raster cap: 2^24 cells = 64 MiB Float32. The real city at 2 m
+  // is 2,472,646 cells / 9.4 MB, so the cap is ~6.8x every real caller;
+  // a tampered plan that would exceed it fails closed to an empty
+  // heights object instead of throwing RangeError from Float32Array.
+  var MAX_CELLS = 16777216;
   // WAVE2 (issue #4): build() is split into prepare / rasterBox / finish so buildAsync() can rasterise the
   // same boxes in time-sliced chunks. The raster is order-independent per box (each cell keeps the max top),
   // so a sliced build produces a byte-identical grid to the synchronous one.
   function prepare(o) {
     o = o || {};
-    var U = o.U || M, cellM = o.cell || 2, C = cellM * U, pad = C * 0.7072, boxes = [], i, k;
+    var U = finPos(o.U, M), cellM = finPos(o.cell, 2), C = cellM * U, pad = C * 0.7072, boxes = [], i, k;
     // 1. collect oriented rects in world space: { cx, cz, ax, az (unit axis of w), hw, hd, h }
-    function addRect(cx, cz, ux, uz, hw, hd, h) { boxes.push({ cx: cx, cz: cz, ux: ux, uz: uz, hw: hw, hd: hd, h: h, r2: 0 }); }
+    function addRect(cx, cz, ux, uz, hw, hd, h) {
+      if (!isFinite(cx) || !isFinite(cz) || !isFinite(hw) || !isFinite(hd) || !isFinite(h)) return;   // overflowed dims: drop the box, keep the rest
+      boxes.push({ cx: cx, cz: cz, ux: ux, uz: uz, hw: hw, hd: hd, h: h, r2: 0 });
+    }
     var plan = o.plan, B = plan && plan.buildings || [];
     for (i = 0; i < B.length; i++) {
-      var b = B[i], rho = (b.rot_deg || 0) * Math.PI / 180, c = Math.cos(rho), s = Math.sin(rho), tiers = b.tiers && b.tiers.length ? b.tiers : [[b.w_m, b.d_m, 0, b.h_m || 0, 0, 0, 0]];
+      var b = B[i], bx = fin(b.x_m), by = fin(b.y_m), rho = fin(b.rot_deg, 0) * Math.PI / 180;
+      if (bx === undefined || by === undefined) continue;   // bad position: skip the building, keep the rest
+      var c = Math.cos(rho), s = Math.sin(rho), tiers = b.tiers && b.tiers.length ? b.tiers : [[b.w_m, b.d_m, 0, b.h_m || 0, 0, 0, 0]];
       for (k = 0; k < tiers.length; k++) {
-        var t = tiers[k], ox = t[4] || 0, oy = t[5] || 0, e = b.x_m + ox * c - oy * s, nth = b.y_m + ox * s + oy * c;
+        var t = tiers[k], tw = fin(t[0]), td = fin(t[1]), tz = fin(t[2]), th = fin(t[3]), ox = fin(t[4], 0), oy = fin(t[5], 0);
+        if (tw === undefined || td === undefined || tz === undefined || th === undefined || tw < 0 || td < 0 || th < 0) continue;
+        var e = bx + ox * c - oy * s, nth = by + ox * s + oy * c;
         // local +x axis in world (east, north) = (c, s) -> world (x, z) = (c, -s)
-        addRect(e * U, -nth * U, c, -s, t[0] * 0.5 * U, t[1] * 0.5 * U, (t[2] + t[3]) * U);
+        addRect(e * U, -nth * U, c, -s, tw * 0.5 * U, td * 0.5 * U, (tz + th) * U);
       }
     }
     var F = o.footprints || [];
     for (i = 0; i < F.length; i++) {
-      var f = F[i];
-      if (f.r != null) addRect(f.x, f.z, 1, 0, f.r, f.r, f.h);   // circle -> bounding square, then trimmed below
-      else { var a = f.rot || 0; addRect(f.x, f.z, Math.cos(a), -Math.sin(a), f.w * 0.5, f.d * 0.5, f.h); }
-      if (f.r != null) boxes[boxes.length - 1].circle = true;
+      var f = F[i], fx = fin(f.x), fz = fin(f.z), fh = fin(f.h);
+      if (fx === undefined || fz === undefined || fh === undefined || fh < 0) continue;
+      if (f.r != null) {
+        var fr = fin(f.r);
+        if (fr === undefined || fr < 0) continue;
+        var n0 = boxes.length;
+        addRect(fx, fz, 1, 0, fr, fr, fh);   // circle -> bounding square, then trimmed below
+        if (boxes.length > n0) boxes[boxes.length - 1].circle = true;
+      } else {
+        var fw = fin(f.w), fd = fin(f.d), fa = fin(f.rot, 0);
+        if (fw === undefined || fd === undefined || fw < 0 || fd < 0) continue;
+        addRect(fx, fz, Math.cos(fa), -Math.sin(fa), fw * 0.5, fd * 0.5, fh);
+      }
     }
     // 2. bbox -> grid
     var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -49,10 +72,12 @@
       q.ex = ex; q.ez = ez;
       if (q.cx - ex < x0) x0 = q.cx - ex; if (q.cx + ex > x1) x1 = q.cx + ex; if (q.cz - ez < z0) z0 = q.cz - ez; if (q.cz + ez > z1) z1 = q.cz + ez;
     }
-    if (!boxes.length) return { empty: true, C: C, cellM: cellM };
+    if (!boxes.length) return { empty: true, C: C, cellM: cellM, capped: false };
     x0 -= C; z0 -= C; x1 += C; z1 += C;
-    var nx = Math.ceil((x1 - x0) / C) + 1, nz = Math.ceil((z1 - z0) / C) + 1, grid = new Float32Array(nx * nz).fill(-Infinity);
-    return { boxes: boxes, grid: grid, nx: nx, nz: nz, x0: x0, z0: z0, x1: x1, z1: z1, C: C, cellM: cellM, pad: pad, filled: 0 };
+    var nx = Math.ceil((x1 - x0) / C) + 1, nz = Math.ceil((z1 - z0) / C) + 1;
+    if (!isFinite(nx) || !isFinite(nz) || nx < 1 || nz < 1 || nx * nz > MAX_CELLS) return { empty: true, C: C, cellM: cellM, capped: true };
+    var grid = new Float32Array(nx * nz).fill(-Infinity);
+    return { boxes: boxes, grid: grid, nx: nx, nz: nz, x0: x0, z0: z0, x1: x1, z1: z1, C: C, cellM: cellM, pad: pad, filled: 0, capped: false };
   }
   // 3. rasterise ONE box (cell centre inside the rect inflated by pad)
   function rasterBox(st, r) {
@@ -67,15 +92,16 @@
     }
   }
   function finish(st) {
-    if (st.empty) return { topAt: function () { return -Infinity; }, stats: { cells: 0, bytes: 0, mb: 0, boxes: 0, filledCells: 0, cellU: st.C, cellM: st.cellM } };
+    if (st.empty) return { topAt: function () { return -Infinity; }, stats: { cells: 0, bytes: 0, mb: 0, boxes: 0, filledCells: 0, cellU: st.C, cellM: st.cellM, capped: !!st.capped } };
     var grid = st.grid, nx = st.nx, nz = st.nz, x0 = st.x0, z0 = st.z0, C = st.C;
     return {
       topAt: function (x, z) {
+        if (typeof x !== 'number' || typeof z !== 'number' || !isFinite(x) || !isFinite(z)) return -Infinity;
         var ii = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C);
         if (ii < 0 || j < 0 || ii >= nx || j >= nz) return -Infinity;
         return grid[j * nx + ii];
       },
-      stats: { cells: nx * nz, nx: nx, nz: nz, bytes: grid.byteLength, mb: grid.byteLength / 1048576, bbox: { x0: x0, x1: st.x1, z0: z0, z1: st.z1 }, cellU: C, cellM: st.cellM, boxes: st.boxes.length, filledCells: st.filled }
+      stats: { cells: nx * nz, nx: nx, nz: nz, bytes: grid.byteLength, mb: grid.byteLength / 1048576, bbox: { x0: x0, x1: st.x1, z0: z0, z1: st.z1 }, cellU: C, cellM: st.cellM, boxes: st.boxes.length, filledCells: st.filled, capped: false }
     };
   }
   function build(o) {

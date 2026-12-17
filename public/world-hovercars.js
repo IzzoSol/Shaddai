@@ -83,15 +83,15 @@
    * fins = tail fins {x (frac of hw), h, z (frac of L), cant}; nac = side pods {x (frac of hw), r, len, z (m)}; thr = rear thrusters [[x frac, r]] (emissive discs added in buildGroup). */
   var SHIP = {
     arrow: { hull: [[-0.5, 0.55, 0.08, 0.5, 2.6], [-0.38, 0.8, 0.02, 0.62, 2.8], [-0.1, 0.92, 0, 0.66, 3], [0.2, 0.66, 0.04, 0.52, 2.8], [0.42, 0.3, 0.08, 0.34, 2.6], [0.5, 0.06, 0.12, 0.22, 2.4]],
-      cab: { f0: -0.14, f1: 0.2, h: 0.95, k: 0.3 }, wing: { root: 0.5, span: 0.55, c0: 1.6, c1: 0.5, sweep: 0.9, z: -0.3, y: 0.35, t: 0.07 }, fins: { x: 0.45, h: 0.8, z: -0.42, cant: 0.28 }, nac: { x: 0.78, r: 0.3, len: 2.4, z: -0.5 }, thr: [[-0.78, 0.26], [-0.34, 0.2], [0.34, 0.2], [0.78, 0.26]] },
+      cab: { f0: -0.14, f1: 0.2, h: 1.12, k: 0.3 }, wing: { root: 0.5, span: 0.55, c0: 1.6, c1: 0.5, sweep: 0.9, z: -0.3, y: 0.35, t: 0.07 }, fins: { x: 0.45, h: 0.8, z: -0.42, cant: 0.28 }, nac: { x: 0.78, r: 0.3, len: 2.4, z: -0.5 }, thr: [[-0.78, 0.26], [-0.34, 0.2], [0.34, 0.2], [0.78, 0.26]] },
     viper: { hull: [[-0.5, 0.7, 0.04, 0.34, 3.4], [-0.35, 0.95, 0, 0.42, 3.6], [-0.05, 0.8, 0, 0.4, 3.4], [0.25, 0.5, 0.02, 0.3, 3], [0.5, 0.05, 0.08, 0.18, 2.6]],
-      cab: { f0: -0.12, f1: 0.14, h: 0.7, k: 0.26 }, wing: { root: 0.7, span: 0.3, c0: 1.4, c1: 0.6, sweep: 0.5, z: -0.6, y: 0.22, t: 0.05 }, fins: { x: 0.55, h: 1.15, z: -0.44, cant: 0.5 }, nac: null, thr: [[-0.4, 0.34], [0.4, 0.34]] },
+      cab: { f0: -0.12, f1: 0.14, h: 1.18, k: 0.26 }, wing: { root: 0.7, span: 0.3, c0: 1.4, c1: 0.6, sweep: 0.5, z: -0.6, y: 0.22, t: 0.05 }, fins: { x: 0.55, h: 1.15, z: -0.44, cant: 0.5 }, nac: null, thr: [[-0.4, 0.34], [0.4, 0.34]] },
     raptor: { hull: [[-0.5, 0.3, 0.05, 0.32, 3], [-0.3, 0.42, 0.02, 0.4, 3], [0.05, 0.36, 0.02, 0.38, 3], [0.35, 0.2, 0.05, 0.28, 2.8], [0.5, 0.04, 0.1, 0.18, 2.4]],
-      cab: { f0: -0.08, f1: 0.2, h: 0.72, k: 0.2 }, wing: { root: 0.3, span: 0.7, c0: 3.1, c1: 0.5, sweep: 2.0, z: 0.1, y: 0.2, t: 0.08 }, fins: { x: 0.2, h: 0.5, z: -0.45, cant: 0.12 }, nac: null, thr: [[-0.62, 0.3], [0.62, 0.3]] },
+      cab: { f0: -0.08, f1: 0.2, h: 1.18, k: 0.2 }, wing: { root: 0.3, span: 0.7, c0: 3.1, c1: 0.5, sweep: 2.0, z: 0.1, y: 0.2, t: 0.08 }, fins: { x: 0.2, h: 0.5, z: -0.45, cant: 0.12 }, nac: null, thr: [[-0.62, 0.3], [0.62, 0.3]] },
     lancer: { hull: [[-0.5, 0.4, 0.06, 0.4, 2.8], [-0.36, 0.55, 0.02, 0.46, 3], [0, 0.5, 0, 0.44, 3], [0.3, 0.3, 0.04, 0.32, 2.8], [0.5, 0.03, 0.1, 0.2, 2.4]],
-      cab: { f0: -0.2, f1: 0.12, h: 0.7, k: 0.22 }, wing: { root: 0.5, span: 0.5, c0: 1.1, c1: 0.4, sweep: 0.4, z: 0.9, y: 0.22, t: 0.05 }, fins: { x: 0.35, h: 0.7, z: -0.45, cant: 0.15 }, nac: { x: 0.7, r: 0.2, len: 3.2, z: -0.3 }, thr: [[-0.7, 0.2], [-0.25, 0.18], [0.25, 0.18], [0.7, 0.2]] },
+      cab: { f0: -0.2, f1: 0.12, h: 1.18, k: 0.22 }, wing: { root: 0.5, span: 0.5, c0: 1.1, c1: 0.4, sweep: 0.4, z: 0.9, y: 0.22, t: 0.05 }, fins: { x: 0.35, h: 0.7, z: -0.45, cant: 0.15 }, nac: { x: 0.7, r: 0.2, len: 3.2, z: -0.3 }, thr: [[-0.7, 0.2], [-0.25, 0.18], [0.25, 0.18], [0.7, 0.2]] },
     bruiser: { hull: [[-0.5, 0.6, 0.08, 0.66, 3.4], [-0.4, 0.8, 0, 0.8, 3.6], [-0.05, 0.75, 0, 0.82, 3.6], [0.25, 0.6, 0.04, 0.64, 3.2], [0.5, 0.25, 0.1, 0.4, 3]],
-      cab: { f0: -0.1, f1: 0.2, h: 1.15, k: 0.34 }, wing: { root: 0.8, span: 0.2, c0: 1.8, c1: 1.0, sweep: 0.3, z: -0.1, y: 0.4, t: 0.12 }, fins: { x: 0.6, h: 0.9, z: -0.44, cant: 0.2 }, nac: { x: 0.96, r: 0.5, len: 3.4, z: -0.2 }, thr: [[-0.55, 0.42], [0.55, 0.42]] }
+      cab: { f0: -0.1, f1: 0.2, h: 1.2, k: 0.34 }, wing: { root: 0.8, span: 0.2, c0: 1.8, c1: 1.0, sweep: 0.3, z: -0.1, y: 0.4, t: 0.12 }, fins: { x: 0.6, h: 0.9, z: -0.44, cant: 0.2 }, nac: { x: 0.96, r: 0.5, len: 3.4, z: -0.2 }, thr: [[-0.55, 0.42], [0.55, 0.42]] }
   };
   // swept wedge wing (one side; side = +1 / -1): 8 verts, 12 tris, indexed
   function wingGeo(THREE, side, x0, span, c0, c1, sweep, z0, y, t) {
@@ -126,7 +126,7 @@
     } else if (id === 'sub6') {   // SIX-SEAT SUB-HOVER: teardrop hull, glass canopy over 2-2-2 seats, forward-swept hydrofoils, four repulsor pods, roof search lights
       var Hh = 2.0;
       parts.push(loft(THREE, [S(-0.5, 0.1, 0.35, 0.7, 2.6), S(-0.42, 0.55, 0.12, 1.0, 2.6), S(-0.18, 0.95, 0, 1.15, 2.8), S(0.1, 1, 0, 1.1, 2.8), S(0.32, 0.78, 0.04, 0.85, 2.6), S(0.5, 0.1, 0.2, 0.5, 2.4)], 14, bodyCol));
-      gparts.push(loft(THREE, [S(-0.34, 0.5, 0.95, 1.0, 2.4), S(-0.26, 0.74, 0.95, 1.6, 2.2), S(-0.02, 0.8, 0.95, 1.95, 2.1), S(0.2, 0.7, 0.95, 1.55, 2.2), S(0.34, 0.34, 0.95, 1.05, 2.4)], 12, function (sy) { return sy > 0.62 ? hexRGB(0x1b2a44) : Gc; }));
+      gparts.push(loft(THREE, [S(-0.34, 0.5, 0.95, 1.0, 2.4), S(-0.26, 0.74, 0.95, 1.85, 2.2), S(-0.02, 0.8, 0.95, 2.2, 2.1), S(0.2, 0.7, 0.95, 2.3, 2.2), S(0.34, 0.34, 0.95, 1.9, 2.4)], 12, function (sy) { return sy > 0.62 ? hexRGB(0x1b2a44) : Gc; }));
       var seatC = hexRGB(0xf2f0e8);
       var seatsAt = [];
       [[0.22, -1], [0.22, 1], [0.0, -1], [0.0, 1], [-0.2, -1], [-0.2, 1]].forEach(function (sp) {
@@ -203,7 +203,9 @@
   var SHIPGLB = {}, SHIP_IDS = ['arrow', 'viper', 'raptor', 'lancer', 'bruiser'], shipsP = null;
   function loadShips(THREE, GLTFLoader, base) {
     if (shipsP) return shipsP; var L = new GLTFLoader(); base = base || '/assets/kits/';
-    shipsP = Promise.all(SHIP_IDS.map(function (id) { return new Promise(function (res) { L.load(base + 'shaddai_ship_' + id + '_v01.glb', function (g) {
+    // 2026-11-28 compression lane: ship kits are meshopt-compressed; self-load the decoder (no host pass-through here).
+    var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && L.setMeshoptDecoder) L.setMeshoptDecoder(d); }); var _ol = L.load.bind(L); L.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); };
+    shipsP = Promise.all(SHIP_IDS.map(function (id) { return new Promise(function (res) { L.load(base + 'shaddai_ship_' + id + '_v01.glb?v=20261128a', function (g) {
       var w = new THREE.Group(); w.name = 'shaddai_ship_' + id;
       g.scene.children.slice().forEach(function (c) { w.add(c); }); SHIPGLB[id] = w; res(1); }, undefined, function () { console.warn('[hovercars] missing ship', id); res(0); }); }); }))
       .then(function (r) { return r.reduce(function (a, b) { return a + b; }, 0); });
@@ -239,7 +241,15 @@
       var hooks = []; hull.traverse(function (n) { if (/^hook_exhaust_/.test(n.name)) hooks.push(n.position); });
       g.children.forEach(function (c) { if (!/^exhaust/.test(c.name) || !hooks.length) return; var best = hooks[0]; hooks.forEach(function (h) { if (h.distanceTo(c.position) < best.distanceTo(c.position)) best = h; }); c.position.copy(best); });
     }
-    var seat = new THREE.Object3D(); seat.name = 'saddle'; seat.position.set(0, id === 'pod' ? 1.05 : ((meta(id).ship || meta(id).bike) ? 0.98 : 1.22), id === 'pod' ? 0.1 : ((meta(id).ship || meta(id).bike) ? 0.1 : -0.2)); if (hull) hull.traverse(function (n) { if (n.name === 'saddle_' + id) seat.position.copy(n.position); }); g.add(seat); g.userData.saddle = seat; g.userData.tris = k.tris; return g;
+    /* INTERIOR SEATS (2026-11-28, owner: rider IN the ship, not on it): saddle = cabin seat point (hips rest
+       ~0.08 m above it, seated head ~0.9 m above it, feet ~0.42 m below it) measured against each cabin:
+       ships sit under their glass canopy (canopy tops 1.92-2.0 m), cars inside the greenhouse (roofs 1.94-2.3 m),
+       pickup in the cab (was in the cargo bed), van/bus at the driver position, sub6 on its front-left cushion.
+       Light-cycles keep the on-bike saddle - a bike rider sits ON the bike. */
+    var SEATIN = { arrow: [0, 0.95, 0.17], viper: [0, 0.95, 0.05], raptor: [0, 0.95, 0.3], lancer: [0, 0.95, -0.25], bruiser: [0, 0.95, 0.28],
+      pod: [0, 0.95, -0.1], sedan: [0, 1.12, -0.33], coupe: [0, 1.05, -0.32], roadster: [0, 1.0, -0.04], limo: [0, 1.12, -0.73], wagon: [0, 1.12, -0.7],
+      mini: [0, 1.12, -0.16], wedge: [0, 1.0, -0.26], pickup: [0, 1.3, 0.92], van: [0, 1.15, 1.55], bus: [0, 1.15, 2.4], sub6: [-0.59, 1.69, 1.89] };
+    var seat = new THREE.Object3D(); seat.name = 'saddle'; var _si = SEATIN[id]; seat.position.set(_si ? _si[0] : 0, _si ? _si[1] : 0.98, _si ? _si[2] : 0.1); if (hull) hull.traverse(function (n) { if (n.name === 'saddle_' + id) seat.position.copy(n.position); }); g.add(seat); g.userData.saddle = seat; g.userData.tris = k.tris; return g;
   }
 
   // ───────────────── AIR TRAFFIC ─────────────────

@@ -11,7 +11,36 @@
 (function (root) {
   'use strict';
   var U = 7 / 1.8, MAX_FLOORS = 8;
+  var ACCENTS_ON = !(typeof location !== 'undefined' && /[?&]accents=0\b/.test(location.search || ''));
   var S = { b: null, level: 0, floors: 1, storey: 4.6, clones: [], roof: null, ui: null, iv: null, opts: null };
+  function floorSign(text) {
+    var T = S.opts && S.opts.THREE;
+    if (!T || !T.CanvasTexture || typeof document === 'undefined' || !document.createElement) return null;
+    var cv = document.createElement('canvas'); cv.width = 256; cv.height = 80;
+    var ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return null;
+    ctx.fillStyle = '#07131d'; ctx.fillRect(0, 0, 256, 80);
+    ctx.strokeStyle = '#e8c45c'; ctx.lineWidth = 4; ctx.strokeRect(4, 4, 248, 72);
+    ctx.fillStyle = '#e8f6ff'; ctx.font = '700 34px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 42);
+    var tex = new T.CanvasTexture(cv);
+    var mat = new T.MeshBasicMaterial({ map: tex, transparent: true, side: T.DoubleSide, depthWrite: false });
+    var mesh = new T.Mesh(new T.PlaneGeometry(1, 1), mat);
+    mesh.name = 'interior-floor-sign';
+    return mesh;
+  }
+  function addFloorSign(g, L, text, y) {
+    if (!ACCENTS_ON) return;
+    var lift = null;
+    (L.items || []).forEach(function (it) { if (!lift && it.kind === 'lift' && it.rect) lift = it; });
+    if (!lift) return;
+    var sign = floorSign(text); if (!sign) return;
+    var f = lift.q === 1 ? [1, 0] : lift.q === 2 ? [0, -1] : lift.q === 3 ? [-1, 0] : [0, 1];
+    var off = (lift.q & 1) ? lift.rect.hx + 0.08 : lift.rect.hz + 0.08;
+    sign.position.set(lift.x + f[0] * off, y, lift.z + f[1] * off);
+    sign.rotation.y = lift.q * Math.PI / 2;
+    sign.scale.set(1.5, 0.47, 1);
+    g.add(sign);
+  }
   function floorsFor(L) { var st = L.ceil + 0.5; return { storey: st, n: Math.max(1, Math.min(MAX_FLOORS, Math.floor((L.H - 0.6) / st))) }; }
   function clear() {
     S.clones.forEach(function (c) { if (c.parent) c.parent.remove(c); }); S.clones = [];
@@ -20,12 +49,14 @@
   function build(r, k) {   // copy of the ground-floor group lifted k storeys (shares geometry + materials: no new GPU memory)
     var g = r.group.clone(true); g.position.y += k * S.storey * U; g.name = 'interior-level-' + k; g.matrixAutoUpdate = true;
     g.traverse(function (o) { if (o.isLight) o.intensity = 0; });                                   // light budget stays with the ground floor
+    addFloorSign(g, r.L, 'FLOOR ' + (k + 1), 2.45);
     r.group.parent.add(g); S.clones.push(g); return g;
   }
   function roofDeck(r) {
     var T = S.opts.THREE, L = r.L, m = new T.Mesh(new T.BoxGeometry(L.W, 0.3, L.D), new T.MeshStandardMaterial({ color: 0x3a4250, roughness: 0.8 }));
     var rail = new T.Mesh(new T.BoxGeometry(L.W, 1.1, L.D), new T.MeshBasicMaterial({ color: 0x27e0ff, wireframe: true, transparent: true, opacity: 0.35 }));
     var g = new T.Group(); g.add(m); rail.position.y = 0.7; g.add(rail);
+    addFloorSign(g, L, 'ROOF', 1.8);
     g.position.copy(r.group.position); g.rotation.y = r.group.rotation.y; g.scale.setScalar(U); g.position.y = r.floorY + L.H * U - 0.15 * U;
     r.group.parent.add(g); S.roof = g; return g;
   }

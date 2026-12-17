@@ -26,11 +26,13 @@
     c.fillStyle = T.state === 'ready' ? '#2cff9a' : '#ff6a5a'; c.font = '600 18px system-ui'; c.fillText(T.state === 'ready' ? '● LIVE' : (T.state === 'offline' ? '● OFFLINE' : '● LOADING'), W - 150, 46);
     var list = T.data || [];
     list.slice(0, 8).forEach(function (t, i) {
-      var x = 28 + (i % 4) * 245, y = 90 + Math.floor(i / 4) * 120, up = t.change24h >= 0;
-      c.fillStyle = '#0d1424'; c.fillRect(x, y, 230, 104); c.fillStyle = up ? '#2cff9a' : '#ff5a6a'; c.fillRect(x, y, 4, 104);
+      var x = 28 + (i % 4) * 245, y = 90 + Math.floor(i / 4) * 120;
+      var chg = (typeof t.change24h === 'number' && isFinite(t.change24h)) ? t.change24h : null, up = chg != null && chg >= 0;
+      var chgCol = chg == null ? '#9fb3c8' : up ? '#2cff9a' : '#ff5a6a';
+      c.fillStyle = '#0d1424'; c.fillRect(x, y, 230, 104); c.fillStyle = chgCol; c.fillRect(x, y, 4, 104);
       c.fillStyle = '#e8f6ff'; c.font = '700 26px system-ui'; c.fillText(t.symbol, x + 16, y + 34);
       c.font = '600 22px system-ui'; c.fillText(t.price >= 1000 ? '$' + Math.round(t.price).toLocaleString() : '$' + (+t.price).toPrecision(4), x + 16, y + 66);
-      c.fillStyle = up ? '#2cff9a' : '#ff5a6a'; c.font = '600 20px system-ui'; c.fillText((up ? '▲ +' : '▼ ') + t.change24h + '%', x + 16, y + 94);
+      c.fillStyle = chgCol; c.font = '600 20px system-ui'; c.fillText(chg == null ? '24h —' : (up ? '▲ +' : '▼ ') + chg + '%', x + 16, y + 94);
     });
     if (!list.length) { c.fillStyle = '#9fb3c8'; c.font = '600 26px system-ui'; c.fillText(T.state === 'offline' ? 'Market feed offline — the server is not reachable.' : 'Loading live markets…', 28, 160); }
     var gy = H - 110;
@@ -48,7 +50,7 @@
     c.fillStyle = '#05070c'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#27e0ff'; c.font = '700 34px system-ui'; c.fillText('SHADDAI NEWS', 28, 50);
     c.fillStyle = N.state === 'ready' ? '#2cff9a' : '#ff6a5a'; c.font = '600 18px system-ui'; c.fillText(N.state === 'ready' ? '● LIVE' : (N.state === 'offline' ? '● FEED OFFLINE' : '● LOADING'), W - 210, 46);
-    var heads = items.length ? items.map(function (n) { return n.title; }) : ['Welcome to SHADDAI City — the Underground Bazaar lift is at the centre plaza', 'Colosseum bracket opens', 'Edge realms sighted beyond the rim — sealed for now'];
+    var heads = items.length ? items.map(function (n) { return n.title; }) : ['Welcome to SHADDAI City — the Underground Marketplace lift is at the centre plaza', 'Colosseum bracket opens', 'Edge realms sighted beyond the rim — sealed for now'];
     var k = Math.floor(t / 6) % heads.length;
     for (var i = 0; i < 4; i++) {
       var hd = heads[(k + i) % heads.length], y = 110 + i * 82;

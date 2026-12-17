@@ -13,10 +13,10 @@
  */
 (function (root) {
   'use strict';
-  var TUNE = { snapM: 1.6, standM: 0.55, minMS: 6, dropMS: 4, maxDeg: 35, decayMS2: 0.9, sinkMS2: 2.4, upMaxMS: 3.5, bankDeg: 70, perS: 70, popBonus: 40, popTurn: 0.35, cooldown: 0.45, minRideS: 0.15 };
+  var TUNE = { snapM: 1.6, standM: 0.68, minMS: 6, dropMS: 4, maxDeg: 35, decayMS2: 0.9, sinkMS2: 2.4, upMaxMS: 3.5, bankDeg: 70, perS: 70, popBonus: 40, popTurn: 0.35, cooldown: 0.45, minRideS: 0.15 };   // standM 0.55->0.68 (2026-11-28 wallride lane): at 0.55 the banked board's wall-side corner grazed the face by up to 26 mm at segment joints
   function create(tune) {
     var T = {}, k; for (k in TUNE) T[k] = TUNE[k]; if (tune) for (k in tune) T[k] = tune[k];
-    var walls = [], W = null, cool = 0;
+    var walls = [], W = null, cool = 0, guard = false;   // guard: after a pop/drop exit, no re-entry while still airborne from that exit (2026-11-28 wallride lane; same rule as the grind exit guard)
     function ev(name, score) { return { name: name, kind: 'wall', deg: 0, score: Math.round(score), clean: true, combo: 1, total: 0, air: 0, points: true }; }
     function closest(w, x, z) {
       var dx = w.x1 - w.x0, dz = w.z1 - w.z0, len = Math.hypot(dx, dz) || 1e-6, t = ((x - w.x0) * dx + (z - w.z0) * dz) / (len * len);
@@ -33,15 +33,38 @@
         var px = w.x0 + (w.x1 - w.x0) * W.t, pz = w.z0 + (w.z1 - w.z0) * W.t;
         var bx = px + W.nx * T.standM * U, bz = pz + W.nz * T.standM * U, psi = Math.atan2(W.dir * W.ux, W.dir * W.uz);
         W.score += T.perS * (1 + Math.min(1.5, W.time / 3)) * dt;
-        var floor = w.y0 + 0.35 * U, over = false;
+        var floor = w.y0 + 1.3 * U, over = false;   // drop height 0.35->1.3 m over the face base (2026-11-28 wallride lane): a fully banked board dropped 0.35 m touched down still banked and bailed; the face base can sit below the floor surface, so the margin has to clear rest height too
         if (W.y > w.y1 - 0.4 * U) { W.y = w.y1 - 0.4 * U; W.vy = Math.min(0, W.vy); }
         out.lock = { x: bx, y: W.y, z: bz, psi: psi, v: W.v, roll: W.roll, ended: false };
         out.spark = { x: px + W.nx * 0.08 * U, y: W.y + 0.1 * U, z: pz + W.nz * 0.08 * U, nx: W.nx, nz: W.nz };
         if (inp.jump && W.time > T.minRideS) { out.pop = true; out.lock.psi = psi - W.side * T.popTurn; events.push(ev('Wall Ride + Pop', W.score + T.popBonus)); over = true; }
-        else if (W.t <= 0 || W.t >= 1 || W.y <= floor || W.v < T.dropMS) { out.lock.ended = true; events.push(ev('Wall Ride', W.score)); over = true; }
-        if (over) { W = null; cool = T.cooldown; out.spark = out.pop ? out.spark : null; }
+        else if (W.t <= 0 || W.t >= 1) {
+          // SEGMENT HANDOFF (2026-11-28 wallride lane): ring walls (K40's 48-segment ring) used to drop the rider at every segment
+          // end, then re-lock mid-fall. If another face continues the ride (nearby, heading within the entry cone, height covered),
+          // rebind to it keeping speed/height/score — one continuous ride around the ring.
+          var tx = W.dir * W.ux, tz = W.dir * W.uz, handed = false;
+          for (var hi = 0; hi < walls.length && !handed; hi++) {
+            var w3 = walls[hi]; if (w3 === w) continue;
+            if (W.y < w3.y0 + 0.5 * U || W.y > w3.y1 - 0.3 * U) continue;
+            var q3 = closest(w3, bx, bz); if (q3.t < -0.02 || q3.t > 1.02 || q3.d >= T.snapM * U) continue;
+            var par3 = tx * q3.ux + tz * q3.uz; if (Math.abs(par3) < Math.cos(T.maxDeg * Math.PI / 180)) continue;   // |par|: reverse-direction travel continues onto the previous segment with dir=-1
+            var n3x = (bx - q3.px) / (q3.d || 1e-6), n3z = (bz - q3.pz) / (q3.d || 1e-6);
+            if (q3.d < 1e-4) { n3x = -q3.uz; n3z = q3.ux; }
+            var dir3 = par3 >= 0 ? 1 : -1, side3 = (dir3 * q3.ux) * n3z - (dir3 * q3.uz) * n3x;
+            W.w = w3; W.t = Math.max(0, Math.min(1, q3.t)); W.len = q3.len; W.ux = q3.ux; W.uz = q3.uz; W.nx = n3x; W.nz = n3z; W.dir = dir3; W.side = side3 >= 0 ? 1 : -1; W.roll = W.side * T.bankDeg * Math.PI / 180;
+            var px3 = w3.x0 + (w3.x1 - w3.x0) * W.t, pz3 = w3.z0 + (w3.z1 - w3.z0) * W.t;
+            out.lock = { x: px3 + W.nx * T.standM * U, y: W.y, z: pz3 + W.nz * T.standM * U, psi: Math.atan2(W.dir * W.ux, W.dir * W.uz), v: W.v, roll: W.roll, ended: false };
+            out.spark = { x: px3 + W.nx * 0.08 * U, y: W.y + 0.1 * U, z: pz3 + W.nz * 0.08 * U, nx: W.nx, nz: W.nz };
+            handed = true;
+          }
+          if (!handed) { out.lock.ended = true; events.push(ev('Wall Ride', W.score)); over = true; }
+        }
+        else if (W.y <= floor || W.v < T.dropMS) { out.lock.ended = true; events.push(ev('Wall Ride', W.score)); over = true; }
+        if (over) { W = null; cool = T.cooldown; guard = true; out.spark = out.pop ? out.spark : null; }
         return out;
       }
+      if (guard) { if (c.air) return out; guard = false; }   // landed since the exit: entries allowed again (a deliberate hop after touchdown still re-enters)
+      if (c.air === false) return out;   // wall rides start from the air: a grounded board rolling along the wall base must not lock (2026-11-28 wallride lane; explicit false only — callers that omit air keep the old contract)
       if (cool > 0 || Math.abs(c.v) < T.minMS || !walls.length) return out;
       var hx = Math.sin(c.psi), hz = Math.cos(c.psi), cosMax = Math.cos(T.maxDeg * Math.PI / 180), best = null, bestD = T.snapM * U;
       for (var i = 0; i < walls.length; i++) {
@@ -59,7 +82,7 @@
       W.roll = W.side * T.bankDeg * Math.PI / 180;                                                              // YXZ roll about the nose: + tips the underside to +x of the rider frame
       return step(0, c);
     }
-    return { step: step, setWalls: function (w) { walls = w || []; }, walls: function () { return walls; }, riding: function () { return !!W; }, reset: function () { W = null; cool = 0; } };
+    return { step: step, setWalls: function (w) { walls = w || []; }, walls: function () { return walls; }, riding: function () { return !!W; }, reset: function () { W = null; cool = 0; guard = false; } };
   }
   root.HoverboardWallRide = { create: create, TUNE: TUNE };
 })(typeof window !== 'undefined' ? window : globalThis);

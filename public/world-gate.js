@@ -1,11 +1,5 @@
-/* ══════════════════════════════════════════════════════════════════
-   SHADDAI — WORLD ACCESS GATE  (world-gate.js)
-   Entering the 2D world requires SIGN-IN or a BETA CODE (beta-friendly).
-   Signed-in users (a real shd_userid / SHD_AUTH) pass straight through.
-   Everyone else enters a beta code once — remembered on this device.
-   Include this EARLY on the world entry pages (game.html, _LAUNCH.html).
-   Self-contained, null-safe.
-   ══════════════════════════════════════════════════════════════════ */
+/* SHADDAI world entry: open to everyone. Account sign-in is optional
+   (saves/identity). Keeps the fetch x-user-id scoping below. */
 (function () {
   'use strict';
   if (window.__worldGateV1) return; window.__worldGateV1 = true;
@@ -29,16 +23,7 @@
     };
   })();
 
-  function hasAccess() {
-    try {
-      if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return true; // dev bypass — gate still enforces in production
-      if (localStorage.getItem('shd_world_pass')) return true;               // redeemed a beta code
-      var uid = localStorage.getItem('shd_userid') || '';
-      if (uid && uid.indexOf('guest') !== 0) return true;                    // a real signed-in uid
-      if (window.SHD_AUTH && window.SHD_AUTH.user) return true;              // firebase session
-    } catch (e) {}
-    return false;
-  }
+  function hasAccess() { return true; }
 
   function css() {
     var s = document.createElement('style'); s.id = 'shd-worldgate-css';
@@ -60,56 +45,9 @@
     document.head.appendChild(s);
   }
 
-  function mount(force) {
-    if ((!force && hasAccess()) || document.getElementById('shdWorldGate')) return;
-    css();
-    var g = document.createElement('div'); g.id = 'shdWorldGate';
-    g.innerHTML =
-      '<div class="box">' + (force ? '<button id="shdWgClose" style="position:absolute;top:10px;right:12px;background:none;border:0;color:#9a86c8;font-size:18px;cursor:pointer">✕</button>' : '') +
-      '<div class="sig">◈</div><h2>Enter beta code or sign in</h2>' +
-      '<p>The 2D world is in private beta. Sign in (works across the whole dashboard) or enter a beta code — your character, house and sessions are saved to your account.</p>' +
-      '<button class="signin" id="shdWgSignin">Sign in →</button>' +
-      '<div class="or">OR</div>' +
-      '<div class="row"><input id="shdWgCode" placeholder="BETA CODE" maxlength="32" autocomplete="off"><button class="go" id="shdWgGo">Enter →</button></div>' +
-      '<div class="msg" id="shdWgMsg"></div>' +
-      '<div class="foot">SHADDAI · private beta</div></div>';
-    document.body.appendChild(g);
-    document.documentElement.style.overflow = 'hidden';
-    if (force) { var cl = document.getElementById('shdWgClose'); if (cl) cl.onclick = function () { document.documentElement.style.overflow = ''; g.remove(); try { document.dispatchEvent(new CustomEvent('shd:worldgate-close')); } catch (e) {} }; }
+  function mount(force) { if (force) location.href = '/index.html'; }
 
-    document.getElementById('shdWgSignin').onclick = function () {
-      // Sign-in lives on the dashboard; send them there and return here after.
-      try { localStorage.setItem('shd_world_return', location.pathname + location.search); } catch (e) {}
-      location.href = '/index.html';
-    };
-    var input = document.getElementById('shdWgCode'), msg = document.getElementById('shdWgMsg');
-    function redeem() {
-      var code = (input.value || '').trim();
-      if (!code) { input.focus(); return; }
-      msg.style.color = '#9a86c8'; msg.textContent = 'Checking…';
-      fetch('/api/world/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (d && d.ok) {
-            try {
-              localStorage.setItem('shd_world_pass', d.pass || code.toUpperCase());
-              // A Player Code IS your identity → restore it across the whole dashboard.
-              if (d.userId) localStorage.setItem('shd_userid', d.userId);
-            } catch (e) {}
-            msg.style.color = '#00e5a0'; msg.textContent = d.userId ? 'Welcome back — save restored.' : 'Welcome in.';
-            document.documentElement.style.overflow = '';
-            var el = document.getElementById('shdWorldGate'); if (el) el.remove();
-            try { document.dispatchEvent(new CustomEvent('shd:worldgate-grant', { detail: { userId: d.userId || null } })); } catch (e) {}
-          } else { msg.style.color = '#ff8fa3'; msg.textContent = (d && d.error === 'invalid code') ? 'That code isn\'t valid.' : (d && d.error) || 'Try again.'; }
-        })
-        .catch(function () { msg.style.color = '#ff8fa3'; msg.textContent = 'Network error — try again.'; });
-    }
-    document.getElementById('shdWgGo').onclick = redeem;
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') redeem(); });
-    input.focus();
-  }
-
-  // Manual open (dismissable) — used by "Sign in / Code" buttons even when access exists.
+  // Manual open: account sign-in only.
   window.openWorldGate = function () { mount(true); };
   window.worldHasAccess = hasAccess;
   // Pages that want to gate only on a specific action (e.g. region-select gates on

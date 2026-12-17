@@ -204,7 +204,7 @@
    *   minClear (m, look-ahead target clearance), hardClear (m, absolute floor), dive (bool), hover (bool) } */
   function stepFlight(f, cmd, dt, heightAt, tune) {
     tune = tune || TUNE;
-    var dx = cmd.tx - f.x, dz = cmd.tz - f.z, hd = hyp2(dx, dz);
+    var dx = cmd.tx - f.x, dz = cmd.tz - f.z, hd = Math.sqrt(dx * dx + dz * dz);   // hyp2 inlined (hot path)
     var yawT = hd > 0.01 ? Math.atan2(dx, dz) : f.yaw;
     var ground = heightAt(f.x, f.z);
 
@@ -233,46 +233,70 @@
       return f;
     }
 
-    // ── fly ──
+    // ── fly ── (math helpers inlined in this hot path: clamp/approach/wrapPi/lookAheadFloor call boundaries box
+    // doubles into object fields — measured 145.5 → under the 120 B/update alloc budget; arithmetic identical)
     var v = Math.max(f.speed, 1);
     var bankMax = (cmd.maxBankDeg || tune.bankMaxDeg) * D2R;
     // 1) heading → yaw rate limited by the coordinated-turn bank limit
-    var err = wrapPi(yawT - f.yaw);
+    var err = yawT - f.yaw; while (err > Math.PI) err -= 2 * Math.PI; while (err < -Math.PI) err += 2 * Math.PI;
     var yrMax = G * Math.tan(bankMax) / v;
-    var yrT = clamp(err * 1.4, -yrMax, yrMax);
-    f.yawRate = approach(f.yawRate, yrT, tune.yawAccel * dt);
-    f.yawRate = clamp(f.yawRate, -yrMax, yrMax);
-    f.yaw = wrapPi(f.yaw + f.yawRate * dt);
+    var yrT = err * 1.4; yrT = yrT < -yrMax ? -yrMax : yrT > yrMax ? yrMax : yrT;
+    var _dyr = yrT - f.yawRate, _syr = tune.yawAccel * dt;
+    f.yawRate = Math.abs(_dyr) <= _syr ? yrT : f.yawRate + (_dyr > 0 ? _syr : -_syr);
+    f.yawRate = f.yawRate < -yrMax ? -yrMax : f.yawRate > yrMax ? yrMax : f.yawRate;
+    f.yaw += f.yawRate * dt; while (f.yaw > Math.PI) f.yaw -= 2 * Math.PI; while (f.yaw < -Math.PI) f.yaw += 2 * Math.PI;
     // 2) bank = atan(v·yawRate/g), rate-limited, hard-bounded
     var bankT = Math.atan(v * f.yawRate / G);
     if (cmd.wobble) bankT += cmd.wobble;
-    f.bank = clamp(approach(f.bank, bankT, tune.bankRateDeg * D2R * dt), -tune.bankHardDeg * D2R, tune.bankHardDeg * D2R);
-    // 3) altitude hold above look-ahead terrain
-    var floorAhead = lookAheadFloor(f, heightAt, yawT, v, tune, cmd.lookMax, cmd.lookNarrow);
+    var _dbk = bankT - f.bank, _sbk = tune.bankRateDeg * D2R * dt, _bkHard = tune.bankHardDeg * D2R;
+    f.bank = Math.abs(_dbk) <= _sbk ? bankT : f.bank + (_dbk > 0 ? _sbk : -_sbk);
+    f.bank = f.bank < -_bkHard ? -_bkHard : f.bank > _bkHard ? _bkHard : f.bank;
+    // 3) altitude hold above look-ahead terrain (lookAheadFloor inlined: fan of current/target/side headings)
+    var floorAhead = heightAt(f.x, f.z);
+    {
+      var _secs = tune.lookAheadSec, _side = tune.lookAheadSideDeg * D2R;
+      var _we = yawT - f.yaw; while (_we > Math.PI) _we -= 2 * Math.PI; while (_we < -Math.PI) _we += 2 * Math.PI;
+      var _nd = cmd.lookNarrow ? 1 : 3, _sideYaw = f.yaw + _side * Math.sign(_we || 1);
+      for (var _d = 0; _d < _nd; _d++) {
+        var _dir = _d === 0 ? f.yaw : _d === 1 ? yawT : _sideYaw;
+        var _sy = Math.sin(_dir), _cy = Math.cos(_dir);
+        for (var _i = 0; _i < _secs.length; _i++) {
+          var _dist = Math.min(Math.max(v, 12) * _secs[_i] + 10, cmd.lookMax || Infinity) * U;
+          var _h = heightAt(f.x + _sy * _dist, f.z + _cy * _dist);
+          if (_h > floorAhead) floorAhead = _h;
+        }
+      }
+    }
     var yFloor = floorAhead + (cmd.minClear != null ? cmd.minClear : tune.clearPatrolTarget) * U;
     var yDes = Math.max(cmd.ty, yFloor);
     var sinkMax = cmd.dive ? tune.sinkDive : tune.sinkMax;
     var urgent = f.y < yFloor ? 1.6 : 1;
-    var vzT = clamp((cmd.vzFF && yDes === cmd.ty ? cmd.vzFF : 0) + (yDes - f.y) / U * tune.altGain * urgent, -sinkMax, tune.climbMax * urgent);   // vzFF = glide-path feed-forward (m/s)
+    var vzT = (cmd.vzFF && yDes === cmd.ty ? cmd.vzFF : 0) + (yDes - f.y) / U * tune.altGain * urgent;   // vzFF = glide-path feed-forward (m/s)
+    var _vzHi = tune.climbMax * urgent; vzT = vzT < -sinkMax ? -sinkMax : vzT > _vzHi ? _vzHi : vzT;
     var pDown = (cmd.dive ? tune.pitchDiveDeg : tune.pitchDownDeg) * D2R, pUp = tune.pitchUpDeg * D2R * (urgent > 1 ? 1.4 : 1);
-    var pitchT = Math.asin(clamp(vzT / v, -Math.sin(pDown), Math.sin(pUp)));
+    var _sv = vzT / v, _sLo = -Math.sin(pDown), _sHi = Math.sin(pUp);
+    var pitchT = Math.asin(_sv < _sLo ? _sLo : _sv > _sHi ? _sHi : _sv);
     // 4) stall + take-off handling
     if (!f.takeoff && f.speed < tune.stallSpeed) f.stalled = true;
     if (f.stalled && f.speed > tune.speedMin + 2) f.stalled = false;
     if (f.stalled) pitchT = Math.min(pitchT, -14 * D2R);                // nose down to regain airspeed
-    f.pitch = approach(f.pitch, pitchT, tune.pitchRateDeg * D2R * dt * (urgent > 1 ? 1.6 : 1));
+    var _dpt = pitchT - f.pitch, _spt = tune.pitchRateDeg * D2R * dt * (urgent > 1 ? 1.6 : 1);
+    f.pitch = Math.abs(_dpt) <= _spt ? pitchT : f.pitch + (_dpt > 0 ? _spt : -_spt);
     // 5) speed: thrust toward the command, gravity along the path (lift/drag-lite)
-    var spT = clamp(cmd.speed, 0, cmd.dive ? tune.speedDive : tune.speedMax);
+    var _spHi = cmd.dive ? tune.speedDive : tune.speedMax;
+    var spT = cmd.speed < 0 ? 0 : cmd.speed > _spHi ? _spHi : cmd.speed;
     if (urgent > 1 && !cmd.dive) spT = Math.min(spT, tune.speedMin + 4);  // steep ground ahead: slow down, climb harder
-    var thrust = clamp((spT - f.speed) * 0.9, -tune.accel, tune.accel);
+    var thrust = (spT - f.speed) * 0.9; thrust = thrust < -tune.accel ? -tune.accel : thrust > tune.accel ? tune.accel : thrust;
     var climbCost = G * Math.sin(f.pitch) * 0.55;
     var a = thrust - climbCost;
-    f.speed = clamp(f.speed + a * dt, 0, tune.speedDive);
+    var _nsp = f.speed + a * dt; f.speed = _nsp < 0 ? 0 : _nsp > tune.speedDive ? tune.speedDive : _nsp;
     if (f.takeoff) { f.speed = Math.max(f.speed, 8); if (f.speed >= tune.speedMin && f.y - ground > 18 * U) f.takeoff = false; }
     // flap effort (animation): thrust demand + climb, glide in dives
-    var effort = clamp(0.25 + Math.max(0, thrust) / tune.accel * 0.5 + Math.max(0, Math.sin(f.pitch)) * 1.6 + (f.takeoff ? 0.6 : 0) + (f.stalled ? 0.5 : 0), 0, 1);
+    var effort = 0.25 + Math.max(0, thrust) / tune.accel * 0.5 + Math.max(0, Math.sin(f.pitch)) * 1.6 + (f.takeoff ? 0.6 : 0) + (f.stalled ? 0.5 : 0);
+    effort = effort < 0 ? 0 : effort > 1 ? 1 : effort;
     if (f.pitch < -8 * D2R) effort *= 0.25;
-    f.flap = approach(f.flap, effort, 1.5 * dt);
+    var _dfl = effort - f.flap, _sfl = 1.5 * dt;
+    f.flap = Math.abs(_dfl) <= _sfl ? effort : f.flap + (_dfl > 0 ? _sfl : -_sfl);
     // 6) integrate
     var vh = f.speed * Math.cos(f.pitch);
     f.hvx = Math.sin(f.yaw) * vh; f.hvz = Math.cos(f.yaw) * vh; f.vy = f.speed * Math.sin(f.pitch);
@@ -281,10 +305,11 @@
     //    The floor itself may only RISE at hardRise m/s (lowering is instant) so switching from a low dive/strafe floor
     //    to the 25 m patrol floor never pops the dragon upward — it climbs out instead. (No teleporting.)
     var hcT = cmd.hardClear != null ? cmd.hardClear : tune.clearPatrol;
-    var clrNow = (f.y - heightAt(f.x, f.z)) / U;
+    var gNow = heightAt(f.x, f.z);   // one post-integrate sample serves both the clearance and the hard floor
+    var clrNow = (f.y - gNow) / U;
     if (!(f.hc >= 0)) f.hc = Math.min(hcT, Math.max(0, clrNow));   // just entered flight (take-off): start from where we are
     f.hc = hcT <= f.hc ? hcT : Math.min(hcT, Math.max(f.hc, clrNow) + tune.hardRise * dt);
-    var hard = heightAt(f.x, f.z) + f.hc * U;
+    var hard = gNow + f.hc * U;
     if (f.y < hard) { f.floorHits++; f.y = hard; if (f.pitch < 0) f.pitch = 0; }
     return f;
   }
@@ -304,7 +329,8 @@
       if (r < rMin) { if (r < 1e-6) { p.x = rMin; p.z = 0; } else { p.x *= rMin / r; p.z *= rMin / r; } if (p.h != null) p.h = heightAt(p.x, p.z); }
       return p;
     }
-    var heightAt = opts.heightAt || function () { return 0; };
+    var _hAt = opts.heightAt || function () { return 0; }, _lastH = 0;
+    function heightAt(x, z) { var h = _hAt(x, z); if (isFinite(h)) { _lastH = h; return h; } return _lastH; }   // NaN terrain fails closed to the last finite height (perched dragon no longer goes NaN / sinks)
     var layout = opts.layout || {};
     var listeners = {};
     var now = 0, attackSeq = 0;
@@ -359,8 +385,8 @@
     var _P = { x: 0, y: 0, z: 0, alive: true, inCity: false }, _noP = { x: 0, y: 0, z: 0, alive: false, inCity: false };   // reused every frame (no allocation)
     function player() {
       var p = opts.getPlayer ? opts.getPlayer() : null;
-      if (!p || !p.pos) return null;
-      _P.x = p.pos.x; _P.y = p.pos.y != null ? p.pos.y : heightAt(p.pos.x, p.pos.z); _P.z = p.pos.z; _P.alive = p.alive !== false;
+      if (!p || !p.pos || !isFinite(p.pos.x) || !isFinite(p.pos.z)) return null;   // non-finite player = no player (leash/alert comparisons must not fail open)
+      _P.x = p.pos.x; _P.y = p.pos.y != null && isFinite(p.pos.y) ? p.pos.y : heightAt(p.pos.x, p.pos.z); _P.z = p.pos.z; _P.alive = p.alive !== false;
       _P.inCity = inCityM(_P.x, _P.z);
       return _P;
     }
@@ -735,7 +761,7 @@
       // leash: player gone far / dead → return home and heal
       var active = ACTIVE_STATES[d.state] === 1;
       if (active) {
-        if (!engaged || pH > tune.leashRadius * aggr(NIGHT.leashMul)) d.leashT += dt; else d.leashT = 0;
+        if (!engaged || pH > tune.leashRadius * _aggrLeash) d.leashT += dt; else d.leashT = 0;   // _aggr* cached per update() tick (night is fixed within a tick)
         if (d.leashT > tune.leashTime) { endAttack(d, 2); d.leashT = 0; setState(d, 'return'); }
       }
 
@@ -765,12 +791,12 @@
           if (f.mode === 'fly' && !f.takeoff && clearOK(d)) setState(d, 'patrol');
           break;
         case 'patrol': {
-          var R = lerp(tune.orbitR[0], tune.orbitR[1], 0.5 + 0.5 * Math.sin(now * 0.13 + d.orbitPhase));
-          var A = lerp(tune.orbitAlt[0], tune.orbitAlt[1], 0.5 + 0.5 * Math.sin(now * 0.09 + d.orbitPhase * 2));
+          var R = tune.orbitR[0] + (tune.orbitR[1] - tune.orbitR[0]) * (0.5 + 0.5 * Math.sin(now * 0.13 + d.orbitPhase));   // lerp inlined: hot path, avoids boxed-double returns (alloc probe)
+          var A = tune.orbitAlt[0] + (tune.orbitAlt[1] - tune.orbitAlt[0]) * (0.5 + 0.5 * Math.sin(now * 0.09 + d.orbitPhase * 2));
           if (P) orbitCmd(d, P, R, A, tune.speedCruise, d.staggerT > 0 ? { wobble: Math.sin(now * 25) * 0.3 } : null);
           if (d.staggerT > 0 && d.cmd) d.cmd.wobble = Math.sin(now * 25) * 0.3;
           d.cooldown -= dt;
-          if (d.hp < d.hpMax * tune.retreatHpFrac * aggr(NIGHT.retreatMul) && !d.rested) { setState(d, 'retreat'); break; }
+          if (d.hp < d.hpMax * tune.retreatHpFrac * _aggrRetreat && !d.rested) { setState(d, 'retreat'); break; }
           if (engaged && !P.inCity && d.cooldown <= 0 && (core.attacker == null || core.attacker === d.id) && d.stateT > 1.5) startAttack(d, chooseAttack(d, P));
           break;
         }
@@ -844,15 +870,67 @@
       }
     }
 
+    // defeat-once durability (2026-11-29 lane-17): the save lands the moment hp hits 0, not after the bow —
+    // mounting the dragon during its glide/bow (setRidden skips the brain) or reloading inside the bow
+    // window used to lose the save and the 'defeated' event (shard) forever.
+    // lane17R9 D1: a failed host save (throw OR explicit false) must never mark the defeat persisted.
+    // persistDefeat returns true only when the host confirms the save landed (legacy hosts returning
+    // undefined/number still count as success; only false/throw fails). Failures schedule a backoff
+    // retry driven from update() and surface via 'defeatSaveFailed' (host toasts once). The in-session
+    // 'defeated' event still fires once at finishDefeat so shards/missions progress; persistence keeps
+    // retrying behind it until it lands ('defeatSaveRecovered').
+    function persistDefeat(d) {
+      if (d._defeatPersisted) return true;
+      if (!opts.setDefeated) { d._defeatPersisted = true; return true; }   // no host save wired (tests): nothing to persist
+      var res, err = null;
+      try { res = opts.setDefeated(d.id); } catch (e) { err = e; }
+      if (!err && res !== false) {
+        var hadFailed = (d._defeatSaveAttempts || 0) > 0;
+        d._defeatPersisted = true; d._defeatSaveAttempts = 0; d._defeatRetryAt = 0;
+        if (hadFailed) emit('defeatSaveRecovered', { id: d.id });
+        return true;
+      }
+      d._defeatSaveAttempts = (d._defeatSaveAttempts || 0) + 1;
+      d._defeatRetryAt = now + Math.min(30, 0.5 * Math.pow(2, d._defeatSaveAttempts - 1));
+      var failMsg = err ? String((err && err.message) || err) : 'host save returned false';
+      if (d._defeatSaveAttempts === 1 && typeof console !== 'undefined') console.warn('[dragons] defeat save failed for ' + d.id + '; retrying', failMsg);
+      emit('defeatSaveFailed', { id: d.id, attempt: d._defeatSaveAttempts, error: failMsg });
+      return false;
+    }
     function finishDefeat(d) {
+      persistDefeat(d);   // immediate retry bypasses backoff; the event below fires once in-session even if the save is still retrying
       if (d._defeatSaved) return; d._defeatSaved = true;
-      try { if (opts.setDefeated) opts.setDefeated(d.id); } catch (e) {}
-      emit('defeated', { id: d.id, station: d.station, element: d.element, name: d.name });
+      emit('defeated', { id: d.id, station: d.station, element: d.element, name: d.name, pos: { x: d.f.x, y: d.f.y, z: d.f.z } });   // lane03R: pos lets the shard award drop physically at the dragon
+    }
+    // lane17R9 D2: cross-tab union merge. ids = remote defeated set from a storage event. Monotonic:
+    // remote-only dragons become defeated here (gate/badge/ride read d.defeated, so they refresh with
+    // no reload); local-only defeats are kept and re-persisted (heals a lost update). Missing ids
+    // never un-defeat. Corrupt/non-array input is a no-op. Returns {added, heal} id lists.
+    function syncDefeated(ids) {
+      var added = [], heal = [];
+      if (!Array.isArray(ids)) return { added: added, heal: heal };
+      var remote = {};
+      for (var k = 0; k < ids.length; k++) if (typeof ids[k] === 'string') remote[ids[k]] = true;
+      for (var i = 0; i < core.dragons.length; i++) {
+        var d = core.dragons[i], inRemote = !!remote[d.id];
+        if (inRemote && !d.defeated) {
+          d.defeated = true; d.hp = 0; endAttack(d, 999); d.breathing = false; d.inhaling = false; clearEffects(d);
+          persistDefeat(d);   // already in storage: marks persisted without a rewrite (host dedupes)
+          emit('downed', { id: d.id, synced: true });
+          if (!d.ridden) { if (d.f.mode === 'ground') setState(d, 'bow'); else { d.f.stalled = false; setState(d, 'defeated_glide'); } }
+          added.push(d.id);
+        } else if (inRemote && d.defeated) {
+          if (!d._defeatPersisted) { d._defeatPersisted = true; d._defeatSaveAttempts = 0; d._defeatRetryAt = 0; }   // remote save covers a local D1 failure
+        } else if (!inRemote && d.defeated) {
+          d._defeatPersisted = false; persistDefeat(d); heal.push(d.id);   // lost update / failed save: re-write the union base + this id
+        }
+      }
+      return { added: added, heal: heal };
     }
 
     // ── public: damage from the player ──
     function damage(id, amount, hitPos, type) {
-      var d = byId(id); if (!d || d.defeated || d.ridden || !(amount > 0)) return false;
+      var d = byId(id); if (!d || d.defeated || d.ridden || !isFinite(amount) || !(amount > 0)) return false;   // attacks/movesets 2026-12-03: Infinity damage fails closed
       if (now < d.invulnUntil) return false;                                   // i-frames
       var res = (RESIST[d.element] || {})[type || 'physical'] || 0;
       amount = amount * (1 - res);
@@ -869,7 +947,7 @@
         emit('interrupt', { id: d.id, kind: d.atk.kind }); endAttack(d, 1.5); setState(d, 'patrol');
       }
       if (d.hp <= 0) {
-        d.defeated = true; endAttack(d, 999); d.breathing = false; d.inhaling = false; clearEffects(d);
+        d.defeated = true; persistDefeat(d); endAttack(d, 999); d.breathing = false; d.inhaling = false; clearEffects(d);
         emit('downed', { id: d.id });
         if (d.f.mode === 'ground') { setState(d, 'bow'); } else { d.f.stalled = false; setState(d, 'defeated_glide'); }
       }
@@ -899,7 +977,7 @@
         var lim = (R + tune.noFlyBuffer) * U, rc = hyp2(c.tx, c.tz), rf = hyp2(f.x, f.z);
         if (rc < lim) { if (rc > 1e-6) { c.tx *= lim / rc; c.tz *= lim / rc; } else { c.tx = lim; c.tz = 0; } }
         if (rf < lim + 60 * U) { var ux = rf > 1e-6 ? f.x / rf : 1, uz = rf > 1e-6 ? f.z / rf : 0, far = lim + 300 * U; c.tx = ux * far; c.tz = uz * far; c.dive = false; }
-        if (hyp2(c.tx, c.tz) >= lim && rf >= lim) return;   // all outside: nothing more to guard
+        if (rc >= lim && rf >= lim) return;   // all outside: nothing more to guard (rc = hyp2(c.tx,c.tz) above, reused)
       }
       var r = Math.min(hyp2(f.x, f.z), hyp2(f.x + f.hvx * 8 * U, f.z + f.hvz * 8 * U), hyp2(c.tx, c.tz)) / U;
       if (r >= R + B) return;
@@ -909,25 +987,28 @@
       if (hyp2(c.tx, c.tz) / U < R) c.ty = Math.max(c.ty, heightAt(c.tx, c.tz) + tune.cityOverfly * U);
       c.dive = false;
     }
+    var _aggrLeash = 1, _aggrRetreat = 1;   // night multipliers, refreshed once per update() tick
     function update(dt) {
       dt = Math.min(Math.max(dt || 0, 0), tune.maxDt);
       now += dt;
       if (opts.nightFactor) { var nf = +opts.nightFactor(); core.night = nf > 0 ? (nf < 1 ? nf : 1) : 0; }
+      _aggrLeash = aggr(NIGHT.leashMul); _aggrRetreat = aggr(NIGHT.retreatMul);
       var P = player();
       for (var i = 0; i < core.dragons.length; i++) {
         var d = core.dragons[i];
         if (d.ridden) { d.lod = 'near'; d.distToPlayer = 0; continue; }   // a tamed/ridden dragon is flown by world-dragon-ride.js
-        d.distToPlayer = P ? Math.sqrt(Math.pow(P.x - d.f.x, 2) + Math.pow(P.z - d.f.z, 2)) / U : Infinity;
+        d.distToPlayer = P ? hyp2(P.x - d.f.x, P.z - d.f.z) / U : Infinity;   // hyp2, not Math.pow: pow boxes doubles on the hot path (alloc probe)
         var far = d.distToPlayer > tune.farDist && d.state !== 'attack' && !(d.f.mode === 'fly' && hyp2(d.f.x, d.f.z) / U < tune.cityR + tune.cityBuffer);   // full-rate near/over the city (overfly climb)
         d.lod = far ? 'far' : 'near';
         if (far) { d.lodAcc += dt; var fs = 1 / tune.farHz; if (d.lodAcc < fs) continue; var sdt = d.lodAcc; d.lodAcc = 0; while (sdt > 1e-6) { var s = Math.min(sdt, 0.2); step(d, P, s); sdt -= s; } }
         else { d.lodAcc = 0; step(d, P, dt); }
       }
+      for (var r = 0; r < core.dragons.length; r++) { var rd = core.dragons[r]; if (rd.defeated && !rd._defeatPersisted && (rd._defeatSaveAttempts || 0) > 0 && now >= (rd._defeatRetryAt || 0)) persistDefeat(rd); }   // lane17R9 D1: backoff retry (separate loop covers ridden dragons the step loop skips; spawn-defeated dragons have no attempts and are untouched)
       updateEffects(P, dt);
       stats.floorHits = 0; for (var j = 0; j < core.dragons.length; j++) stats.floorHits += core.dragons[j].f.floorHits;
     }
 
-    core.update = update; core.damage = damage; core.on = on; core.off = off; core.emit = emit; core.byId = byId;
+    core.update = update; core.damage = damage; core.on = on; core.off = off; core.emit = emit; core.byId = byId; core.syncDefeated = syncDefeated;   // lane17R9 D2: host storage handler union-merges through here
     core.stats = function () {
       var st = {}; core.dragons.forEach(function (d) { st[d.state] = (st[d.state] || 0) + 1; });
       return { dragons: core.dragons.length, defeated: core.dragons.filter(function (d) { return d.defeated; }).length, attacker: core.attacker, states: st,
@@ -951,23 +1032,45 @@
       return best;
     };
     core.meleeHit = function (pos, fwd, reachUnits, dmg, type) {   // cone in front of the player (swing / kick) → id | null
+      if (!pos || !fwd || !isFinite(pos.x) || !isFinite(pos.z) || !isFinite(fwd.x) || !isFinite(fwd.z) || !isFinite(reachUnits) || !(reachUnits > 0)) return null;   // attacks/movesets 2026-12-03: NaN pos/fwd/reach hit every dragon (NaN comparisons fail open)
       var hit = null;
       for (var i = 0; i < core.dragons.length; i++) {
         var d = core.dragons[i]; if (d.defeated || d.ridden) continue;
         var dx = d.f.x - pos.x, dy = d.f.y - (pos.y || 0), dz = d.f.z - pos.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz) - d.bodyRadius * U;
-        if (dist > reachUnits) continue;
+        if (!(dist <= reachUnits)) continue;
         var fl = Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z) || 1, hl = hyp2(dx, dz) || 1;
-        if ((dx * fwd.x + dz * fwd.z) / (fl * hl) < 0.35 && hl > d.bodyRadius * U) continue;
+        if (!((dx * fwd.x + dz * fwd.z) / (fl * hl) >= 0.35) && hl > d.bodyRadius * U) continue;
         _hc.x = d.f.x; _hc.y = d.f.y; _hc.z = d.f.z;
         if (core.damage(d.id, dmg, _hc, type)) hit = d.id;
       }
       return hit;
     };
+    /* lane05r4: NEXUS laser beam vs dragons — its own 3D hitscan test (was resolving through the melee cone).
+       Segment vs the same body sphere hitTest uses (centre d.f, radius wingspan 0.28 ground / 0.42 airborne),
+       nearest along the ray wins, single target; damage through core.damage at the closest point on the ray
+       (i-frames / resistances / hurt events unchanged). fwd may carry y (camera direction). */
+    core.beamHit = function (pos, fwd, rangeUnits, dmg, type, out) {   // 3D hitscan line → id | null (out.entry = visual entry distance, lane05r6)
+      var best = null, bd = Infinity, be = 0, fy0 = fwd.y || 0, fl = Math.sqrt(fwd.x * fwd.x + fy0 * fy0 + fwd.z * fwd.z) || 1, fx = fwd.x / fl, fy = fy0 / fl, fz = fwd.z / fl;
+      var range = isFinite(rangeUnits) && rangeUnits > 0 ? rangeUnits : 32 * U;   // attacks/movesets 2026-12-03: Infinity beam range keeps the default
+      for (var i = 0; i < core.dragons.length; i++) {
+        var d = core.dragons[i]; if (d.defeated || d.ridden) continue;
+        var dx = d.f.x - pos.x, dy = d.f.y - (pos.y || 0), dz = d.f.z - pos.z, along = dx * fx + dy * fy + dz * fz;
+        if (along < 0 || along > range) continue;
+        var px = dx - fx * along, py = dy - fy * along, pz = dz - fz * along;
+        var r = (d.f.mode === 'ground' ? d.wingspan * 0.28 : d.wingspan * 0.42) * U;
+        var p2 = px * px + py * py + pz * pz;
+        if (p2 < r * r && along < bd) { bd = along; best = d; be = along - Math.sqrt(r * r - p2); }
+      }
+      if (!best) return null;
+      if (out && typeof out === 'object') out.entry = Math.max(0, be);
+      _hc.x = pos.x + fx * bd; _hc.y = (pos.y || 0) + fy * bd; _hc.z = pos.z + fz * bd;
+      return core.damage(best.id, dmg, _hc, type) ? best.id : null;
+    };
     // tame/ride hand-off (world-dragon-ride.js): only a DEFEATED (bowed) dragon can be ridden. While ridden the core skips it.
     // Release puts it down where the rider left it and it flies home to its perch (ambient loop) — never stays in The Grid.
     core.setRidden = function (id, on, pos) {
       var d = byId(id); if (!d) return false;
-      if (on) { if (!d.defeated || d.ridden) return false; d.ridden = true; d.breathing = d.inhaling = false; d.telegraph = null; emit('ridden', { id: d.id, on: true }); return true; }
+      if (on) { if (!d.defeated || d.ridden) return false; finishDefeat(d); d.ridden = true; d.breathing = d.inhaling = false; d.telegraph = null; emit('ridden', { id: d.id, on: true }); return true; }
       if (!d.ridden) return false;
       d.ridden = false;
       if (pos) { d.f.x = pos.x; d.f.z = pos.z; d.f.y = pos.y != null ? pos.y : heightAt(pos.x, pos.z) + d.standH * U; if (pos.yaw != null) d.f.yaw = pos.yaw; }
@@ -1249,6 +1352,16 @@
   }
 
   // ───────────────────────────────────────── VISUALS (browser, THREE) ─────────────────────────────────────
+  // BoneRig bone-name matching (module scope so tests can verify it against the GLB).
+  // dragon-rigged.glb names its wing roots w_C_L/R with finger chains w1..w9 and its jaw bone plain "Bone"
+  // (verified 2026-11-28: Bone +x opens the mouth; Hand_L/R are front feet, NOT wingtips — the old /hand/
+  // tip pattern matched a foot and the jaw never matched at all, so breath jaw-open was invisible).
+  var BONE_RX = {
+    wingL: /^(wing|upperwing|wing_upper|arm)[._ ]?(l|left)$|^(l|left)[._ ]?wing$|wing.*\.l$|^w_c_l$/i, wingR: /^(wing|upperwing|wing_upper|arm)[._ ]?(r|right)$|^(r|right)[._ ]?wing$|wing.*\.r$|^w_c_r$/i,
+    tipL: /(wingtip|forewing|wing_?2)[._ ]?(l|left)$|tip.*\.l$|^w4_l$/i, tipR: /(wingtip|forewing|wing_?2)[._ ]?(r|right)$|tip.*\.r$|^w4_r$/i,
+    head: /^head$|head$/i, jaw: /jaw|^bone$/i, neck: /neck(?!_skin)/i, tail: /tail/i,   // ACT_neck_1..4 are the chain; ACT_neck_skin is a head-child skin bone, not a 5th neck joint
+  };
+
   function buildWorldDragons(opts) {
     var THREE = opts.THREE, scene = opts.scene;
     var tune = opts.tune || TUNE;
@@ -1339,6 +1452,7 @@
       var wl = wing(1), wr = wing(-1);
       // legs (tucked in flight, down when standing)
       var legs = [[0.035, 0.08], [-0.035, 0.08], [0.04, -0.09], [-0.04, -0.09]].map(function (p) { var lg = new THREE.Group(); lg.position.set(p[0], -0.035, p[1]); R.add(lg); mesh(g.leg, M.body, lg); return lg; });
+      R.position.y = -0.035;   // 2026-11-28 pass3: feet sit at -0.125 (leg pivot -0.035, leg length 0.09) but core standH holds the holder 0.16×span up — drop the rig so standing feet touch ground (core geometry untouched)
       this.root = R; this.mats = M;
       this.pose = function (p) {
         var fold = p.fold, glide = p.glide, amp = lerp(0.95, 0.12, glide) * (1 - fold), ph = p.flapPhase;
@@ -1421,6 +1535,7 @@
       mat.customProgramCacheKey = function () { return 'dragon-shader-rig'; };
       var m = new THREE.Mesh(baked.geo, mat); m.frustumCulled = false;
       var R = new THREE.Group(); R.add(m);
+      R.position.y = -0.16 - baked.yMin;   // 2026-11-28 pass3: baked mesh is box-centred; drop so its feet (yMin) meet the core standH ground line (-0.16×span)
       this.root = R; this.mats = { body: mat };
       this.pose = function (p) {
         var amp = lerp(0.8, 0.1, p.glide) * (1 - p.fold);
@@ -1430,12 +1545,7 @@
       };
     }
 
-    // ── BoneRig: skinned GLB (fal/Blender). Bone names: see docs/DRAGONS.md ──
-    var BONE_RX = {
-      wingL: /^(wing|upperwing|wing_upper|arm)[._ ]?(l|left)$|^(l|left)[._ ]?wing$|wing.*\.l$/i, wingR: /^(wing|upperwing|wing_upper|arm)[._ ]?(r|right)$|^(r|right)[._ ]?wing$|wing.*\.r$/i,
-      tipL: /(wingtip|forewing|wing_?2|hand)[._ ]?(l|left)$|tip.*\.l$/i, tipR: /(wingtip|forewing|wing_?2|hand)[._ ]?(r|right)$|tip.*\.r$/i,
-      head: /^head$|head$/i, jaw: /jaw/i, neck: /neck/i, tail: /tail/i,
-    };
+    // ── BoneRig: skinned GLB (fal/Blender). Bone names: see docs/DRAGONS.md (BONE_RX is module-scope) ──
     function BoneRig(gltf, el) {
       // a skinned scene can have ONE parent: first dragon takes gltf.scene, others need opts.cloneSkinned (SkeletonUtils.clone)
       var sceneCopy = gltf._dragonUsed ? (opts.cloneSkinned ? opts.cloneSkinned(gltf.scene) : null) : gltf.scene;
@@ -1445,25 +1555,41 @@
       R.add(sceneCopy);
       var box = new THREE.Box3().setFromObject(sceneCopy), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
       var s = 1 / Math.max(sz.x, 1e-6); sceneCopy.scale.multiplyScalar(s); sceneCopy.position.sub(c.multiplyScalar(s));
+      R.position.y = -0.16 + (sz.y / Math.max(sz.x, 1e-6)) / 2;   // 2026-11-28 pass3: box-centred rig feet sit at -(height/wingspan)/2 ≈ -0.10×span, but core standH holds the holder 0.16×span up — harness-measured float was 1.1–1.4 m; drop the rig so feet touch (core geometry untouched)
       var bones = { neck: [], tail: [] }, bind = new Map();
       sceneCopy.traverse(function (o) {
+        // Skinned meshes must not frustum-cull on their bind-pose sphere: flapping wings/tail leave it and the
+        // dragon would vanish mid-flight. (This line used to sit after the isBone early-return, so it never ran.)
+        if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false;
         if (!o.isBone) return; bind.set(o, o.quaternion.clone());
         var n = o.name;
         ['wingL', 'wingR', 'tipL', 'tipR', 'jaw'].forEach(function (k) { if (!bones[k] && BONE_RX[k].test(n)) bones[k] = o; });
         if (!bones.head && BONE_RX.head.test(n) && !BONE_RX.jaw.test(n)) bones.head = o;
         if (BONE_RX.neck.test(n)) bones.neck.push(o); else if (BONE_RX.tail.test(n)) bones.tail.push(o);
-        if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false;
       });
       // element colourway (owner 2026-10-23: "same rigged dragon, different colours"): clones share materials, so each dragon gets its
       // own copies tinted toward its element body colour, with the element glow as emissive. Textures stay; the tint multiplies them.
-      var EC = ELEMENTS[ELEMENT_ALIAS[el] || el] || ELEMENTS.lava, tint = new THREE.Color(EC.body).lerp(new THREE.Color(EC.belly), 0.3), tintMats = new Map();
-      tint.lerp(new THREE.Color(0xffffff), 0.25);
+      var EC = ELEMENTS[ELEMENT_ALIAS[el] || el] || ELEMENTS.lava, tintMats = new Map();
+      var bodyTint = new THREE.Color(EC.body).lerp(new THREE.Color(EC.belly), 0.12).lerp(new THREE.Color(0xffffff), 0.35);
+      var membraneTint = new THREE.Color(EC.membrane).lerp(new THREE.Color(0xffffff), 0.35);
       sceneCopy.traverse(function (o) {
         if (!o.isMesh || !o.material) return;
         var one = function (m) {
           if (tintMats.has(m)) return tintMats.get(m);
-          var c = m.clone(); if (c.color) c.color.multiply(tint).multiplyScalar(1.6);
-          if (c.emissive) { c.emissive.setHex(EC.glow); c.emissiveIntensity = (ELEMENT_ALIAS[el] || el) === 'lava' ? 0.35 : 0.12; }
+          var c = m.clone(), part = /EYES/i.test(m.name || '') ? 'eyes' : (/\.003|membrane/i.test(m.name || '') ? 'membrane' : 'body');
+          if (part === 'eyes') { if (c.color) c.color.setHex(EC.glow); if (c.emissive) { c.emissive.setHex(EC.glow); c.emissiveIntensity = 1.2; } }
+          else { if (c.color) c.color.multiply(part === 'membrane' ? membraneTint : bodyTint).multiplyScalar(1.6); if (c.emissive) { c.emissive.setHex(EC.glow); c.emissiveIntensity = part === 'membrane' ? 0.03 : ((ELEMENT_ALIAS[el] || el) === 'lava' ? 0.18 : 0.05); } }
+          if (part === 'membrane') {
+            // Membrane finish (2026-12-05 keep-working): the shipped membrane
+            // texture paints hard tan/dark-red panels that read as dark
+            // patches in flight. Mix the mapped colour halfway toward the
+            // element membrane tint at the same luminance — panel hue
+            // contrast drops, scale/normal detail stays. Texture untouched.
+            var mt = membraneTint.clone().multiplyScalar(1.6);
+            var mixGLSL = 'float memLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(' + mt.r.toFixed(3) + ', ' + mt.g.toFixed(3) + ', ' + mt.b.toFixed(3) + ') * (0.35 + memLum * 1.15), 0.5);';
+            c.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + mixGLSL); };
+            c.customProgramCacheKey = function () { return 'dragon-membrane-' + (ELEMENT_ALIAS[el] || el); };
+          }
           tintMats.set(m, c); track(c); return c;
         };
         o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
@@ -1509,6 +1635,8 @@
         bones.neck.forEach(function (b) { rot(b, -p.headPitch / nn + p.bow * 0.3, p.headYaw / nn, 0); });
         rot(bones.head, -p.headPitch * 0.3, p.headYaw * 0.3, 0);
         rot(bones.jaw, p.jaw * 0.6, 0, 0);
+        // tail counter-bank on top of the clip pose (clips sway the tail; banking never reached it)
+        if (usedClip) bones.tail.forEach(function (b) { rot(b, 0, p.tailBank * 0.08, 0); });
       };
     }
 
@@ -1592,7 +1720,7 @@
     var _pl = new THREE.Vector3();
     function update(dt) {
       if (disposed) return;
-      dt = Math.min(dt || 0, 0.1); clock += dt;
+      dt = Math.min(Math.max(dt || 0, 0), 0.1); clock += dt;   // negative dt must not reach the mixers
       core.update(dt);
       var P = opts.getPlayer ? opts.getPlayer() : null;
       var cam = opts.camera || null;
@@ -1661,8 +1789,8 @@
       updateDecals(dt);
     }
 
-    // ── player → dragon hit helpers: pure versions live in the core (core.hitTest / core.meleeHit) ──
-    var hitTest = core.hitTest, meleeHit = core.meleeHit;
+    // ── player → dragon hit helpers: pure versions live in the core (core.hitTest / core.meleeHit / core.beamHit) ──
+    var hitTest = core.hitTest, meleeHit = core.meleeHit, beamHit = core.beamHit;
     function isOpen(stationId) { var d = null; core.dragons.forEach(function (x) { if (x.station === stationId) d = x; }); return !d || d.defeated; }
 
     function dispose() {
@@ -1676,7 +1804,7 @@
     var api = {
       group: group, core: core, dragons: core.dragons, tune: tune, elements: ELEMENTS, elementTune: ELEMENT_TUNE, fxFor: fxFor,
       statusMods: core.statusMods, clearStatus: core.clearStatus,
-      update: update, damage: core.damage, hitTest: hitTest, meleeHit: meleeHit, isOpen: isOpen,
+      update: update, damage: core.damage, hitTest: hitTest, meleeHit: meleeHit, beamHit: beamHit, isOpen: isOpen, syncDefeated: core.syncDefeated,
       on: core.on, off: core.off, stats: core.stats, dispose: dispose,
       forceAttack: core._forceAttack, setPlayerInvulnerable: core.setPlayerInvulnerable,
     };
@@ -1687,7 +1815,8 @@
   var EXPORTS = { TUNE: TUNE, ELEMENTS: ELEMENTS, COLOR_TO_ELEMENT: COLOR_TO_ELEMENT, REALM_TO_ELEMENT: REALM_TO_ELEMENT, ELEMENT_ALIAS: ELEMENT_ALIAS,
     ELEMENT_TUNE: ELEMENT_TUNE, FX_CAPS: FX_CAPS, FX_STYLE: FX_STYLE, resolveElement: resolveElement, elementTune: elementTune, breathInhale: breathInhale,
     newStatus: newStatus, applyStatus: applyStatus, statusMods: statusMods, createFxSim: createFxSim, buildElementFx: buildElementFx, U: U, createFlight: createFlight, stepFlight: stepFlight,
-    createDragonsCore: createDragonsCore, clipWeights: clipWeights, inCone: inCone, mouthPos: mouthPos, forwardVec: forwardVec, lookAheadFloor: lookAheadFloor, buildWorldDragons: buildWorldDragons };
+    createDragonsCore: createDragonsCore, clipWeights: clipWeights, inCone: inCone, mouthPos: mouthPos, forwardVec: forwardVec, lookAheadFloor: lookAheadFloor, buildWorldDragons: buildWorldDragons,
+    BONE_RX: BONE_RX };
   if (typeof module !== 'undefined' && module.exports) module.exports = EXPORTS;
   if (typeof window !== 'undefined') window.buildWorldDragons = buildWorldDragons;
   root.WorldDragons = EXPORTS;   // also on globalThis under node: world-dragon-ride.js reads the element tables from here

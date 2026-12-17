@@ -2,7 +2,7 @@
  *
  *   WorldCutsceneTravel.init({ getPos():{x,z}, teleport(x,z,yaw), enter(code), exit(), inside():bool, layout, reef():{x,z}|null, lift():{x,z}|null })
  *   Stand inside a station zone (40 m) and press J: a small menu lists the lines from there; pick one (click or 1-9) and a 4.5 s cutscene plays
- *   (rail = amber light streaks, water = teal bubbles), the player is moved at the midpoint, then the overlay fades out.
+ *   (rail = amber light streaks, water = teal streaks + fish/whale silhouettes + rising bubbles outside the glass), the player is moved at the midpoint, then the overlay fades out.
  *   Zones: COLOSSEUM metro platform, Central Station, Harbor Line Station, Reef City hub, Reef Twin hub, Reef Line Shore (mainland), Ring Canal sea lift.
  *   Pure DOM, no WebGL, no per-frame cost outside a 250 ms zone poll. ?cutscene=0 disables.
  */
@@ -47,7 +47,16 @@
     if (busy) return; busy = true; var sty = styleOf(a.id, b.id), water = sty === 'water', vd = sty === 'void', T = 4500;
     ov = el('div', 'position:fixed;inset:0;z-index:9800;pointer-events:none;overflow:hidden;background:' + (vd ? 'radial-gradient(circle,#2a0a3a,#07020c)' : water ? 'radial-gradient(circle,#06323a,#02121a)' : 'radial-gradient(circle,#2a1a05,#06080c)') + ';opacity:0;transition:opacity .5s');
     var streaks = ''; for (var i = 0; i < 26; i++) { var y = (i * 37 % 100), d = 0.5 + (i % 5) * 0.25, w = 10 + (i % 7) * 7; streaks += '<i style="position:absolute;top:' + y + '%;left:-30%;width:' + w + '%;height:' + (water ? 6 : 3) + 'px;border-radius:4px;background:' + (vd ? 'rgba(176,112,255,.75)' : water ? 'rgba(120,230,255,.7)' : 'rgba(255,200,90,.8)') + ';animation:wct ' + d + 's linear ' + (i % 6) * 0.1 + 's infinite"></i>'; }
-    ov.innerHTML = '<style>@keyframes wct{from{transform:translateX(0)}to{transform:translateX(190vw)}}</style>' + streaks +
+    // 2026-11-28 (owner, underwater-tube ref): the water tunnel shows FISH outside the glass — silhouettes drift
+    // past against the direction of travel, one big whale far off, bubbles rising. Pure CSS, cutscene only.
+    var fish = '';
+    if (water) {
+      var FISH = 'polygon(0% 50%,16% 22%,42% 6%,66% 14%,80% 2%,86% 30%,100% 50%,86% 70%,80% 98%,66% 86%,42% 94%,16% 78%)';
+      for (var fi = 0; fi < 9; fi++) { var fy = 8 + (fi * 29 % 74), fs = 26 + (fi % 4) * 16, fd = 2.2 + (fi % 3) * 0.9; fish += '<i style="position:absolute;top:' + fy + '%;left:105%;width:' + fs + 'px;height:' + Math.round(fs * 0.42) + 'px;background:rgba(10,60,80,.85);clip-path:' + FISH + ';animation:wctf ' + fd + 's linear ' + (fi * 0.45) + 's infinite"></i>'; }
+      fish += '<i style="position:absolute;top:58%;left:105%;width:280px;height:86px;background:rgba(6,38,56,.55);clip-path:polygon(0% 55%,10% 30%,30% 14%,58% 10%,78% 20%,88% 6%,94% 34%,100% 52%,92% 66%,84% 92%,70% 76%,44% 88%,18% 80%,4% 68%);animation:wctf 7s linear .8s infinite"></i>';
+      for (var bi = 0; bi < 14; bi++) { var bx = 4 + (bi * 23 % 92), bs = 4 + (bi % 4) * 3; fish += '<i style="position:absolute;bottom:-4%;left:' + bx + '%;width:' + bs + 'px;height:' + bs + 'px;border-radius:50%;background:rgba(160,235,255,.5);animation:wctb ' + (1.6 + (bi % 5) * 0.4) + 's linear ' + (bi * 0.3) + 's infinite"></i>'; }
+    }
+    ov.innerHTML = '<style>@keyframes wct{from{transform:translateX(0)}to{transform:translateX(190vw)}}@keyframes wctf{from{transform:translateX(0) translateY(0)}50%{transform:translateX(-75vw) translateY(-8px)}to{transform:translateX(-150vw) translateY(0)}}@keyframes wctb{from{transform:translateY(0)}to{transform:translateY(-108vh)}}</style>' + streaks + fish +
       '<div style="position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;color:#eafff3;font:900 26px Orbitron,sans-serif;letter-spacing:.2em;text-shadow:0 0 18px ' + (vd ? '#b070ff' : water ? '#4ac8ff' : '#e8c45c') + '">' + (vd ? 'VOID LINE' : water ? 'UNDERSEA LINE' : 'MAGLEV TUNNEL') +
       '<div style="font:700 15px Rajdhani,sans-serif;letter-spacing:.3em;margin-top:10px;color:#e8c45c">' + a.name + '  →  ' + b.name + '</div></div>' +
       '<div style="position:absolute;left:20%;right:20%;bottom:18%;height:6px;background:rgba(255,255,255,.15);border-radius:4px"><i id="wctbar" style="display:block;height:100%;width:0;background:#2bff88;border-radius:4px;transition:width ' + T + 'ms linear"></i></div>';

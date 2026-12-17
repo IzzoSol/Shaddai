@@ -94,6 +94,48 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
   // live building stands on it. Pure: (live items in metres, solids in units) -> kept solids. Kinds outside the 3 fabric clusters are never touched.
   var FABRIC_KEEP = 0.07;   // share of grid-fabric pieces shown (stable position hash); 0.3 -> 0.15 -> 0.07 (owner 2026-10-16: 'too many buildings', ~145 kept; districts get the uses)
   var FAB_KIND = /^(commons|ne-campus|nw-race)-/;
+  // CITY DECLUTTER (2026-11-28, Israel: "we don't want random extra clutter needs to be clean and crisp and organized"):
+  // the raw fabric (grid-fabric-v4.json, 4,183 pieces) predates the designed district layout, so 1,419 pieces stand ON
+  // district roads (752 with their centre on the road), 1,142 spill past the 1,350 m outer ring road, 67 crowd the
+  // 185–260 m centre apron, and the SW quadrant has no cluster at all. fabricDeclutter is a pure placement filter
+  // (same discipline as the canon-filler suppression and the builder's clearance re-seat): it drops a fabric piece
+  // that (a) stands on a district road (builder's own rule: centre within w/2 + hd·0.6 + 2 m of a road segment),
+  // (b) sits past the outer ring (r > 1,350 m), (c) crowds the centre apron (r < 260 m — the photos' quiet ring),
+  // or (d) overlaps a designed district item or another kept fabric piece ((hdA+hdB)·0.8, the builder's overlap
+  // rule; first piece in file order wins). District items themselves are never touched — they are the designed
+  // layer (0 on roads, 80/80 ring items seated in plots). No data file changes; ?fabricdeclutter=0 restores the
+  // raw fabric. Returns { kept, dropped: { road, ring, apron, overlap } }.
+  function fabricDeclutter(items, layout) {
+    var roads = (layout && layout.roads) || [], dist = (layout && layout.items) || [];
+    var cells = {};
+    roads.forEach(function (r) {
+      var cx0 = Math.floor(Math.min(r.x0, r.x1) / 200) - 1, cx1 = Math.floor(Math.max(r.x0, r.x1) / 200) + 1;
+      var cy0 = Math.floor(Math.min(r.y0, r.y1) / 200) - 1, cy1 = Math.floor(Math.max(r.y0, r.y1) / 200) + 1;
+      for (var cx = cx0; cx <= cx1; cx++) for (var cy = cy0; cy <= cy1; cy++) {
+        var k = cx + ',' + cy; (cells[k] = cells[k] || []).push(r);
+      }
+    });
+    function segDist(px, py, r) {
+      var dx = r.x1 - r.x0, dy = r.y1 - r.y0, l2 = dx * dx + dy * dy || 1;
+      var t = ((px - r.x0) * dx + (py - r.y0) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(px - (r.x0 + t * dx), py - (r.y0 + t * dy));
+    }
+    var kept = [], dropped = { road: 0, ring: 0, apron: 0, overlap: 0 }, placed = [];
+    items.forEach(function (it) {
+      var x = it.x_m, y = it.y_m, hd = (it.len_m || 20) / 2, r = Math.hypot(x, y);
+      if (r < 260) { dropped.apron++; return; }
+      if (r > 1350) { dropped.ring++; return; }
+      var cell = cells[Math.floor(x / 200) + ',' + Math.floor(y / 200)] || [], onRoad = false;
+      for (var j = 0; j < cell.length; j++) if (segDist(x, y, cell[j]) < cell[j].w / 2 + hd * 0.6 + 2) { onRoad = true; break; }
+      if (onRoad) { dropped.road++; return; }
+      var over = false;
+      for (j = 0; j < dist.length; j++) if (Math.hypot(x - dist[j].x_m, y - dist[j].y_m) < (hd + (dist[j].len_m || 20) / 2) * 0.8) { over = true; break; }
+      if (!over) for (j = 0; j < placed.length; j++) if (Math.hypot(x - placed[j].x, y - placed[j].y) < (hd + placed[j].hd) * 0.8) { over = true; break; }
+      if (over) { dropped.overlap++; return; }
+      placed.push({ x: x, y: y, hd: hd }); kept.push(it);
+    });
+    return { kept: kept, dropped: dropped };
+  }
   function ghostFilter(items, solids, kindOf) {
     var B = 24, grid = {};
     items.forEach(function (it) { var k = Math.floor(it.x_m / B) + ',' + Math.floor(it.y_m / B); (grid[k] = grid[k] || []).push(it); });
@@ -105,7 +147,82 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
     }
     return solids.filter(function (s) { var k = kindOf(s); return !(k && FAB_KIND.test(k)) || live(s.x / U, -s.z / U); });
   }
-  window.__clustersV4Internals = { U: U, CELL_M: CELL_M, urlOf: urlOf, presetFor: presetFor, pickTier: pickTier, collides: collides, glowFor: glowFor, ghostFilter: ghostFilter };
+  // REAL-BUILD CITY (2026-11-29, Israel: "Those buildings are added extra and not in our build"):
+  // the organized city renders ONLY the designed district items (grid-fabric-districts-v1.json,
+  // 245 pieces) — the raw grid-fabric-v4 layer is an older extra set and no longer swaps in by
+  // default. Raw fabric returns only as an explicit opt-in (?rawfabric=1, decluttered; ?fullcity=1
+  // keeps its existing raw path). Pure mode read so tests can assert the default.
+  function organizedCityFabricMode(search) {
+    var s = String(search || '');
+    return /[?&]rawfabric=1\b/.test(s) || /[?&]fullcity=1\b/.test(s) ? 'raw' : 'designed';
+  }
+  // DISTRICT LANDMARK MARKS (Pass 7, 2026-11-28): the designed plan's podium/hero items carry the
+  // district-landmark spawn marks (see the marks filter in buildWorldClustersV4). They must survive
+  // any plan.items replacement (the fabric declutter swaps in fabric pieces, which have no marks).
+  function designedMarks(items) {
+    return (items || []).filter(function (it) { return it.role === 'district-podium' || it.role === 'district-hero'; });
+  }
+  // BUILDING FOUNDATIONS (2026-11-30): every district GLB gets a grounded base course in model
+  // space — buried skirt, visible plinth, cap molding, corner blocks, and entry steps (a low
+  // ramp for gardens). Pure plan so tests can prove the skirt starts below local ground and
+  // the steps land on the model's front (+Z, the accents' door side).
+  function foundationPlan(size, key) {
+    var hw = Math.max(0.01, (size && size.x || 0) / 2), hd = Math.max(0.01, (size && size.z || 0) / 2), h = Math.max(0.01, size && size.y || 0);
+    var margin = Math.max(0.12, Math.min(hw, hd) * 0.06);
+    var skirtH = Math.max(0.28, Math.min(0.7, h * 0.018));
+    var plinthH = Math.max(0.16, Math.min(0.55, h * 0.012));
+    var capH = Math.max(0.06, plinthH * 0.35);
+    var boxes = [
+      { role: 'skirt', x0: -hw - margin, y0: -skirtH, z0: -hd - margin, x1: hw + margin, y1: 0.02, z1: hd + margin, hex: 0x3d3a36 },
+      { role: 'plinth', x0: -hw - margin * 0.65, y0: -skirtH * 0.35, z0: -hd - margin * 0.65, x1: hw + margin * 0.65, y1: plinthH, z1: hd + margin * 0.65, hex: 0x8f8a80 },
+      { role: 'cap', x0: -hw - margin * 0.8, y0: plinthH, z0: -hd - margin * 0.8, x1: hw + margin * 0.8, y1: plinthH + capH, z1: hd + margin * 0.8, hex: 0xc7b299 }
+    ];
+    var cs = Math.max(0.18, Math.min(hw, hd) * 0.12);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      boxes.push({ role: 'corner', x0: c[0] * (hw + margin * 0.65) - cs / 2, y0: -skirtH * 0.5, z0: c[1] * (hd + margin * 0.65) - cs / 2, x1: c[0] * (hw + margin * 0.65) + cs / 2, y1: plinthH + capH, z1: c[1] * (hd + margin * 0.65) + cs / 2, hex: 0x6f6a61 });
+    });
+    /* FOUNDATION DETAIL (2026-12-05 building-detail pass): layered base trim so
+     * the wall foot reads finished at eye level — a dark shadow-gap reveal, a
+     * second cap molding, plinth panel joints, alternating corner quoins, a
+     * flat paving apron edge, and step cheeks/nosings at the door. All merged
+     * into the one foundation geometry; grounded/buried like the base courses. */
+    boxes.push({ role: 'toe', x0: -hw - margin * 1.68, y0: -skirtH * 0.78, z0: -hd - margin * 1.68, x1: hw + margin * 1.68, y1: 0.018, z1: hd + margin * 1.68, hex: 0x3d3a36 });
+    boxes.push({ role: 'apron', x0: -hw - margin * 1.5, y0: -skirtH * 0.6, z0: -hd - margin * 1.5, x1: hw + margin * 1.5, y1: 0.055, z1: hd + margin * 1.5, hex: 0x7d7668 });
+    boxes.push({ role: 'shadowgap', x0: -hw - margin * 0.72, y0: plinthH - 0.035, z0: -hd - margin * 0.72, x1: hw + margin * 0.72, y1: plinthH + 0.012, z1: hd + margin * 0.72, hex: 0x2e2b27 });
+    boxes.push({ role: 'cap2', x0: -hw - margin * 0.88, y0: plinthH + capH, z0: -hd - margin * 0.88, x1: hw + margin * 0.88, y1: plinthH + capH * 1.55, z1: hd + margin * 0.88, hex: 0xd8c8a8 });
+    var jw = Math.max(0.03, margin * 0.22), jp = margin * 0.65 + 0.012;
+    [-0.5, 0, 0.5].forEach(function (f) {
+      boxes.push({ role: 'joint', x0: f * hw - jw / 2, y0: -skirtH * 0.2, z0: -hd - jp - 0.01, x1: f * hw + jw / 2, y1: plinthH, z1: -hd - jp + 0.01, hex: 0x5d584f });
+      boxes.push({ role: 'joint', x0: -hw - jp - 0.01, y0: -skirtH * 0.2, z0: f * hd - jw / 2, x1: -hw - jp + 0.01, y1: plinthH, z1: f * hd + jw / 2, hex: 0x5d584f });
+      boxes.push({ role: 'joint', x0: hw + jp - 0.01, y0: -skirtH * 0.2, z0: f * hd - jw / 2, x1: hw + jp + 0.01, y1: plinthH, z1: f * hd + jw / 2, hex: 0x5d584f });
+    });
+    [-0.55, 0.55].forEach(function (f) {   // front joints flank the entry steps
+      boxes.push({ role: 'joint', x0: f * hw - jw / 2, y0: -skirtH * 0.2, z0: hd + jp - 0.01, x1: f * hw + jw / 2, y1: plinthH, z1: hd + jp + 0.01, hex: 0x5d584f });
+    });
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      boxes.push({ role: 'quoin', x0: c[0] * (hw + margin * 0.65) - cs * 0.62, y0: plinthH * 0.08, z0: c[1] * (hd + margin * 0.65) - cs * 0.62, x1: c[0] * (hw + margin * 0.65) + cs * 0.62, y1: plinthH * 0.46, z1: c[1] * (hd + margin * 0.65) + cs * 0.62, hex: 0x847d6e });
+      boxes.push({ role: 'quoin', x0: c[0] * (hw + margin * 0.65) - cs * 0.44, y0: plinthH * 0.62, z0: c[1] * (hd + margin * 0.65) - cs * 0.44, x1: c[0] * (hw + margin * 0.65) + cs * 0.44, y1: plinthH + capH * 0.5, z1: c[1] * (hd + margin * 0.65) + cs * 0.44, hex: 0x9a927f });
+    });
+    var stepW = Math.min(size.x * 0.34, Math.max(1.2, size.x * 0.22));
+    var depth = Math.min(1.15, Math.max(0.45, hd * 0.16));
+    if (key === 'sc-garden') {
+      boxes.push({ role: 'ramp', x0: -size.x * 0.2, y0: -skirtH * 0.5, z0: hd, x1: size.x * 0.2, y1: 0.08, z1: hd + depth, hex: 0xa79b83 });
+      [-1, 1].forEach(function (sg) {
+        boxes.push({ role: 'curb', x0: sg * size.x * 0.2 - 0.05, y0: -skirtH * 0.5, z0: hd, x1: sg * size.x * 0.2 + 0.05, y1: 0.16, z1: hd + depth, hex: 0xc7b299 });
+      });
+    } else {
+      boxes.push({ role: 'threshold', x0: -stepW / 2, y0: plinthH, z0: hd - 0.02, x1: stepW / 2, y1: plinthH + 0.05, z1: hd + 0.08, hex: 0xffcf4a });
+      for (var i = 0; i < 3; i++) {
+        boxes.push({ role: 'step', x0: -stepW / 2, y0: -skirtH * 0.5, z0: hd + depth * i / 3, x1: stepW / 2, y1: plinthH * (1 - i / 3), z1: hd + depth * (i + 1) / 3, hex: i === 0 ? 0xb8b0a2 : 0xa79b83 });
+        boxes.push({ role: 'nosing', x0: -stepW / 2, y0: plinthH * (1 - i / 3) - 0.025, z0: hd + depth * (i + 1) / 3 - 0.05, x1: stepW / 2, y1: plinthH * (1 - i / 3) + 0.008, z1: hd + depth * (i + 1) / 3 + 0.012, hex: 0xd8c8a8 });
+      }
+      [-1, 1].forEach(function (sg) {
+        boxes.push({ role: 'cheek', x0: sg * stepW / 2 - 0.06, y0: -skirtH * 0.5, z0: hd, x1: sg * stepW / 2 + 0.06, y1: plinthH + capH * 0.6, z1: hd + depth, hex: 0x8f8a80 });
+      });
+    }
+    return { boxes: boxes, skirtH: skirtH, plinthH: plinthH, capH: capH, stepDepth: depth, stepWidth: stepW };
+  }
+  window.__clustersV4Internals = { U: U, CELL_M: CELL_M, urlOf: urlOf, presetFor: presetFor, pickTier: pickTier, collides: collides, glowFor: glowFor, ghostFilter: ghostFilter, fabricDeclutter: fabricDeclutter, designedMarks: designedMarks, organizedCityFabricMode: organizedCityFabricMode, foundationPlan: foundationPlan };
 
   window.buildWorldClustersV4 = function (opts) {
     var THREE = opts.THREE, scene = opts.scene, loader = opts.loader, heightAt = opts.heightAt || function () { return 0; };
@@ -120,18 +237,169 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
     var st = { items: 0, types: 0, cells: 0, meshes: 0, near: 0, mid: 0, far: 0, hidden: 0, failed: [], noLod2: [] }, cells = {};
     var seenMat = {};   // dedupe by material.uuid: onMaterial fires once per unique material even though it's reused across many cells/instances
     function load(url) { return new Promise(function (res, rej) { if (window.__queueLoad) window.__queueLoad(loader, url, res, rej); else loader.load(url, res, undefined, rej); }); }
-    function parts(root, crownKey) {   // mesh parts with transforms baked relative to the model's base-centre (one instance matrix places the whole model)
+    function parts(root, crownKey, foundationKey) {   // mesh parts with transforms baked relative to the model's base-centre (one instance matrix places the whole model)
       root.updateMatrixWorld(true);
       var box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       var toBase = new THREE.Matrix4().makeTranslation(-ctr.x, -box.min.y, -ctr.z), out = [];
       root.traverse(function (o) {
         if (!o.isMesh || o.isSkinnedMesh) return;
-        var geo = o.geometry.clone(); geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toBase, o.matrixWorld));
+        var geo = o.geometry.clone();
+        // CITY-INSIDES R2 FIX (2026-11-29): meshopt-quantized GLBs carry normalized integer
+        // position/normal attributes. BufferGeometry.applyMatrix4 writes back through
+        // BufferAttribute.setXYZ, which re-normalizes into the integer array and destroys
+        // the baked node scale/translation — district buildings rendered ~7x too small and
+        // half-sunk. Dequantize those attributes to Float32 before baking the transform.
+        ['position', 'normal', 'tangent'].forEach(function (name) {
+          var at = geo.attributes[name]; if (!at) return;
+          if (at.array instanceof Float32Array && !at.normalized && !at.isInterleavedBufferAttribute) return;
+          var n = at.count, is = at.itemSize, fa = new Float32Array(n * is);
+          for (var i = 0; i < n; i++) { fa[i * is] = at.getX(i); if (is > 1) fa[i * is + 1] = at.getY(i); if (is > 2) fa[i * is + 2] = at.getZ(i); if (is > 3) fa[i * is + 3] = at.getW(i); }
+          geo.setAttribute(name, new THREE.BufferAttribute(fa, is, false));
+        });
+        // POLISH (2026-12-01 refill-5): the storefront-s artslot-01 sign quad ships with NO
+        // TEXCOORD_0 and NO NORMAL (POSITION + white COLOR_0 only — artslot-02/03/04 carry
+        // both). Without uv the quad samples one constant texel: a flat peach panel at every
+        // distance (frame 54 interior luminance p10 0.615 / p90 0.618). Synthesize planar UVs
+        // over the quad bounds in the artslot convention (u with +x, v=1 at min y — probed on
+        // artslot-02) and a +Z normal, before the bake so applyMatrix4 transforms the normal.
+        if (o.material && /artslot/i.test(o.material.name || '') && geo.attributes.position && !geo.attributes.uv) {
+          var _pa = geo.attributes.position, _mnx = 1e9, _mxx = -1e9, _mny = 1e9, _mxy = -1e9;
+          for (var _vi = 0; _vi < _pa.count; _vi++) { var _px = _pa.getX(_vi), _py = _pa.getY(_vi); if (_px < _mnx) _mnx = _px; if (_px > _mxx) _mxx = _px; if (_py < _mny) _mny = _py; if (_py > _mxy) _mxy = _py; }
+          var _uv = new Float32Array(_pa.count * 2), _wd = Math.max(_mxx - _mnx, 1e-6), _ht = Math.max(_mxy - _mny, 1e-6);
+          for (var _vj = 0; _vj < _pa.count; _vj++) { _uv[_vj * 2] = (_pa.getX(_vj) - _mnx) / _wd; _uv[_vj * 2 + 1] = 1 - (_pa.getY(_vj) - _mny) / _ht; }
+          geo.setAttribute('uv', new THREE.BufferAttribute(_uv, 2, false));
+          if (!geo.attributes.normal) { var _na = new Float32Array(_pa.count * 3); for (var _vk = 0; _vk < _pa.count; _vk++) _na[_vk * 3 + 2] = 1; geo.setAttribute('normal', new THREE.BufferAttribute(_na, 3, false)); }
+        }
+        geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toBase, o.matrixWorld));
+        // POLISH (2026-12-01 refill-6 sweep): the artslot-01 defect is not alone — sc-storefront-s
+        // Plane.001 and sc-office Plane.204 ship POSITION-only on every primitive (full + LOD1).
+        // (a) Normals: every normal-less primitive gets computed normals in model space (flat
+        //     panels shade correctly instead of the zero-normal default).
+        // (b) UVs: small textured sign/screen quads (M_Decal_Screen 0.33 u, Urban_Trim 3.9 u)
+        //     get dominant-axis planar UVs over their bounds, the refill-5 artslot way. The
+        //     large merged MI_Trim/MI_PaddedWall primitives are deliberately excluded: healthy
+        //     siblings carry trim-sheet atlas UVs (sub-rectangles, e.g. MI_Trim_03 U 0.31-0.92 /
+        //     V 0.28-0.72), so a synthesized projection would sample wrong atlas regions; their
+        //     flat corner-texel read stands until a GLB re-export restores real UVs.
+        if (geo.attributes.position && !geo.attributes.normal) geo.computeVertexNormals();
+        if (o.material && (o.material.map || o.material.emissiveMap) && geo.attributes.position && !geo.attributes.uv) {
+          geo.computeBoundingBox();
+          var _bb = geo.boundingBox, _ex = [_bb.max.x - _bb.min.x, _bb.max.y - _bb.min.y, _bb.max.z - _bb.min.z];
+          if (Math.max(_ex[0], _ex[1], _ex[2]) <= 5) {
+            var _ax = [0, 1, 2].sort(function (a, b) { return _ex[b] - _ex[a]; });
+            var _va = _ax.indexOf(1) < 2 ? 1 : _ax[1], _ua = _ax[0] === _va ? _ax[1] : _ax[0];
+            var _mn = [_bb.min.x, _bb.min.y, _bb.min.z], _pa2 = geo.attributes.position;
+            var _uv2 = new Float32Array(_pa2.count * 2), _get = function (i, a) { return a === 0 ? _pa2.getX(i) : (a === 1 ? _pa2.getY(i) : _pa2.getZ(i)); };
+            for (var _vj2 = 0; _vj2 < _pa2.count; _vj2++) {
+              _uv2[_vj2 * 2] = (_get(_vj2, _ua) - _mn[_ua]) / Math.max(_ex[_ua], 1e-6);
+              var _vv = (_get(_vj2, _va) - _mn[_va]) / Math.max(_ex[_va], 1e-6);
+              _uv2[_vj2 * 2 + 1] = _va === 1 ? 1 - _vv : _vv;
+            }
+            geo.setAttribute('uv', new THREE.BufferAttribute(_uv2, 2, false));
+          }
+        }
         if (o.material && o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
+        // POLISH (2026-12-01 refill-2, measured in the lane harness): artslot sign art gets
+        // anisotropy for grazing reads, and low-res sign art (<=256 px — the market GREEN
+        // GLITCH) is capped at 0.7 emissive so 2x emissive + lit base stops clipping the
+        // panel to a pale block (the sky ramp captures this capped base via onMaterial below).
+        // Tower body vertex colours bake at 0-5/255 luminance — near-black under any host
+        // light, environment or not — so the cloned geometry colours are lifted into a
+        // dark-slate range with their baked variation kept (x6 + slate floor).
+        var _mat = o.material;
+        if (_mat && /artslot/i.test(_mat.name || '')) {
+          if (_mat.map) _mat.map.anisotropy = Math.max(_mat.map.anisotropy || 1, 8);
+          if (_mat.emissiveMap) { _mat.emissiveMap.colorSpace = THREE.SRGBColorSpace; _mat.emissiveMap.anisotropy = Math.max(_mat.emissiveMap.anisotropy || 1, 8); }
+          var _iw = _mat.map && _mat.map.image ? _mat.map.image.width : 0;
+          // low-res sign art: cap emissive AND scale the lit base down — emissive alone still
+          // clipped through the diffuse term (frame 27 read pale at a 0.7 cap).
+          if (_iw && _iw <= 256) { if (_mat.emissiveIntensity > 0.55) _mat.emissiveIntensity = 0.55; if (_mat.color) _mat.color.setScalar(0.4); }
+          // POLISH (2026-12-01 refill-5): with the synthesized UVs the storefront-s collage art
+          // renders, but its raw 2.5 emissive + full lit base clips the busy gold art toward
+          // pale peach (the market lesson, frames 05/27). Tune to emissive 0.9 + lit base 0.5
+          // so the gold letters stay bright against the dark matrix field at street/150 m reads.
+          if (/artslot-01/i.test(_mat.name || '')) { _mat.emissiveIntensity = 0.9; if (_mat.color) _mat.color.setScalar(0.5); }
+          // POLISH (2026-12-01 refill-3): the market GREEN GLITCH source art is 256x256 — the
+          // remaining blockiness after the refill-2 material fix is source resolution. Regenerate
+          // the same design language (layered translucent emerald rectangles on black, bright mint
+          // cores, black gaps) procedurally at 1024x1024 on a canvas, original art, seeded so it
+          // is stable across loads. The tuned refill-2 levels (emissive 0.55, lit base 0.4) are
+          // kept explicitly — at 1024 px the low-res cap above no longer fires, and the raw 2.0
+          // emissive would clip the panel pale again.
+          if (/GREEN GLITCH/i.test(_mat.name || '') && typeof document !== 'undefined') {
+            if (!parts._glitchTex) {
+              var _gc = document.createElement('canvas'); _gc.width = 1024; _gc.height = 1024;
+              var _gx = _gc.getContext('2d'), _seed = 20261201;
+              var _rnd = function () { _seed = (_seed * 1103515245 + 12345) % 2147483648; return _seed / 2147483648; };
+              _gx.fillStyle = '#000'; _gx.fillRect(0, 0, 1024, 1024);
+              var _pal = ['#0a5c38', '#0e7a4a', '#12a15e', '#1cc473', '#3fe08d', '#7df0b2'];
+              for (var _gi = 0; _gi < 340; _gi++) {   // coarse translucent blocks (the original read)
+                var _s = 90 + _rnd() * 300, _x = _rnd() * 1024 - _s / 3, _y = _rnd() * 1024 - _s / 3;
+                _gx.globalAlpha = 0.16 + _rnd() * 0.4; _gx.fillStyle = _pal[(Math.pow(_rnd(), 1.6) * _pal.length) | 0];
+                _gx.fillRect(_x, _y, _s, _s * (0.55 + _rnd() * 0.7));
+              }
+              for (var _gj = 0; _gj < 900; _gj++) {   // fine glitch shards (the resolution the 256 source lacked)
+                var _s2 = 8 + _rnd() * 64, _x2 = _rnd() * 1024, _y2 = _rnd() * 1024;
+                _gx.globalAlpha = 0.2 + _rnd() * 0.55; _gx.fillStyle = _pal[(Math.pow(_rnd(), 1.3) * _pal.length) | 0];
+                _gx.fillRect(_x2, _y2, _s2, _s2 * (0.3 + _rnd() * 0.9));
+              }
+              _gx.globalAlpha = 1;
+              for (var _gk = 0; _gk < 26; _gk++) {   // horizontal glitch slices: shift a band sideways
+                var _by = _rnd() * 1000, _bh = 4 + _rnd() * 22, _dx = (_rnd() - 0.5) * 90;
+                try { _gx.drawImage(_gc, 0, _by, 1024, _bh, _dx, _by, 1024, _bh); } catch (e) {}
+              }
+              for (var _gl = 0; _gl < 60; _gl++) {   // bright mint cores
+                _gx.globalAlpha = 0.25 + _rnd() * 0.4; _gx.fillStyle = '#a8ffd0';
+                _gx.fillRect(_rnd() * 1024, _rnd() * 1024, 6 + _rnd() * 40, 6 + _rnd() * 40);
+              }
+              _gx.globalAlpha = 0.10; _gx.fillStyle = '#000';   // faint scanlines
+              for (var _gm = 0; _gm < 1024; _gm += 4) _gx.fillRect(0, _gm, 1024, 1);
+              _gx.globalAlpha = 1;
+              var _gt = new THREE.CanvasTexture(_gc);
+              _gt.colorSpace = THREE.SRGBColorSpace; _gt.anisotropy = 8; _gt.flipY = false;
+              parts._glitchTex = _gt;
+            }
+            _mat.map = parts._glitchTex; _mat.emissiveMap = parts._glitchTex;
+            _mat.emissiveIntensity = 0.55; if (_mat.color) _mat.color.setScalar(0.4);
+            _mat.needsUpdate = true;
+          }
+        }
+        // POLISH (2026-12-01 refill-3): LOD2 block-facade bakes at 0.08-0.10 base — after the
+        // refill-2 tower/landmark lifts it is the darkest body left in the city, and its shaded
+        // faces read formless black at distance (frame 33 right slab, raycast-confirmed
+        // block-facade at 522 m). Lift to just under the lifted tower floor (0.14-0.17) so far
+        // blocks keep form while staying darker than full bodies; the emissive skylight/emerald
+        // strips still carry the night read.
+        if (_mat && _mat.name === 'block-facade' && _mat.color) _mat.color.setRGB(0.13, 0.14, 0.16);
+        if (_mat && /^shaddai_body/.test(_mat.name || '') && geo.attributes.color) {
+          var _ca = geo.attributes.color, _is = _ca.itemSize, _fa = new Float32Array(_ca.count * _is);
+          for (var _ci = 0; _ci < _ca.count; _ci++) {
+            _fa[_ci * _is] = Math.min(1, 0.14 + _ca.getX(_ci) * 6);
+            if (_is > 1) _fa[_ci * _is + 1] = Math.min(1, 0.15 + _ca.getY(_ci) * 6);
+            if (_is > 2) _fa[_ci * _is + 2] = Math.min(1, 0.17 + _ca.getZ(_ci) * 6);
+            if (_is > 3) _fa[_ci * _is + 3] = _ca.getW(_ci);
+          }
+          geo.setAttribute('color', new THREE.BufferAttribute(_fa, _is, false));
+        }
         if (opts.onMaterial && o.material && !seenMat[o.material.uuid]) { seenMat[o.material.uuid] = true; opts.onMaterial(o.material); }
         out.push({ geo: geo, mat: o.material });
       });
       if (crownKey && CROWN_KEYS[crownKey] && (typeof location !== 'undefined' && /[?&]roofs=old/.test(location.search))) out.push(roofCrown(size, crownKey));   /* 2026-10-23: replaced by world-city-crowns.js per-district crowns; ?roofs=old = the single crown */
+      if (crownKey === 'sc-garden') out.push(gardenStack(size));   // sprite-stack accent: layered foliage slices over the garden planters (original geometry, sizing unchanged)
+      // BUILDING ACCENTS (2026-11-30): one merged accent part per model type (facade trim, window
+      // glow, roof accents, entry canopy, signage, slice finials) instanced with the building.
+      // ?accents=0 = off (before/after proof). LOD2 passes no crownKey, so far buildings stay lean.
+      if (crownKey && window.WorldBuildingAccents && !(typeof location !== 'undefined' && /[?&]accents=0\b/.test(location.search))) {
+        var _acc = window.WorldBuildingAccents.buildPart(THREE, size, crownKey, out);
+        if (_acc) { out.push(_acc); if (_acc.trim) out.push(_acc.trim); if (_acc.window) out.push(_acc.window); (_acc.fire || []).forEach(function (fp) { out.push(fp); }); }   // trim part: matte accent slot (E4, one extra merged draw per type); window part: clock-lit glass on the real faces; fire parts: merged flames, shared flicker materials, no lights
+      }
+      // FOUNDATIONS (2026-11-30): separate from accents so the buried skirt can sit below
+      // local ground without breaking the accents' above-ground envelope rule. Included at
+      // every LOD so far buildings keep a grounded read. ?foundations=0 = off.
+      var _fkey = foundationKey || crownKey;
+      if (_fkey && !(typeof location !== 'undefined' && /[?&]foundations=0\b/.test(location.search))) {
+        out.push(foundationPart(size, _fkey)); st.foundations = (st.foundations || 0) + 1;
+      }
       return { parts: out, wid: Math.max(size.x, size.z, 1e-4), hgt: Math.max(size.y, 1e-4), sx: size.x, sz: size.z };
     }
     /* ROOF CROWN (2026-10-23, owner: "the tops of the square buildings are basic"): every flat-roofed city model gets a sci-fi crown - parapet
@@ -163,6 +431,52 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
       crownMat = crownMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, emissive: 0x0a141a, side: THREE.DoubleSide });
       return { geo: geo, mat: crownMat };
     }
+    /* GARDEN STACK (2026-11-30): sprite-stacking translated into the 3D city — each planter shrub is
+       built from horizontal foliage slices stacked bottom-to-top with baked top/side tones, the same
+       read as a SliceStack prop but as one instanced geometry part. Original boxes only; added after
+       bounds are measured so garden sizing/placement is unchanged. */
+    var gardenMat = null;
+    function gardenStack(size) {
+      var P = [], N = [], C = [], col = new THREE.Color();
+      function box(x0, y0, z0, x1, y1, z1, hex) {
+        col.setHex(hex); var f = [[[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], 1, 0, 0], [[x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0], -1, 0, 0],
+          [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], 0, 1, 0], [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], 0, -1, 0],
+          [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1]];
+        f.forEach(function (q) { [0, 1, 2, 0, 2, 3].forEach(function (i) { P.push(q[i][0], q[i][1], q[i][2]); N.push(q[4], q[5], q[6]); C.push(col.r, col.g, col.b); }); });
+      }
+      var w = size.x / 2, d = size.z / 2;
+      var spots = [[-0.44, -0.38], [0.44, -0.38], [-0.44, 0.38], [0.44, 0.38]];
+      var widths = [0.72, 0.98, 1.12, 0.98, 0.76, 0.48];
+      var tones = [0x174a28, 0x1f5c30, 0x276f3a, 0x22703a, 0x2f8547, 0x3f9a55];
+      spots.forEach(function (s, si) {
+        var cx = s[0] * w, cz = s[1] * d;
+        box(cx - 0.07, 0, cz - 0.07, cx + 0.07, 0.42, cz + 0.07, 0x4a3520);
+        for (var i = 0; i < widths.length; i++) {
+          var hw = widths[i] / 2, hd = widths[i] * 0.40, y0 = 0.36 + i * 0.21;
+          var ox = ((i + si) % 2 ? 0.05 : -0.05), oz = ((i * 2 + si) % 2 ? -0.04 : 0.04);
+          box(cx + ox - hw, y0, cz + oz - hd, cx + ox + hw, y0 + 0.21, cz + oz + hd, tones[i]);
+        }
+      });
+      var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+      gardenMat = gardenMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 });
+      return { geo: geo, mat: gardenMat };
+    }
+    var foundationMat = null;
+    function foundationPart(size, key) {
+      var P = [], N = [], C = [], col = new THREE.Color();
+      function box(b) {
+        col.setHex(b.hex); var x0 = b.x0, y0 = b.y0, z0 = b.z0, x1 = b.x1, y1 = b.y1, z1 = b.z1;
+        var f = [[[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], 1, 0, 0], [[x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0], -1, 0, 0],
+          [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], 0, 1, 0], [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], 0, -1, 0],
+          [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1]];
+        f.forEach(function (q) { [0, 1, 2, 0, 2, 3].forEach(function (i) { P.push(q[i][0], q[i][1], q[i][2]); N.push(q[4], q[5], q[6]); C.push(col.r, col.g, col.b); }); });
+      }
+      foundationPlan(size, key).boxes.forEach(box);
+      var geo = new THREE.BufferGeometry(); geo.name = 'foundation:' + key;
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+      foundationMat = foundationMat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.05 });
+      return { geo: geo, mat: foundationMat };
+    }
     function minGround(x, z, r) {
       var m = heightAt(x, z), k, a;
       for (k = 0; k < 8; k++) { a = k / 8 * Math.PI * 2; m = Math.min(m, heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r)); }
@@ -175,8 +489,22 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
     // DESIGNED LAYOUT (owner 2026-10-16, ref image 66): the Grid fabric comes from tools/city-layout-gen.cjs (districts: hero plaza + block grid + plots)
     var _designed = /grid-fabric-v4/.test(String(url)) && !(typeof location !== 'undefined' && /[?&](citylayout=0|fullcity=1)/.test(location.search));
     var _planP = _designed ? fetch('/assets/world/grid-fabric-districts-v1.json?v=20261023n').then(function (r) { if (!r.ok) throw new Error('no layout'); return r.json(); }).catch(function () { return fetch(url).then(function (r) { return r.json(); }); }) : fetch(url).then(function (r) { return r.json(); });
-    return Promise.all([_planP, _designed ? Promise.resolve(null) : _distP]).then(function (pr) { var plan = pr[0], dist = pr[1]; if (plan && plan.roads) { window.__cityLayout = plan; _designed = 'done'; console.info('[clusters-v4] __cityLayout set, roads=' + plan.roads.length); } else { console.warn('[clusters-v4] plan has no roads or is null', plan); }
+    return Promise.all([_planP, _designed ? Promise.resolve(null) : _distP]).then(async function (pr) { var plan = pr[0], dist = pr[1]; if (plan && plan.roads) { window.__cityLayout = plan; _designed = 'done'; console.info('[clusters-v4] __cityLayout set, roads=' + plan.roads.length); } else { console.warn('[clusters-v4] plan has no roads or is null', plan); }
       if (dist && dist.keep && dist.keep.length) { var ks = {}; dist.keep.forEach(function (k) { ks[k] = 1; }); plan.items = plan.items.filter(function (it) { return ks[it.x_m + "," + it.y_m]; }); window.__districts = dist; }
+      // REAL-BUILD CITY (2026-11-29): the organized-city default keeps the designed district items
+      // (245) as the only cluster layer — extra raw-fabric buildings are not in our build. The raw
+      // fabric swap below runs ONLY on explicit opt-in (?rawfabric=1); when it runs, fabricDeclutter
+      // still clears roads/ring/apron/overlaps before the track/park/ghost filters.
+      if (_designed === 'done' && /grid-fabric/.test(String(url))) console.info(TAG + 'organized city: designed district items only (' + plan.items.length + '), raw fabric ' + (organizedCityFabricMode(typeof location !== 'undefined' ? location.search : '') === 'raw' ? 'opted in' : 'hidden'));
+      if (_designed === 'done' && /grid-fabric/.test(String(url)) && organizedCityFabricMode(typeof location !== 'undefined' ? location.search : '') === 'raw') {
+        var _fabP = fetch(url).then(function (r) { return r.json(); }).catch(function () { return null; });
+        var _fab = await _fabP;
+        if (_fab && _fab.items && _fab.items.length) {
+          var _dc = fabricDeclutter(_fab.items, plan);
+          plan.items = _dc.kept.concat(designedMarks(plan.items));   // Pass 7: keep podium/hero marks — the marks filter below turns podiums into the 3 district landmarks; fabric pieces carry no marks, so a bare replacement silently killed them
+          console.info(TAG + 'fabric declutter: ' + _fab.items.length + ' -> ' + _dc.kept.length + ' (road ' + _dc.dropped.road + ', ring ' + _dc.dropped.ring + ', apron ' + _dc.dropped.apron + ', overlap ' + _dc.dropped.overlap + ')');
+        }
+      }
       // 2026-10-11 (owner: "so many office buildings that don't appear and are janky"): thin the dense city fabric to ~60% by a stable hash of position;
       // fewer instances = fewer cells to rebuild and less popping. ?fullcity=1 restores every piece.
       if (_designed !== 'done' && /grid-fabric/.test(String(url)) && plan.items.length > 300 && !(typeof location !== 'undefined' && /[?&]fullcity=1\b/.test(location.search)  /* MISSING-BUILDINGS fix: raw 0x08 -> \b so ?fullcity=1 can match */)) plan.items = plan.items.filter(function (it) { var h = Math.abs(Math.sin(it.x_m * 12.9898 + it.y_m * 78.233) * 43758.5453) % 1; return /^sc-tower-/.test(String(it.key)) || (h < (opts.keepFrac != null ? opts.keepFrac : FABRIC_KEEP) && !/office|garden/.test(String(it.key))); });   /* 2026-10-16 owner: keep ~half of what was shown (0.3 -> 0.15), K1 towers always, gardens become for-sale plots (world-sale-plots.js) */
@@ -204,7 +532,7 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
       return Promise.all(keys.map(function (key) {
         var none = function () { return null; };
         return Promise.all([load(urlOf(key, 0)), load(urlOf(key, 1)).catch(none), WANT2 ? load(urlOf(key, 2)).catch(none) : null]).then(function (gs) {
-          var L0 = parts(gs[0].scene, key), L1 = gs[1] ? parts(gs[1].scene, key) : null, L2 = gs[2] ? parts(gs[2].scene) : null;   // roof crown on full + lod1 (lod2 is far away)
+          var L0 = parts(gs[0].scene, key), L1 = gs[1] ? parts(gs[1].scene, key) : null, L2 = gs[2] ? parts(gs[2].scene, null, key) : null;   // accents on full + lod1; foundations at every LOD
           if (WANT2 && !L2) st.noLod2.push(key);
           var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0);
           var byCell = {};
@@ -241,8 +569,36 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
         marks.forEach(function (it) { var id = LM[it.cluster]; if (!id) return;
           load('/assets/kits/shaddai_landmark_' + id + '_v01.glb?v=20261024a').then(function (g) {
             var x = it.x_m * U, z = -it.y_m * U, o = g.scene; o.scale.setScalar(U); o.position.set(x, minGround(x, z, 50 * U), z); o.rotation.y = -(it.yaw || 0) * Math.PI / 180; o.name = 'landmark-' + id;
-            o.traverse(function (m) { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); group.add(o);
-            var LL = window.WORLD_LAYOUT, col = { x: Math.round(x), z: Math.round(z), r: Math.round(30 * U), label: 'landmark:' + id };
+            o.traverse(function (m) { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true;
+              // POLISH (2026-12-01 refill-2): the Anvil landmark's forge/steel metals bake at
+              // 0.01-0.04 base colour — black even with an environment (metal F0 = base colour).
+              // Lift to dark slate / steel so the landmark keeps form at distance.
+              if (m.material && m.material.name === 'lm_forge_dark') m.material.color.setRGB(0.10, 0.11, 0.13);
+              if (m.material && m.material.name === 'lm_steel') m.material.color.setRGB(0.32, 0.36, 0.42);
+            } }); group.add(o);
+            // FIRE (2026-11-30): forge glow at the anvil landmark + hearth braziers — shared flicker
+            // materials from the accents module, emissive only (no new point lights).
+            if ((id === 'anvil' || id === 'hearth') && window.WorldBuildingAccents && window.WorldBuildingAccents.buildBrazierGroup) {
+              var _rot = o.rotation.y, _fx = Math.sin(_rot), _fz = Math.cos(_rot), _lx = Math.cos(_rot), _lz = -Math.sin(_rot);
+              // POLISH (2026-12-01 refill-7): braziers sat at ground level 17 m front / +-11 m
+              // lateral — inside the plaza tiers and the shaft footprint, so they were buried
+              // and invisible from outside (frames 78/80; tier raycast probe-tier7.log). Plaza
+              // top tier stands 12 m (anvil) / 8 m (hearth) at 42 m front, clear of the shaft
+              // faces (~36 m / ~30 m); seat the braziers on that tier flanking the doorway.
+              var _tierY = id === 'anvil' ? 12 : 8;
+              [-11, 11].forEach(function (off) {
+                var bg = window.WorldBuildingAccents.buildBrazierGroup(THREE, 3.2);
+                if (bg) { bg.position.set(x + _lx * off * U + _fx * 42 * U, o.position.y + _tierY * U, z + _lz * off * U + _fz * 42 * U); bg.scale.setScalar(U); group.add(bg); }
+              });
+            }
+            // Pass 7 (2026-11-28): measured — full footprint is a 140–156 m plaza disc (walk-on square, must stay
+            // approachable for the interior doorway), the ground-level tower shaft is 46–68 m wide. Collider =
+            // widest mesh part starting within 20 m of the base, excluding the full-width plaza mesh (flat r30
+            // clipped ~4 m into the Exchange shaft; a footprint-wide circle would seal the doorway approach).
+            var _lb = new THREE.Box3().setFromObject(o), _ls = _lb.getSize(new THREE.Vector3()), _full = Math.max(_ls.x, _ls.z), _shaft = 30 * U;
+            o.traverse(function (m) { if (!m.isMesh) return; var _pb = new THREE.Box3().setFromObject(m), _ps = _pb.getSize(new THREE.Vector3()), _pw = Math.max(_ps.x, _ps.z);
+              if (_pb.min.y - _lb.min.y < 20 * U && _pw < _full * 0.9) _shaft = Math.max(_shaft, _pw / 2); });
+            var LL = window.WORLD_LAYOUT, col = { x: Math.round(x), z: Math.round(z), r: Math.round(_shaft), label: 'landmark:' + id };
             if (LL && LL.realmColliders) { LL.realmColliders.push(col); if (window.buildWorldCollision) try { window.buildWorldCollision(LL); } catch (e) { } }
             // WALK-IN INTERIOR (owner 2026-10-23: "insides doors and insides on the buildings"): a ground-floor room in each landmark core, registered
             // with world-interiors-v3 through world-realm-interiors.js (same path as the realm-town kit buildings).
@@ -310,8 +666,18 @@ var _q = function (k, d) { try { var m = new RegExp('[?&]' + k + '=(\d+)').exec(
         return {
           group: group,
           update: function (t, dt, cam) {       // re-pick LODs 4×/s — cells are 1 km, so that's plenty
+            // CITY-VISIBLE FIX (2026-11-29): accept a camera object or a bare position, and the
+            // single-arg update(cam) form. The old signature silently no-opped when a caller
+            // passed the camera itself, leaving every district mesh visible=false forever.
+            if (cam == null && t && (t.position || typeof t.x === 'number')) { cam = t; dt = 1; }
+            if (cam && cam.position && typeof cam.x !== 'number') cam = cam.position;
+            if (typeof t === 'number' && window.WorldBuildingAccents && window.WorldBuildingAccents.updateFire) window.WorldBuildingAccents.updateFire(t);   // flame flicker (shared materials, before the LOD throttle)
+            if (window.WorldBuildingAccents && window.WorldBuildingAccents.updateWindows) {   // windows on the real buildings follow the shared day clock
+              var _cyc = null; try { _cyc = (window.WorldDayClock && window.WorldDayClock.now) ? window.WorldDayClock.now() : (window.__w3dDebug && window.__w3dDebug.skyV4 && window.__w3dDebug.skyV4.clock ? window.__w3dDebug.skyV4.clock() : null); } catch (e) { _cyc = null; }
+              window.WorldBuildingAccents.updateWindows(_cyc);
+            }
             if (!SYNC_REBUILD) pumpRebuild();   // C-2: drain pending key rebuilds a batch per frame (the state pass below is throttled; the pump is not)
-            acc += dt || 0; if (acc < (FCULL ? 0.15 : 0.25) || !cam) return; acc = 0; st.near = st.mid = st.far = st.hidden = 0; st.frustumHidden = 0;
+            acc += dt || 0; if (acc < (FCULL ? 0.15 : 0.25) || !cam || typeof cam.x !== 'number') return; acc = 0; st.near = st.mid = st.far = st.hidden = 0; st.frustumHidden = 0;
             // QUALITY-GOVERNOR LOD: scale the tier bands by the FPS governor's quality tier — a weak GPU
             // tightens the bands (less full-detail inventory, fewer cells → fewer draw calls), a fast machine
             // keeps the full preset distances. Content never changes: same models, same cells, only which
