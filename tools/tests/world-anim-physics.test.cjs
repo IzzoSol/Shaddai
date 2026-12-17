@@ -12,7 +12,10 @@ const { pathToFileURL } = require('url');
 
 const ROOT = path.join(__dirname, '..', '..');
 const NM = path.join(ROOT, 'tools', 'ual', 'node_modules');
-if (!require('fs').existsSync(require('path').join(NM, 'three/build/three.module.js'))) { console.log('SKIP: tools/ual/node_modules missing (gitignored; run npm ci in tools/ual) — 0 tests run'); process.exit(0); }
+// tools/ual/node_modules is gitignored: on a fresh checkout fall back to the shipped
+// vendor three/GLTFLoader/meshopt (same pattern as world-anim.test.cjs) instead of
+// false-green SKIPping with 0 tests run.
+const HAS_UAL = fs.existsSync(path.join(NM, 'three/build/three.module.js'));
 const THREE = require('./_three.cjs');
 const META = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/anim/agent-clips.json'), 'utf8'));
 const GLB = path.join(ROOT, 'public/assets/anim/agent-clips.glb');
@@ -33,7 +36,9 @@ const ab = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLe
 const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MESHOPT); l.parse(ab(buf), '', res, rej); });
 const toCjsClip = (c) => THREE.AnimationClip.parse(ESM.AnimationClip.toJSON(c));
 async function loadRig(file) {
-  const io = new NodeIO().registerExtensions(ALL_EXT).registerDependencies({ 'meshopt.decoder': MESHOPT, 'meshopt.encoder': MESHOPT_ENC });
+  if (!NodeIO) return (await parse(fs.readFileSync(file))).scene; // vendor path: textures fail soft, skin/clips intact
+  const deps = { 'meshopt.decoder': MESHOPT }; if (MESHOPT_ENC) deps['meshopt.encoder'] = MESHOPT_ENC;
+  const io = new NodeIO().registerExtensions(ALL_EXT).registerDependencies(deps);
   const doc = await io.read(file);
   for (const n of ['EXT_meshopt_compression']) { const e = doc.getRoot().listExtensionsUsed().find((x) => x.extensionName === n); if (e) e.dispose(); }
   for (const t of doc.getRoot().listTextures()) t.dispose();
@@ -44,12 +49,20 @@ async function loadRig(file) {
 const settle = (anim, v, t = 1) => { for (let i = 0; i < t * 60; i++) { anim.setLocomotion(v, true); anim.update(1 / 60); } };
 
 (async () => {
-  ESM = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
-  ({ GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href));
-  ({ NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href));
-  ({ ALL_EXTENSIONS: ALL_EXT } = await import(pathToFileURL(require.resolve('@gltf-transform/extensions', { paths: [NM] })).href));
-  const mo = await import(pathToFileURL(require.resolve('meshoptimizer', { paths: [NM] })).href);
-  MESHOPT = mo.MeshoptDecoder; MESHOPT_ENC = mo.MeshoptEncoder; await MESHOPT.ready; await MESHOPT_ENC.ready;
+  if (HAS_UAL) {
+    ESM = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
+    ({ GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href));
+    ({ NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href));
+    ({ ALL_EXTENSIONS: ALL_EXT } = await import(pathToFileURL(require.resolve('@gltf-transform/extensions', { paths: [NM] })).href));
+    const mo = await import(pathToFileURL(require.resolve('meshoptimizer', { paths: [NM] })).href);
+    MESHOPT = mo.MeshoptDecoder; MESHOPT_ENC = mo.MeshoptEncoder; await MESHOPT.ready; await MESHOPT_ENC.ready;
+  } else { // vendor fallback (fresh checkout): shipped three/GLTFLoader/meshopt; no false-green SKIP
+    global.self = globalThis; ESM = THREE; NodeIO = null; ALL_EXT = null; MESHOPT_ENC = null;
+    const threeUrl = pathToFileURL(path.join(ROOT, 'public/vendor/three/three.module.js')).href;
+    try { require('module').register('data:text/javascript,export async function resolve(s,c,n){if(s==="three")return{url:' + JSON.stringify(threeUrl) + ',shortCircuit:true};return n(s,c);}'); } catch (e) {}
+    ({ GLTFLoader } = await import(pathToFileURL(path.join(ROOT, 'public/vendor/three/addons/loaders/GLTFLoader.js')).href));
+    MESHOPT = require(path.join(ROOT, 'public/vendor/meshopt_decoder.js')); await MESHOPT.ready;
+  }
   const lib = await parse(fs.readFileSync(GLB));
   const clips = lib.animations.map(toCjsClip);
 

@@ -92,11 +92,11 @@ async function run() {
       const s = createEarnStore(f);
       s.claimDaily('u:fred', day(0));
       s.recordWin('u:fred', 'f1', day(0));
-      const snap = s.get('u:fred');
+      const snap = s.get('u:fred', day(0)); // seeded clock, not real today
       assert.strictEqual(snap.dailyClaimedToday, true);
       assert.strictEqual(snap.streak, 1);
       assert.strictEqual(snap.nextDailyMs > 0, true);
-      assert.strictEqual(s.get('u:nobody').streak, 0);
+      assert.strictEqual(s.get('u:nobody', day(0)).streak, 0);
       console.log('PASS: get() shape feeds the profile earn enrichment');
     }
 

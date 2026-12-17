@@ -34,14 +34,14 @@ const board = (db, game) => (db[game] || (db[game] = []));
 // spoofable (no server-authoritative simulation, no signature), so it must
 // never influence a Sparks amount. See economy-service.js grant() for the
 // idempotency-key replay protection this relies on.
-const DAILY_PLAY_BONUS = 5;
+const DAILY_PLAY_BONUS = 0; // lock: gameplay = XP/items, never Sparks (was 5 units)
 async function awardDailyPlayBonus(userId, game) {
   const dateStr = new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
   const idempotencyKey = `daily_play_${userId}_${game}_${dateStr}`;
   const { getDefault } = require('./economy-service');
   const svc = getDefault();
-  const result = await svc.grant(userId, DAILY_PLAY_BONUS, 'daily_game_play', idempotencyKey, { refId: game });
-  return result && result.replayed ? 0 : DAILY_PLAY_BONUS;
+  try { await svc.grantItem(userId, 'xp:daily-play', 5, idempotencyKey); } catch (_) {}
+  return 0; // Sparks granted: none
 }
 
 router.post('/api/games/score', json, async (req, res) => {

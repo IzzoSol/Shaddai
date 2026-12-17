@@ -20,7 +20,7 @@ let economy = null; try { economy = require('./economy-service').getDefault(); }
 let founders = null; try { founders = require('./lib/founders'); } catch (_) {}
 
 // item id (from payment-config.json) -> what it grants.
-// Tiers map to billing-service tiers (free/pro/elite). Founder = lifetime Pro + bonus credits.
+// Tiers map to billing-service tiers. Founder = Pro first year + perks.
 // Credit packs add credits (billing-service credit scale). Tune here.
 /* What each purchased item grants — derived from lib/tiers.js so a price or
    entitlement change happens in exactly one place. The founder bonus credits
@@ -28,11 +28,11 @@ let founders = null; try { founders = require('./lib/founders'); } catch (_) {}
 let GRANTS;
 try {
   GRANTS = require('./lib/tiers').grants();
-  GRANTS.founder = Object.assign({}, GRANTS.founder, { credits: 26000 });
+  /* founder: Pro first year + perks, no credit bonus (lock) */
 } catch (e) {
   console.error('[stripe-webhook] lib/tiers unavailable:', e && e.message);
-  GRANTS = { founder:{tier:'pro',founder:true,credits:26000}, builder:{tier:'pro'}, pro:{tier:'pro'}, alpha:{tier:'elite'},
-             credits_10:{credits:1000}, credits_25:{credits:2750}, credits_50:{credits:6000}, credits_100:{credits:13000} };
+  GRANTS = { founder:{tier:'pro',founder:true}, build:{tier:'build'}, builder:{tier:'builder'}, pro:{tier:'pro'}, alpha:{tier:'elite'},
+             credits_10:{credits:1000}, credits_25:{credits:2500}, credits_50:{credits:5000}, credits_100:{credits:10000} };
 }
 
 // Idempotency — Stripe retries webhooks; never grant twice for the same session.
@@ -185,7 +185,7 @@ module.exports = async function stripeWebhook(req, res) {
           const sparksToGrant = Math.floor(Number(s.amount_total) / 100);
           if (sparksToGrant > 0) {
             try {
-              await economy.grant(uid, sparksToGrant, 'stripe_topup:' + item, 'stripe:' + s.id);
+              await economy.grantSparks(uid, sparksToGrant, 'stripe_topup:' + item, 'stripe:' + s.id); // whole Sparks, not units
               console.log(`[stripe-webhook] granted ${sparksToGrant} Sparks top-up to ${uid} (session ${s.id})`);
             } catch (e) { console.warn('[stripe-webhook] Sparks grant failed:', e.message); }
           }

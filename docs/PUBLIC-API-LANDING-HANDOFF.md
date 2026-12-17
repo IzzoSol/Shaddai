@@ -7,7 +7,7 @@
 
 ## TL;DR for the site
 
-- **Base URL:** `https://shaddai-g81x.onrender.com`
+- **Base URL:** `https://shaddai-r383.onrender.com`
 - **Interactive docs + one-click key page already exists:** **`/api`** (alias `/developers`) — served by the backend (`public/api.html`, SHADDAI-themed). Easiest integration: **link the landing-page CTA straight to `/api`.** You don't have to rebuild the docs unless you want them inline.
 - **Two products, sold/offered SEPARATELY** (this is the key selling point):
   1. **Signals API** — SHADDAI's live rug-filtered token calls, leaderboard, performance, per-token lookup.
@@ -29,7 +29,7 @@ No key / bad key → `401`. Not entitled to that product → `403`. Over the lim
 ## Get a free key (the signup flow)
 `POST /api/v1/keys` — no auth, IP-throttled (5/hr). Body picks the product:
 ```bash
-curl -X POST https://shaddai-g81x.onrender.com/api/v1/keys \
+curl -X POST https://shaddai-r383.onrender.com/api/v1/keys \
   -H "Content-Type: application/json" \
   -d '{"product":"both","label":"my app"}'
 # product = "signals" | "news" | "both"
@@ -73,12 +73,12 @@ Envelope everywhere: success `{ ok:true, data:… }`, failure `{ ok:false, error
 
 ## Live example (once deployed)
 ```bash
-KEY=$(curl -s -X POST https://shaddai-g81x.onrender.com/api/v1/keys -H "Content-Type: application/json" -d '{"product":"both"}' | jq -r .key)
-curl -s https://shaddai-g81x.onrender.com/api/v1/stats -H "Authorization: Bearer $KEY" | jq
-curl -s "https://shaddai-g81x.onrender.com/api/v1/calls?limit=5" -H "Authorization: Bearer $KEY" | jq
-curl -s "https://shaddai-g81x.onrender.com/api/v1/news?limit=5" -H "Authorization: Bearer $KEY" | jq
+KEY=$(curl -s -X POST https://shaddai-r383.onrender.com/api/v1/keys -H "Content-Type: application/json" -d '{"product":"both"}' | jq -r .key)
+curl -s https://shaddai-r383.onrender.com/api/v1/stats -H "Authorization: Bearer $KEY" | jq
+curl -s "https://shaddai-r383.onrender.com/api/v1/calls?limit=5" -H "Authorization: Bearer $KEY" | jq
+curl -s "https://shaddai-r383.onrender.com/api/v1/news?limit=5" -H "Authorization: Bearer $KEY" | jq
 ```
-**Verify live:** `curl -o /dev/null -w "%{http_code}" https://shaddai-g81x.onrender.com/api/v1/stats` → `401` means live (routes mounted); `404` means the deploy hasn't landed yet.
+**Verify live:** `curl -o /dev/null -w "%{http_code}" https://shaddai-r383.onrender.com/api/v1/stats` → `401` means live (routes mounted); `404` means the deploy hasn't landed yet.
 
 ---
 

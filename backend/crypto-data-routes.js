@@ -321,7 +321,7 @@ router.get('/api/data/v1/openapi.json', (req, res) => {
       title: 'SHADDAI Crypto Data API',
       version: API_VERSION,
       description: 'Keyless, read-only crypto market data. A thin façade over DexScreener, CoinGecko, CoinLore and Jupiter-compatible price proxies. No API key, no auth, no writes.',
-      contact: { name: 'SHADDAI', url: 'https://shaddai-g81x.onrender.com' },
+      contact: { name: 'SHADDAI', url: 'https://shaddai-r383.onrender.com' },
       license: { name: 'Read-only public data' }
     },
     servers: [{ url: '/api/data/v1', description: 'SHADDAI data façade' }],

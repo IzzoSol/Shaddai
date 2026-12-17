@@ -114,7 +114,7 @@ async function openAIChat(provider, messages, opts) {
     'Content-Type': 'application/json',
     'Authorization': 'Bearer ' + key,
   };
-  if (provider.id === 'openrouter') headers['HTTP-Referer'] = 'https://shaddai-g81x.onrender.com';
+  if (provider.id === 'openrouter') headers['HTTP-Referer'] = 'https://shaddai-r383.onrender.com';
 
   const r = await fetch(provider.url, {
     method: 'POST', headers, body: JSON.stringify(body),
@@ -194,7 +194,7 @@ async function chatTools(messages, tools, opts = {}) {
         if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
         if (opts.json) body.response_format = { type: 'json_object' };
         const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pool[i] };
-        if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://shaddai-g81x.onrender.com'; headers['X-Title'] = 'SHADDAI'; }
+        if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://shaddai-r383.onrender.com'; headers['X-Title'] = 'SHADDAI'; }
         const r = await fetch(p.url, {
           method: 'POST', headers, body: JSON.stringify(body),
           signal: AbortSignal.timeout(opts.timeoutMs || 45000),

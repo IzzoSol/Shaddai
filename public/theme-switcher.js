@@ -16,7 +16,11 @@
     { id: 'brutalist', name: 'Brutalist', dot: '#f5c000' },
     { id: 'serif', name: 'Serif', dot: '#3a6b4a' },
     { id: 'void', name: 'Void', dot: '#e8e8e8' },
-    { id: 'amber', name: 'Amber', dot: '#ffb000' }
+    { id: 'amber', name: 'Amber', dot: '#ffb000' },
+    { id: 'dusk', name: 'Dusk', dot: '#ff2fd6' },
+    { id: 'solar', name: 'Solar', dot: '#00e488' },
+    { id: 'parchment', name: 'Parchment', dot: '#dd6b3a' },
+    { id: 'holo', name: 'Holo', dot: '#42e8ff' }
   ];
   var KEY = 'shd_theme_skin';
 
@@ -33,7 +37,11 @@
     brutalist:{ bg: '#f5f4f0', panel: '#ffffff', text: '#0a0804', muted: '#5a5248', border: 'rgba(10,8,4,.18)' },
     serif:    { bg: '#f8f6f0', panel: '#ffffff', text: '#1c1710', muted: '#6b5f4e', border: 'rgba(38,28,8,.10)' },
     void:     { bg: '#000000', panel: '#080808', text: '#f2f2f2', muted: '#8f8f8f', border: 'rgba(255,255,255,.10)' },
-    amber:    { bg: '#0a0600', panel: '#120c02', text: '#ffcf7a', muted: 'rgba(255,176,32,.65)', border: 'rgba(255,176,32,.22)' }
+    amber:    { bg: '#0a0600', panel: '#120c02', text: '#ffcf7a', muted: 'rgba(255,176,32,.65)', border: 'rgba(255,176,32,.22)' },
+    dusk:     { bg: '#07021a', panel: '#100530', text: '#fdf0ff', muted: '#c8a8f0', border: 'rgba(255,110,225,.35)' },
+    solar:    { bg: '#0e1109', panel: '#161a0e', text: '#f4ffea', muted: '#c8d89a', border: 'rgba(0,228,136,.32)' },
+    parchment:{ bg: '#17110b', panel: '#201810', text: '#faf0da', muted: '#dcc8a4', border: 'rgba(221,107,58,.38)' },
+    holo:     { bg: '#020a12', panel: '#061826', text: '#e6fbff', muted: 'rgba(66,232,255,.65)', border: 'rgba(66,232,255,.35)' }
   };
   function applyForce(id) {
     var P = PAL[id] || PAL.glitch;
@@ -108,7 +116,7 @@
     // Cards/panels are re-rendered after a view switch (wiping the inline paint), so
     // re-apply a couple beats later to catch freshly-rendered surfaces.
     [250, 800].forEach(function (t) { setTimeout(function () { try { applyForce(id); } catch (e) {} }, t); });
-    try { localStorage.setItem(KEY, id); } catch (e) {}
+    try { localStorage.setItem(KEY, id); localStorage.setItem('shaddai_skin', id); } catch (e) {}
     // reflect selection in the picker if it's mounted
     document.querySelectorAll('.shd-skin-opt').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-skin') === id);
@@ -116,6 +124,27 @@
     return id;
   };
   window.getThemeSkin = function () { return document.documentElement.getAttribute('data-theme-skin') || 'glitch'; };
+  // Settings CLASSIC/SHADDAI/NEON picker (was calling undefined shdSetTheme).
+  window.shdSetTheme = function (name) {
+    var map = { classic: 'terminal', shaddai: 'glitch', neon: 'holo' };
+    var id = window.setThemeSkin(map[name] || name);
+    document.querySelectorAll('[data-sh-theme-opt]').forEach(function (b) {
+      var on = b.getAttribute('data-sh-theme-opt') === name;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var st = b.querySelector('.sh-theme-state'); if (st) st.textContent = on ? 'Active' : '';
+    });
+    return id;
+  };
+  window.shdSetShaddaiAlt = function (alt) {
+    try { localStorage.setItem('shd_shaddai_alt', alt); } catch (e) {}
+    document.querySelectorAll('[data-sh-shaddai-alt]').forEach(function (b) {
+      var on = b.getAttribute('data-sh-shaddai-alt') === alt;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    return alt;
+  };
+  // One system: head-loader setter delegates here so both keys stay in sync.
+  window.setShaddaiSkin = function (id) { return window.setThemeSkin(id); };
 
   // Re-apply the skin whenever the dashboard switches views (views render fresh, dark
   // cards). Wrap showView once it exists.

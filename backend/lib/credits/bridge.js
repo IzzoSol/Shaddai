@@ -27,7 +27,7 @@ class BridgeError extends Error { constructor(msg, code, status) { super(msg); t
 function config(env = process.env) {
   const int = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : d; };
   return {
-    dailyFreePlaySparks: int(env.SPARKS_DAILY_FREE_PLAY, 0),
+    dailyFreePlaySparks: 0, // lock: no daily faucet, env cannot re-enable minted Sparks
     conversionEnabled: String(env.CREDITS_TO_SPARKS_ENABLED || '').toLowerCase() === 'true',
     creditsPerSpark: Math.max(1, int(env.MICROS_PER_GAME_SPARK, require('./config').MICROS_PER_SPARK)),
     dailyMaxCredits: require('./config').sparksToMicros(env.CREDITS_TO_SPARKS_DAILY_MAX_SPARKS != null ? env.CREDITS_TO_SPARKS_DAILY_MAX_SPARKS : 1),

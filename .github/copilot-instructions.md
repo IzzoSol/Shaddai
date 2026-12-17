@@ -17,7 +17,7 @@ Most AI products sell you a chat box. The bet here is different, and every archi
 3. **Grounded beats generative.** Answers cite an indexed corpus (401,767 passages) rather than improvising. An agent that makes things up is worthless as a paid worker.
 4. **The money model must survive a regulator reading it.** Sparks are store credit at a fixed $1, permanently. Not a token, does not float, no yield. Anything that pays a holder a share of platform revenue *they did not work for* is an investment contract in substance whatever the wrapper is called — so the design pays people for **work performed**, never for holding.
 
-**Current business goal:** 20 founding members at $100 each. Everything should be judged against "does this help a stranger understand, trust, and pay."
+**Current business goal:** 100 founder spots from $250 each (starting price, not a cap). Everything should be judged against "does this help a stranger understand, trust, and pay."
 
 ---
 
@@ -102,9 +102,8 @@ Routing is automatic (`backend/lib/knowledge-map.js`, `GET /api/route?q=`). User
 
 ```
 FREE      Simple Mode, the 7 agents, a few grounded brain answers a day
-PRO $30   Pro Signals, uncapped brain, sentiment, workflows, AURA
-MAX $200  + brain lessons, full library, MCP access, priority
-FOUNDER   $100 once, 20 seats, permanent Pro + founder mark + first claim on land
+BUILD $9 / BUILDER $19 / PRO $49   one pricing table (backend/lib/tiers.js)
+FOUNDER   from $250 once, 100 spots, Pro first year + founder mark + first claim on land
 SPARKS    1 Spark = $1, fixed forever. Store credit. No subscription needed.
 ```
 

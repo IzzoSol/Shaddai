@@ -14,7 +14,7 @@ as tools. Runs independently of Claude — this is your always-on / Claude-is-do
 - **Ollama (local, $0, offline):** `ollama pull qwen2.5-coder:32b` (great for coding). To use it *instead* of Groq, drag the "Ollama (local, $0)" node's output onto the agent's **Chat Model** input.
 - **SHADDAI tools:** the two HTTP tools call your SHADDAI server. Set their `url`:
   - Local: `http://localhost:3000` (run `node backend/server-production.js`)
-  - Deployed: `https://shaddai-g81x.onrender.com`
+  - Deployed: `https://shaddai-r383.onrender.com`
 
 ## What you get
 - **SHADDAI Council (tool)** → `POST /api/agents/route` — ask any of the 7 agents; tools run server-side.

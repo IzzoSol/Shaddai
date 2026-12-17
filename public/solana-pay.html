@@ -82,7 +82,7 @@
   var AMOUNT  = Math.max(0, parseFloat(q.get('amount')||'0.05')) || 0.05;
   var REF     = q.get('ref') || '';
   // Treasury: prefer ?to=, else a placeholder devnet address (OWNER: replace with your real treasury pubkey).
-  var TREASURY = q.get('to') || 'SysvarC1ock11111111111111111111111111111111'; // ⚠ PLACEHOLDER — set ?to=<your treasury> or edit this
+  var TREASURY = q.get('to') || ''; // fail closed: no placeholder treasury, recipient must be explicit
   var toPk, conn, wallet, payerPk;
 
   try { toPk = new W3.PublicKey(TREASURY); } catch(e){ /* validated on pay */ }
@@ -90,7 +90,7 @@
   // ---- render summary ----
   $('vLabel').textContent = LABEL;
   $('vAmount').textContent = AMOUNT + ' SOL';
-  $('vTo').textContent = TREASURY.slice(0,6)+'…'+TREASURY.slice(-6);
+  $('vTo').textContent = TREASURY ? TREASURY.slice(0,6)+'…'+TREASURY.slice(-6) : 'not configured — payment disabled'; if(!TREASURY){ status('No recipient configured. Payment is disabled.','err'); var cb=$('connectBtn'); if(cb)cb.disabled=true; }
   $('clusterTag').textContent = CLUSTER;
   if (CLUSTER === 'mainnet-beta') $('clusterTag').className = 'cluster main';
   if (REF){ $('rowRef').style.display='flex'; $('vRef').textContent = REF; }

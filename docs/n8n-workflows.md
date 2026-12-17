@@ -4,7 +4,7 @@ Import-ready n8n workflows that drive the SHADDAI eco REST spine. Each snippet i
 a JSON *nodes array* you paste under **Workflows → Import from JSON**, then set
 two credentials:
 - **HTTP Request** → your server root (`http://localhost:3000` locally,
-  `https://shaddai-g81x.onrender.com` deployed). Endpoints are the verified ones
+  `https://shaddai-r383.onrender.com` deployed). Endpoints are the verified ones
   from `docs/mcp-endpoints/INDEX.md`.
 - **Telegram** → bot token + chat id (the same token the `/api/hall` uses when set).
 

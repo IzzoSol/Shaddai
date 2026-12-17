@@ -217,7 +217,7 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
 <div class="veil">
   <header>
     <h1>THE EMERALD VINE</h1>
-    <p>Calls · PNL · community</p>
+    <p>Calls · community</p>
     <p><a href="/">← back</a></p>
   </header>
   <nav class="links" aria-label="Channels">
@@ -226,8 +226,8 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
   </nav>
   <div id="msg" role="status" aria-live="polite" style="text-align:center;min-height:20px"></div>
   <div id="open"></div>
-  <h2>PNL</h2>
-  <main class="grid" id="grid" aria-label="PNL cards"></main>
+  <h2 hidden>PNL</h2>
+  <main class="grid" hidden id="grid" aria-label="PNL cards"></main>
 </div>
 <script>
 (function () {
@@ -249,7 +249,7 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
   unlock();
   var grid = document.getElementById('grid');
   grid.innerHTML = '<p style="text-align:center;opacity:.7">Loading PNL cards…</p>';
-  fetch('/assets/pnl/index.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (list) {
+  Promise.reject(new Error('pnl not published')) /* fetch('/assets/pnl/index.json') disabled: PnL not published */.then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (list) {
     grid.innerHTML = '';
     if (!Array.isArray(list) || !list.length) { grid.innerHTML = '<p style="text-align:center;opacity:.7">No PNL cards yet.</p>'; return; }
     list.forEach(function (f) { var a = document.createElement('a'); a.href = '/assets/pnl/' + f; a.target = '_blank'; a.rel = 'noopener';

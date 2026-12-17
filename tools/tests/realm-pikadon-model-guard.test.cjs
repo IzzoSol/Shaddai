@@ -13,55 +13,83 @@
 const path = require('path'), assert = require('assert');
 const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..', '..'), NM = path.join(ROOT, 'tools', 'ual', 'node_modules');
-if (!require('fs').existsSync(require('path').join(NM, 'three/build/three.module.js'))) { console.log('SKIP: tools/ual/node_modules missing (gitignored; run npm ci in tools/ual) — 0 tests run'); process.exit(0); }
+// tools/ual/node_modules is gitignored: on a fresh checkout fall back to the shipped
+// vendor three/GLTFLoader/meshopt (same pattern as world-anim.test.cjs) and run the
+// SAME assertions via GLTFLoader instead of false-green SKIPping with 0 tests run.
+const HAS_UAL = require('fs').existsSync(path.join(NM, 'three/build/three.module.js'));
 const FILE = path.join(ROOT, 'public/assets/agents/PIKADON.glb');
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 let pass = 0, fail = 0;
 async function test(name, fn) { try { await fn(); pass++; console.log('  ok  ' + name); } catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + ((e && e.message) || e)); } }
 const ab = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 (async () => {
-  const T = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
-  const { GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href);
-  const { NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href);
-  const { ALL_EXTENSIONS } = await import(pathToFileURL(require.resolve('@gltf-transform/extensions', { paths: [NM] })).href);
-  const { MeshoptDecoder } = require(path.join(NM, 'meshoptimizer'));
-  await MeshoptDecoder.ready;
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  const doc = await io.read(FILE);
-  const root = doc.getRoot();
+  let T, GLTFLoader, MeshoptDecoder, io = null;
+  if (HAS_UAL) {
+    T = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
+    ({ GLTFLoader } = await import(pathToFileURL(path.join(NM, 'three/examples/jsm/loaders/GLTFLoader.js')).href));
+    const { NodeIO } = await import(pathToFileURL(require.resolve('@gltf-transform/core', { paths: [NM] })).href);
+    const { ALL_EXTENSIONS } = await import(pathToFileURL(require.resolve('@gltf-transform/extensions', { paths: [NM] })).href);
+    ({ MeshoptDecoder } = require(path.join(NM, 'meshoptimizer')));
+    await MeshoptDecoder.ready;
+    io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  } else { // vendor fallback (fresh checkout): shipped three/GLTFLoader/meshopt; no false-green SKIP
+    global.self = globalThis; T = require('./_three.cjs');
+    const threeUrl = pathToFileURL(path.join(ROOT, 'public/vendor/three/three.module.js')).href;
+    try { require('module').register('data:text/javascript,export async function resolve(s,c,n){if(s==="three")return{url:' + JSON.stringify(threeUrl) + ',shortCircuit:true};return n(s,c);}'); } catch (e) {}
+    ({ GLTFLoader } = await import(pathToFileURL(path.join(ROOT, 'public/vendor/three/addons/loaders/GLTFLoader.js')).href));
+    MeshoptDecoder = require(path.join(ROOT, 'public/vendor/meshopt_decoder.js')); await MeshoptDecoder.ready;
+  }
+  const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.parse(ab(buf), '', res, rej); });
 
-  await test('rig is the council 24-joint skeleton', () => {
+  // Inspection data from whichever loader is available; assertions below are identical.
+  // ual: @gltf-transform document. vendor: GLTFLoader scene (skeleton bones, animations,
+  // geometry skinWeight attribute, node names). Pose checks reuse the parsed gltf either way.
+  let gltf, jointNames, clipNames, nodeNames, verts = 0, bad = 0;
+  if (io) {
+    const root = (await io.read(FILE)).getRoot();
     const skin = root.listSkins()[0];
-    assert.ok(skin, 'skin present');
-    assert.strictEqual(skin.listJoints().length, 24, '24 joints');
-    const names = skin.listJoints().map((j) => norm(j.getName()));
-    for (const n of ['hips', 'leftupleg', 'leftleg', 'leftfoot', 'rightupleg', 'rightleg', 'rightfoot', 'lefthand', 'righthand', 'head']) assert.ok(names.includes(n), 'joint ' + n);
-  });
-  await test('clip set intact (23 clips incl. idle/walk/heavy/block)', () => {
-    const names = root.listAnimations().map((a) => a.getName());
-    assert.strictEqual(names.length, 23, '23 clips');
-    for (const n of ['idle', 'walk', 'heavy', 'block']) assert.ok(names.includes(n), 'clip ' + n);
-  });
-  await test('every vertex weight sum is 1 (no skin-weight defects)', () => {
-    let verts = 0, bad = 0;
+    jointNames = skin ? skin.listJoints().map((j) => norm(j.getName())) : null;
+    clipNames = root.listAnimations().map((a) => a.getName());
+    nodeNames = root.listNodes().map((n) => norm(n.getName()));
     const el = [0, 0, 0, 0];
     for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) {
       const w = prim.getAttribute('WEIGHTS_0'); if (!w) continue;
       for (let i = 0; i < w.getCount(); i++) { w.getElement(i, el); verts++; const s = el[0] + el[1] + el[2] + el[3]; if (Math.abs(s - 1) > 0.02) bad++; }
     }
+    // Pose checks through three (same loading path as realm-feet-grounding).
+    const d2 = await io.read(FILE); d2.getRoot().listExtensionsUsed().forEach((e) => e.dispose()); d2.getRoot().listTextures().forEach((t) => t.dispose()); d2.getRoot().listMaterials().forEach((m) => m.dispose());
+    gltf = await parse(Buffer.from(await io.writeBinary(d2)));
+  } else {
+    gltf = await parse(require('fs').readFileSync(FILE)); // textures fail soft in node; skin/clips/geometry intact
+    clipNames = gltf.animations.map((a) => a.name);
+    nodeNames = []; jointNames = null;
+    gltf.scene.traverse((o) => {
+      nodeNames.push(norm(o.name));
+      if (o.isSkinnedMesh) {
+        if (!jointNames) jointNames = o.skeleton.bones.map((b) => norm(b.name));
+        const w = o.geometry.getAttribute('skinWeight'); if (!w) return;
+        for (let i = 0; i < w.count; i++) { verts++; const s = w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i); if (Math.abs(s - 1) > 0.02) bad++; }
+      }
+    });
+  }
+
+  await test('rig is the council 24-joint skeleton', () => {
+    assert.ok(jointNames, 'skin present');
+    assert.strictEqual(jointNames.length, 24, '24 joints');
+    for (const n of ['hips', 'leftupleg', 'leftleg', 'leftfoot', 'rightupleg', 'rightleg', 'rightfoot', 'lefthand', 'righthand', 'head']) assert.ok(jointNames.includes(n), 'joint ' + n);
+  });
+  await test('clip set intact (23 clips incl. idle/walk/heavy/block)', () => {
+    assert.strictEqual(clipNames.length, 23, '23 clips');
+    for (const n of ['idle', 'walk', 'heavy', 'block']) assert.ok(clipNames.includes(n), 'clip ' + n);
+  });
+  await test('every vertex weight sum is 1 (no skin-weight defects)', () => {
     assert.ok(verts > 40000, 'vertex count sane: ' + verts);
     assert.strictEqual(bad, 0, 'bad weight sums: ' + bad);
   });
   await test('baked hammer socket + rune hammer present', () => {
-    const names = root.listNodes().map((n) => norm(n.getName()));
-    assert.ok(names.some((n) => n.indexOf('hammersocket') >= 0), 'hammer socket node');
-    assert.ok(names.some((n) => n.indexOf('runehammer') >= 0), 'rune hammer node');
+    assert.ok(nodeNames.some((n) => n.indexOf('hammersocket') >= 0), 'hammer socket node');
+    assert.ok(nodeNames.some((n) => n.indexOf('runehammer') >= 0), 'rune hammer node');
   });
-
-  // Pose checks through three (same loading path as realm-feet-grounding).
-  const parse = (buf) => new Promise((res, rej) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.parse(ab(buf), '', res, rej); });
-  const d2 = await io.read(FILE); d2.getRoot().listExtensionsUsed().forEach((e) => e.dispose()); d2.getRoot().listTextures().forEach((t) => t.dispose()); d2.getRoot().listMaterials().forEach((m) => m.dispose());
-  const gltf = await parse(Buffer.from(await io.writeBinary(d2)));
   const model = gltf.scene;
   const bones = new Map(); model.traverse((o) => { if (o.isBone) bones.set(norm(o.name), o); });
   const lf = bones.get('leftfoot'), rf = bones.get('rightfoot'), hips = bones.get('hips'), lh = bones.get('lefthand');

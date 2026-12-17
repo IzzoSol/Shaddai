@@ -13,7 +13,7 @@
  * PROPOSAL-labelled where they exist (Israel tunes); most pieces are cosmetic/identity.
  * Founder set/pricing stays Israel's ruling — nothing here locks either.
  *
- *   WorldWearables.CATALOG · grant(id) · equip(id) · unequip(slot) · equipped() · state()
+ *   WorldWearables.CATALOG · grant(id) · equip(id) · unequip(slot) · revoke(id) · equipped() · state()
  *   WorldWearables.build({THREE, scene, height, getAvatar}) -> {update(dt), state(), detailSpec, dispose()}
  */
 (function (root) {
@@ -36,6 +36,20 @@
     { id: 'flowing-scarf', slot: 'neck', name: 'Flowing Scarf', wears: 'Long layered scarf that streams behind you as you move.', where: 'Roads, high places, cold wind.' }
   ];
   var byId = {}; CATALOG.forEach(function (c) { byId[c.id] = c; });
+  /* Store apparel reconciliation (2026-12-16, lane J): world-shops.js sells 5 apparel
+     SKUs whose ids never matched this catalog, so bought apparel could not be worn.
+     Each shop id maps to the closest EXISTING garment builder below — no new geometry
+     styles, no prices here (shop prices stay in world-shops.js). The distinct neon/holo
+     look of the shop names is PROPOSAL until Izzo approves dedicated builders; what
+     equips today is the mapped garment, labelled as such in the equip message. */
+  var SHOP_MAP = {
+    'sf-neon-jacket': 'reef-rashguard',   /* torso: close-fit top + sleeves */
+    'sf-holo-visor': 'lantern-cap',       /* head: cap + front glow bead */
+    'sf-grav-sneakers': 'storm-boots',    /* boots: sealed shell, glow trim */
+    'sf-lumen-gloves': 'grip-gloves',     /* hands: cuffed gloves */
+    'sf-flux-scarf': 'flowing-scarf'      /* neck: layered streaming scarf */
+  };
+  function shopWearable(id) { var t = SHOP_MAP[id]; return (t && byId[t]) ? { id: t, slot: byId[t].slot, shopId: id } : null; }
   var REDO = {
     pass: '2026-12-01-redo',
     bootSeatScale: 'seatBoot-exact',
@@ -52,7 +66,7 @@
   function save() { try { root.localStorage.setItem(KEY, JSON.stringify(S)); lastSaveOk = true; } catch (e) { lastSaveOk = false; } return lastSaveOk; }
   function receipt(action, id, ok, extra) { var r = { action: action, item: id, ok: !!ok, saveOk: lastSaveOk, at: Date.now() }; if (extra) Object.keys(extra).forEach(function (k) { r[k] = extra[k]; }); receipts.push(r); if (receipts.length > 80) receipts.splice(0, receipts.length - 80); return r; }
   function invCount(id) { return root.ShdInv && root.ShdInv.get ? Math.max(0, +root.ShdInv.get(id) || 0) : 0; }
-  function owned(id) { return !!byId[id] && invCount(id) > 0; }
+  function owned(id) { return (!!byId[id] || !!SHOP_MAP[id]) && invCount(id) > 0; }
   function grant(id) {
     var c = byId[id]; if (!c) return { ok: false, msg: 'Unknown item' };
     if (!root.ShdInv || !root.ShdInv.add) return { ok: false, msg: 'No inventory' };
@@ -61,17 +75,35 @@
     return { ok: true, msg: c.name + ' acquired', receipt: receipt('grant', id, true) };
   }
   function equip(id) {
-    var c = byId[id]; if (!c) return { ok: false, msg: 'Unknown item' };
+    var shop = shopWearable(id), c = byId[id] || (shop && byId[shop.id]);
+    if (!c) return { ok: false, msg: 'Unknown item' };
     if (!owned(id)) return { ok: false, msg: c.name + ' not owned — found in the world or granted', receipt: receipt('equip', id, false, { reason: 'not-owned' }) };
-    var before = S.equipped[c.slot] || null; S.equipped[c.slot] = id;
+    var before = S.equipped[c.slot] || null; S.equipped[c.slot] = c.id;
     if (!save()) { if (before) S.equipped[c.slot] = before; else delete S.equipped[c.slot]; return { ok: false, msg: 'Gear storage failed', receipt: receipt('equip', id, false, { reason: 'save' }) }; }
-    return { ok: true, msg: c.name + ' on — ' + c.wears, receipt: receipt('equip', id, true) };
+    return { ok: true, msg: c.name + ' on — ' + c.wears, receipt: receipt('equip', id, true, shop ? { wears: c.id } : null) };
   }
   function unequip(slot) {
     var before = S.equipped[slot] || null; if (!before) return { ok: false, msg: 'Nothing worn there' };
     delete S.equipped[slot];
     if (!save()) { S.equipped[slot] = before; return { ok: false, msg: 'Gear storage failed', receipt: receipt('unequip', before, false, { reason: 'save' }) }; }
     return { ok: true, msg: (byId[before] ? byId[before].name : before) + ' off', receipt: receipt('unequip', before, true) };
+  }
+  /* Sell-back seam (2026-12-16 lane L): caller removes the item from inventory
+     FIRST (world-shops sell does inv.take before syncRevoke, gear pattern), then
+     revoke unequips the garment only when no ownership source remains — the
+     catalog garment itself or any shop id mapping to it. Selling one of two
+     copies, or the shop scarf while owning a granted Flowing Scarf, keeps it
+     worn. Save failure restores the slot and reports ok:false (fail-closed:
+     the shop then rolls the sale back). */
+  function revoke(id) {
+    var shop = shopWearable(id), c = byId[id] || (shop && byId[shop.id]);
+    if (!c) return { ok: false, msg: 'Unknown item' };
+    if (S.equipped[c.slot] !== c.id) return { ok: true, msg: c.name + ' not worn', receipt: receipt('revoke', id, true, { wears: c.id, unequipped: null }) };
+    var stillOwned = invCount(c.id) > 0 || Object.keys(SHOP_MAP).some(function (k) { return SHOP_MAP[k] === c.id && invCount(k) > 0; });
+    if (stillOwned) return { ok: true, msg: c.name + ' stays on — still owned', receipt: receipt('revoke', id, true, { wears: c.id, unequipped: null, kept: true }) };
+    delete S.equipped[c.slot];
+    if (!save()) { S.equipped[c.slot] = c.id; return { ok: false, msg: 'Gear storage failed', receipt: receipt('revoke', id, false, { reason: 'save' }) }; }
+    return { ok: true, msg: c.name + ' off', receipt: receipt('revoke', id, true, { wears: c.id, unequipped: c.slot }) };
   }
   function equipped() { return Object.assign({}, S.equipped); }
   function state() { return { equipped: equipped() }; }
@@ -780,5 +812,5 @@
     }
     return { group: g, update: update, state: function () { return st; }, detailSpec: detailSpec, dispose: function () { o.scene.remove(g); } };
   }
-  root.WorldWearables = { CATALOG: CATALOG, BOUNDS: BOUNDS, REDO: REDO, grant: grant, equip: equip, unequip: unequip, equipped: equipped, owned: owned, state: state, build: build, receipts: function () { return receipts.slice(); }, saveOk: function () { return lastSaveOk; }, _reset: function () { S = fresh(); save(); } };
+  root.WorldWearables = { CATALOG: CATALOG, BOUNDS: BOUNDS, REDO: REDO, SHOP_MAP: SHOP_MAP, shopWearable: shopWearable, grant: grant, equip: equip, unequip: unequip, revoke: revoke, equipped: equipped, owned: owned, state: state, build: build, receipts: function () { return receipts.slice(); }, saveOk: function () { return lastSaveOk; }, _reset: function () { S = fresh(); save(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

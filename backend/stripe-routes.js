@@ -144,7 +144,7 @@ router.get('/founders', (req, res) => {
   } catch (e) {
     // Never let a missing register break the pricing page — it just won't
     // show a countdown.
-    res.json({ ok: false, seats: 20, claimed: null, remaining: null, soldOut: false });
+    res.json({ ok: false, seats: 100, claimed: null, remaining: null, soldOut: false });
   }
 });
 

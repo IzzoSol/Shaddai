@@ -43,7 +43,7 @@
 <body>
   <div class="top">
     <div class="brand">◈ SHADDAI <span>· Launch Kit</span></div>
-    <div class="urlrow"><label>Your link</label><input id="siteUrl" value="shaddai.app" oninput="rerender()"></div>
+    <div class="urlrow"><label>Your link</label><input id="siteUrl" value="shaddai-r383.onrender.com" oninput="rerender()"></div>
   </div>
 
   <div class="wrap">
@@ -84,26 +84,26 @@
   </div>
 
 <script>
-  var URL0 = 'shaddai.app';
-  function u(){ return (document.getElementById('siteUrl').value || 'shaddai.app').trim().replace(/\/+$/,''); }
+  var URL0 = 'shaddai-r383.onrender.com';
+  function u(){ return (document.getElementById('siteUrl').value || 'shaddai-r383.onrender.com').trim().replace(/\/+$/,''); }
 
   var TW = [
     "I gave an AI agent one job: “make my first $1,000 with what I already have.”\n\n30 seconds later it handed me a real plan — with a receipt proving it ran.\n\nNo signup. Try it free 👇\n{{U}}/prove.html",
     "Everyone uses ChatGPT like a smarter Google.\n\nMeanwhile 7 AI agents just built my offer, wrote the sales page, and flagged my security holes — in one place.\n\nWatch them work (free, no signup):\n{{U}}/prove.html",
-    "A team of 7 AI agents that research, write, build and sell — for $30/mo.\n\nThat’s cheaper than one afternoon with a freelancer.\n\nSee what it does 👇\n{{U}}/pricing.html",
+    "A team of 7 AI agents that research, write, build and sell — from $9/mo.\n\nThat’s cheaper than one afternoon with a freelancer.\n\nSee what it does 👇\n{{U}}/pricing.html",
     "I don’t want a chatbot. I want a team.\n\nSo I gave 7 AI agents a real business task and watched them do it — live, with a signed receipt for every run.\n\nTry the council free:\n{{U}}/prove.html",
-    "Bring your own model (yes, even Claude) and SHADDAI turns it into a 7-agent team with 3,000 skills and 300 tools.\n\nThis shouldn’t be possible for $30/mo:\n{{U}}/prove.html",
+    "Bring your own model (yes, even Claude) and SHADDAI turns it into a 7-agent team with 3,000 skills and 300 tools.\n\nThis shouldn’t be possible from $9/mo:\n{{U}}/prove.html",
     '/pricing.html',
     "Asked an AI agent: “where is the money moving in my market right now?”\n\nGot a sharper answer than Perplexity — in one second — and a receipt proving what ran.\n\nTry it free 👇\n{{U}}/prove.html",
     "Most people will spend 2026 typing prompts into a chat box.\n\nA few will hand the work to a team of agents that just… do it.\n\nBe the second kind:\n{{U}}/prove.html",
-    "“AI won’t replace you.”\n\nSure. But 7 agents that find leads, write outreach, build offers and ship content — for $30/mo — might replace your $2,000 VA.\n\n{{U}}/pricing.html",
+    "“AI won’t replace you.”\n\nSure. But 7 agents that find leads, write outreach, build offers and ship content — from $9/mo — might replace your $2,000 VA.\n\n{{U}}/pricing.html",
     "I built a thing: give an AI agent a real job → watch it work → get a signed receipt proving it ran.\n\nFree. No signup. Takes 60 seconds.\n\nWould genuinely love your feedback 👇\n{{U}}/prove.html",
     '/pricing.html',
     "Stop paying per token. Plug in your free key, and 7 AI agents run your work at near-zero cost — with tools, workflows and receipts a chatbot doesn’t have.\n\nSee it 👇\n{{U}}/prove.html"
   ];
 
   var VID = [
-    "🎬 “I told an AI to make me $1,000”\n\n[0–3s] Hook (talk to camera): “I told an AI agent to make me a thousand dollars. Watch.”\n[3–18s] Screen-record: open {{U}}/prove.html, pick the ZEROX “$1,000” job, hit Run.\n[18–45s] Agents work → show the plan appearing + the signed receipt.\n[45–55s] “Seven agents. Three thousand skills. Thirty bucks a month. Free to try.”\n[CTA] “Link in bio. Go break it.”",
+    "🎬 “I told an AI to make me $1,000”\n\n[0–3s] Hook (talk to camera): “I told an AI agent to make me a thousand dollars. Watch.”\n[3–18s] Screen-record: open {{U}}/prove.html, pick the ZEROX “$1,000” job, hit Run.\n[18–45s] Agents work → show the plan appearing + the signed receipt.\n[45–55s] “Seven agents. Three thousand skills. From nine bucks a month. Free to try.”\n[CTA] “Link in bio. Go break it.”",
     "🎬 “ChatGPT vs a team of 7”\n\n[0–3s] “Everyone’s using one AI. I’m using seven.”\n[3–20s] Split idea: type the same business task into ChatGPT (just an answer) vs {{U}}/prove.html (agent + tools + receipt).\n[20–45s] Show SHADDAI producing a finished deliverable, not just text.\n[45–55s] “A chatbot answers. A team delivers.”\n[CTA] “Free, no signup — link in bio.”",
     '/pricing.html'
   ];
@@ -123,7 +123,7 @@
 
   function card(text){
     var d = document.createElement('div'); d.className='post';
-    var body = document.createElement('div'); body.className='body'; body.textContent = text.replace(/\{\{U\}\}/g, u());
+    var body = document.createElement('div'); body.className='body'; var _t=text.replace(/\{\{U\}\}/g, u()); if(!/^(Title:|Hey |🎬)/.test(_t) && _t.indexOf('#ShaddaiLabs')<0) _t += '\n\n#AI #ShaddaiLabs'; body.textContent = _t;
     var btn = document.createElement('button'); btn.className='copy'; btn.textContent='Copy';
     btn.onclick = function(){ navigator.clipboard.writeText(body.textContent).then(function(){ btn.textContent='Copied ✓'; btn.classList.add('done'); setTimeout(function(){ btn.textContent='Copy'; btn.classList.remove('done'); },1200); }); };
     d.appendChild(btn); d.appendChild(body); return d;

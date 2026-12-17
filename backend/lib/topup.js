@@ -24,9 +24,9 @@
 const PACKS = {
   // id -> { usd, credits, sparks } — mirrors credit-costs.json topups exactly.
   credits_10:  { usd: 10,  credits: 1000,  sparks: 10 },
-  credits_25:  { usd: 25,  credits: 2750,  sparks: 25 },
-  credits_50:  { usd: 50,  credits: 6000,  sparks: 50 },
-  credits_100: { usd: 100, credits: 13000, sparks: 100 },
+  credits_25:  { usd: 25,  credits: 2500,  sparks: 25 }, // 1 Spark = $1, no bonus
+  credits_50:  { usd: 50,  credits: 5000,  sparks: 50 },
+  credits_100: { usd: 100, credits: 10000, sparks: 100 },
 };
 
 const DEFAULTS = {

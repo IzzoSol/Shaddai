@@ -151,11 +151,11 @@ const LEGACY_TIERS = [
    page. It grants the Pro entitlement permanently. */
 const FOUNDER = {
   id: 'founder', tier: 'pro', name: 'Founding member',
-  price: 100, interval: 'once', seats: 20,
-  blurb: 'Twenty seats. Once, then never sold again.',
+  price: 250, interval: 'once', seats: 100, // starting price, not a cap (Izzo lock)
+  blurb: '100 founder spots, from $250 one-time.',
   unlocks: [
     'Pro access for the first year, no renewal and no price rise',
-    'A founder mark on your agent — only twenty are ever made',
+    'A founder mark on your agent',
     'First claim on land when plots open',
     'First access to the siege and to new realms',
     'Entered for every giveaway and for Agent of the Month',

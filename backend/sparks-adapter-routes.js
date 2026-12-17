@@ -40,7 +40,7 @@ const {
   unitsToSparks
 } = require('./economy-service');
 
-const SIGNUP_SPARKS = 100; // starting Sparks, once per user (unchanged from the MMO routes)
+const SIGNUP_SPARKS = 0; // Izzo lock: no signup grant — Sparks are bought ($1 each) or earned from real payments only
 
 /* SECURITY (sweep C7): identity is the VERIFIED session from softAuth
    (req.userId) — never the raw x-user-id header, which let anyone spend or
@@ -63,8 +63,9 @@ function auth(req, res, next) {
   req.uid = uid; next();
 }
 
-/* faucet allow-list: what a client may CLAIM from a game it just finished.
-   Unchanged from server/sparksRoutes.js (whole Sparks). */
+/* Gameplay reward allow-list (Izzo lock): gameplay gives XP/items, NEVER
+   Sparks. These caps now bound XP per call/day, not money. Earned Sparks
+   come only from another user's real payment (bazaar/world-ticket/etc). */
 const EARN_RULES = { tactics: { perCall: 100, perDay: 400 }, arena: { perCall: 200, perDay: 800 }, arcade: { perCall: 50, perDay: 300 }, soccer: { perCall: 150, perDay: 600 }, 'mob-kill': { perCall: 87, perDay: 800 }, quest: { perCall: 80, perDay: 210 } };
 
 /* Colosseum concessions — the ONLY place prices exist (Sparks only).
@@ -92,24 +93,14 @@ function createRouter(serviceOverride) {
     router.use(g.softAuth);
   } catch (_) { /* auth-guard unavailable → every caller is anonymous (401) */ }
 
-  // Idempotent once-per-user signup grant (replay-safe: a second call for
-  // the same user returns replayed=true and grants nothing).
-  async function ensureSignup(uid) {
-    try { await svc.grantSparks(uid, SIGNUP_SPARKS, 'signup-grant', 'sparks-signup:' + uid); }
-    catch (e) { /* grantSparks only throws on validation; the key is valid */ }
-  }
+  async function ensureSignup(uid) { /* no grant: SIGNUP_SPARKS=0 (lock) */ }
   async function balanceOf(uid) {
     const units = await svc.getBalance(uid);
     return { units, sparks: unitsToSparks(units) };
   }
-  // Sparks a user earned today from one faucet kind (server-side daily caps).
-  async function earnedToday(uid, kind) {
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const txs = await svc.getTransactions(uid, 1000);
-    return txs
-      .filter((t) => t.reason === 'earn:' + kind && new Date(t.created_at).getTime() >= start.getTime() && Number(t.amount) > 0)
-      .reduce((s, t) => s + Number(t.amount), 0) / UNITS_PER_SPARK;
-  }
+  const xpToday = new Map(); // uid|kind|date -> XP claimed (XP only; restart resets cap, no money at risk)
+  function xpClaimedToday(uid, kind) { return xpToday.get(uid+'|'+kind+'|'+new Date().toISOString().slice(0,10)) || 0; }
+  function xpRecord(uid, kind, n) { const k=uid+'|'+kind+'|'+new Date().toISOString().slice(0,10); xpToday.set(k,(xpToday.get(k)||0)+n); }
 
   function sendError(res, err) {
     if (err instanceof InsufficientFundsError) return res.status(400).json({ success: false, error: err.message, code: err.code });
@@ -141,16 +132,18 @@ function createRouter(serviceOverride) {
   router.post('/earn', auth, json, async (req, res) => {
     try {
       const kind = String((req.body && req.body.kind) || ''); const rule = EARN_RULES[kind];
-      if (!rule) return res.status(403).json({ success: false, error: 'Not a client-claimable faucet', kind });
+      if (!rule) return res.status(403).json({ success: false, error: 'Not a client-claimable gameplay reward', kind });
       const n = amt(req.body && req.body.amount, rule.perCall); if (!n) return res.status(400).json({ success: false, error: 'Amount outside 1..' + rule.perCall });
       await ensureSignup(req.uid);
-      const today = await earnedToday(req.uid, kind);
+      const today = xpClaimedToday(req.uid, kind);
       if (today + n > rule.perDay) {
         const b = await balanceOf(req.uid);
         return res.status(429).json({ success: false, error: 'Daily cap reached for ' + kind, cap: rule.perDay, balance: b.sparks, balance_units: b.units });
       }
-      const r = await svc.grantSparks(req.uid, n, 'earn:' + kind, 'sparks-earn:' + req.uid + ':' + newKey());
-      res.json({ success: true, balance: unitsToSparks(r.balance), balance_units: r.balance, earnedToday: today + n, cap: rule.perDay });
+      xpRecord(req.uid, kind, n);
+      try { await svc.grantItem(req.uid, 'xp:' + kind, n, 'xp-earn:' + req.uid + ':' + newKey()); } catch (_) {}
+      const b = await balanceOf(req.uid);
+      res.json({ success: true, xp: n, sparks: 0, balance: b.sparks, balance_units: b.units, earnedToday: today + n, cap: rule.perDay, note: 'Gameplay gives XP, not Sparks (Izzo lock)' });
     } catch (e) { sendError(res, e); }
   });
 

@@ -253,6 +253,24 @@
       return { x: 165 * Math.cos(a), z: 165 * Math.sin(a), yaw: Math.atan2(-Math.cos(a), -Math.sin(a)),
         name: ['Teal Dome Goods', 'Gold Ring Textiles', 'Canal Spice', 'Lantern Works', 'Sky Glass', 'Reef Pearls', 'Capstone Curios', 'Station Sundries'][i] };
     });
+    // SIGNAGE (2026-12-16 polish pass): readable text panels in the existing elevator
+    // marquee style (world-elevators.js makeSign: dark panel, coloured border + text,
+    // Orbitron) — stall name boards + station line signs were blank geometry before.
+    function makeTextSign(text, w, h, colorHex) {
+      var cvs = document.createElement('canvas'); cvs.width = 512; cvs.height = 128;
+      var ctx = cvs.getContext('2d');
+      var hex = '#' + ('000000' + (colorHex >>> 0).toString(16)).slice(-6);
+      ctx.fillStyle = 'rgba(6,14,14,0.94)'; ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = hex; ctx.lineWidth = 6; ctx.strokeRect(5, 5, 502, 118);
+      ctx.fillStyle = hex; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var fs = 44; ctx.font = 'bold ' + fs + 'px Orbitron, Arial, sans-serif';
+      while (ctx.measureText && ctx.measureText(text).width > 472 && fs > 20) { fs -= 4; ctx.font = 'bold ' + fs + 'px Orbitron, Arial, sans-serif'; }
+      ctx.fillText(text, 256, 66);
+      var sign = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cvs), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+      sign.name = 'bazaar-text-sign'; sign.userData.signText = text;
+      return sign;
+    }
     function buildMarketDressing() {
       var mg = new THREE.Group(); mg.name = 'bazaar-market-dressing'; group.add(mg); st.market = mg;
       var dark = new THREE.MeshStandardMaterial({ color: 0x14181f, metalness: 0.4, roughness: 0.6 }),
@@ -277,6 +295,12 @@
       inst(new THREE.BoxGeometry(7, 0.25, 4.2), awnB, awns[1]);
       inst(new THREE.BoxGeometry(6.4, 0.18, 0.18), teal, strips);
       inst(new THREE.BoxGeometry(3.4, 0.7, 0.15), cream, signs);
+      // stall name boards: text panel on the front face of each (previously blank) sign box,
+      // colour matched to the stall's awning lane (teal / gold alternating, as built above)
+      STALLS.forEach(function (sx, i) {
+        var board = makeTextSign(sx.name.toUpperCase(), 3.3 * U, 0.64 * U, i % 2 ? 0xffc35a : 0x1de9d0);
+        var bp = at(sx, 0, 3.9, 1.29); board.position.set(bp[0], bp[1], bp[2]); board.rotation.y = sx.yaw; mg.add(board);
+      });
       inst(new THREE.CylinderGeometry(0.12, 0.12, 3.4, 6), gold, posts);
       inst(new THREE.SphereGeometry(0.32, 10, 8), glow, lanterns);
       inst(new THREE.BoxGeometry(0.9, 0.9, 0.9), cream, crates);
@@ -355,10 +379,13 @@
         var es = new THREE.Mesh(new THREE.BoxGeometry((STX1 - STX0 - 4) * U, 0.16 * U, 0.45 * U), glow);
         es.position.copy(P((STX0 + STX1) / 2, lz2, 1.36)); pg.add(es);
       });
-      ['hook_line_colosseum', 'hook_line_undersea'].forEach(function (hn) {
-        var H = hookWorld(hn); if (!H) return;
+      [['hook_line_colosseum', 'COLOSSEUM LINE', 0xffc35a], ['hook_line_undersea', 'UNDERSEA LINE', 0x22e6ff]].forEach(function (ln) {
+        var H = hookWorld(ln[0]); if (!H) return;
         var hr = new THREE.Mesh(new THREE.TorusGeometry(2.6 * U, 0.1 * U, 6, 40), glow); hr.rotation.x = Math.PI / 2; hr.position.set(H.x, H.y + 0.15 * U, H.z); pg.add(hr);
         var hi = new THREE.Mesh(new THREE.TorusGeometry(1.9 * U, 0.06 * U, 6, 40), emerald); hi.rotation.x = Math.PI / 2; hi.position.copy(hr.position); pg.add(hi);
+        // in-world line sign over the boarding ring, train colour, facing the platform approach (east)
+        var ls = makeTextSign(ln[1], 13 * U, 2.2 * U, ln[2]);
+        ls.position.set(H.x, H.y + 5.4 * U, H.z); ls.rotation.y = Math.PI / 2; pg.add(ls);
       });
       var stLight = new THREE.PointLight(0xffd27a, 1.6, 170 * U, 1.4); stLight.position.copy(P((STX0 + STX1) / 2, 0, 14)); pg.add(stLight);
       // PLATFORM-ABOVE-MARKETPLACE POLISH (2026-11-28): capstone top-platform inlay + arrival/station floor strips.

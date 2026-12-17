@@ -211,7 +211,7 @@
       section('Reputation · Connect', 'earn rep + verify', [card('𝕏', 'Connect X', 'verify + automate', 'Link your X — later: run a built agent that posts for you (with disclosure).', 'Connect X'), card('🎮', 'Connect Discord', 'community', 'Link Discord for community rep + roles.', 'Connect Discord')]) +
       section('Reputation · Share to earn', 'creations → rep points', [card('🖼', 'Share an image', '+ rep', 'Post an image you made in the dashboard.', 'Share'), card('▣', 'Share a 3D model', '+ rep', 'Show a model you forged.', 'Share'), card('✦', 'Share an agent', '+ rep', 'Showcase a forged agent.', 'Share')]) +
       '<div class="oneagent" style="margin-top:16px">Invite creators. Rewards fire as <b>Sparks + reputation + status perks</b> always; <b class="gate">real-money settlement only on real money</b> (pending pools, no cash-out yet).</div>' +
-      section('Referrals · Your link', 'attribution trail', [card('🔗', 'Referral link', 'share it', 'shaddai.app/r/you — every signup + purchase is attributed to you.', 'Copy link'), card('📊', 'Attribution', 'who you brought', 'See your referred users + their activity.', 'View')]) +
+      section('Referrals · Your link', 'attribution trail', [card('🔗', 'Referral link', 'share it', 'shaddai-r383.onrender.com/r/you — every signup + purchase is attributed to you.', 'Copy link'), card('📊', 'Attribution', 'who you brought', 'See your referred users + their activity.', 'View')]) +
       section('Referrals · Rewards', 'the flywheel', [card('◆', 'Sparks earned', 'always fires', 'From any good referral event.', 'Open'), card('💰', 'Revenue pool', 'pending', 'Fills on real-money events; transparent, cash-out later.', 'Details')]);
   }
 

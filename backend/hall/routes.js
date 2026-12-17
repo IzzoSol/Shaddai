@@ -216,8 +216,7 @@ async function settleIfDone(match) {
     try {
       const r = earn.recordWin(sparksRef, match.id);
       if (r.bonus > 0 && !r.replayed) {
-        const g = await economy.grant(sparksRef, r.bonus, 'hall:win_streak', `hall:win:${sparksRef}:${match.id}`);
-        earnBonus = { bonus: r.bonus, streak: r.streak, balance: g.balance };
+        earnBonus = { bonus: 0, xp: r.bonus, streak: r.streak, balance: await economy.getBalance(sparksRef) }; // streak = XP, never Sparks
       }
     } catch (_) { /* earn gap is never player-blocking */ }
   }
@@ -435,13 +434,13 @@ router.get('/api/casino/tables/:id/lens/:jobId', async (req, res) => {
  * Identity comes from softAuth; the anonymous 'local' dev default is rejected so
  * nobody can mint an unowned starter.
  */
-const STARTER_SPARKS = 75;
+const STARTER_SPARKS = 0; // lock: no starter faucet
 router.get('/api/casino/profile', softAuthMiddleware, async (req, res) => {
   if (!req.userId || req.userId === 'local') {
     return res.status(401).json({ ok: false, error: 'sign in to use your Sparks wallet', needSignIn: true });
   }
   try {
-    const g = await economy.grant(req.userId, STARTER_SPARKS, 'arcade:starter', `arcade:starter:${req.userId}`);
+    const g = { replayed: true, balance: await economy.getBalance(req.userId) };
     const balance = await economy.getBalance(req.userId);
     res.json({
       ok: true, wallet: req.userId, balance,
@@ -467,9 +466,9 @@ router.get('/api/casino/earn/daily', softAuthMiddleware, async (req, res) => {
   try {
     const uid = req.userId;
     const today = earn.dayKey();
-    const g = await economy.grant(uid, earn.DAILY_SPARKS, 'hall:daily', `hall:daily:${uid}:${today}`);
-    earn.claimDaily(uid); // mark the day after the money is safely in
-    res.json({ ok: true, claimed: !g.replayed, replayed: !!g.replayed, day: today, amount: earn.DAILY_SPARKS, balance: g.balance });
+    const c = earn.claimDaily(uid); // XP/streak day mark only — no Sparks minted (lock)
+    const balance = await economy.getBalance(uid);
+    res.json({ ok: true, claimed: c.claimed, replayed: !!c.replayed, day: today, amount: 0, xp: earn.DAILY_SPARKS, balance });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }

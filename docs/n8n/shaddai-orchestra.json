@@ -71,7 +71,7 @@
       "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
       "typeVersion": 1.1,
       "position": [600, 560],
-      "notes": "Point url at your SHADDAI server. Local: http://localhost:3000. Deployed: https://shaddai-g81x.onrender.com"
+      "notes": "Point url at your SHADDAI server. Local: http://localhost:3000. Deployed: https://shaddai-r383.onrender.com"
     },
     {
       "parameters": {

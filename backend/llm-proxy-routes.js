@@ -187,7 +187,7 @@ function buildPing(provider, apiKey) {
     case 'openrouter':
       return {
         url: 'https://openrouter.ai/api/v1/chat/completions',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'HTTP-Referer': 'https://shaddai.app', 'X-Title': 'SHADDAI' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'HTTP-Referer': 'https://shaddai-r383.onrender.com', 'X-Title': 'SHADDAI' },
         body: { model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free', messages: PING_MESSAGES, max_tokens: 1 }
       };
     case 'openai':

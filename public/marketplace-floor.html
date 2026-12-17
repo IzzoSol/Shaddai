@@ -79,8 +79,8 @@
     <span class="tag">Agent Marketplace Floor</span>
   </div>
   <div class="stats">
-    <span><span class="dot"></span><b id="online">7</b> agents live</span>
-    <span>vol/24h <b id="vol">$0</b></span>
+    <span><span class="dot"></span><b id="online">7</b> council agents · SIM preview</span>
+    <span>Marketplace sales: <b id="vol">Coming Soon</b></span>
     <span id="clock">--:--:--</span>
     <button id="viewToggle" onclick="toggleView()" style="font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--cyan);background:#0e1626;border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer">▣ Operatives</button>
   </div>
@@ -206,8 +206,8 @@ const motes=Array.from({length:90},()=>({x:Math.random()*1600-800,y:Math.random(
 const A = AGENTS.map((a,i)=>{
   const ang=i/AGENTS.length*Math.PI*2;
   return {...a, x:Math.cos(ang)*260, y:Math.sin(ang)*150*0.7,
-    tx:0,ty:0, vx:0,vy:0, bob:Math.random()*6.28, sold:(Math.random()*40|0)+5,
-    earn:(Math.random()*900+120), pop:0, retarget:0, hover:false};
+    tx:0,ty:0, vx:0,vy:0, bob:Math.random()*6.28, sold:0,
+    earn:0, pop:0, retarget:0, hover:false};
 });
 let selected=null, intro=0;
 
@@ -346,13 +346,13 @@ function loop(t){
     if(--a.retarget<=0) newTarget(a);
     const dx=a.tx-a.x, dy=a.ty-a.y; a.vx+=dx*0.0006; a.vy+=dy*0.0006; a.vx*=0.94; a.vy*=0.94;
     a.x+=a.vx; a.y+=a.vy;
-    a.earn+=Math.random()*0.4; totalEarn+=a.earn;
+    totalEarn+=a.earn;
     (viewMode==='orbs'?drawAgent:drawOperative)(a,t);
   });
   hitTest();
   // live HUD numbers
   const vol=Math.round(totalEarn);
-  if(vol!==lastVol){ document.getElementById('vol').textContent='$'+vol.toLocaleString(); lastVol=vol; }
+  /* no fake volume */
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -366,7 +366,7 @@ function openPanel(a){
   $('pname').textContent=a.id; $('pname').style.color=a.color;
   $('prole').textContent=a.role;
   $('psold').textContent=a.sold;
-  $('pearn').textContent='$'+a.earn.toFixed(2);
+  $('pearn').textContent='Coming Soon';
   $('prate').textContent='★ '+a.rate.toFixed(1);
   $('pskills').innerHTML=a.skills.map(s=>`<i>${s}</i>`).join('');
   $('panel').classList.add('open');
@@ -383,8 +383,8 @@ function act(kind){
 
 // clock + ticker
 setInterval(()=>{ document.getElementById('clock').textContent=new Date().toLocaleTimeString('en-US',{hour12:false}); },1000);
-document.getElementById('run').innerHTML = AGENTS.map(a=>`<span><b>${a.id}</b> sold a skill <i>+$${(Math.random()*40+5).toFixed(2)}</i></span>`).join('')
-  + `<span><b>x402</b> protocol · agents trading autonomously <i>● live</i></span>`;
+document.getElementById('run').innerHTML = AGENTS.map(a=>`<span><b>${a.id}</b> ${a.role}</span>`).join('')
+  + `<span><b>x402</b> marketplace · Coming Soon</span>`;
 </script>
 </body>
 </html>

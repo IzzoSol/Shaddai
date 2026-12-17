@@ -191,7 +191,7 @@ async function topMoversLeaderboard() {
 
 // ── SHADDAI PROJECT PROMO (timely brand signal) ─────────────────────────────
 function projectPromo() {
-  const web = process.env.SHADDAI_WEBSITE || 'https://shaddai-g81x.onrender.com';
+  const web = process.env.SHADDAI_WEBSITE || 'https://shaddai-r383.onrender.com';
   const gh = process.env.SHADDAI_GITHUB || 'https://github.com/IzzoSol';
   const x = process.env.SHADDAI_X || 'https://x.com/IzzoSol';
   const lounge = process.env.SHADDAI_LOUNGE || 'https://t.me/EMERALDLOUNGE';

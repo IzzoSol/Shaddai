@@ -55,7 +55,7 @@ router.get('/health', (req, res) => {
 // GET /tiers — tier + price metadata for the pricing UI.
 router.get('/tiers', (req, res) => {
   const out = {};
-  for (const [name, cfg] of Object.entries(svc.TIERS)) {
+  for (const [name, cfg] of Object.entries(svc.TIERS)) { if (cfg.legacy) continue;
     out[name] = { label: cfg.label, priceUsd: cfg.priceUsd, rank: cfg.rank };
   }
   res.json({ tiers: out });

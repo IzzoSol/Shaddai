@@ -1503,7 +1503,8 @@ window.__worldBuilt = false;
                 const s = shops[openKey]; if(!s) return;
                 const c = ev.target.closest('[data-close]'); if(c){ close(); return; }
                 const rw = ev.target.closest('[data-sel]'); if(rw){ selSlot = +rw.getAttribute('data-sel'); panel._selName = rw.getAttribute('data-sel-name'); panel._selStock = rw.getAttribute('data-sel-stock'); if(window.__interiorsV3 && window.__interiorsV3.setShopSelection) window.__interiorsV3.setShopSelection({ slot: selSlot }); if(!ev.target.closest('button')){ draw(s, panel._title); return; } }
-                const t = ev.target.closest('[data-buy]'); if(t){ const r = s.buy(t.getAttribute('data-buy')); toast(r.msg); sync(); draw(s, panel._title); return; }
+                const we = ev.target.closest('[data-wequip]'); if(we && window.WorldWearables){ const r = window.WorldWearables.equip(we.getAttribute('data-wequip')); toast(r.msg); draw(s, panel._title); return; }
+                const t = ev.target.closest('[data-buy]'); if(t){ const bid = t.getAttribute('data-buy'); const r = s.buy(bid); let msg = r.msg; if(r.ok && window.WorldWearables && window.WorldWearables.shopWearable && window.WorldWearables.shopWearable(bid)){ const e2 = window.WorldWearables.equip(bid); if(e2.ok) msg += ' — equipped'; } toast(msg); sync(); draw(s, panel._title); return; }
                 const mb = ev.target.closest('[data-mbuy]'); if(mb && window.WorldMounts){ const r = window.WorldMounts.buy(mb.getAttribute('data-mbuy'), spendFn); toast(r.ok ? 'Bought ' + r.item.name + ' for ' + r.paid + ' Sparks' : r.why); sync(); draw(s, panel._title); return; }
                 const ms = ev.target.closest('[data-mstore]'); if(ms){ if(window.__mountRide && window.__mountRide.panel){ close(); window.__mountRide.panel(true); } else toast('Mount Store loading...'); return; }
                 const sb = ev.target.closest('[data-sbuy]'); if(sb && window.WorldShips){ const r = window.WorldShips.buy(sb.getAttribute('data-sbuy')); toast(r.ok ? 'Bought ' + r.item.name + ' for ' + r.paid + ' Sparks' : r.why); sync(); draw(s, panel._title); return; }
@@ -1551,7 +1552,10 @@ window.__worldBuilt = false;
               h += row('Nano Repair Patch', chip(np ? 'Stock x' + np.qty : 'Stocked at techlab / marketplace counters') + chip('Owned x' + (ownedMap['tl-nano-patch'] || 0)) + chip(npPrice + ' Sparks') + affordChip(npPrice, balance, npBlock), priceBtn('data-buy', 'tl-nano-patch', npPrice, balance, npBlock), 'health', (ownedMap['tl-nano-patch'] || 0) > 0, slotN++, np ? 'Stock left: ' + np.qty : 'Not stocked here');
             } else {
               shop.stock().forEach(function(x){ const block = itemBlock(x);
-                h += row(x.name, chip('Stock x' + x.qty) + chip('Owned x' + (ownedMap[x.id] || 0)) + chip(x.price + ' Sparks') + affordChip(x.price, balance, block), priceBtn('data-buy', x.id, x.price, balance, block), 'item', (ownedMap[x.id] || 0) > 0, slotN++, 'Stock left: ' + x.qty); });
+                const sw = (ownedMap[x.id] || 0) > 0 && window.WorldWearables && window.WorldWearables.shopWearable ? window.WorldWearables.shopWearable(x.id) : null;
+                const worn = sw && window.WorldWearables.equipped()[sw.slot] === sw.id;
+                const act = sw ? actionBtn('data-wequip', x.id, worn ? 'Worn' : 'Equip', !!worn, !!worn) : priceBtn('data-buy', x.id, x.price, balance, block);
+                h += row(x.name, chip('Stock x' + x.qty) + chip('Owned x' + (ownedMap[x.id] || 0)) + chip(x.price + ' Sparks') + (sw ? chip(worn ? 'Worn' : 'Ready to wear') : affordChip(x.price, balance, block)), act, 'item', (ownedMap[x.id] || 0) > 0, slotN++, 'Stock left: ' + x.qty); });
             }
             h += '</div><div class="shop-foot"><button type="button" class="shop-close" data-close="1">Close</button></div></div>';
             panel.innerHTML = h; panel.style.display = 'block';
@@ -7152,6 +7156,7 @@ window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for clas
   if(!window.WorldGear || !window.__loadPlayable || typeof playerAvatar === 'undefined') return; clearInterval(iv);
   try{ _bootT('gear', function(){ window.__gearVis = window.WorldGear.buildVisuals({ THREE, scene, U: V4_U, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; }, hasRiggedShield: function(){ return !!_pShield; } }); }); }catch(e){ console.warn('[gear] visuals failed', e && e.message); } }, 1000); })();
   try{ if(window.WorldGearWear) window.__gearWear = window.WorldGearWear.build({ THREE, scene, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }catch(e){ console.warn('[gear-wear] failed', e && e.message); }
+  try{ if(window.WorldWearables) window.__wearables = window.WorldWearables.build({ THREE, scene, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }catch(e){ console.warn('[wearables] failed', e && e.message); }
   try{ if(window.WorldSurvivalGear) window.__survGear = window.WorldSurvivalGear.build({ THREE, scene, height: PLAYER_BODY_HEIGHT, getAvatar: function(){ return playerAvatar; } }); }catch(e){ console.warn('[survival-gear] failed', e && e.message); }
 // ── AGENT GEAR (world-agent-gear.js): sheet-item visuals ride the player agent body; re-equips after every body swap ──
 (function bootAgentGear(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
@@ -7751,6 +7756,7 @@ function animate(){
   if(window.WorldGadgets){ try{ window.WorldGadgets.tick(dt); }catch(_){} }
   if(window.__playBall){ try{ window.__playBall.update(dt); }catch(e){ console.warn('[play-ball] disabled after error', e && e.message); try{ window.__playBall.dispose(); }catch(_){} window.__playBall = null; } }
   if(window.__gearWear){ try{ window.__gearWear.update(dt); }catch(e){ console.warn('[gear-wear] disabled after error', e && e.message); try{ window.__gearWear.dispose(); }catch(_){} window.__gearWear = null; } }
+  if(window.__wearables){ try{ window.__wearables.update(dt); }catch(e){ console.warn('[wearables] disabled after error', e && e.message); try{ window.__wearables.dispose(); }catch(_){} window.__wearables = null; } }
   if(window.__survGear){ try{ window.__survGear.update(dt); }catch(e){ console.warn('[survival-gear] disabled after error', e && e.message); try{ window.__survGear.dispose(); }catch(_){} window.__survGear = null; } }
   if(window.__gearVis){ try{ window.__gearVis.update(dt); }catch(e){ console.warn('[gear] disabled after error', e && e.message); try{ window.__gearVis.dispose(); }catch(_){} window.__gearVis = null; } }
   if(window.__farm3d){ try{ window.__farm3d.update(dt); }catch(e){ console.warn('[farm3d] disabled after error', e && e.message); try{ window.__farm3d.dispose(); }catch(_){} window.__farm3d = null; } }

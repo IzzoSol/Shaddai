@@ -26,7 +26,7 @@
 
   var AGENT_COLORS = {
     SHADDAI: '#ffcf1a', NEXUS: '#00f0ff', ORACLE: '#b06bff', ZEROX: '#ff9d3d',
-    TURTLE: '#ff2bd6', QUILL: '#f5e000', PIKADON: '#ff2a2a', ASIMOV: '#9be7ff',
+    TURTLE: '#ff2bd6', QUILL: '#f5e000', PIKADON: '#ff2a2a',
   };
   var AGENT_NAMES = { ZEROX: 'Zerox' };
   function dispName(id) { return AGENT_NAMES[String(id || '').toUpperCase()] || id; }

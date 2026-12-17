@@ -67,6 +67,10 @@ t('holographic neon depth layer is present', /fu-holo/.test(src) && /fu-gear-orb
 t('controller focus ring and reduced motion stay guarded', /button:focus-visible/.test(src) && /prefers-reduced-motion/.test(src) && /outline:3px solid/.test(src));
 t('host loads forge UI after gear', host.indexOf('/world-gear.js') < host.indexOf('/world-forge-ui.js'));
 t('armory opens the forge window', /OPEN THE FORGE/.test(gearSrc) && /WorldForgeUI\.open/.test(gearSrc));
+UI._setView({ tab: 'forge', sel: 'buckler', result: null });
+t('forge window offers weapon customization (colour/style/length)', /data-fu="customize"/.test(UI.html()) && /Customize weapon — colour, style, length/.test(UI.html()));
+t('customize click closes forge and opens customizer, toast fallback if loading', /a === 'customize'/.test(src) && /WorldWeaponCustomizerUI/.test(src) && /close\(\); W\.open\(\)/.test(src) && /Weapon customizer is still loading/.test(src));
+t('host loads weapon customization + customizer UI scripts', host.includes('/world-weapon-customization.js') && host.includes('/world-weapon-customizer-ui.js'));
 t('no Sparks minted by UI flow', sparks === 4250);
 
 console.log(bad ? 'FAIL' : 'ok', ok, 'pass'); process.exit(bad ? 1 : 0);

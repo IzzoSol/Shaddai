@@ -17,7 +17,7 @@ Add this to your MCP client config (Claude Desktop: `claude_desktop_config.json`
       "command": "npx",
       "args": ["-y", "shaddai-mcp"],
       "env": {
-        "SHADDAI_API_URL": "https://shaddai-g81x.onrender.com"
+        "SHADDAI_API_URL": "https://shaddai-r383.onrender.com"
       }
     }
   }
@@ -142,7 +142,7 @@ pg-boss can replace the loop later if Postgres appears; until then it runs on ti
 The four money tools (**create agent / set spend policy / revoke / ledger**) move money, so they are **OFF by default** — a least-privilege default. The shipped configs set it to `"0"`; the tools only register and run when you deliberately opt in by setting it to `"1"`:
 
 ```json
-"env": { "SHADDAI_API_URL": "https://shaddai-g81x.onrender.com",
+"env": { "SHADDAI_API_URL": "https://shaddai-r383.onrender.com",
          "SHADDAI_ENABLE_MONEY": "0" }
 ```
 
@@ -160,7 +160,7 @@ override it. Reads, paper tools, and plan-only orchestration stay open.
 
 | env var | Purpose | Default |
 |---------|---------|---------|
-| `SHADDAI_API_URL` | The SHADDAI API base URL | `https://shaddai-g81x.onrender.com` |
+| `SHADDAI_API_URL` | The SHADDAI API base URL | `https://shaddai-r383.onrender.com` |
 | `SHADDAI_API_KEY` | Optional — sent as the `x-shaddai-key` header for gated/subscriber access. **Never logged or returned.** | empty |
 | `SHADDAI_ENABLE_MONEY` | `1`/`true` exposes the money tools | off |
 | `SHADDAI_MCP_USER_ID` | Bound session principal required by spend/execute tools; `args.user_id` cannot override it | empty |

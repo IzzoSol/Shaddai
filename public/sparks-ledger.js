@@ -99,6 +99,14 @@
         // fail closed on fractional/oversize debits instead of under-debiting or local-debiting.
         if (!(spendAmt >= 1 && spendAmt <= 100000 && Math.floor(spendAmt) === spendAmt)) { toast('Sparks: spend amount not supported by the server wallet'); return before; }
       }
+      /* Izzo lock: gameplay gives XP/items, NEVER Sparks. Positive add() is a
+         gameplay reward -> XP claim, balance unchanged. Only refunds of a
+         prior spend restore Sparks. */
+      if (n > 0 && !/refund/i.test(kind || '')) {
+        log('xp:' + (kind || 'misc'), n, note);
+        if (srv.mode === 'server') remote('/sparks/earn', { amount: Math.floor(n), kind: kind || 'misc', note: note || '' }, function () {}, 'that reward was not accepted');
+        emit(); return before;
+      }
       var v = set(before + n); log(kind, n, note);
       if (srv.mode === 'server' && n > 0) remote('/sparks/earn', { amount: n, kind: kind || 'misc', note: note || '' }, function () { set(before); }, 'that reward was not accepted');
       else if (srv.mode === 'server' && n < 0) remote('/sparks/spend', { amount: -n, kind: kind || 'misc', note: note || '' }, function () { set(before); }, 'purchase refused');

@@ -3,7 +3,7 @@ const puppeteer=require('C:/Users/Brittany/Shaddai-3d/node_modules/puppeteer'),f
 (async()=>{const b=await puppeteer.launch({headless:'new',protocolTimeout:600000,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const p=await b.newPage(); await p.setViewport({width:800,height:500});
 p.on('console',m=>{ if(/agent-lib|cloneSkinned|matrixWorld|retarget/i.test(m.text())) console.log('CONSOLE',m.text().slice(0,160)); });
-await p.goto(process.env.URL||'https://shaddai-g81x.onrender.com/SHADDAI-WORLD-3D.html',{waitUntil:'domcontentloaded',timeout:90000});
+await p.goto(process.env.URL||'https://shaddai-r383.onrender.com/SHADDAI-WORLD-3D.html',{waitUntil:'domcontentloaded',timeout:90000});
 for(let i=0;i<120;i++){ await sleep(2000); if(await p.evaluate(()=>!!(window.__loadPlayable&&window.__w3dDebug)).catch(()=>false)) break; }
 await sleep(+(process.env.WAIT||70000));
 const n=await p.evaluate(()=>{ const D=window.__w3dDebug; const roots=new Set(); D.scene.traverse(o=>{ if(o.isSkinnedMesh){ let r=o; while(r.parent&&r.parent!==D.scene) r=r.parent; roots.add(r); } }); window.__roots=[...roots]; return window.__roots.length; }); console.log('skinned roots',n);

@@ -1,25 +1,33 @@
-/* Media consolidation (local dashboard work, 2026-12-06) — not live.
+/* Media consolidation (2026-12-06; label corrected 2026-12-16 polish pass).
    Izzo: "Consolidate VTuber and AI influencer into media" (supersedes the
    2026-12-04 keep-separate direction). VTuber Studio and AI Influencer
    live inside Media as sections; showView('vtuber') / showView('influencer')
    route to Media and open the right section (see showView in index.html).
-   Both creation flows are untouched — only their home moved. */
+   Both creation flows are untouched — only their home moved.
+   State: wired in index.html (css+js linked) in this held-local checkout;
+   NOT pushed/live until Izzo approves. The studio sections are still
+   authored as siblings of #mediaView, so relocateStudios() below is
+   load-bearing until the index.html nesting fix is approved and landed. */
 (function () {
   'use strict';
 
   var SECTIONS = { home: 1, vtuber: 1, influencer: 1 };
 
-  /* The legacy Media markup closes early in the browser parser, so the
-     studio sections (authored at the end of Media in index.html) can land
-     as siblings of #mediaView. Relocate them inside Media at runtime so
-     the sections truly live in their new home on every parse. */
+  /* The studio sections are authored as siblings of #mediaView in
+     index.html (verified 2026-12-16: mediaView closes before vtuberView).
+     Relocate them inside Media at runtime, in authored order, so the
+     sections truly live in their new home on every parse. Idempotent:
+     a second call moves nothing. Returns how many sections moved.
+     Remove this only with the index.html nesting fix + its test update. */
   function relocateStudios() {
     var view = document.getElementById('mediaView');
-    if (!view) return;
+    if (!view) return 0;
+    var moved = 0;
     ['vtuberView', 'influencerView'].forEach(function (id) {
       var el = document.getElementById(id);
-      if (el && el.parentElement !== view) view.appendChild(el);
+      if (el && el.parentElement !== view) { view.appendChild(el); moved++; }
     });
+    return moved;
   }
 
   function mediaOpenSection(section) {
@@ -51,6 +59,7 @@
   }
 
   window.mediaOpenSection = mediaOpenSection;
+  window.mediaRelocateStudios = relocateStudios;
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () { relocateStudios(); syncEmojis(); mediaOpenSection('home'); });
   } else {

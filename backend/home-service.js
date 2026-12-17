@@ -408,8 +408,9 @@ class HomeService {
       await this.store.addCapUsed(userId, 'home_checkin', today, amount);
       let g;
       try {
-        g = await this.economy.grant(userId, amount, `home_checkin:${homeId}:${today}`,
-          `home:checkin:${userId}:${today}`, { refId: homeId });
+        // Lock: check-in gives XP, never minted Sparks.
+        if (this.economy.grantItem) await this.economy.grantItem(userId, 'xp:home-checkin', amount, `home:checkin:${userId}:${today}`);
+        g = { replayed: false, balance: this.economy.getBalance ? await this.economy.getBalance(userId) : undefined };
       } catch (e) {
         await this.store.addCapUsed(userId, 'home_checkin', today, -amount);
         throw e;
@@ -421,7 +422,7 @@ class HomeService {
       t.checkins = t.checkins.concat([today]).slice(-14);
       await this.store.putTenancy(t);
       if (!g.replayed) await this._ping(userId, 'checkin', { home_id: homeId, amount, day: today });
-      return { replayed: g.replayed, granted: g.replayed ? 0 : amount, day: today, balance: g.balance };
+      return { replayed: g.replayed, granted: 0, xp: g.replayed ? 0 : amount, day: today, balance: g.balance };
     });
   }
 

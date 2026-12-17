@@ -26,14 +26,14 @@ FIREBASE_PRIVATE_KEY_ID=your-key-id
 FIREBASE_DATABASE_URL=https://your-project.firebaseio.com
 
 # CORS (Whitelist your domains)
-ALLOWED_ORIGINS=https://shaddai.app,https://www.shaddai.app,https://api.shaddai.app
+ALLOWED_ORIGINS=https://shaddai-r383.onrender.com,https://shaddai-r383.onrender.com,https://shaddai-r383.onrender.com
 
 # API Configuration
 API_KEY_PREFIX=sk_
 PORT=3000
 
 # Optional
-FRONTEND_URL=https://shaddai.app
+FRONTEND_URL=https://shaddai-r383.onrender.com
 LOG_LEVEL=info
 ```
 

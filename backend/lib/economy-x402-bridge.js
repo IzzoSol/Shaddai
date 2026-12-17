@@ -82,7 +82,7 @@ async function settleCharge({ user, payee, amount, reason, nonce }) {
     // previously succeeded on the legacy float ledger.)
     let payerBalance;
     try {
-      const out = await svc.spend(user, sparks, reason || 'x402_charge', key, { refId: payee || null });
+      const out = await svc.spendSparks(user, sparks, reason || 'x402_charge', key, { refId: payee || null });
       payerBalance = out.balance;
     } catch (e) {
       if (e instanceof InsufficientFundsError) {
@@ -96,7 +96,7 @@ async function settleCharge({ user, payee, amount, reason, nonce }) {
       // net = gross (Sparks bridge does not re-impose the 5% SHAD-Credits fee;
       // that fee is the legacy rail's concern). Grant the payee the full amount.
       const gk = `${key}:payee`;
-      const g = await svc.grant(payee, sparks, reason || 'x402_payout', gk, { refId: user });
+      const g = await svc.grantSparks(payee, sparks, reason || 'x402_payout', gk, { refId: user });
       payeeBalance = g.balance;
     }
 
@@ -134,7 +134,7 @@ async function creditSparks({ user, amount, reason, refId }) {
   try {
     const sparks = usdToSparks(amount);
     const key = `x402:credit:${user}:${refId || `rand-${Date.now().toString(36)}`}`;
-    const out = await svc.grant(user, sparks, reason || 'x402_onchain', key, { refId });
+    const out = await svc.grantSparks(user, sparks, reason || 'x402_onchain', key, { refId });
     return { granted: true, sparks, balance: out.balance, replayed: out.replayed };
   } catch (e) {
     if (process.env.NODE_ENV !== 'test') {

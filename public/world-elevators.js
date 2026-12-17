@@ -1325,7 +1325,7 @@
     // world PLAZA_Y). Registers walkable deckList patches at y=PLAZA_Y so the rider
     // steps off the unified lift's TOP stop onto solid floor and walks in to the Nexus.
     var OBS_LAND_R = 14;                       // per-building observatory landing radius
-    function _buildLoungeObsLanding(lx, lz, col) {
+    function _buildLoungeObsLanding(lx, lz, col, code) {
       var az   = Math.atan2(lz, lx);           // azimuth of this building's shaft
       _bridgeAz.push(az);                      // parapet gap where this bridge crosses the deck edge
       var cA   = Math.cos(az), sA = Math.sin(az);
@@ -1390,6 +1390,15 @@
       var _collarGlow = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, 2.0), haloMat(col));
       _collarGlow.position.set(cA * (PLAZA_FLOOR_R - 2), 0.4, sA * (PLAZA_FLOOR_R - 2));
       _collarGlow.rotation.y = -az; _collarGlow.name = 'nexus-landing-collar-glow'; _plaza.add(_collarGlow);
+      // Destination sign (2026-12-16 polish pass): bridges had origin signs only —
+      // name where this skybridge lands, facing the plaza centre over the collar.
+      if (code) {
+        var _destSign = makeSign(code + ' BRIDGE', 11, 2.0, col);
+        _destSign.position.set(cA * (PLAZA_FLOOR_R - 2), 5.4, sA * (PLAZA_FLOOR_R - 2));
+        _destSign.rotation.y = -az - Math.PI / 2;
+        _destSign.name = 'nexus-bridge-destination-sign'; _destSign.userData.signText = code + ' BRIDGE';
+        _plaza.add(_destSign);
+      }
       // ROOFTOP ENTRANCE (2026-12-04 correction, owner: bridges land at a
       // rooftop entrance with elevator/portal access): a portal frame spans
       // the bridge at the landing threshold and elevator doors flank the lift
@@ -1472,7 +1481,7 @@
       deckList.push({ x: bx, z: bz, y: interiorY, r2: fp * fp });
       // STOP-3 landing + bridge: a walkable disc floating above the building at Nexus
       // height, joined to the main deck by a neon bridge (so the top stop lands solid).
-      _buildLoungeObsLanding(lx, lz, col);
+      _buildLoungeObsLanding(lx, lz, col, code);
 
       // ── THE ONE UNIFIED LIFT — three stops on ONE shaft ──────────────────
       //   stop 0  ground / lounge      (board here, talk to the agents)

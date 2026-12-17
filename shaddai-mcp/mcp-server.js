@@ -14,7 +14,7 @@ const readline = require('readline');
 // PIKADON guard (mirrors mcp-unified.js): reject a tampered API URL
 // before any key can be sent to it — https with a hostname, or http
 // loopback only.
-const _envApi = (process.env.SHADDAI_API_URL || 'https://shaddai-g81x.onrender.com').replace(/\/+$/, '');
+const _envApi = (process.env.SHADDAI_API_URL || 'https://shaddai-r383.onrender.com').replace(/\/+$/, '');
 const _LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 const _apiMatch = /^https:\/\/([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(:\d{1,5})?$/.exec(_envApi);
 if (!_apiMatch && !_LOOPBACK.test(_envApi)) {

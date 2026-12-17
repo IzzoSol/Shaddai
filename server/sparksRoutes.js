@@ -30,8 +30,8 @@ function findOrCreate(db, uid) {
   let char = Object.values(db).find(c => c.userId === uid);
   if (char) return { char, created: false };
   const id = newId(db);
-  char = { id, userId: uid, inventory: {}, stats: { hp: 100, maxHp: 100, energy: 100, maxEnergy: 100 }, location: { x: 50, y: 50 }, hotbar: Array(10).fill(''), currency: { sparks: 100 } };
-  db[id] = char; core.record({ kind: 'signup-grant', characterId: id, delta: 100, balanceAfter: 100, minted: 100, note: 'starting Sparks' });
+  char = { id, userId: uid, inventory: {}, stats: { hp: 100, maxHp: 100, energy: 100, maxEnergy: 100 }, location: { x: 50, y: 50 }, hotbar: Array(10).fill(''), currency: { sparks: 0 } };
+  db[id] = char; /* no signup grant (Izzo lock): Sparks bought/earned-from-real-payments only */
   return { char, created: true };
 }
 function auth(req, res, next) {
@@ -82,11 +82,11 @@ router.post('/earn', auth, (req, res) => {
     if (!rule) return res.status(403).json({ success: false, error: 'Not a client-claimable faucet', kind });
     const n = amt(req.body && req.body.amount, rule.perCall); if (!n) return res.status(400).json({ success: false, error: 'Amount outside 1..' + rule.perCall });
     const db = loadChars(); const { char } = findOrCreate(db, req.uid);
-    const key = 'earn:' + kind, today = core.earnedToday(char.id, key);
+    const day = new Date().toISOString().slice(0,10); char.xpToday = (char.xpToday && char.xpToday.day===day) ? char.xpToday : {day, byKind:{}}; const today = char.xpToday.byKind[kind]||0;
     if (today + n > rule.perDay) return res.status(429).json({ success: false, error: 'Daily cap reached for ' + kind, cap: rule.perDay, balance: char.currency.sparks || 0 });
-    char.currency.sparks = (char.currency.sparks || 0) + n; saveChars(db);
-    core.recordChange(char, n, key, { note: req.body && req.body.note });
-    res.json({ success: true, balance: char.currency.sparks, earnedToday: today + n, cap: rule.perDay });
+    char.xp = (char.xp || 0) + n; char.xpToday.byKind[kind]=today+n; saveChars(db); // gameplay = XP, never Sparks (Izzo lock)
+    core.recordChange(char, 0, 'xp:' + kind, { note: (req.body && req.body.note) || '', xp: n });
+    res.json({ success: true, xp: n, sparks: 0, balance: char.currency.sparks || 0, earnedToday: today + n, cap: rule.perDay, note: 'Gameplay gives XP, not Sparks (Izzo lock)' });
   } catch (e) { console.error(e); res.status(500).json({ success: false, error: e.message }); }
 });
 

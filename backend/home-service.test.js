@@ -196,16 +196,16 @@ function callRoute(router, method, url, body, headers) {
     await economy.grant('u1', 20, 'seed', 'seed');
     await svc.inhabit('u1', 'home.a');          // 15
     const c1 = await svc.checkIn('u1', 'home.a');
-    assert.strictEqual(c1.granted, 3);
-    assert.strictEqual(c1.balance, 18);
+    assert.strictEqual(c1.granted, 0); assert.strictEqual(c1.xp, 3); // check-in = XP, never Sparks
+    assert.strictEqual(c1.balance, 15);
     const c2 = await svc.checkIn('u1', 'home.a');
     assert.strictEqual(c2.replayed, true);
-    assert.strictEqual(await economy.getBalance('u1'), 18);
+    assert.strictEqual(await economy.getBalance('u1'), 15);
     // Concurrent burst on a new day still mints once.
     clock.t += DAY;
-    await svc.payRent('u1', 'home.a');          // 13
+    await svc.payRent('u1', 'home.a');          // 0
     await Promise.all(Array.from({ length: 10 }, () => svc.checkIn('u1', 'home.a')));
-    assert.strictEqual(await economy.getBalance('u1'), 16);
+    assert.strictEqual(await economy.getBalance('u1'), 10);
     // Next day: rent unpaid -> check-in refused.
     clock.t += DAY;
     await rejects(() => svc.checkIn('u1', 'home.a'), (e) => assert.strictEqual(e.code, 'RENT_DUE'));
@@ -217,8 +217,8 @@ function callRoute(router, method, url, body, headers) {
     await economy.grant('u1', 10, 'seed', 'seed');
     await svc.inhabit('u1', 'home.a');          // 5
     const c = await svc.checkIn('u1', 'home.a');
-    assert.strictEqual(c.granted, 4, 'granted must be clamped to the daily cap');
-    assert.strictEqual(await economy.getBalance('u1'), 9);
+    assert.strictEqual(c.granted, 0); assert.strictEqual(c.xp, 4, 'xp clamped to daily cap');
+    assert.strictEqual(await economy.getBalance('u1'), 5);
     const zero = new HomeService({ economy, now: () => clock.t, config: { checkinDailyCap: 0 } });
     await economy.grant('u2', 10, 'seed', 'seed2');
     await zero.inhabit('u2', 'home.b');

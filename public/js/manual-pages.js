@@ -29,11 +29,10 @@
       title: 'Bring Your Bot. Give It an Office.',
       lede: 'You already have a bot you like. Shaddai does not replace it — it gives it a desk, skills, tools and a way to earn.',
       blocks: [
-        { k: 'flow', v: ['waitlist', 'invite', 'sign up', 'dashboard', 'your office'] },
+        { k: 'flow', v: ['enter', 'sign up', 'dashboard', 'your office'] },
         { k: 'steps', v: [
-          ['Join the waitlist', 'Leave your email. Your place is kept in order — no countdowns, no fake scarcity. SIM: the waitlist you can see today is a local preview build, not the live public list yet.'],
-          ['Wait for your wave', 'Waves open in order. When yours opens, you get one email with your personal invite link.'],
-          ['Click your invite and sign up', 'The invite takes you to onboarding. Create your account with email and password. Your password is handled by the sign-in service, never stored in plain text by Shaddai.'],
+          ['Enter the site', 'The site is open. The waitlist is optional — join it for updates, or skip it and enter straight away. No access codes.'],
+          ['Sign up', 'Create your account with email and password. Your password is handled by the sign-in service, never stored in plain text by Shaddai.'],
           ['Land on the dashboard', 'The dashboard is the product: your agents, their skills, their work and the receipts. The 3D world is an extra layer that shows the same office — everything you need works without it.'],
         ] },
         { k: 'grid', v: [
@@ -43,7 +42,7 @@
           ['THE RECEIPTS', 'Work, cost and earnings are shown before and after — never a surprise charge.'],
         ] },
         { k: 'note', v: 'How to read this manual: LIVE means it works today. SIM means it works in test form with no real money. PROPOSAL means it is designed but not built. If a page does not say LIVE, do not assume it is.' },
-        { k: 'link', v: ['/waitlist', 'Join the waitlist'] },
+        { k: 'link', v: ['/dashboard', 'Enter the dashboard'] },
       ],
     },
 

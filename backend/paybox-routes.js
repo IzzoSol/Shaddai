@@ -148,7 +148,7 @@ async function confirmOrder(orderId) {
 
   try {
     const economy = require('./economy-service').getDefault();
-    await economy.grant(order.userId, order.sparks, 'paybox_topup', `paybox_${orderId}`);
+    await economy.grantSparks(order.userId, order.sparks, 'paybox_topup', `paybox_${orderId}`); // whole Sparks
   } catch (e) {
     throw new Error(`Sparks credit failed: ${(e && e.message) || e}`);
   }

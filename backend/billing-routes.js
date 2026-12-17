@@ -427,7 +427,7 @@ async function startCheckoutSession(req, tier) {
  */
 router.post('/checkout', validateFields(['tier']), handle(async (req, res) => {
   const { tier } = req.body;
-  const validTiers = Object.keys(billingService.TIER_CONFIG).filter(t => t !== 'free');
+  const validTiers = ['build','builder','pro']; // retail only; elite legacy never sold
 
   if (!validTiers.includes(tier)) {
     return res.status(400).json({ error: `Checkout tier must be one of: ${validTiers.join(', ')}` });
@@ -462,8 +462,10 @@ router.get('/providers', (req, res) => {
         ? 'Stripe is configured.'
         : 'Stripe not configured. Set STRIPE_SECRET_KEY in .env.',
       pricingConfigured: {
-        pro:   !!process.env.STRIPE_PRICE_PRO,
-        elite: !!process.env.STRIPE_PRICE_ELITE
+        build:   !!process.env.STRIPE_PRICE_BUILD,
+        builder: !!process.env.STRIPE_PRICE_BUILDER,
+        pro:     !!process.env.STRIPE_PRICE_PRO,
+        founder: !!process.env.STRIPE_PRICE_FOUNDER
       }
     },
     moonpay: moonpayStatus

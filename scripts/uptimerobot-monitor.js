@@ -15,7 +15,7 @@
 
    Optional env:
      MONITOR_NAME   default "SHADDAI-CLOUD"
-     MONITOR_URL    default "https://shaddai-g81x.onrender.com/api/model/health"
+     MONITOR_URL    default "https://shaddai-r383.onrender.com/api/model/health"
      MONITOR_KEYWORD default "\"ok\":true"   (body must contain this; blank = HTTP 200 only)
 
    Docs: https://uptimerobot.com/api/
@@ -24,7 +24,7 @@
 
 const KEY = process.env.UPTIME_ROBOT_API_KEY || '';
 const NAME = process.env.MONITOR_NAME || 'SHADDAI-CLOUD';
-const URL = process.env.MONITOR_URL || 'https://shaddai-g81x.onrender.com/api/model/health';
+const URL = process.env.MONITOR_URL || 'https://shaddai-r383.onrender.com/api/model/health';
 const KEYWORD = Object.prototype.hasOwnProperty.call(process.env, 'MONITOR_KEYWORD')
   ? process.env.MONITOR_KEYWORD : '\\"ok\\":true';
 

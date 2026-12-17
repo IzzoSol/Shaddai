@@ -198,7 +198,22 @@
       return 0;
     }
     function ownerHas(id) { return ownerCount(id) > 0; }
+    /* Apparel sell-back (2026-12-16 lane L): wearables ownership IS the inventory
+       row, so grant is a no-op — except restoring the equip that syncRevoke
+       removed when a sale rolls back (refund failure re-adds the item, then
+       syncGrant). Snapshot is per-shop-instance and cleared on use, so a plain
+       buy never auto-equips here (world-main owns buy auto-equip). */
+    var wearSnapshot = {};
+    function wearableOwner(id) {
+      return (root.WorldWearables && root.WorldWearables.shopWearable && root.WorldWearables.shopWearable(id)) ? root.WorldWearables : null;
+    }
     function syncGrant(id) {
+      var wear = wearableOwner(id);
+      if (wear) {
+        var slot = wearSnapshot[id]; delete wearSnapshot[id];
+        if (slot && wear.equip && !(wear.equipped && wear.equipped()[slot])) { try { wear.equip(id); } catch (e) { } }
+        return { ok: true };
+      }
       var owner = functionalOwner(id); if (!owner) return { ok: true };
       if (!owner.grant) return { ok: false, msg: 'Item owner offline' };
       var before = ownerCount(id);
@@ -208,6 +223,16 @@
       } catch (e) { return { ok: false, msg: 'Item owner failed' }; }
     }
     function syncRevoke(id) {
+      var wear = wearableOwner(id);
+      if (wear) {
+        delete wearSnapshot[id];
+        if (!wear.revoke) return { ok: false, msg: 'Item owner offline' };
+        try {
+          var wr = wear.revoke(id);
+          if (wr && wr.ok && wr.receipt && wr.receipt.unequipped) wearSnapshot[id] = wr.receipt.unequipped;
+          return (wr && wr.ok) ? wr : { ok: false, msg: (wr && wr.msg) || 'Item owner did not accept removal' };
+        } catch (e) { return { ok: false, msg: 'Item owner failed' }; }
+      }
       var owner = functionalOwner(id); if (!owner) return { ok: true };
       if (!owner.revoke) return { ok: false, msg: 'Item owner offline' };
       var before = ownerCount(id);
@@ -256,6 +281,7 @@
         var paid = false; try { if (ad) { ad(refund, 'shop-sell', id); paid = true; } } catch (e) { }
         if (!paid) { if (inv.add) inv.add(id, 1); syncGrant(id); var fp = fail('Shop offline'); fp.receipt = makeReceipt('sell', id, false, { reason: 'refund-failed', refund: refund }); return fp; }
       }
+      delete wearSnapshot[id]; /* sale landed: no rollback restore owed */
       return { ok: true, msg: 'Sold ' + base.name + ' for ' + refund, item: id, refund: refund, receipt: makeReceipt('sell', id, true, { refund: refund }) };
     }
     function owned() {

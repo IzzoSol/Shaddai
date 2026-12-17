@@ -29,7 +29,7 @@ const JWT_SECRET = process.env.JWT_SECRET || (() => {
 
 const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS?.split(',') || [
   'http://localhost:3000',
-  'https://shaddai.app',
+  'https://shaddai-r383.onrender.com',
   process.env.FRONTEND_URL
 ].filter(Boolean);
 

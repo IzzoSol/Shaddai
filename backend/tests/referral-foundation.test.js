@@ -48,7 +48,7 @@ describe('reward-engine.planReward', () => {
   test('non-money event grants only internal rewards, no settlement', () => {
     const p = engine.planReward({ eventType: 'signup' });
     expect(p.qualified).toBe(true);
-    expect(p.internal.sparks).toBe(25);
+    expect(p.internal.sparks).toBe(0); // lock: signup mints no Sparks
     expect(p.money).toBeNull();
   });
 
@@ -235,11 +235,11 @@ describe('reward-engine.settle (four pipes)', () => {
     };
     const receipt = await engine.settle(attribution, { economy, reputation, statusPerks, treasury });
 
-    expect(receipt.sparks).toBe(10);                       // hire sparks
+    expect(receipt.sparks).toBe(0); // lock: no minted Sparks, settlement pools only
     expect(receipt.reputation).toBe(12);                   // hire reputation
     expect(receipt.perk).toBe('featured-placement');       // hire perk
     expect(receipt.settlement).not.toBeNull();             // real-money settlement recorded
-    expect(economy.calls[0].userId).toBe('u1');
+    expect(economy.calls.length).toBe(0); // no Sparks minted (lock)
     expect(reputation.calls[0].type).toBe('referral_conversion');
     const pools = await treasury.getPools();
     expect(pools.owner).toBe(4500);                        // 45% of 10000
@@ -255,7 +255,7 @@ describe('reward-engine.settle (four pipes)', () => {
       promoterAgentId: 'ZEROX', promoterOwnerUserId: 'u1', promoterAgentDid: 'did:key:zTest',
     };
     const receipt = await engine.settle(attribution, { economy, reputation, treasury });
-    expect(receipt.sparks).toBe(2);
+    expect(receipt.sparks).toBe(0);
     expect(receipt.settlement).toBeNull();
     expect((await treasury.getPools()).treasury).toBe(0);
   });

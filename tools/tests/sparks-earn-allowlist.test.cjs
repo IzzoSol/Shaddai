@@ -10,6 +10,19 @@ process.chdir(__dirname + '/../..');
 let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 const ta = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + ': ' + e.message); process.exitCode = 1; } };
 
+/* express lives in backend/node_modules (no root node_modules on a fresh
+   checkout): server/sparksRoutes.js requires it at load time, so resolve
+   'express' from backend/ here in the harness instead of crashing before
+   any test runs (polish-audit 2026-12-16). */
+const Module = require('module'), path = require('path');
+const _resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) {
+  try { return _resolve.call(this, req, ...rest); }
+  catch (e) {
+    if (req === 'express') return _resolve.call(this, path.join(__dirname, '../../backend/node_modules/express'), ...rest);
+    throw e;
+  }
+};
 const adapter = require('../../backend/sparks-adapter-routes');
 const serverRules = require('../../server/sparksRoutes').EARN_RULES;
 
@@ -75,12 +88,12 @@ function stubSvc() {
   await ta('signed-in kill credit is accepted server-side (mob-kill 87 = night boss max)', async () => {
     const r = await post('/sparks/earn', { amount: 87, kind: 'mob-kill', note: 'Gate Guardian' });
     assert.strictEqual(r.status, 200, JSON.stringify(r.j));
-    assert.strictEqual(r.j.balance, 187, '100 signup + 87 kill');
+    assert.strictEqual(r.j.balance, 0, 'no signup, gameplay = XP not Sparks'); assert.strictEqual(r.j.xp, 87); assert.strictEqual(r.j.sparks, 0);
   });
   await ta('quest claim accepted (80 = kill12 max)', async () => {
     const r = await post('/sparks/earn', { amount: 80, kind: 'quest', note: 'kill12' });
     assert.strictEqual(r.j.success, true, JSON.stringify(r.j));
-    assert.strictEqual(r.j.balance, 267);
+    assert.strictEqual(r.j.balance, 0); assert.strictEqual(r.j.xp, 80);
   });
   await ta('over-range mob-kill claim refused (88 > derived 87)', async () => {
     const r = await post('/sparks/earn', { amount: 88, kind: 'mob-kill' });
@@ -113,16 +126,16 @@ function stubSvc() {
   await ta('CLIENT: signed-in kill -> credit kept after server round-trip (no rollback)', async () => {
     await ctx.ShdSparks.sync();
     assert.strictEqual(ctx.ShdSparks.mode(), 'server');
-    assert.strictEqual(ctx.ShdSparks.get(), 100, 'signup grant synced');
+    assert.strictEqual(ctx.ShdSparks.get(), 0, 'no signup grant');
     ctx.ShdSparks.add(12, 'mob-kill', 'Ember Imp');       // world-main.js onKill shape
-    assert.strictEqual(ctx.ShdSparks.get(), 112, 'optimistic credit');
+    assert.strictEqual(ctx.ShdSparks.get(), 0, 'gameplay reward is XP, balance unchanged');
     await wait(150);
-    assert.strictEqual(ctx.ShdSparks.get(), 112, 'credit KEPT after server confirm (was: rollback to 100)');
+    assert.strictEqual(ctx.ShdSparks.get(), 0, 'XP kept, Sparks still 0 after server confirm');
     ctx.ShdSparks.add(45, 'quest', 'kill5');               // world-quests.js claim shape
     await wait(150);
-    assert.strictEqual(ctx.ShdSparks.get(), 157, 'quest credit kept too');
+    assert.strictEqual(ctx.ShdSparks.get(), 0, 'quest XP, Sparks still 0');
     const bal = await fetch(base + '/sparks/balance', { headers: { 'x-user-id': 'client-user' } }).then(r => r.json());
-    assert.strictEqual(bal.balance, 157, 'server ledger agrees');
+    assert.strictEqual(bal.balance, 0, 'server ledger agrees: 0 Sparks');
   });
 
   srv.close();

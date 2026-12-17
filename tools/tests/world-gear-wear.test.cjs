@@ -4,12 +4,11 @@
  * Run: node tools/tests/world-gear-wear.test.cjs < /dev/null
  */
 const path = require('path'), assert = require('assert');
-const { pathToFileURL } = require('url');
-const ROOT = path.join(__dirname, '..', '..'), NM = path.join(ROOT, 'tools', 'ual', 'node_modules');
+const ROOT = path.join(__dirname, '..', '..');
 let pass = 0, fail = 0;
 const t = (name, fn) => { try { fn(); pass++; console.log('  ok  ' + name); } catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + ((e && e.stack) || e)); } };
 (async () => {
-  const THREE = await import(pathToFileURL(path.join(NM, 'three/build/three.module.js')).href);
+  const THREE = require('./_three.cjs'); // vendor fallback: tools/ual is gitignored, absent on fresh checkout
   global.window = global; require(path.join(ROOT, 'public/world-gear-wear.js'));
   const W = global.WorldGearWear;
   function rig() {   // avatar with Head / LeftFoot / RightFoot bones at known world positions (units)

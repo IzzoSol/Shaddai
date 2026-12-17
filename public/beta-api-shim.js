@@ -12,7 +12,7 @@
   if (window.__shdBetaApiShim) return; window.__shdBetaApiShim = true;
   if (!/beta/i.test(location.hostname)) return;   // only the static beta copy proxies /api to the live backend; main serves its own API
 
-  var R383 = 'https://shaddai-g81x.onrender.com';
+  var R383 = 'https://shaddai-r383.onrender.com';
 
   // Tag every /api call with the caller's identity (Player Code / signed-in uid)
   // so world's office/gallery/etc. scope to THIS player, never a shared 'local'.

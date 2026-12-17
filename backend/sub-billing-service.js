@@ -57,12 +57,14 @@ function webhookConfigured() {
 
 // ---- Tier / price mapping ----------------------------------------------------
 // Entitlements per tier. `free` is the implicit default (no Stripe object).
-const TIERS = {
-  free:    { rank: 0, label: 'Free',    priceUsd: 0,     priceEnv: null },
-  builder: { rank: 1, label: 'Builder', priceUsd: 9.99,  priceEnv: 'STRIPE_PRICE_BUILDER' },
-  pro:     { rank: 2, label: 'Pro',     priceUsd: 29.99, priceEnv: 'STRIPE_PRICE_PRO' },
-  creator: { rank: 3, label: 'Creator', priceUsd: 79,    priceEnv: 'STRIPE_PRICE_CREATOR' },
-};
+/* One pricing table: backend/lib/tiers.js (Free/$9/$19/$49). Creator is
+   legacy entitlement only — never listed or sold. */
+const TIERS = {};
+require('./lib/tiers').TIERS.forEach((t, i) => {
+  TIERS[t.id] = { rank: i, label: t.name, priceUsd: t.price,
+    priceEnv: t.price ? 'STRIPE_PRICE_' + t.id.toUpperCase() : null };
+});
+TIERS.creator = { rank: 4, label: 'Creator (legacy)', priceUsd: null, priceEnv: 'STRIPE_PRICE_CREATOR', legacy: true };
 
 function tierRank(tier) {
   const t = TIERS[String(tier || 'free').toLowerCase()];
@@ -193,7 +195,7 @@ const APP_URL = process.env.APP_URL || process.env.PUBLIC_URL || 'http://localho
 async function createSubscriptionCheckout({ tier, userId }) {
   if (!isConfigured()) { const e = new Error('billing not configured'); e.code = 'BILLING_UNCONFIGURED'; throw e; }
   const t = String(tier || '').toLowerCase();
-  if (!TIERS[t] || t === 'free') { const e = new Error('invalid tier'); e.code = 'BAD_TIER'; throw e; }
+  if (!TIERS[t] || t === 'free' || TIERS[t].legacy) { const e = new Error('invalid tier'); e.code = 'BAD_TIER'; throw e; }
   const priceId = priceIdForTier(t);
   if (!priceId) { const e = new Error('price id not set for tier ' + t); e.code = 'BILLING_UNCONFIGURED'; throw e; }
   const uid = String(userId || '').trim();

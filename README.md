@@ -18,7 +18,7 @@
 
 [**𝕏 @shaddaiai**](https://x.com/shaddaiai) · [**Built by @IzzoSol**](https://x.com/IzzoSol) · [**ZEROX @zerox007**](https://x.com/zerox007)
 
-[**Live: shaddai-g81x.onrender.com**](https://shaddai-g81x.onrender.com)
+[**Live: shaddai-r383.onrender.com**](https://shaddai-r383.onrender.com)
 
 </div>
 

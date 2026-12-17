@@ -90,8 +90,8 @@ function buildMetadata(slot, tier, district, ownerWallet) {
     name: `SHADDAI City · Founders Row #${slot + 1}`,
     symbol: 'SHAD-PLOT',
     description: `${tierName}-tier plot deed in SHADDAI City, Founders Row. District: ${district}. Owner: ${ownerWallet}.`,
-    image: `https://shaddai-g81x.onrender.com/api/deed/image/${slot}`,
-    external_url: 'https://shaddai-g81x.onrender.com',
+    image: `https://shaddai-r383.onrender.com/api/deed/image/${slot}`,
+    external_url: 'https://shaddai-r383.onrender.com',
     attributes: [
       { trait_type: 'Plot Slot',   value: slot + 1 },
       { trait_type: 'Tier',        value: tierName },
@@ -128,7 +128,7 @@ router.get('/image/:slot', (req, res) => {
     <rect x="140" y="210" width="120" height="80" rx="12" fill="${col}22" stroke="${col}55" stroke-width="1"/>
     <text x="200" y="260" text-anchor="middle" font-family="monospace" font-size="11" fill="#eaf3fb">Deed on Solana</text>
     <text x="200" y="280" text-anchor="middle" font-family="monospace" font-size="9" fill="${col}">${NETWORK.toUpperCase()}</text>
-    <text x="200" y="370" text-anchor="middle" font-family="monospace" font-size="9" fill="#3a4a5a">shaddai-g81x.onrender.com</text>
+    <text x="200" y="370" text-anchor="middle" font-family="monospace" font-size="9" fill="#3a4a5a">shaddai-r383.onrender.com</text>
   </svg>`;
   res.setHeader('Content-Type', 'image/svg+xml');
   res.send(svg);
@@ -151,7 +151,7 @@ router.post('/mint', json, async (req, res) => {
     const { create, fetchAsset } = require('@metaplex-foundation/mpl-core');
     const { generateSigner, publicKey: umiPubkey } = require('@metaplex-foundation/umi');
 
-    const metadataUri = `https://shaddai-g81x.onrender.com/api/deed/metadata/${slot}`;
+    const metadataUri = `https://shaddai-r383.onrender.com/api/deed/metadata/${slot}`;
     const asset = generateSigner(umi);
 
     // Build the mint instruction

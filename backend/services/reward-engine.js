@@ -41,20 +41,21 @@ const MONEY_EVENTS = new Set([
 // Status Perk kind. Reputation is a small integer; the engine caps it at 50.
 // `perkMinValue` gates perks that should only fire past a magnitude threshold
 // (e.g. a room-visit milestone).
+/* sparks:0 everywhere — lock: no minted Sparks; referral Sparks % unset (Izzo decision), settlement pools only */
 const REWARD_RULES = {
   // ── non-money events (internal pipes only) ──
-  view:             { sparks: 1,  reputation: 0,  perk: null,                 money: false },
-  click:            { sparks: 2,  reputation: 0,  perk: null,                 money: false },
-  visit:            { sparks: 5,  reputation: 0,  perk: 'visibility-boost',   money: false, perkMinValue: 10 },
-  signup:           { sparks: 25, reputation: 0,  perk: null,                 money: false }, // free/waitlist signup
+  view:             { sparks: 0,  reputation: 0,  perk: null,                 money: false },
+  click:            { sparks: 0,  reputation: 0,  perk: null,                 money: false },
+  visit:            { sparks: 0,  reputation: 0,  perk: 'visibility-boost',   money: false, perkMinValue: 10 },
+  signup:           { sparks: 0, reputation: 0,  perk: null,                 money: false }, // free/waitlist signup
   // ── money events (internal pipes + revenue settlement) ──
-  paid_signup:      { sparks: 25, reputation: 5,  perk: 'featured-placement', money: true },
-  subscription:     { sparks: 15, reputation: 8,  perk: 'district-badge',     money: true },
-  x402_purchase:    { sparks: 20, reputation: 4,  perk: null,                 money: true },
-  hire:             { sparks: 10, reputation: 12, perk: 'featured-placement', money: true },
-  marketplace_sale: { sparks: 15, reputation: 3,  perk: null,                 money: true },
-  sponsorship:      { sparks: 10, reputation: 6,  perk: 'district-badge',     money: true },
-  creator_payout:   { sparks: 5,  reputation: 2,  perk: null,                 money: true },
+  paid_signup:      { sparks: 0, reputation: 5,  perk: 'featured-placement', money: true },
+  subscription:     { sparks: 0, reputation: 8,  perk: 'district-badge',     money: true },
+  x402_purchase:    { sparks: 0, reputation: 4,  perk: null,                 money: true },
+  hire:             { sparks: 0, reputation: 12, perk: 'featured-placement', money: true },
+  marketplace_sale: { sparks: 0, reputation: 3,  perk: null,                 money: true },
+  sponsorship:      { sparks: 0, reputation: 6,  perk: 'district-badge',     money: true },
+  creator_payout:   { sparks: 0,  reputation: 2,  perk: null,                 money: true },
 };
 
 const REPUTATION_CAP = 50;
@@ -168,7 +169,7 @@ async function settle(attribution, deps = {}) {
     attributionId: attribution.id,
     eventType: attribution.eventType,
     qualified: plan.qualified,
-    sparks: 0,
+    sparks: 0, // lock: no minted Sparks; referral % unset (Izzo decision)
     reputation: 0,
     perk: null,
     settlement: null,
