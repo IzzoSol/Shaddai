@@ -623,6 +623,18 @@ app.use(helmet({
 // User worlds: strict CSP on the sandboxed player page + CORS for the files it loads (opaque origin). Must run BEFORE express.static.
 app.use(require('./routes/worlds-routes').staticGuards());
 
+// Page gate (Izzo 2026-12-17): dashboard/main, Forge and Simple Mode are
+// locked for guests — no secret ways in (direct .html, ?view=, pop-outs,
+// iframes, extensionless catch-all). Landing/waitlist, arcade/games/
+// realms/world and Signals/Pro Signals stay open. Signed-in accounts
+// mint the httpOnly gate cookie here; PAGE_GATE=off is the kill switch.
+try {
+  const _pageGate = require('./lib/page-gate');
+  app.post('/api/gate/session-access', _pageGate.sessionAccess);
+  app.use(_pageGate.pageGate);
+  console.log('[prod] page gate mounted (dashboard/Forge/simple locked for guests)');
+} catch (e) { console.warn('[prod] page gate NOT mounted:', e.message); }
+
 // Serve MiroFish React app
 app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), {
   index: 'index.html',

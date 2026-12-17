@@ -711,6 +711,15 @@ html[data-theme-skin="brutalist"] .util button, html[data-theme-skin="serif"] .u
   font-weight:700; letter-spacing:.18em; text-transform:uppercase;
   color:var(--emerald); text-decoration:underline; text-underline-offset:4px; }
 .waitlist .wl-skip:hover{ color:#ffe9a8; }
+.waitlist .wl-video{ margin:0 0 12px; border:1px solid rgba(232,196,92,.35);
+  border-radius:3px; overflow:hidden; background:#000; }
+.waitlist .wl-video video{ display:block; width:100%; height:auto;
+  aspect-ratio:16/9; object-fit:cover; }
+@media(max-width:700px){ .waitlist .wl-video video{ aspect-ratio:9/16;
+  max-height:62vh; } }
+.waitlist .wl-open{ margin-top:6px; font-family:var(--f-mono); font-size:11px;
+  letter-spacing:.06em; color:var(--ink-soft,#a8b8ae); }
+.waitlist .wl-open a{ color:var(--emerald); }
 
 /* ══ FOOTER — the things a real site has ═════════════════════════════════ */
 .foot{ position:relative; z-index:10; margin-top:auto;
@@ -1021,27 +1030,33 @@ setTimeout(end,8000);
   </div>
 
 <!-- Dashboard: the top button — the main way in. Simple Mode: smaller, under it. -->
-<a class="simplebtn" href="/dashboard">
+<a class="simplebtn" href="/dashboard" data-gated="1">
   <span>⬢ Dashboard</span>
-  <span class="sd">the command deck · everything in one place</span>
+  <span class="sd">the command deck · sign-in / invite</span>
 </a>
-<a class="simplebtn-sm" href="/simple.html">
+<a class="simplebtn-sm" href="/simple.html" data-gated="1">
   <span>◉ Simple Mode</span>
-  <span class="sd">one wheel · built for a thumb</span>
+  <span class="sd">one wheel · sign-in / invite</span>
 </a>
 
-<!-- Waitlist: leave a real email for invite waves — or skip straight in.
-     Never a hard gate and no code to enter; the whole site stays open. -->
-<section class="waitlist" aria-labelledby="wlTitle">
+<!-- Waitlist (Izzo 2026-12-17): dashboard/Forge/Simple locked for guests;
+     arcade + Signals open. Video probes /media/*.mp4 before showing. -->
+<section class="waitlist" id="waitlist" aria-labelledby="wlTitle">
   <h2 id="wlTitle">Join the waitlist</h2>
-  <p>Leave your email and we&rsquo;ll write when your invite wave opens. Or don&rsquo;t — the site is open either way.</p>
+  <div class="wl-video" id="wlVideo" hidden></div>
+  <p>Bring your bot. Give it an office. The dashboard, Forge and Simple Mode
+     open by invite wave — leave your email and we&rsquo;ll write when yours
+     opens. Signed in already? You&rsquo;re in.</p>
   <form id="wlForm" novalidate>
     <input id="wlEmail" type="email" required autocomplete="email" inputmode="email"
       placeholder="you@email.com" aria-label="Email address for the waitlist">
     <button type="submit" id="wlJoin">Join waitlist</button>
   </form>
   <div class="wl-msg" id="wlMsg" aria-live="polite"></div>
-  <a class="wl-skip" id="wlSkip" href="/dashboard">Skip — enter the site →</a>
+  <a class="wl-skip" id="wlSkip" href="/arcade.html">Skip — play the arcade →</a>
+  <div class="wl-open">Open now, no invite needed:
+    <a href="/arcade.html">Arcade</a> · <a href="/pro-signals.html">Pro Signals</a>
+    · <a href="/signals.html">Signals</a></div>
 </section>
 <script>
 (function () {
@@ -1049,19 +1064,76 @@ setTimeout(end,8000);
       join = document.getElementById('wlJoin'), msg = document.getElementById('wlMsg'),
       skip = document.getElementById('wlSkip');
   if (!form || !email || !msg) return;
-  // Skip: straight into the dashboard. A signed-in visitor keeps their
-  // session; everyone else enters as guest (same flag the dashboard's
-  // "Continue as guest" sets) so no sign-in wall stops them either.
-  if (skip) skip.addEventListener('click', function () {
-    try {
-      if (localStorage.getItem('shd_signed_in') !== '1' && window.SHD_GUEST_IN) window.SHD_GUEST_IN();
-    } catch (e) {}
+
+  /* Waitlist video: probe first so a missing file never shows a broken
+     player; wide on desktop, vertical on small screens. */
+  (function () {
+    var box = document.getElementById('wlVideo');
+    if (!box || !window.fetch) return;
+    var small = window.matchMedia && matchMedia('(max-width:700px)').matches;
+    var src = small ? '/media/shaddai-waitlist-vertical-9x16.mp4'
+                    : '/media/shaddai-waitlist-wide-16x9.mp4';
+    fetch(src, { method: 'HEAD' }).then(function (r) {
+      if (!r.ok) return;
+      var v = document.createElement('video');
+      v.src = src; v.autoplay = true; v.muted = true; v.loop = true;
+      v.playsInline = true; v.setAttribute('playsinline', '');
+      v.setAttribute('aria-label', 'Shaddai waitlist film');
+      v.addEventListener('click', function () { v.paused ? v.play() : v.pause(); });
+      box.appendChild(v); box.hidden = false;
+      var p = v.play(); if (p && p.catch) p.catch(function () {});
+    }).catch(function () {});
+  })();
+
+  /* Page gate: a signed-in account mints the httpOnly gate cookie, so
+     dashboard/Forge/Simple open. Guests stay on the landing: waitlist,
+     arcade and Signals are open. */
+  var gateDest = null;
+  try {
+    var gm = location.search.match(/[?&]gate=([^&]+)/);
+    if (gm) gateDest = decodeURIComponent(gm[1]);
+    if (gateDest && !/^\/(dashboard|simple|forge|index)/.test(gateDest)) gateDest = '/dashboard';
+  } catch (e) {}
+  function mintGate() {
+    var fb = window.SHD_FIREBASE;
+    if (!fb || !fb.user || !fb.user.getIdToken) return Promise.resolve(false);
+    return fb.user.getIdToken().then(function (tok) {
+      return fetch('/api/gate/session-access', {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + tok }
+      });
+    }).then(function (r) { return !!(r && r.ok); }).catch(function () { return false; });
+  }
+  var mintTries = 0;
+  (function waitAuth() {
+    var fb = window.SHD_FIREBASE;
+    if (fb && fb.ready) {
+      if (fb.user) {
+        mintGate().then(function (ok) {
+          if (ok && gateDest) location.replace(gateDest);
+          else if (ok) msg.textContent = 'Signed in — dashboard, Forge and Simple Mode are open.';
+        });
+      } else if (gateDest) {
+        msg.textContent = 'That door opens by invite wave — join the waitlist, or sign in above. Arcade and Signals are open now.';
+      }
+      return;
+    }
+    if (++mintTries < 40) setTimeout(waitAuth, 250);
+  })();
+  document.querySelectorAll('[data-gated]').forEach(function (a) {
+    a.addEventListener('click', function (ev) {
+      var fb = window.SHD_FIREBASE;
+      if (fb && fb.user) {
+        ev.preventDefault();
+        mintGate().then(function () { location.href = a.getAttribute('href'); });
+      }
+      /* guests: let the server gate redirect back to the waitlist */
+    });
   });
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var v = (email.value || '').trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) {
-      msg.textContent = 'Enter a valid email — or skip straight in below.';
+      msg.textContent = 'Enter a valid email — or play the arcade below.';
       email.focus(); return;
     }
     join.disabled = true; msg.textContent = 'Joining…';
@@ -1072,15 +1144,15 @@ setTimeout(end,8000);
       .then(function (res) {
         join.disabled = false;
         if (res.ok && res.d && res.d.ok) {
-          msg.textContent = '✓ You’re on the waitlist. Skip in any time — no need to wait.';
+          msg.textContent = '✓ You’re on the waitlist. We’ll write when your wave opens — arcade and Signals are open now.';
           form.reset();
         } else {
-          msg.textContent = (res.d && res.d.error) || 'Couldn’t save that — try again, or skip straight in.';
+          msg.textContent = (res.d && res.d.error) || 'Couldn’t save that — try again in a moment.';
         }
       })
       .catch(function () {
         join.disabled = false;
-        msg.textContent = 'Couldn’t reach the waitlist — try again, or skip straight in.';
+        msg.textContent = 'Couldn’t reach the waitlist — try again in a moment.';
       });
   });
 })();
