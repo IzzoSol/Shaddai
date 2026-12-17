@@ -1,0 +1,62 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#0b1118}canvas{display:block}#lbl{position:fixed;left:12px;top:10px;color:#dff;font:15px monospace;text-shadow:0 1px 3px #000}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script src="/world-weapons.js"></script></head><body><div id="lbl">boot</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const lbl=document.getElementById('lbl');
+const U=7/1.8;
+const mode=new URLSearchParams(location.search).get('mode')||'holding';
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(1000,760); renderer.setClearColor(0x101820); document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff,0x223344,2.3));
+const key=new THREE.DirectionalLight(0xffffff,2.6); key.position.set(3*U,5*U,4*U); scene.add(key);
+const fill=new THREE.DirectionalLight(0x99ccff,1.1); fill.position.set(-4*U,2*U,-3*U); scene.add(fill);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(3.2*U,40),new THREE.MeshStandardMaterial({color:0x18241e,roughness:0.9})); ground.rotation.x=-Math.PI/2; scene.add(ground);
+const cam=new THREE.PerspectiveCamera(38,1000/760,0.1,400);
+const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const gltf=await loader.loadAsync('/assets/agents/ZEROX.glb');
+const body=gltf.scene; scene.add(body);
+const box=new THREE.Box3().setFromObject(body); const h=box.max.y-box.min.y; const s=(1.8*U)/h; body.scale.setScalar(s); body.position.y=-box.min.y*s;
+const prof=window.attackProfileFor('zerox');
+const w=window.buildAgentWeapon({THREE,agent:'zerox'});
+const att=window.attachWeapon(w,body,{hand:prof.limb,sheathed:false});
+const mixer=new THREE.AnimationMixer(body);
+function pickClip(){
+  if(mode==='swing') return gltf.animations.find(a=>/^heavy$/i.test(a.name))||gltf.animations.find(a=>/heavy/i.test(a.name))||gltf.animations.find(a=>/attack|combo/i.test(a.name))||gltf.animations[0];
+  return gltf.animations.find(a=>/idle/i.test(a.name))||gltf.animations[0];
+}
+const clip=pickClip(); let act=null;
+if(clip){ act=mixer.clipAction(clip); act.play(); mixer.update(mode==='swing'?clip.duration*0.45:0.25); }
+body.updateMatrixWorld(true);
+const bb=new THREE.Box3().setFromObject(body); const c=bb.getCenter(new THREE.Vector3());
+function wideCam(){ cam.fov=38; cam.updateProjectionMatrix(); cam.position.set(c.x+2.3*U,c.y+0.4*U,c.z+3.4*U); cam.lookAt(c.x,c.y,c.z); }
+if(mode==='swing'){
+  wideCam();
+  for(let i=0;i<100;i++){ mixer.update(0.016); w.update(0.033,'attack'); renderer.render(scene,cam); }
+} else {
+  for(let i=0;i<90;i++){ mixer.update(0.016); w.update(0.033,'drawn'); }
+  body.updateMatrixWorld(true);
+  if(mode==='close'){
+    const mid=w.group.localToWorld(new THREE.Vector3(0,0.42,0));
+    cam.fov=34; cam.updateProjectionMatrix();
+    cam.position.set(mid.x+1.05*U,mid.y+0.25*U,mid.z+1.5*U); cam.lookAt(mid.x,mid.y,mid.z);
+  } else wideCam();
+  renderer.render(scene,cam);
+}
+body.updateMatrixWorld(true);
+const gripW=w.grip.getWorldPosition(new THREE.Vector3()); const tipW=w.group.localToWorld(new THREE.Vector3(0,0.8,0));
+window.__info={mode,clip:clip?clip.name:null,attached:!!att,drawn:w.drawn,bladeIgnite:w.bladeIgnite,bladeVisible:w.blade.visible,bladeScaleY:w.blade.scale.y,trailVisible:w.trail.visible,weapon:prof.weapon,gripTipDist:gripW.distanceTo(tipW),anims:gltf.animations.map(a=>a.name)};
+lbl.textContent='SIM harness — real ZEROX GLB, local only | '+mode+' | '+prof.weapon+' | clip='+(clip?clip.name:'-');
+renderer.render(scene,cam);
+window.__png=function(){
+  renderer.render(scene,cam);
+  const c=document.createElement('canvas'); c.width=1000; c.height=760;
+  const x=c.getContext('2d'); x.drawImage(renderer.domElement,0,0);
+  x.font='15px monospace'; x.fillStyle='rgba(0,0,0,0.55)'; x.fillRect(8,6,760,24);
+  x.fillStyle='#dff'; x.fillText(lbl.textContent,12,23);
+  return c.toDataURL('image/png');
+};
+window.__ready=true;
+</script></body></html>

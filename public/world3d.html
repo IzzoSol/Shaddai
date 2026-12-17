@@ -266,7 +266,7 @@ function buildTerrain() {
   const pad = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ map: tex('obsidian-plaza', 16), roughness: 0.3, metalness: 0.4 })); pad.rotation.x = -Math.PI / 2; pad.position.set(420, 0.05, 0); world.add(pad);
   const lava = new THREE.Mesh(new THREE.CircleGeometry(38, 64), new THREE.MeshStandardMaterial({ map: tex('lava-crust', 8), emissive: 0xff2a8a, emissiveMap: tex('lava-crust', 8), emissiveIntensity: 0.6, roughness: 0.6 }));
   lava.rotation.x = -Math.PI / 2; lava.position.set(-190, 0.03, -160); world.add(lava);
-  const dunes = new THREE.Mesh(new THREE.RingGeometry(82, 150, 96), new THREE.MeshStandardMaterial({ map: tex('dunes.webp', 26), roughness: 1 })); dunes.rotation.x = -Math.PI / 2; dunes.position.set(420, 0.022, 0); dunes.receiveShadow = true; world.add(dunes);
+  const dunes = new THREE.Mesh(new THREE.RingGeometry(82, 150, 96), new THREE.MeshStandardMaterial({ map: tex('dunes.png', 26), roughness: 1 })); dunes.rotation.x = -Math.PI / 2; dunes.position.set(420, 0.022, 0); dunes.receiveShadow = true; world.add(dunes);
   const snow = new THREE.Mesh(new THREE.PlaneGeometry(1200, 470), new THREE.MeshStandardMaterial({ map: tex('snow.png', 60), roughness: 0.95 })); snow.rotation.x = -Math.PI / 2; snow.position.set(0, 0.012, -635); snow.receiveShadow = true; world.add(snow);
   [[-300, -500, 26], [120, -560, 34], [-80, -700, 30], [330, -650, 24], [-520, -580, 42]].forEach(([x, z, r]) => { const rk = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshStandardMaterial({ map: tex('mountain-rock.png', Math.round(r / 6)), roughness: 1 })); rk.rotation.x = -Math.PI / 2; rk.position.set(x, 0.018, z); rk.receiveShadow = true; world.add(rk); });
 }
@@ -432,6 +432,7 @@ const HEROES = [
   { id: 'oracle', name: 'ORACLE', role: 'Research', accent: '#a06bff' }, { id: 'turtle', name: 'TURTLE', role: 'Design', accent: '#00ff9c' },
   { id: 'nexus', name: 'NEXUS', role: 'Architect', accent: '#38d0c0' }, { id: 'pikadon', name: 'PIKADON', role: 'Security', accent: '#ff5a4d' }, { id: 'shaddai', name: 'SHADDAI', role: 'Orchestrator', accent: '#e8c45c' },
   { id: 'leadr', name: 'Leadr', role: 'Citizen', accent: '#ff7a3a' }, { id: 'gaeli', name: 'Gaeli', role: 'Citizen', accent: '#b6ff3a' },
+  { id: 'serie', name: 'Serie', role: 'Citizen', accent: '#38a8ff' },   // drop-in: appears when assets/models/chars/serie.glb lands (see docs/SERIE-LEADR-REALM-INTAKE.md); loadG fails silently until then
 ];
 const charSrc = {};   // id -> { scene, walk, run, action } ; every clip belongs to THAT body (retargeting across bodies is what deformed them before)
 // own-body clip: only cancel horizontal root drift so loops don't snap. Nothing is retargeted or rescaled.
@@ -703,7 +704,7 @@ function nearest() {
   if (mountedOn) return { kind: 'dismount', label: `E — dismount ${mountedOn.name}` };
   if (state.where !== 'inside') {
     mounts.forEach((m) => consider('mount', m.grp.position, Math.max(4, m.grp.userData.size.x * 0.7), `E — ride ${m.name}`, m));
-    consider('enter', new THREE.Vector3(45, 0, -16), 6.5, 'E — enter the Sky Dome Bazaar', null);
+    consider('enter', new THREE.Vector3(45, 0, -16), 6.5, 'E — enter the Sky Dome Marketplace', null);
     consider('enter', new THREE.Vector3(-42, 0, -25), 6, 'E — enter ORACLE Observatory Shop', null);
   }
   if (state.where === 'inside') { consider('exit', new THREE.Vector3(INT.x, INT.y, INT.z + 24), 7, 'E — leave the shop', null); shopItems.forEach((s) => consider('item', new THREE.Vector3(INT.x + s.x, 0, INT.z + s.z), 3.2, `${s.name} — ${s.price}⚡  (E to buy)`, s)); }
@@ -728,7 +729,7 @@ function dismount(silent) {
   BONES.forEach((n) => { const b = player.bones[n]; if (b) b.quaternion.identity(); });
   player.seat = null; m.rider = null; mountedOn = null; player.root.visible = true; if (!silent) toast('DISMOUNTED');
 }
-function enterInterior() { if (mountedOn) dismount(true); state.snap = 1; state.where = 'inside'; applyPreset('inside', true); sun.castShadow = false; player.root.position.set(INT.x, INT.y, INT.z + 21); player.yaw = Math.PI; state.cam.yaw = Math.PI; sky.visible = false; motes.visible = false; world.visible = false; toast('SPARKS BAZAAR'); }
+function enterInterior() { if (mountedOn) dismount(true); state.snap = 1; state.where = 'inside'; applyPreset('inside', true); sun.castShadow = false; player.root.position.set(INT.x, INT.y, INT.z + 21); player.yaw = Math.PI; state.cam.yaw = Math.PI; sky.visible = false; motes.visible = false; world.visible = false; toast('SPARKS MARKETPLACE'); }
 function leaveInterior() { state.snap = 1; state.where = 'city'; state.realm = 'city'; applyPreset(citySky, true); sun.castShadow = true; sky.visible = true; motes.visible = true; world.visible = true; player.root.position.set(45, 0, -10); player.yaw = 0; state.cam.yaw = Math.PI; }
 function syncRealm(force) {
   const r = detectRealm(player.root.position);

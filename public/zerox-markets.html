@@ -304,8 +304,8 @@ document.getElementById('tabs').addEventListener('click', (e)=>{
   if(name==='sentiment' && !sentimentLoaded){ loadSentiment(); loadAxiomBanner(); sentimentLoaded=true; setInterval(loadSentiment, 90000); }
 });
 
-/* ── AXIOM banner (same rotating /assets/bot/img-N.png source as dashboard) ── */
-function loadAxiomBanner(){ const b=document.getElementById('axiomBanner'); if(b&&!b.src) b.src='/assets/bot/img-'+(1+Math.floor(Math.random()*10))+'.png'; }
+/* ── AXIOM banner (same rotating /assets/bot/img-N.jpg source as dashboard) ── */
+function loadAxiomBanner(){ const b=document.getElementById('axiomBanner'); if(b&&!b.src) b.src='/assets/bot/img-'+(1+Math.floor(Math.random()*10))+'.jpg'; }
 
 /* ── SENTIMENT: Fear & Greed + trending + movers (free APIs) ── */
 const fgColor = v => v<25?'#ff6a8a':v<45?'#ffb347':v<55?'#ffd24a':v<75?'#7ef98a':'#38ffb0';
