@@ -44,6 +44,7 @@
     <b>Theme:</b><br>
     <button onclick="setTheme('classic')">Classic</button>
     <button onclick="setTheme('royal')">Royal</button>
+    <button onclick="setTheme('knight')">Knight</button>
     <button onclick="setTheme('night')">Night</button>
     <button onclick="setTheme('festival')">Festival</button>
     <br>
@@ -53,6 +54,11 @@
     <button onclick="setField('tactics')">Tactics</button>
     <button onclick="setField('team-attack')">Team Attack</button>
     <button onclick="setField('party')">Party</button>
+    <br>
+    <b>View:</b><br>
+    <button onclick="setView('orbit')">Orbit</button>
+    <button onclick="setView('top')">Top view</button>
+    <button onclick="setView('seats')">Seats</button>
   </div>
 
   <script type="importmap">
@@ -100,7 +106,7 @@
     try { if (api.setTheme) api.setTheme('classic'); } catch (e) { /* keep default */ }
     let theta = 0.6, phi = 0.95, dist = radius * 1.35;     // spherical orbit: theta around, phi down from the top
     function placeCamera() {
-      phi = Math.max(0.25, Math.min(1.45, phi)); dist = Math.max(25, Math.min(radius * 3, dist));
+      phi = Math.max(0.05, Math.min(1.45, phi)); dist = Math.max(25, Math.min(radius * 3, dist));
       camera.position.set(centre.x + dist * Math.sin(phi) * Math.sin(theta), centre.y + dist * Math.cos(phi), centre.z + dist * Math.sin(phi) * Math.cos(theta));
       camera.lookAt(centre.x, centre.y + size.y * 0.15, centre.z);
     }
@@ -118,6 +124,13 @@
     // Theme and field switches (the buttons in the panel)
     window.setTheme = (name) => { if (api.setTheme) api.setTheme(name); };
     window.setField = (name) => { if (api.setField) api.setField(name); };
+    window.setView = (name) => {
+      if (name === 'top') { theta = 0.6; phi = 0.06; dist = radius * 1.7; }
+      else if (name === 'seats') { theta = 0.9; phi = 0.55; dist = radius * 0.62; }
+      else { theta = 0.6; phi = 0.95; dist = radius * 1.35; }
+      placeCamera();
+    };
+    window.__viewer = { api, setView: window.setView, cam: () => ({ theta, phi, dist, radius }) };
 
     // Animation loop: the arena's own tick drives the crowd, lights and field
     let last = performance.now();

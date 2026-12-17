@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Classic style (PROPOSAL / preserved look option, 2026-12-06) — not live.
+   Izzo: "Can we keep a classic version possible maybe?" Reference:
+   workspace/user/files/CF7B89A4-A27B-4CF2-9D02-AE65E7D6D52A-photo-901A2043-AE7A-4352-8CA6-D76E23C898B9.jpg
+   Dark green terminal: near-black green ground with faint scanlines,
+   SHADDAI sidebar list with spaced uppercase rows and a green-outlined
+   active row, cyan category headers with a green left bar, thin green
+   card borders with corner accents, white card titles, muted green-grey
+   descriptions, cyan agent chains, small outlined RUN buttons.
+   Active only under html[data-sh-style="classic"]; stays selectable
+   regardless of which newer style becomes default.
+   ========================================================================== */
+html[data-sh-style="classic"] {
+  --cl-bg:#020604; --cl-panel:#030a05; --cl-panel-2:#04100a;
+  --cl-green:#2eff7a; --cl-green-soft:#52ff96; --cl-cyan:#35e6ff;
+  --cl-ink:#eafff0; --cl-ink-2:#b9d6c2; --cl-ink-3:#7e9a88;
+  --cl-line:rgba(46,255,122,.26); --cl-line-2:rgba(46,255,122,.5);
+  --cl-focus:0 0 0 2px #010302,0 0 0 4px var(--cl-cyan);
+}
+
+/* ---- Ground: near-black green with faint terminal scanlines. ---- */
+html[data-sh-style="classic"] body,
+html[data-sh-style="classic"] #mainArea {
+  background:
+    repeating-linear-gradient(0deg,rgba(46,255,122,.018) 0 1px,transparent 1px 4px),
+    radial-gradient(120% 80% at 50% -10%,rgba(46,255,122,.05),transparent 55%),
+    linear-gradient(180deg,#030805,#010302) !important;
+  color:var(--cl-ink) !important;
+}
+
+/* ---- Sidebar: SHADDAI list, spaced rows, green-outlined active. ---- */
+html[data-sh-style="classic"] #sbNav {
+  background:
+    repeating-linear-gradient(0deg,rgba(46,255,122,.016) 0 1px,transparent 1px 4px),
+    linear-gradient(180deg,#020403,#010202) !important;
+  border-right:1px solid rgba(46,255,122,.16) !important;
+}
+html[data-sh-style="classic"] body.ly-sb-right #sbNav {
+  border-right:none !important; border-left:1px solid rgba(46,255,122,.16) !important;
+}
+html[data-sh-style="classic"] #sbNav .sb-brand {
+  color:var(--cl-green-soft) !important; letter-spacing:.34em !important;
+  border-bottom:1px solid rgba(46,255,122,.14) !important;
+  text-shadow:0 0 10px rgba(46,255,122,.4) !important;
+}
+html[data-sh-style="classic"] #sbNav .sb-brand span { color:rgba(82,255,150,.55) !important; }
+html[data-sh-style="classic"] #sbNav .sb-list > div { color:rgba(126,154,136,.75) !important; letter-spacing:.3em !important; }
+html[data-sh-style="classic"] #sbNav .sbt, html[data-sh-style="classic"] .nav-btn,
+html[data-sh-style="classic"][data-theme-skin] #sbNav .sbt {
+  min-height:44px !important; color:var(--cl-ink-2) !important;
+  font-size:11.5px !important; letter-spacing:.22em !important; text-transform:uppercase !important;
+  border:1px solid transparent !important; border-radius:3px !important;
+  background:transparent !important; box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] #sbNav .sbt:hover, html[data-sh-style="classic"] .nav-btn:hover {
+  color:var(--cl-ink) !important; background:rgba(46,255,122,.05) !important;
+  border-color:rgba(46,255,122,.2) !important;
+}
+html[data-sh-style="classic"] #sbNav .sbt.on, html[data-sh-style="classic"] #sbNav .sbt.active,
+html[data-sh-style="classic"] .nav-btn.on, html[data-sh-style="classic"] .nav-btn.active,
+html[data-sh-style="classic"][data-theme-skin] #sbNav .sbt.on {
+  color:var(--cl-green-soft) !important;
+  border:1px solid var(--cl-green) !important; border-left:1px solid var(--cl-green) !important;
+  background:
+    repeating-linear-gradient(0deg,rgba(46,255,122,.05) 0 1px,transparent 1px 4px),
+    linear-gradient(90deg,rgba(46,255,122,.12),rgba(46,255,122,.03)) !important;
+  box-shadow:0 0 14px rgba(46,255,122,.28),inset 0 0 12px rgba(46,255,122,.08) !important;
+  text-shadow:0 0 8px rgba(46,255,122,.55) !important;
+}
+html[data-sh-style="classic"] #sbNav .sbt .ic, html[data-sh-style="classic"] .nic,
+html[data-sh-style="classic"] .ic {
+  color:var(--cl-green-soft) !important;
+  border:1px solid rgba(46,255,122,.3) !important; border-radius:3px !important;
+  background:rgba(2,10,5,.9) !important;
+  box-shadow:none !important; text-shadow:0 0 6px rgba(46,255,122,.5) !important;
+}
+html[data-sh-style="classic"] .nic.cy { color:var(--cl-cyan) !important; border-color:rgba(53,230,255,.35) !important; text-shadow:0 0 6px rgba(53,230,255,.5) !important; }
+html[data-sh-style="classic"] #sbNav .sb-foot { color:rgba(82,255,150,.4) !important; }
+
+/* ---- Top strip: compact dark terminal rail, thin green borders. ---- */
+html[data-sh-style="classic"] #topBar .tb-strip {
+  border:1px solid rgba(46,255,122,.2) !important; border-radius:6px !important;
+  background:linear-gradient(180deg,rgba(4,10,16,.96),rgba(2,6,8,.98)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 8px 22px rgba(0,0,0,.45) !important;
+  padding:4px !important; gap:5px !important;
+}
+html[data-sh-style="classic"] #topBar .tb-seg,
+html[data-sh-style="classic"][data-theme-skin] #topBar .tb-seg {
+  height:44px !important; min-height:44px !important; padding:0 13px !important; gap:7px !important;
+  border-radius:4px !important;
+  font:700 11.5px/1 'Share Tech Mono',monospace !important; letter-spacing:.1em !important;
+  color:var(--cl-ink-2) !important;
+  border:1px solid rgba(46,255,122,.22) !important;
+  background:linear-gradient(180deg,rgba(4,12,8,.94),rgba(2,6,4,.97)) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] #topBar .tb-seg:hover {
+  color:var(--cl-ink) !important; border-color:rgba(46,255,122,.5) !important;
+  background:rgba(46,255,122,.06) !important;
+}
+html[data-sh-style="classic"] #topBar .tb-seg.active, html[data-sh-style="classic"] #topBar .tb-seg.on,
+html[data-sh-style="classic"] #topBar .tb-seg[aria-pressed="true"] {
+  color:var(--cl-green-soft) !important; border-color:var(--cl-green) !important;
+  background:rgba(46,255,122,.09) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.26) !important;
+  text-shadow:0 0 7px rgba(46,255,122,.5) !important;
+}
+html[data-sh-style="classic"] #topBar .tb-seg .ic {
+  width:24px !important; height:24px !important; flex:0 0 24px !important; font-size:12.5px !important;
+}
+
+/* ---- Tabs position control: terminal segmented popover. ---- */
+html[data-sh-style="classic"] #tbNavMoverPop {
+  min-width:232px !important; padding:12px !important; border-radius:4px !important;
+  border:1px solid var(--cl-line-2) !important; background:#020604 !important;
+  box-shadow:0 16px 40px rgba(0,0,0,.65),0 0 18px rgba(46,255,122,.16) !important;
+}
+html[data-sh-style="classic"] #tbNavMoverPop #tbNavMoverHd {
+  font:700 11px/1 'Share Tech Mono',monospace !important; letter-spacing:.24em !important;
+  color:var(--cl-cyan) !important; text-align:center !important; margin-bottom:10px !important;
+}
+html[data-sh-style="classic"] #tbNavMoverPop .np-arrow {
+  width:auto !important; min-width:100px !important; height:44px !important; min-height:44px !important;
+  padding:0 14px !important; display:inline-flex !important; align-items:center !important; gap:7px !important;
+  font:700 12px/1 'Share Tech Mono',monospace !important; letter-spacing:.08em !important;
+  color:var(--cl-ink-2) !important; border-radius:3px !important;
+  border:1px solid var(--cl-line) !important; background:var(--cl-panel) !important;
+  box-shadow:none !important;
+}
+html[data-sh-style="classic"] #tbNavMoverPop .np-arrow:hover {
+  color:var(--cl-ink) !important; border-color:var(--cl-line-2) !important; background:rgba(46,255,122,.06) !important;
+}
+html[data-sh-style="classic"] #tbNavMoverPop .np-arrow.on,
+html[data-sh-style="classic"] #tbNavMoverPop .np-arrow[aria-pressed="true"] {
+  color:var(--cl-green-soft) !important; border-color:var(--cl-green) !important;
+  background:rgba(46,255,122,.1) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.26) !important;
+}
+/* Right rail puts the Tabs button at the far left; keep the popover on-screen. */
+html[data-sh-style="classic"] body.ly-sb-right #tbNavMoverPop {
+  left:12px !important; right:auto !important;
+}
+
+/* ---- Buttons: outlined terminal buttons; primary fills on hover. ---- */
+html[data-sh-style="classic"] .btn, html[data-sh-style="classic"] button.btn,
+html[data-sh-style="classic"] .btn-secondary, html[data-sh-style="classic"] .shui-btn,
+html[data-sh-style="classic"][data-theme-skin] .btn {
+  min-height:44px !important; color:var(--cl-ink) !important; border-radius:3px !important;
+  border:1px solid var(--cl-line-2) !important;
+  background:linear-gradient(180deg,rgba(4,14,8,.94),rgba(2,7,4,.97)) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] .btn:hover, html[data-sh-style="classic"] .btn-secondary:hover {
+  border-color:var(--cl-green) !important; background:rgba(46,255,122,.07) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.2) !important;
+}
+html[data-sh-style="classic"] .btn-accent, html[data-sh-style="classic"] .btn.primary,
+html[data-sh-style="classic"] .chat-send, html[data-sh-style="classic"] .panel-send,
+html[data-sh-style="classic"] .cx-send, html[data-sh-style="classic"] button[class*="-send"],
+html[data-sh-style="classic"][data-theme-skin] .btn-accent {
+  min-height:44px !important; color:var(--cl-green-soft) !important; border-radius:3px !important;
+  border:1px solid var(--cl-green) !important;
+  background:rgba(46,255,122,.08) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.22) !important;
+  text-shadow:0 0 6px rgba(46,255,122,.45) !important;
+}
+html[data-sh-style="classic"] .btn-accent:hover, html[data-sh-style="classic"] .btn.primary:hover,
+html[data-sh-style="classic"] .chat-send:hover, html[data-sh-style="classic"] .cx-send:hover {
+  background:var(--cl-green) !important; color:#021207 !important; text-shadow:none !important;
+  box-shadow:0 0 18px rgba(46,255,122,.4) !important;
+}
+html[data-sh-style="classic"] .btn-ghost, html[data-sh-style="classic"][data-theme-skin] .btn-ghost {
+  min-height:44px !important; color:var(--cl-ink-2) !important; border-radius:3px !important;
+  border:1px solid var(--cl-line) !important; background:transparent !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] .btn-ghost:hover { color:var(--cl-ink) !important; border-color:var(--cl-line-2) !important; background:rgba(46,255,122,.05) !important; }
+html[data-sh-style="classic"] .btn-danger, html[data-sh-style="classic"] .e5-del-btn {
+  min-height:44px !important; color:#ff9db0 !important; border-radius:3px !important;
+  border:1px solid rgba(255,107,129,.55) !important; background:rgba(20,4,8,.9) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+
+/* ---- Chips / tabs: thin outlines, selected green. ---- */
+html[data-sh-style="classic"] .news-chip, html[data-sh-style="classic"] .wt-chip,
+html[data-sh-style="classic"] .skill-chip, html[data-sh-style="classic"] .op-chip,
+html[data-sh-style="classic"] .pill, html[data-sh-style="classic"] .proj-section-tab,
+html[data-sh-style="classic"] .soc-vtab, html[data-sh-style="classic"] .panel-tab,
+html[data-sh-style="classic"] .forge-tab, html[data-sh-style="classic"] .wc-tab,
+html[data-sh-style="classic"] .ag-view-tab, html[data-sh-style="classic"] .proj-vtab,
+html[data-sh-style="classic"] .wh-tb, html[data-sh-style="classic"] .rt-btn,
+html[data-sh-style="classic"] .cmd-btn, html[data-sh-style="classic"] .hq-btn,
+html[data-sh-style="classic"] .panel-btn, html[data-sh-style="classic"] .trade-btn {
+  color:var(--cl-ink-2) !important; border-radius:3px !important;
+  border:1px solid var(--cl-line) !important; background:var(--cl-panel) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] .news-chip.on, html[data-sh-style="classic"] .pill.on,
+html[data-sh-style="classic"] .panel-tab.active, html[data-sh-style="classic"] .forge-tab.active,
+html[data-sh-style="classic"] .proj-section-tab.active, html[data-sh-style="classic"] .soc-vtab.active,
+html[data-sh-style="classic"] .wc-tab.active, html[data-sh-style="classic"] .ag-view-tab.active,
+html[data-sh-style="classic"] .proj-vtab.active, html[data-sh-style="classic"] .news-chip.active,
+html[data-sh-style="classic"] .wh-tb.active, html[data-sh-style="classic"] .wh-tb.on {
+  color:var(--cl-green-soft) !important; border-color:var(--cl-green) !important;
+  background:rgba(46,255,122,.09) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.24) !important;
+  text-shadow:0 0 6px rgba(46,255,122,.45) !important;
+}
+
+/* ---- Cards / tiles: thin green borders, corner accent, dark panels. ---- */
+html[data-sh-style="classic"] .card, html[data-sh-style="classic"] .stat-box,
+html[data-sh-style="classic"] .tile, html[data-sh-style="classic"] .cmd-tile,
+html[data-sh-style="classic"] .dl-tile {
+  border:1px solid var(--cl-line) !important; border-radius:4px !important;
+  background:
+    repeating-linear-gradient(0deg,rgba(46,255,122,.014) 0 1px,transparent 1px 4px),
+    linear-gradient(165deg,var(--cl-panel-2),#020503) !important;
+  box-shadow:inset 0 1px 0 rgba(46,255,122,.05),0 8px 20px rgba(0,0,0,.4) !important;
+}
+html[data-sh-style="classic"] .dl-tile:hover, html[data-sh-style="classic"] .card:hover {
+  border-color:var(--cl-line-2) !important;
+  box-shadow:0 0 16px rgba(46,255,122,.16),0 10px 24px rgba(0,0,0,.45) !important;
+}
+html[data-sh-style="classic"] .dl-tile .dl-icon {
+  width:60px !important; height:60px !important; font-size:28px !important;
+  border-radius:4px !important; color:var(--cl-green-soft) !important;
+  border:1px solid rgba(46,255,122,.4) !important;
+  background:rgba(2,10,5,.92) !important;
+  box-shadow:none !important; text-shadow:0 0 9px rgba(46,255,122,.55) !important;
+}
+html[data-sh-style="classic"] .dl-tile .dl-lbl { color:var(--cl-ink) !important; letter-spacing:.2em !important; }
+html[data-sh-style="classic"] .dl-tile .dl-badge, html[data-sh-style="classic"] .dl-badge {
+  color:var(--cl-green-soft) !important; border:1px solid var(--cl-line) !important;
+  background:rgba(2,10,5,.92) !important; box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="classic"] .card-title, html[data-sh-style="classic"] .dl-title,
+html[data-sh-style="classic"] .view-banner-title { color:var(--cl-ink) !important; }
+
+/* ---- Workflow gallery: the reference surface, faithfully. ---- */
+html[data-sh-style="classic"] #shdwf-gallery { font-family:'Share Tech Mono',monospace !important; }
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-hd h2 {
+  color:var(--cl-ink) !important; text-shadow:0 0 12px rgba(46,255,122,.3) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-sub { color:var(--cl-ink-3) !important; }
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-fbtn {
+  min-height:36px !important; color:var(--cl-ink-2) !important; border-radius:2px !important;
+  border:1px solid var(--cl-line) !important; background:rgba(46,255,122,.03) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-fbtn.on {
+  color:#021207 !important; background:var(--cl-green) !important; border-color:var(--cl-green) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.35) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-cat-hd {
+  font-size:20px !important; letter-spacing:.2em !important; color:var(--cl-cyan) !important;
+  border-left:4px solid var(--cl-green) !important; padding-left:12px !important;
+  text-shadow:0 0 12px rgba(53,230,255,.35) !important;
+  box-shadow:-2px 0 12px rgba(46,255,122,.3) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-grid {
+  grid-template-columns:repeat(auto-fill,minmax(260px,1fr)) !important; gap:14px !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card {
+  border:1px solid var(--cl-line) !important; border-radius:3px !important;
+  background:
+    repeating-linear-gradient(0deg,rgba(46,255,122,.014) 0 1px,transparent 1px 4px),
+    linear-gradient(158deg,#04100a,#020503) !important;
+  box-shadow:inset 0 1px 0 rgba(46,255,122,.05) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card::before {
+  width:14px !important; height:14px !important;
+  border-top:2px solid rgba(46,255,122,.65) !important;
+  border-left:2px solid rgba(46,255,122,.65) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card:hover {
+  border-color:var(--cl-line-2) !important;
+  box-shadow:0 0 18px rgba(46,255,122,.18),0 8px 24px rgba(0,0,0,.5) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card .shdwf-title {
+  font-size:14px !important; color:#ffffff !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card .shdwf-desc {
+  font-size:11.5px !important; line-height:1.55 !important; color:#9db8a8 !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card .shdwf-agents {
+  font-size:10px !important; letter-spacing:.12em !important; color:var(--cl-cyan) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card .shdwf-run {
+  font-size:10px !important; padding:6px 14px !important; border-radius:2px !important;
+  color:var(--cl-green-soft) !important; border:1px solid rgba(46,255,122,.5) !important;
+  background:rgba(46,255,122,.05) !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card:hover .shdwf-run {
+  background:var(--cl-green) !important; color:#021207 !important;
+}
+html[data-sh-style="classic"] #shdwf-gallery .shdwf-card .shdwf-ico {
+  filter:none !important; color:var(--cl-ink) !important;
+}
+
+/* ---- Deep-view leftovers: purple fills become outlined terminal buttons. ---- */
+html[data-sh-style="classic"] button[onclick*="sentimentAnalyzeWithCouncil"],
+html[data-sh-style="classic"] button[onclick*="openTraderPanel"],
+html[data-sh-style="classic"] button[style*="#8b5cf6"],
+html[data-sh-style="classic"] button[style*="139,92,246"] {
+  min-height:44px !important; padding:0 16px !important; border-radius:3px !important;
+  color:var(--cl-green-soft) !important; border:1px solid var(--cl-green) !important;
+  background:rgba(46,255,122,.07) !important;
+  box-shadow:0 0 12px rgba(46,255,122,.2) !important;
+  text-shadow:0 0 6px rgba(46,255,122,.4) !important;
+}
+
+/* ---- FAB dock: outlined terminal tabs; clears the right rail. ---- */
+html[data-sh-style="classic"] #shdDock #popChatBtn,
+html[data-sh-style="classic"] #shdDock .shop-fab {
+  height:44px !important; border-radius:3px !important;
+  color:var(--cl-green-soft) !important; border:1px solid var(--cl-line-2) !important;
+  background:#020604 !important; box-shadow:0 0 12px rgba(46,255,122,.18) !important;
+  text-shadow:0 0 6px rgba(46,255,122,.4) !important;
+}
+html[data-sh-style="classic"] #shdDock .shop-fab {
+  color:var(--cl-cyan) !important; border-color:rgba(53,230,255,.45) !important;
+  box-shadow:0 0 12px rgba(53,230,255,.16) !important;
+  text-shadow:0 0 6px rgba(53,230,255,.4) !important;
+}
+@media (min-width:901px) {
+  html[data-sh-style="classic"] body.ly-sb-right #shdDock { right:226px !important; }
+}
+
+/* ---- Focus + disabled + motion. ---- */
+html[data-sh-style="classic"] :where(a,button,input,select,textarea,[tabindex]):focus-visible {
+  box-shadow:var(--cl-focus) !important; outline:none !important;
+}
+html[data-sh-style="classic"] .btn:disabled, html[data-sh-style="classic"] .btn-ghost:disabled,
+html[data-sh-style="classic"] #topBar .tb-seg:disabled {
+  opacity:.45 !important; box-shadow:none !important; cursor:not-allowed !important;
+}
+@media (max-width:900px) {
+  html[data-sh-style="classic"] #topBar .tb-seg { height:46px !important; min-height:46px !important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-sh-style="classic"] #topBar .tb-seg, html[data-sh-style="classic"] .btn,
+  html[data-sh-style="classic"] .dl-tile { transition:none !important; }
+}

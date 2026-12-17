@@ -1,0 +1,69 @@
+/* Curated dashboard button emojis (PROPOSAL look work, 2026-12-06).
+   Presentation for the emoji map in /js/sh-emoji-map.js: full-colour
+   emojis seated in the existing tile plates / nav rows / topbar strip,
+   neon-friendly in both Neon v2 and Classic. */
+.sh-emoji{
+  font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
+  line-height:1;
+  font-style:normal;
+}
+
+/* command-deck tiles: emoji fills the plate the glyph used to haunt */
+.dl-icon.sh-has-emoji{
+  opacity:1;
+  text-shadow:none;
+  filter:drop-shadow(0 6px 16px rgba(0,0,0,.65)) saturate(1.12);
+}
+.dl-icon.sh-has-emoji .sh-emoji{ font-size:52px; }
+.dl-tile:hover .dl-icon.sh-has-emoji{
+  filter:drop-shadow(0 8px 22px rgba(0,0,0,.7)) saturate(1.25) brightness(1.08);
+}
+@media (max-width:768px){
+  .dl-icon.sh-has-emoji .sh-emoji{ font-size:34px; }
+}
+
+/* sidebar / nav rows */
+.nav-btn .sh-emoji-nav{
+  font-size:17px;
+  margin-right:7px;
+  vertical-align:-3px;
+  filter:drop-shadow(0 0 6px rgba(0,229,160,.30));
+}
+
+/* left/right sidebar rail */
+#sbNav .sbt .ic .sh-emoji-sb{
+  font-size:17px;
+  filter:drop-shadow(0 0 5px rgba(0,229,160,.30));
+}
+html[data-sh-style="neon2"] #sbNav .sbt .ic .sh-emoji-sb{
+  filter:drop-shadow(0 0 7px currentColor) saturate(1.15);
+}
+
+/* topbar strip + status */
+#topBar .tb-seg .ic .sh-emoji-tb,
+#tbStatus .sh-emoji-tb{ font-size:15px; }
+#topBar .tb-seg:hover .ic .sh-emoji-tb{
+  filter:drop-shadow(0 0 7px currentColor) saturate(1.2);
+}
+
+/* Simple-mode big tiles */
+#simpleView .sm-ic .sh-emoji-sm{
+  font-size:54px;
+  filter:drop-shadow(0 6px 18px rgba(0,0,0,.6)) saturate(1.12);
+}
+
+/* Neon v2: hue-matched bloom around the emoji silhouette */
+html[data-sh-style="neon2"] .dl-icon.sh-has-emoji{
+  filter:drop-shadow(0 0 14px currentColor) drop-shadow(0 6px 16px rgba(0,0,0,.65)) saturate(1.18);
+}
+html[data-sh-style="neon2"] .nav-btn .sh-emoji-nav{
+  filter:drop-shadow(0 0 8px currentColor) saturate(1.15);
+}
+
+/* Classic: same emojis, calmer seat on the green terminal ground */
+html[data-sh-style="classic"] .dl-icon.sh-has-emoji{
+  filter:drop-shadow(0 4px 12px rgba(0,0,0,.7)) saturate(1.05);
+}
+html[data-sh-style="classic"] .nav-btn .sh-emoji-nav{
+  filter:drop-shadow(0 0 5px rgba(0,229,160,.35));
+}

@@ -1,6 +1,6 @@
 /*!
  * <shaddai-agent> — embeddable SHADDAI agent chat widget (v1.0)
- * SHADDAI's answer to three.ws <agent-3d>, adapted to a 2D pixel agent.
+ * SHADDAI's own 2D pixel agent embed.
  * Zero dependencies, Shadow-DOM isolated, works in plain HTML/React/Vue/etc.
  *
  *   <script src="https://YOUR-HOST/embed/shaddai-agent.js"></script>
@@ -13,7 +13,7 @@
  *   mode      — inline (default) | floating | fullscreen
  *   width/height — inline size (default 380x520)
  *   title     — header label override
- *   shop      — Bazaar/agent-shop URL opened by the "🏪 Shop" button (default /marketplace-shop.html)
+ *   shop      — Marketplace/agent-shop URL opened by the "🏪 Shop" button (default /marketplace-shop.html)
  *
  * Public API (on the element):
  *   .say(text) / .ask(text)→Promise<string> / .clearConversation()

@@ -328,6 +328,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Sh
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // ─────────────────────────────────────────────────────────────────
 // CONSTANTS & CONFIG
@@ -342,9 +343,10 @@ const QUARTER_SEC = 120;
 const QUARTERS = 4;
 
 // GLB paths — team 0 = Vanguard (cyan), team 1 = Ghost (magenta)
+// -final = proven identical geometry/skin to the 1-clip walk/base files, with the full 23-clip set in one file
 const GLB_PATHS = [
-  { walk: '/assets/forge-models/vanguard-walk.glb', idle: '/assets/forge-models/vanguard.glb' },
-  { walk: '/assets/forge-models/ghost-walk.glb',    idle: '/assets/forge-models/ghost.glb'    },
+  { body: '/assets/forge-models/vanguard-final.glb?v=20261128b' },
+  { body: '/assets/forge-models/ghost-final.glb?v=20261128b'    },
 ];
 const GLB_TINTS = [0x37e6ff, 0xff4d94];
 
@@ -925,7 +927,7 @@ window.addEventListener('keydown', e => { if (e.code === 'Escape') exitGame(); }
 // ─────────────────────────────────────────────────────────────────
 // GLB LOADER
 // ─────────────────────────────────────────────────────────────────
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader(); gltfLoader.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
 
 function findClip(clips, ...names) {
   for (const name of names) {
@@ -1023,20 +1025,14 @@ function loadGLBPlayer(playerIdx) {
     glbLoaded[playerIdx] = true;
     discoverBones(model, playerIdx);
     createJerseyForPlayer(playerIdx);
-    console.log(`[GLB] Player ${playerIdx} loaded: ${paths.walk} | clips: ${gltf.animations.map(c=>c.name).join(', ')||'none'}`);
+    console.log(`[GLB] Player ${playerIdx} loaded: ${paths.body} | clips: ${gltf.animations.map(c=>c.name).join(', ')||'none'}`);
   }
 
-  // Load walk GLB first; it usually has the rig + walk animation
-  gltfLoader.load(paths.walk, gltf => {
-    // Try to also load separate idle for blend
-    gltfLoader.load(paths.idle, idleGltf => {
-      attachModel(gltf, idleGltf.animations);
-    }, undefined, () => {
-      // idle GLB not available — just use walk
-      attachModel(gltf, []);
-    });
+  // Single -final file carries rig + idle/walk/run clips (attachModel picks them by name)
+  gltfLoader.load(paths.body, gltf => {
+    attachModel(gltf, []);
   }, undefined, err => {
-    console.warn(`[GLB] Failed to load ${paths.walk} for player ${playerIdx}. Using procedural body. Error: ${err.message}`);
+    console.warn(`[GLB] Failed to load ${paths.body} for player ${playerIdx}. Using procedural body. Error: ${err.message}`);
     if (p.mesh) p.mesh.visible = true; // keep procedural fallback
   });
 }

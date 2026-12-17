@@ -1,0 +1,64 @@
+/* Media consolidation (local dashboard work, 2026-12-06) — not live.
+   Izzo: "Consolidate VTuber and AI influencer into media" — VTuber Studio
+   and AI Influencer live inside Media as sections; their standalone
+   top-level tabs are gone and old routes land on the right section.
+   Presentation only: section bar + studio cards; section visibility is
+   driven by #mediaView[data-media-section] set in sh-media-consolidation.js. */
+
+.media-section-bar{
+  display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+  margin:0 0 16px;padding:10px;
+  border:1px solid rgba(0,229,160,.22);border-radius:14px;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+}
+.media-section-bar .msb-label{
+  font-family:'Rajdhani',sans-serif;font-size:11px;font-weight:700;
+  letter-spacing:.14em;color:var(--text-muted);text-transform:uppercase;
+  margin-right:2px;
+}
+.media-sec-btn{
+  min-height:44px;padding:0 16px;border-radius:11px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.03);color:var(--text);
+  font-family:'Rajdhani',sans-serif;font-size:13px;font-weight:700;letter-spacing:.06em;
+  display:inline-flex;align-items:center;gap:8px;
+}
+.media-sec-btn .sh-emoji{font-size:19px}
+.media-sec-btn:hover{border-color:rgba(0,229,160,.5)}
+.media-sec-btn.on{
+  border-color:rgba(0,229,160,.75);color:#eafff5;
+  background:linear-gradient(180deg,rgba(0,229,160,.20),rgba(0,229,160,.07));
+  box-shadow:0 0 18px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.media-sec-btn:focus-visible{outline:2px solid var(--tertiary,#27e0ff);outline-offset:2px}
+
+/* Studio sections: hidden until their section is open. Home children keep
+   their own display rules — CSS only hides them while a studio is open. */
+.media-studio-section{display:none}
+#mediaView[data-media-section="vtuber"] #vtuberView{display:block}
+#mediaView[data-media-section="influencer"] #influencerView{display:block}
+#mediaView[data-media-section="vtuber"] > *:not(#mediaSectionBar):not(#vtuberView),
+#mediaView[data-media-section="influencer"] > *:not(#mediaSectionBar):not(#influencerView){
+  display:none !important;
+}
+
+/* Studio cards on the Media home grid carry the curated emoji large. */
+.mm-card .mm-icon-shell .sh-emoji{font-size:34px;line-height:1}
+
+/* Neon v2: active section glows like the primary action. */
+html[data-sh-style="neon2"] .media-sec-btn.on{
+  box-shadow:0 0 22px rgba(0,229,160,.32),inset 0 1px 0 rgba(255,255,255,.16);
+}
+
+/* Classic: terminal section bar, green-outlined active. */
+html[data-sh-style="classic"] .media-section-bar{
+  border-color:rgba(46,255,122,.26);border-radius:6px;background:#030a05;
+}
+html[data-sh-style="classic"] .media-sec-btn{
+  border-color:rgba(46,255,122,.26);border-radius:4px;background:transparent;
+  color:#b9d6c2;text-transform:uppercase;letter-spacing:.12em;
+}
+html[data-sh-style="classic"] .media-sec-btn.on{
+  border-color:#2eff7a;color:#2eff7a;background:rgba(46,255,122,.07);
+  box-shadow:none;
+}

@@ -1,0 +1,398 @@
+/* ==========================================================================
+   Neon v2 style variant (PROPOSAL / look option, 2026-12-06) — not live.
+   Izzo: neon is better than refined but "we can do better though"; neon
+   everywhere was easier to see but "kinda ugly". Neon v2 keeps the neon
+   lane's 44px buttons, readable type and per-button hues, and fixes the
+   loud parts: layered glass with controlled bloom instead of flat
+   saturated fills, a clear hierarchy (primary/active strongest, secondary
+   calmer but still neon), richer tile glyph plates, deep-view leftovers
+   (Markets purple Council button, FABs) brought into the system, and an
+   explicit Tabs left/right control. Active only under
+   html[data-sh-style="neon2"]; default neon stays intact.
+   ========================================================================== */
+html[data-sh-style="neon2"] {
+  --nv2-ink:#eef7f1; --nv2-ink-2:#c3d8cc; --nv2-ink-3:#93ad9f;
+  --nv2-emerald:#00e5a0; --nv2-cyan:#27e0ff; --nv2-violet:#a78bfa;
+  --nv2-line:rgba(0,229,160,.22); --nv2-line-2:rgba(0,229,160,.42);
+  --nv2-glass:linear-gradient(180deg,rgba(13,24,36,.94),rgba(5,10,16,.97));
+  --nv2-focus:0 0 0 2px #04070c,0 0 0 4px var(--nv2-cyan);
+}
+
+/* ---- Top strip: deep navy glass rail, sheen on top, calmer wash. ---- */
+html[data-sh-style="neon2"] #topBar {
+  box-shadow:0 1px 0 rgba(0,229,160,.16),0 10px 28px rgba(0,0,0,.4) !important;
+}
+html[data-sh-style="neon2"] #topBar .tb-strip {
+  border:1px solid rgba(0,229,160,.24) !important;
+  border-radius:16px !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 42%),
+    radial-gradient(130% 170% at 50% -50%,rgba(0,229,160,.08),transparent 60%),
+    linear-gradient(180deg,rgba(10,20,32,.94),rgba(4,9,15,.97)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.14),
+    inset 0 -1px 0 rgba(0,0,0,.5),
+    0 10px 26px rgba(0,0,0,.42) !important;
+  padding:5px !important; gap:7px !important;
+}
+
+/* ---- Top buttons: 44px layered glass in each hue, controlled bloom. ---- */
+html[data-sh-style="neon2"] #topBar .tb-seg,
+html[data-sh-style="neon2"][data-theme-skin] #topBar .tb-seg {
+  height:44px !important; min-height:44px !important;
+  padding:0 15px !important; gap:8px !important; border-radius:12px !important;
+  font:700 12.5px/1 'Rajdhani',sans-serif !important; letter-spacing:.07em !important;
+  color:color-mix(in srgb,var(--tb-hue,#00e5a0) 82%,#ffffff) !important;
+  border:1px solid color-mix(in srgb,var(--tb-hue,#00e5a0) 52%,transparent) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,color-mix(in srgb,var(--tb-hue,#00e5a0) 17%,transparent),transparent 62%),
+    linear-gradient(180deg,color-mix(in srgb,var(--tb-hue,#00e5a0) 8%,transparent),color-mix(in srgb,var(--tb-hue,#00e5a0) 3%,transparent)),
+    linear-gradient(180deg,rgba(11,20,30,.95),rgba(4,9,14,.98)) !important;
+  text-shadow:0 0 6px color-mix(in srgb,var(--tb-hue,#00e5a0) 42%,transparent) !important;
+  box-shadow:
+    0 0 10px color-mix(in srgb,var(--tb-hue,#00e5a0) 20%,transparent),
+    inset 0 1px 0 rgba(255,255,255,.16),
+    inset 0 -1px 0 rgba(0,0,0,.45),
+    inset 0 0 10px color-mix(in srgb,var(--tb-hue,#00e5a0) 9%,transparent) !important;
+}
+html[data-sh-style="neon2"] #topBar .tb-seg:hover,
+html[data-sh-style="neon2"][data-theme-skin] #topBar .tb-seg:hover {
+  color:#ffffff !important;
+  border-color:color-mix(in srgb,var(--tb-hue,#00e5a0) 78%,transparent) !important;
+  box-shadow:
+    0 0 18px color-mix(in srgb,var(--tb-hue,#00e5a0) 34%,transparent),
+    inset 0 1px 0 rgba(255,255,255,.22),
+    inset 0 -1px 0 rgba(0,0,0,.45),
+    inset 0 0 14px color-mix(in srgb,var(--tb-hue,#00e5a0) 15%,transparent) !important;
+  transform:translateY(-1px) !important;
+}
+html[data-sh-style="neon2"] #topBar .tb-seg:active { transform:translateY(1px) scale(.98) !important; }
+html[data-sh-style="neon2"] #topBar .tb-seg.active, html[data-sh-style="neon2"] #topBar .tb-seg.on,
+html[data-sh-style="neon2"] #topBar .tb-seg[aria-pressed="true"],
+html[data-sh-style="neon2"][data-theme-skin] #topBar .tb-seg.active,
+html[data-sh-style="neon2"][data-theme-skin] #topBar .tb-seg.on {
+  color:#ffffff !important;
+  border-color:color-mix(in srgb,var(--tb-hue,#00e5a0) 92%,transparent) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,color-mix(in srgb,var(--tb-hue,#00e5a0) 28%,transparent),transparent 64%),
+    linear-gradient(180deg,color-mix(in srgb,var(--tb-hue,#00e5a0) 15%,transparent),color-mix(in srgb,var(--tb-hue,#00e5a0) 6%,transparent)),
+    linear-gradient(180deg,rgba(11,21,31,.96),rgba(4,10,15,.98)) !important;
+  box-shadow:
+    0 0 20px color-mix(in srgb,var(--tb-hue,#00e5a0) 38%,transparent),
+    inset 0 1px 0 rgba(255,255,255,.24),
+    inset 0 -2px 0 var(--tb-hue,#00e5a0),
+    inset 0 0 14px color-mix(in srgb,var(--tb-hue,#00e5a0) 17%,transparent) !important;
+}
+html[data-sh-style="neon2"] #topBar .tb-seg .ic {
+  width:26px !important; height:26px !important; flex:0 0 26px !important;
+  font-size:14px !important; font-weight:800 !important; border-radius:8px !important;
+  color:color-mix(in srgb,var(--tb-hue,#00e5a0) 88%,#ffffff) !important;
+  border:1px solid color-mix(in srgb,var(--tb-hue,#00e5a0) 55%,transparent) !important;
+  background:
+    radial-gradient(90% 90% at 32% 18%,rgba(255,255,255,.20),transparent 55%),
+    radial-gradient(120% 120% at 50% 0%,color-mix(in srgb,var(--tb-hue,#00e5a0) 22%,transparent),transparent 64%),
+    linear-gradient(180deg,rgba(9,16,24,.92),rgba(3,7,11,.96)) !important;
+  box-shadow:
+    0 0 9px color-mix(in srgb,var(--tb-hue,#00e5a0) 26%,transparent),
+    inset 0 0 0 1px rgba(255,255,255,.07),
+    inset 0 1px 0 rgba(255,255,255,.18) !important;
+  text-shadow:0 0 5px var(--tb-hue,#00e5a0),0 0 11px color-mix(in srgb,var(--tb-hue,#00e5a0) 50%,transparent) !important;
+}
+
+/* ---- Tabs position control: explicit, 44px segmented popover. ---- */
+html[data-sh-style="neon2"] #tbNavMoverPop {
+  min-width:232px !important; padding:12px !important; border-radius:14px !important;
+  border:1px solid rgba(0,229,160,.34) !important;
+  background:linear-gradient(180deg,rgba(10,20,32,.98),rgba(4,9,15,.99)) !important;
+  box-shadow:0 18px 44px rgba(0,0,0,.62),0 0 22px rgba(0,229,160,.14),inset 0 1px 0 rgba(255,255,255,.12) !important;
+}
+html[data-sh-style="neon2"] #tbNavMoverPop #tbNavMoverHd {
+  font:800 11px/1 'Rajdhani',sans-serif !important; letter-spacing:.22em !important;
+  color:#7dffd4 !important; text-align:center !important; margin-bottom:10px !important;
+}
+html[data-sh-style="neon2"] #tbNavMoverPop .np-arrow {
+  width:auto !important; min-width:100px !important; height:44px !important; min-height:44px !important;
+  padding:0 14px !important; display:inline-flex !important; align-items:center !important; gap:7px !important;
+  font:700 12.5px/1 'Rajdhani',sans-serif !important; letter-spacing:.06em !important;
+  color:var(--nv2-ink-2) !important; border-radius:10px !important;
+  border:1px solid rgba(0,229,160,.30) !important;
+  background:linear-gradient(180deg,rgba(12,22,34,.94),rgba(5,10,16,.97)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10) !important;
+}
+html[data-sh-style="neon2"] #tbNavMoverPop .np-arrow:hover {
+  color:#ffffff !important; border-color:rgba(0,229,160,.6) !important;
+  box-shadow:0 0 14px rgba(0,229,160,.24),inset 0 1px 0 rgba(255,255,255,.16) !important;
+}
+html[data-sh-style="neon2"] #tbNavMoverPop .np-arrow.on,
+html[data-sh-style="neon2"] #tbNavMoverPop .np-arrow[aria-pressed="true"] {
+  color:#ffffff !important; border-color:#00e5a0 !important;
+  background:
+    radial-gradient(120% 150% at 50% -30%,rgba(0,229,160,.24),transparent 62%),
+    linear-gradient(180deg,rgba(10,28,21,.96),rgba(4,14,10,.98)) !important;
+  box-shadow:0 0 16px rgba(0,229,160,.32),inset 0 -2px 0 #00e5a0,inset 0 1px 0 rgba(255,255,255,.18) !important;
+}
+/* Right rail puts the Tabs button at the far left; keep the popover on-screen. */
+html[data-sh-style="neon2"] body.ly-sb-right #tbNavMoverPop {
+  left:12px !important; right:auto !important;
+}
+
+/* ---- Buttons: hierarchy — primary strongest, secondary calmer neon. ---- */
+html[data-sh-style="neon2"] .btn-accent, html[data-sh-style="neon2"] .btn.primary,
+html[data-sh-style="neon2"] .chat-send, html[data-sh-style="neon2"] .panel-send,
+html[data-sh-style="neon2"] .cx-send, html[data-sh-style="neon2"] button[class*="-send"],
+html[data-sh-style="neon2"][data-theme-skin] .btn-accent,
+html[data-sh-style="neon2"][data-theme-skin] .btn.primary {
+  min-height:44px !important; color:#ffffff !important;
+  border:1px solid rgba(0,229,160,.82) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(0,229,160,.26),transparent 62%),
+    linear-gradient(180deg,rgba(10,34,25,.96),rgba(4,16,11,.98)) !important;
+  box-shadow:0 0 16px rgba(0,229,160,.34),inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 13px rgba(0,229,160,.15) !important;
+  text-shadow:0 0 6px rgba(0,229,160,.45) !important;
+}
+html[data-sh-style="neon2"] .btn-accent:hover, html[data-sh-style="neon2"] .btn.primary:hover,
+html[data-sh-style="neon2"] .chat-send:hover, html[data-sh-style="neon2"] .cx-send:hover {
+  box-shadow:0 0 24px rgba(0,229,160,.48),inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 17px rgba(0,229,160,.22) !important;
+  transform:translateY(-1px) !important;
+}
+html[data-sh-style="neon2"] .btn, html[data-sh-style="neon2"] button.btn,
+html[data-sh-style="neon2"] .btn-secondary, html[data-sh-style="neon2"] .shui-btn,
+html[data-sh-style="neon2"][data-theme-skin] .btn,
+html[data-sh-style="neon2"][data-theme-skin] .btn-secondary {
+  min-height:44px !important; color:var(--nv2-ink) !important;
+  border:1px solid rgba(0,229,160,.34) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(0,229,160,.10),transparent 62%),
+    linear-gradient(180deg,rgba(11,20,30,.94),rgba(5,10,16,.97)) !important;
+  box-shadow:0 0 8px rgba(0,229,160,.14),inset 0 1px 0 rgba(255,255,255,.12) !important;
+  text-shadow:0 0 4px rgba(0,229,160,.26) !important;
+}
+html[data-sh-style="neon2"] .btn:hover, html[data-sh-style="neon2"] .btn-secondary:hover,
+html[data-sh-style="neon2"] .shui-btn:hover {
+  border-color:rgba(0,229,160,.62) !important; color:#ffffff !important;
+  box-shadow:0 0 16px rgba(0,229,160,.28),inset 0 1px 0 rgba(255,255,255,.18) !important;
+  transform:translateY(-1px) !important;
+}
+html[data-sh-style="neon2"] .btn-ghost, html[data-sh-style="neon2"][data-theme-skin] .btn-ghost {
+  min-height:44px !important; color:var(--nv2-ink-2) !important;
+  border:1px solid rgba(0,229,160,.22) !important;
+  background:linear-gradient(180deg,rgba(10,18,27,.86),rgba(4,9,14,.92)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07) !important; text-shadow:none !important;
+}
+html[data-sh-style="neon2"] .btn-ghost:hover {
+  color:#ffffff !important; border-color:rgba(0,229,160,.55) !important;
+  box-shadow:0 0 14px rgba(0,229,160,.24),inset 0 1px 0 rgba(255,255,255,.14) !important;
+}
+html[data-sh-style="neon2"] .btn-danger, html[data-sh-style="neon2"] .e5-del-btn {
+  min-height:44px !important; color:#ffe4f1 !important;
+  border:1px solid rgba(244,114,182,.5) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(244,114,182,.13),transparent 62%),
+    linear-gradient(180deg,rgba(24,10,17,.94),rgba(12,5,9,.97)) !important;
+  box-shadow:0 0 10px rgba(244,114,182,.22),inset 0 1px 0 rgba(255,255,255,.12) !important;
+  text-shadow:0 0 4px rgba(244,114,182,.35) !important;
+}
+
+/* ---- Chips / tabs: calm neon, selected carries the glow. ---- */
+html[data-sh-style="neon2"] .news-chip, html[data-sh-style="neon2"] .wt-chip,
+html[data-sh-style="neon2"] .skill-chip, html[data-sh-style="neon2"] .op-chip,
+html[data-sh-style="neon2"] .pill, html[data-sh-style="neon2"] .proj-section-tab,
+html[data-sh-style="neon2"] .soc-vtab, html[data-sh-style="neon2"] .panel-tab,
+html[data-sh-style="neon2"] .forge-tab, html[data-sh-style="neon2"] .wc-tab,
+html[data-sh-style="neon2"] .ag-view-tab, html[data-sh-style="neon2"] .proj-vtab,
+html[data-sh-style="neon2"] .wh-tb, html[data-sh-style="neon2"] .rt-btn,
+html[data-sh-style="neon2"] .cmd-btn, html[data-sh-style="neon2"] .hq-btn,
+html[data-sh-style="neon2"] .panel-btn, html[data-sh-style="neon2"] .trade-btn {
+  color:var(--nv2-ink-2) !important;
+  border:1px solid rgba(0,229,160,.24) !important;
+  background:linear-gradient(180deg,rgba(10,18,27,.9),rgba(4,10,15,.95)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07) !important; text-shadow:none !important;
+}
+html[data-sh-style="neon2"] .news-chip:hover, html[data-sh-style="neon2"] .panel-tab:hover,
+html[data-sh-style="neon2"] .forge-tab:hover, html[data-sh-style="neon2"] .wh-tb:hover,
+html[data-sh-style="neon2"] .trade-btn:hover {
+  color:#ffffff !important; border-color:rgba(0,229,160,.55) !important;
+  box-shadow:0 0 13px rgba(0,229,160,.24),inset 0 1px 0 rgba(255,255,255,.13) !important;
+}
+html[data-sh-style="neon2"] .news-chip.on, html[data-sh-style="neon2"] .pill.on,
+html[data-sh-style="neon2"] .panel-tab.active, html[data-sh-style="neon2"] .forge-tab.active,
+html[data-sh-style="neon2"] .proj-section-tab.active, html[data-sh-style="neon2"] .soc-vtab.active,
+html[data-sh-style="neon2"] .wc-tab.active, html[data-sh-style="neon2"] .ag-view-tab.active,
+html[data-sh-style="neon2"] .proj-vtab.active, html[data-sh-style="neon2"] .news-chip.active,
+html[data-sh-style="neon2"] .wh-tb.active, html[data-sh-style="neon2"] .wh-tb.on {
+  color:#ffffff !important; border-color:rgba(0,229,160,.78) !important;
+  background:
+    radial-gradient(120% 150% at 50% -30%,rgba(0,229,160,.20),transparent 62%),
+    linear-gradient(180deg,rgba(10,26,20,.95),rgba(4,13,9,.97)) !important;
+  box-shadow:0 0 15px rgba(0,229,160,.32),inset 0 -2px 0 #00e5a0,inset 0 1px 0 rgba(255,255,255,.16) !important;
+  text-shadow:0 0 5px rgba(0,229,160,.4) !important;
+}
+
+/* ---- Nav rows: unboxed at rest, active = bar + glass + controlled glow. ---- */
+html[data-sh-style="neon2"] #sbNav .sbt, html[data-sh-style="neon2"] .nav-btn,
+html[data-sh-style="neon2"][data-theme-skin] #sbNav .sbt {
+  min-height:44px !important; color:var(--nv2-ink-2) !important;
+  border:1px solid transparent !important; background:transparent !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="neon2"] #sbNav .sbt:hover, html[data-sh-style="neon2"] .nav-btn:hover {
+  color:#ffffff !important;
+  background:linear-gradient(90deg,rgba(0,229,160,.09),rgba(255,255,255,.02)) !important;
+  border-color:rgba(0,229,160,.28) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07) !important;
+}
+html[data-sh-style="neon2"] #sbNav .sbt.on, html[data-sh-style="neon2"] #sbNav .sbt.active,
+html[data-sh-style="neon2"] .nav-btn.on, html[data-sh-style="neon2"] .nav-btn.active,
+html[data-sh-style="neon2"][data-theme-skin] #sbNav .sbt.on {
+  color:#ffffff !important;
+  border-color:rgba(0,229,160,.55) !important; border-left:3px solid #00e5a0 !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,0) 46%),
+    linear-gradient(90deg,rgba(0,229,160,.16),rgba(0,229,160,.04)) !important;
+  box-shadow:0 0 14px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,255,255,.12) !important;
+  text-shadow:0 0 5px rgba(0,229,160,.38) !important;
+}
+html[data-sh-style="neon2"] body.ly-sb-right #sbNav .sbt.on,
+html[data-sh-style="neon2"] body.ly-sb-right #sbNav .sbt.active {
+  border-left:1px solid rgba(0,229,160,.55) !important; border-right:3px solid #00e5a0 !important;
+}
+
+/* ---- Glyph plates: richer cores, double rim, crisper glyph. ---- */
+html[data-sh-style="neon2"] .nic, html[data-sh-style="neon2"] .ic,
+html[data-sh-style="neon2"] .sbt .ic {
+  font-weight:800 !important;
+  border:1px solid color-mix(in srgb,currentColor 52%,transparent) !important;
+  background:
+    radial-gradient(90% 90% at 32% 18%,rgba(255,255,255,.18),transparent 55%),
+    radial-gradient(120% 120% at 50% 0%,color-mix(in srgb,currentColor 20%,transparent),transparent 64%),
+    linear-gradient(180deg,rgba(9,16,24,.92),rgba(3,7,11,.96)) !important;
+  box-shadow:
+    0 0 9px color-mix(in srgb,currentColor 24%,transparent),
+    inset 0 0 0 1px rgba(255,255,255,.06),
+    inset 0 1px 0 rgba(255,255,255,.16) !important;
+  text-shadow:0 0 4px currentColor,0 0 10px color-mix(in srgb,currentColor 45%,transparent) !important;
+}
+html[data-sh-style="neon2"] .nic.cy { color:#9befff !important; }
+html[data-sh-style="neon2"] .nic.vi { color:#cdb9ff !important; }
+html[data-sh-style="neon2"] .nic.mg { color:#ffc7e3 !important; }
+
+/* ---- Cards / tiles: softer edges, hue wash, richer glyph plates. ---- */
+html[data-sh-style="neon2"] .card, html[data-sh-style="neon2"] .stat-box,
+html[data-sh-style="neon2"] .tile, html[data-sh-style="neon2"] .cmd-tile {
+  border:1px solid rgba(0,229,160,.22) !important; border-radius:14px !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 40%),
+    linear-gradient(165deg,rgba(15,26,40,.9),rgba(6,11,18,.95)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 10px 24px rgba(0,0,0,.42) !important;
+}
+html[data-sh-style="neon2"] .dl-tile {
+  border:1px solid rgba(0,229,160,.26) !important; border-radius:16px !important;
+  background:
+    radial-gradient(120% 90% at 50% -10%,color-mix(in srgb,currentColor 10%,transparent),transparent 55%),
+    linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 42%),
+    linear-gradient(165deg,rgba(16,28,44,.9),rgba(6,11,18,.95)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.11),inset 0 -16px 30px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.46) !important;
+}
+html[data-sh-style="neon2"] .dl-tile:hover {
+  border-color:rgba(231,185,88,.62) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 16px 32px rgba(0,0,0,.5),0 0 18px rgba(0,229,160,.2) !important;
+  transform:translateY(-3px) !important;
+}
+html[data-sh-style="neon2"] .dl-tile .dl-icon {
+  width:66px !important; height:66px !important; font-size:31px !important; font-weight:900 !important;
+  border-radius:18px !important; opacity:1 !important;
+  border:1px solid color-mix(in srgb,currentColor 66%,transparent) !important;
+  background:
+    radial-gradient(85% 85% at 30% 16%,rgba(255,255,255,.22),transparent 52%),
+    radial-gradient(120% 120% at 50% 0%,color-mix(in srgb,currentColor 24%,transparent),transparent 62%),
+    linear-gradient(180deg,rgba(10,18,28,.9),rgba(4,8,14,.94)) !important;
+  box-shadow:
+    0 0 14px color-mix(in srgb,currentColor 30%,transparent),
+    inset 0 0 0 1px rgba(255,255,255,.07),
+    inset 0 1px 0 rgba(255,255,255,.18),
+    inset 0 -8px 14px rgba(0,0,0,.35) !important;
+  text-shadow:0 0 5px currentColor,0 0 15px color-mix(in srgb,currentColor 55%,transparent) !important;
+}
+html[data-sh-style="neon2"] .dl-tile:hover .dl-icon {
+  box-shadow:
+    0 0 22px color-mix(in srgb,currentColor 42%,transparent),
+    inset 0 0 0 1px rgba(255,255,255,.1),
+    inset 0 1px 0 rgba(255,255,255,.24),
+    inset 0 -8px 14px rgba(0,0,0,.3) !important;
+}
+html[data-sh-style="neon2"] .dl-tile .dl-badge, html[data-sh-style="neon2"] .dl-badge {
+  font-size:10px !important;
+  border:1px solid rgba(0,229,160,.42) !important; color:#7dffd4 !important;
+  background:rgba(4,16,12,.9) !important;
+  box-shadow:0 0 8px rgba(0,229,160,.2),inset 0 1px 0 rgba(255,255,255,.12) !important;
+  text-shadow:0 0 4px rgba(0,229,160,.4) !important;
+}
+html[data-sh-style="neon2"] .dl-tile .dl-lbl { color:var(--nv2-ink) !important; }
+
+/* ---- Deep-view leftovers: flat purple fills join the violet neon glass. ---- */
+html[data-sh-style="neon2"] button[onclick*="sentimentAnalyzeWithCouncil"],
+html[data-sh-style="neon2"] button[onclick*="openTraderPanel"],
+html[data-sh-style="neon2"] button[style*="#8b5cf6"],
+html[data-sh-style="neon2"] button[style*="139,92,246"] {
+  min-height:44px !important; padding:0 18px !important; border-radius:10px !important;
+  color:#f1ebff !important;
+  border:1.5px solid rgba(167,139,250,.78) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(167,139,250,.28),transparent 62%),
+    linear-gradient(180deg,rgba(24,16,44,.96),rgba(12,7,26,.98)) !important;
+  box-shadow:0 0 16px rgba(139,92,246,.34),inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 13px rgba(139,92,246,.16) !important;
+  text-shadow:0 0 6px rgba(167,139,250,.5) !important;
+}
+html[data-sh-style="neon2"] button[onclick*="sentimentAnalyzeWithCouncil"]:hover,
+html[data-sh-style="neon2"] button[onclick*="openTraderPanel"]:hover {
+  box-shadow:0 0 24px rgba(139,92,246,.48),inset 0 1px 0 rgba(255,255,255,.26),inset 0 0 17px rgba(139,92,246,.24) !important;
+}
+
+/* ---- FAB dock: layered glass, no scanline texture; clears right rail. ---- */
+html[data-sh-style="neon2"] #shdDock #popChatBtn {
+  height:44px !important; color:#eafff3 !important;
+  border:1px solid rgba(0,229,160,.72) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(0,229,160,.22),transparent 62%),
+    linear-gradient(180deg,rgba(9,28,21,.96),rgba(4,14,10,.98)) !important;
+  box-shadow:0 0 16px rgba(0,229,160,.3),inset 0 1px 0 rgba(255,255,255,.18) !important;
+  text-shadow:0 0 5px rgba(0,229,160,.4) !important;
+}
+html[data-sh-style="neon2"] #shdDock .shop-fab {
+  height:44px !important; color:#e6faff !important;
+  border:1px solid rgba(39,224,255,.72) !important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0) 46%),
+    radial-gradient(120% 150% at 50% -30%,rgba(39,224,255,.2),transparent 62%),
+    linear-gradient(180deg,rgba(7,24,31,.96),rgba(3,12,17,.98)) !important;
+  box-shadow:0 0 16px rgba(39,224,255,.28),inset 0 1px 0 rgba(255,255,255,.18) !important;
+  text-shadow:0 0 5px rgba(39,224,255,.4) !important;
+}
+@media (min-width:901px) {
+  html[data-sh-style="neon2"] body.ly-sb-right #shdDock { right:226px !important; }
+}
+
+/* ---- Focus + disabled + motion. ---- */
+html[data-sh-style="neon2"] :where(a,button,input,select,textarea,[tabindex]):focus-visible {
+  box-shadow:var(--nv2-focus) !important; outline:none !important;
+}
+html[data-sh-style="neon2"] .btn:disabled, html[data-sh-style="neon2"] .btn-ghost:disabled,
+html[data-sh-style="neon2"] #topBar .tb-seg:disabled {
+  opacity:.45 !important; box-shadow:none !important; text-shadow:none !important; cursor:not-allowed !important;
+}
+@media (max-width:900px) {
+  html[data-sh-style="neon2"] #topBar .tb-seg { height:46px !important; min-height:46px !important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-sh-style="neon2"] #topBar .tb-seg, html[data-sh-style="neon2"] .btn,
+  html[data-sh-style="neon2"] .dl-tile { transition:none !important; }
+  html[data-sh-style="neon2"] #topBar .tb-seg:hover, html[data-sh-style="neon2"] .btn:hover,
+  html[data-sh-style="neon2"] .dl-tile:hover { transform:none !important; }
+}

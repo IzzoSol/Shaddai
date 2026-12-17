@@ -1,0 +1,231 @@
+/* ==========================================================================
+   Refined style variant (PROPOSAL / look option, 2026-12-06) — not live.
+   Izzo: neon-everywhere is easier to see but "kinda ugly". This variant
+   keeps the neon lane's 44px targets and readable type floor, but glow is
+   earned (polish brief, Phase 1 restraint): only the one primary action
+   per view and the active nav item glow. Everything else is quiet dark
+   glass with hairline borders. Active only under
+   html[data-sh-style="refined"]; default neon stays intact.
+   Tokens from ~/workspace/user/files/shaddai-ui-polish-brief.md §2.
+   ========================================================================== */
+html[data-sh-style="refined"] {
+  --sh-bg-0:#04060b; --sh-bg-1:#070b14; --sh-bg-2:#0b1220; --sh-bg-3:#111a2b;
+  --sh-line:rgba(140,170,190,.16); --sh-line-2:rgba(140,170,190,.30);
+  --sh-ink:#e9eff7; --sh-ink-2:#a9b6c9; --sh-ink-3:#8493a8;
+  --sh-emerald:#00e5a0; --sh-emerald-ink:#04120c; --sh-emerald-dim:rgba(0,229,160,.12);
+  --sh-gold:#e7b958; --sh-gold-ink:#1d1403; --sh-cyan:#38e0ff;
+  --sh-danger:#ff6b81;
+  --sh-e-1:0 1px 0 rgba(255,255,255,.04) inset,0 6px 18px -12px rgba(0,0,0,.8);
+  --sh-e-2:0 1px 0 rgba(255,255,255,.06) inset,0 14px 34px -16px rgba(0,0,0,.9);
+  --sh-glow-emerald:0 0 0 1px rgba(0,229,160,.28),0 0 24px -6px rgba(0,229,160,.45);
+  --sh-glow-gold:0 0 0 1px rgba(231,185,88,.30),0 0 24px -6px rgba(231,185,88,.40);
+  --sh-focus:0 0 0 2px var(--sh-bg-0),0 0 0 4px var(--sh-cyan);
+}
+
+/* ---- Top strip: quiet rail, hairline only. ---- */
+html[data-sh-style="refined"] #topBar {
+  box-shadow:0 1px 0 var(--sh-line),0 8px 26px rgba(0,0,0,.35) !important;
+}
+html[data-sh-style="refined"] #topBar .tb-strip {
+  border:1px solid var(--sh-line) !important;
+  background:linear-gradient(180deg,rgba(11,18,32,.92),rgba(7,11,20,.96)) !important;
+  box-shadow:var(--sh-e-1) !important;
+}
+/* Top buttons: 44px kept, quiet dark glass, no per-button rainbow. */
+html[data-sh-style="refined"] #topBar .tb-seg,
+html[data-sh-style="refined"][data-theme-skin] #topBar .tb-seg {
+  height:44px !important; min-height:44px !important;
+  padding:0 16px !important; gap:8px !important;
+  font:600 12.5px/1 'Rajdhani',sans-serif !important; letter-spacing:.09em !important;
+  color:var(--sh-ink-2) !important;
+  background:var(--sh-bg-3) !important;
+  border:1px solid var(--sh-line) !important;
+  text-shadow:none !important;
+  box-shadow:var(--sh-e-1) !important;
+}
+html[data-sh-style="refined"] #topBar .tb-seg:hover,
+html[data-sh-style="refined"][data-theme-skin] #topBar .tb-seg:hover {
+  color:var(--sh-ink) !important;
+  border-color:var(--sh-line-2) !important;
+  background:#16223a !important;
+  box-shadow:var(--sh-e-2) !important;
+  transform:translateY(-1px) !important;
+}
+html[data-sh-style="refined"] #topBar .tb-seg:active { transform:translateY(0) scale(.98) !important; }
+/* Active top item is the one glowing thing in the strip. */
+html[data-sh-style="refined"] #topBar .tb-seg.active,
+html[data-sh-style="refined"] #topBar .tb-seg.on,
+html[data-sh-style="refined"] #topBar .tb-seg[aria-pressed="true"],
+html[data-sh-style="refined"][data-theme-skin] #topBar .tb-seg.active,
+html[data-sh-style="refined"][data-theme-skin] #topBar .tb-seg.on {
+  color:var(--sh-ink) !important;
+  border-color:rgba(0,229,160,.45) !important;
+  background:var(--sh-emerald-dim) !important;
+  box-shadow:var(--sh-glow-emerald) !important;
+  text-shadow:none !important;
+}
+html[data-sh-style="refined"] #topBar .tb-seg:focus-visible { box-shadow:var(--sh-focus) !important; outline:none !important; }
+html[data-sh-style="refined"] #topBar .tb-seg .ic {
+  width:26px !important; height:26px !important; flex:0 0 26px !important;
+  color:var(--sh-ink-2) !important;
+  border:1px solid var(--sh-line) !important;
+  background:var(--sh-bg-2) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="refined"] #topBar .tb-seg.active .ic,
+html[data-sh-style="refined"] #topBar .tb-seg.on .ic { color:var(--sh-emerald) !important; border-color:rgba(0,229,160,.4) !important; }
+html[data-sh-style="refined"] #topBar #dashBtn, html[data-sh-style="refined"] #topBar #fsBtn { width:44px !important; padding:0 !important; }
+
+/* ---- Buttons: secondary quiet, primary emerald (glow on hover only). ---- */
+html[data-sh-style="refined"] .btn, html[data-sh-style="refined"] button.btn,
+html[data-sh-style="refined"] .btn-secondary, html[data-sh-style="refined"] .shui-btn,
+html[data-sh-style="refined"][data-theme-skin] .btn {
+  background:var(--sh-bg-3) !important;
+  border:1px solid var(--sh-line-2) !important;
+  color:var(--sh-ink) !important;
+  box-shadow:var(--sh-e-1) !important; text-shadow:none !important;
+  min-height:44px !important;
+}
+html[data-sh-style="refined"] .btn:hover, html[data-sh-style="refined"] .btn-secondary:hover,
+html[data-sh-style="refined"] .shui-btn:hover {
+  border-color:var(--sh-line-2) !important; background:#16223a !important;
+  box-shadow:var(--sh-e-2) !important; transform:translateY(-1px) !important;
+}
+html[data-sh-style="refined"] .btn-accent, html[data-sh-style="refined"] .btn.primary,
+html[data-sh-style="refined"] .chat-send, html[data-sh-style="refined"] .panel-send,
+html[data-sh-style="refined"] .cx-send, html[data-sh-style="refined"] button[class*="-send"] {
+  background:var(--sh-emerald) !important;
+  border:1px solid var(--sh-emerald) !important;
+  color:var(--sh-emerald-ink) !important;
+  box-shadow:var(--sh-e-1) !important; text-shadow:none !important;
+  min-height:44px !important;
+}
+html[data-sh-style="refined"] .btn-accent:hover, html[data-sh-style="refined"] .btn.primary:hover,
+html[data-sh-style="refined"] .chat-send:hover, html[data-sh-style="refined"] .cx-send:hover {
+  box-shadow:var(--sh-glow-emerald) !important; transform:translateY(-1px) !important;
+}
+html[data-sh-style="refined"] .btn-ghost, html[data-sh-style="refined"][data-theme-skin] .btn-ghost {
+  background:transparent !important;
+  border:1px solid var(--sh-line) !important;
+  color:var(--sh-ink-2) !important;
+  box-shadow:none !important; text-shadow:none !important; min-height:44px !important;
+}
+html[data-sh-style="refined"] .btn-ghost:hover {
+  color:var(--sh-ink) !important; border-color:var(--sh-line-2) !important;
+  background:rgba(255,255,255,.06) !important; box-shadow:none !important;
+}
+html[data-sh-style="refined"] .btn-danger, html[data-sh-style="refined"] .e5-del-btn {
+  background:transparent !important;
+  border:1px solid var(--sh-danger) !important;
+  color:var(--sh-danger) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="refined"] .btn-danger:hover { background:rgba(255,107,129,.12) !important; box-shadow:none !important; }
+
+/* ---- Chips / tabs: quiet; selected gets emerald underline, no bloom. ---- */
+html[data-sh-style="refined"] .news-chip, html[data-sh-style="refined"] .wt-chip,
+html[data-sh-style="refined"] .skill-chip, html[data-sh-style="refined"] .op-chip,
+html[data-sh-style="refined"] .pill, html[data-sh-style="refined"] .proj-section-tab,
+html[data-sh-style="refined"] .soc-vtab, html[data-sh-style="refined"] .panel-tab,
+html[data-sh-style="refined"] .forge-tab, html[data-sh-style="refined"] .wc-tab,
+html[data-sh-style="refined"] .ag-view-tab, html[data-sh-style="refined"] .proj-vtab,
+html[data-sh-style="refined"] .wh-tb, html[data-sh-style="refined"] .rt-btn,
+html[data-sh-style="refined"] .cmd-btn, html[data-sh-style="refined"] .hq-btn,
+html[data-sh-style="refined"] .panel-btn, html[data-sh-style="refined"] .trade-btn {
+  background:var(--sh-bg-2) !important;
+  border:1px solid var(--sh-line) !important;
+  color:var(--sh-ink-2) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="refined"] .news-chip:hover, html[data-sh-style="refined"] .panel-tab:hover,
+html[data-sh-style="refined"] .forge-tab:hover, html[data-sh-style="refined"] .wh-tb:hover {
+  color:var(--sh-ink) !important; border-color:var(--sh-line-2) !important; box-shadow:none !important;
+}
+html[data-sh-style="refined"] .news-chip.on, html[data-sh-style="refined"] .pill.on,
+html[data-sh-style="refined"] .panel-tab.active, html[data-sh-style="refined"] .forge-tab.active,
+html[data-sh-style="refined"] .proj-section-tab.active, html[data-sh-style="refined"] .soc-vtab.active,
+html[data-sh-style="refined"] .wc-tab.active, html[data-sh-style="refined"] .ag-view-tab.active,
+html[data-sh-style="refined"] .proj-vtab.active, html[data-sh-style="refined"] .news-chip.active {
+  color:var(--sh-ink) !important;
+  border-color:rgba(0,229,160,.45) !important;
+  background:var(--sh-emerald-dim) !important;
+  box-shadow:inset 0 -2px 0 var(--sh-emerald) !important; text-shadow:none !important;
+}
+
+/* ---- Nav rows: quiet; active = emerald bar + dim fill (brief §3). ---- */
+html[data-sh-style="refined"] .nav-btn, html[data-sh-style="refined"] .sbt,
+html[data-sh-style="refined"][data-theme-skin] .nav-btn {
+  color:var(--sh-ink-2) !important;
+  border:1px solid transparent !important;
+  box-shadow:none !important; text-shadow:none !important;
+  min-height:44px !important;
+}
+html[data-sh-style="refined"] .nav-btn:hover, html[data-sh-style="refined"] .sbt:hover {
+  color:var(--sh-ink) !important; background:rgba(255,255,255,.05) !important; box-shadow:none !important;
+}
+html[data-sh-style="refined"] .nav-btn.active, html[data-sh-style="refined"] .nav-btn.on,
+html[data-sh-style="refined"] .sbt.active, html[data-sh-style="refined"] .sbt.on {
+  color:var(--sh-ink) !important;
+  background:var(--sh-emerald-dim) !important;
+  border-left:3px solid var(--sh-emerald) !important;
+  box-shadow:none !important;
+}
+
+/* ---- Glyph plates: quiet dark glass, hairline, muted ink. ---- */
+html[data-sh-style="refined"] .nic, html[data-sh-style="refined"] .ic,
+html[data-sh-style="refined"] .nic.cy, html[data-sh-style="refined"] .nic.vi,
+html[data-sh-style="refined"] .nic.mg {
+  color:var(--sh-ink-2) !important;
+  border:1px solid var(--sh-line) !important;
+  background:var(--sh-bg-2) !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+html[data-sh-style="refined"] .nav-btn.active .nic, html[data-sh-style="refined"] .nav-btn.on .nic { color:var(--sh-emerald) !important; }
+
+/* ---- Cards / tiles: solid, e-1, no per-tile glow wash. ---- */
+html[data-sh-style="refined"] .card, html[data-sh-style="refined"] .stat-box,
+html[data-sh-style="refined"] .tile, html[data-sh-style="refined"] .cmd-tile {
+  background:var(--sh-bg-2) !important;
+  border:1px solid var(--sh-line) !important;
+  box-shadow:var(--sh-e-1) !important;
+}
+
+/* ---- Command-deck tiles: quiet solid, glow only on hover. ---- */
+html[data-sh-style="refined"] .dl-tile {
+  border:1px solid var(--sh-line) !important;
+  background:var(--sh-bg-2) !important;
+  box-shadow:var(--sh-e-1) !important;
+}
+html[data-sh-style="refined"] .dl-tile:hover {
+  border-color:var(--sh-line-2) !important;
+  box-shadow:var(--sh-e-2) !important;
+  transform:translateY(-2px) !important;
+}
+html[data-sh-style="refined"] .dl-tile .dl-bg { filter:saturate(.45) brightness(.75) !important; opacity:.55 !important; }
+html[data-sh-style="refined"] .dl-tile:hover .dl-bg { filter:saturate(.7) brightness(.9) !important; opacity:.8 !important; }
+html[data-sh-style="refined"] .dl-tile .dl-icon { filter:none !important; opacity:.9 !important; text-shadow:none !important; color:var(--sh-ink-2) !important; }
+html[data-sh-style="refined"] .dl-tile .dl-badge, html[data-sh-style="refined"] .dl-badge {
+  background:var(--sh-bg-3) !important; color:var(--sh-ink-2) !important;
+  border:1px solid var(--sh-line) !important; box-shadow:none !important;
+  font-size:11px !important;
+}
+html[data-sh-style="refined"] .dl-tile .dl-lbl { color:var(--sh-ink) !important; }
+html[data-sh-style="refined"] .wh-portal {
+  border:1px solid var(--sh-line) !important; box-shadow:var(--sh-e-1) !important;
+}
+
+/* ---- Focus + disabled + motion (brief §2/§3). ---- */
+html[data-sh-style="refined"] :where(a,button,input,select,textarea,[tabindex]):focus-visible {
+  box-shadow:var(--sh-focus) !important; outline:none !important;
+}
+html[data-sh-style="refined"] .btn:disabled, html[data-sh-style="refined"] .btn-ghost:disabled,
+html[data-sh-style="refined"] #topBar .tb-seg:disabled {
+  opacity:.45 !important; box-shadow:none !important; cursor:not-allowed !important;
+}
+@media (max-width:900px) {
+  html[data-sh-style="refined"] #topBar .tb-seg { height:46px !important; min-height:46px !important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-sh-style="refined"] #topBar .tb-seg, html[data-sh-style="refined"] .btn { transition:none !important; }
+  html[data-sh-style="refined"] #topBar .tb-seg:hover, html[data-sh-style="refined"] .btn:hover { transform:none !important; }
+}

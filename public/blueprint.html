@@ -252,18 +252,9 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
 <script src="/sw-heal.js"></script>
 </head>
 <body class="gate-locked">
+<div style="background:#04120c;color:#00e5a0;border-bottom:1px solid #00e5a0;padding:12px 20px;font-family:monospace;font-size:12px;line-height:1.6">TIER CANON (2026-12-15): Build $9/mo · Builder $19/mo · Pro $49/mo · Founder from $250 one-time (Pro first year). All 7 agents every tier, BYOK + local free, exact-model pick, Sparks $1 fixed 0.1/use (payout only Earned), no monthly credit allotment. Alpha/Max $199 is RETIRED — not for sale. Annual, caps, MCP inclusion, sell-agents payout and founder seats/accessories are PROPOSAL until Izzo locks them. Anything below contradicting this is superseded.</div>
 
 <!-- GATE — server-checked PIN -->
-<div id="gate">
-  <div class="gate-hex">⬡</div>
-  <div class="gate-logo">SHADDAI</div>
-  <div class="gate-rule"></div>
-  <div class="gate-sub">MASTER BLUEPRINT — INTERNAL · ENTER ACCESS CODE</div>
-  <input class="gate-pin" id="gatePin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]*" placeholder="••••" autocomplete="off" aria-label="Access code" oninput="this.value=this.value.replace(/\D/g,'')" onkeydown="if(event.key==='Enter')unlock()">
-  <button class="gate-btn" id="gateBtn" onclick="unlock()">UNLOCK</button>
-  <div class="gate-err" id="gateErr"></div>
-  <a class="gate-link" href="/index.html">← back</a>
-</div>
 
 <!-- NAV -->
 <nav>
@@ -390,25 +381,25 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     <div style="background:var(--bg2);border:1px solid rgba(232,196,92,.2);border-radius:14px;padding:24px 20px">
       <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:800;color:var(--gold);margin-bottom:10px">◭ SHADDAI SIGNALS — Real Alpha</div>
       <div style="font-size:13px;color:var(--dim);line-height:1.7"><strong style="color:var(--text)">ChatGPT can't tell you which token is about to move.</strong> SHADDAI Signals (@ShaddaiSignalsBot) does — with holder analysis, bonded token detection, smart money wallet tracking, and a minimum holder threshold before a signal fires. Real trading intelligence, not generic crypto news. CapCut doesn't have this. Claude doesn't have this.</div>
-      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold)">◈ Unlocked on: Pro · Alpha · Founder</div>
+      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold)">◈ Unlocked on: Pro · Founder (Alpha retired)</div>
     </div>
 
     <div style="background:var(--bg2);border:1px solid rgba(34,211,238,.2);border-radius:14px;padding:24px 20px">
       <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:800;color:var(--cyan);margin-bottom:10px">⬡ SHADDAI CLIPPER — Full Pipeline</div>
       <div style="font-size:13px;color:var(--dim);line-height:1.7"><strong style="color:var(--text)">CapCut clips manually. SHADDAI Clipper finds the clip FOR you.</strong> Input a long video → AI identifies the best moments → writes the caption → formats for TikTok/Reels/Shorts. It's not a tool you use — it's a pipeline that runs. The difference between editing yourself and having an assistant who does it while you sleep.</div>
-      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--cyan)">◈ Unlocked on: Pro · Alpha · Founder</div>
+      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--cyan)">◈ Unlocked on: Pro · Founder (Alpha retired)</div>
     </div>
 
     <div style="background:var(--bg2);border:1px solid rgba(167,139,250,.2);border-radius:14px;padding:24px 20px">
       <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:800;color:var(--purple);margin-bottom:10px">⊛ MCP — Your Tools, Connected</div>
       <div style="font-size:13px;color:var(--dim);line-height:1.7"><strong style="color:var(--text)">OpenAI can't reach your files, your calendar, your browser, your database.</strong> SHADDAI's MCP layer (Model Context Protocol) connects your 7 agents to external tools — Notion, Slack, GitHub, databases, web browsers — so your agents actually DO things in the real world, not just chat about them. This is the difference between an AI assistant and an AI employee.</div>
-      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--purple)">◈ Unlocked on: Builder · Pro · Alpha · Founder</div>
+      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--purple)">◈ MCP inclusion: PROPOSAL — not promised at any tier until wired/locked</div>
     </div>
 
     <div style="background:var(--bg2);border:1px solid rgba(232,196,92,.2);border-radius:14px;padding:24px 20px">
       <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:800;color:var(--gold);margin-bottom:10px">✦ LAND + ROOMS — AI Pays YOU Back</div>
       <div style="font-size:13px;color:var(--dim);line-height:1.7"><strong style="color:var(--text)">Every dollar you put into ChatGPT is gone.</strong> Every dollar you put into SHADDAI builds equity. Your plot streams Sparks while you sleep. Your tenants pay you every week automatically. The longer you stay, the more your land is worth. This is the difference between renting a tool and owning a business.</div>
-      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold)">◈ Unlocked on: Pro · Alpha · Founder</div>
+      <div style="margin-top:12px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold)">◈ Unlocked on: Pro · Founder (Alpha retired)</div>
     </div>
 
     <div style="background:var(--bg2);border:1px solid rgba(96,165,250,.2);border-radius:14px;padding:24px 20px">
@@ -461,7 +452,7 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     <div style="display:grid;grid-template-columns:140px 1fr;gap:0">
       <div style="background:rgba(0,255,156,.1);border:2px solid rgba(0,255,156,.4);border-top:none;padding:20px 16px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center">
         <div style="font-family:'Oxanium',sans-serif;font-size:22px;font-weight:800;color:var(--em)">PRO</div>
-        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">$30/mo</div>
+        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">$49/mo</div>
         <div style="font-family:'Space Mono',monospace;font-size:7px;color:rgba(0,255,156,.5);margin-top:3px">BEST VALUE</div>
       </div>
       <div style="background:rgba(0,255,156,.03);border:2px solid rgba(0,255,156,.25);border-left:none;border-top:none;padding:20px 22px">
@@ -473,44 +464,44 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
 
     <div style="display:grid;grid-template-columns:140px 1fr;gap:0">
       <div style="background:rgba(248,113,113,.07);border:1px solid rgba(248,113,113,.2);border-top:none;padding:20px 16px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center">
-        <div style="font-family:'Oxanium',sans-serif;font-size:22px;font-weight:800;color:var(--red)">ALPHA</div>
-        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">$199/mo</div>
+        <div style="font-family:'Oxanium',sans-serif;font-size:22px;font-weight:800;color:var(--red)">ALPHA (RETIRED)</div>
+        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">retired</div>
       </div>
       <div style="background:var(--bg2);border:1px solid rgba(248,113,113,.1);border-left:none;border-top:none;padding:20px 22px">
         <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:700;color:var(--red);margin-bottom:6px">◈ AHA MOMENT: "One Signals call paid for my whole month. One client paid for the year."</div>
         <div style="font-size:13px;color:var(--dim);line-height:1.65">
-          50,000 credits = <strong style="color:var(--text)">$500 retail value</strong> at market API pricing — you're getting 2.5× the subscription cost back in pure compute before you even touch Signals or land.<br><br>
-          1,000 RPM means you can run automated agent pipelines at agency scale. One retainer client using your custom SHADDAI agents = $199 covered many times. One good Signals call on a $1,000 position = month paid.<br><br>
+          No monthly credit allotment is promised at any tier; Sparks are $1 fixed, 0.1/use, cost shown before charging.<br><br>
+          1,000 RPM means you can run automated agent pipelines at agency scale. One retainer client using your custom SHADDAI agents = retired-tier price covered many times. One good Signals call on a $1,000 position = month paid.<br><br>
           This tier is for people who make money with AI, not just use it.
         </div>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(248,113,113,.1);border-radius:10px;color:var(--red)">50k credits = $500 value</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(248,113,113,.1);border-radius:10px;color:var(--red)">No credit allotment</span>
           <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(248,113,113,.1);border-radius:10px;color:var(--red)">1 client = ROI covered</span>
           <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(248,113,113,.1);border-radius:10px;color:var(--red)">1 signal call = month paid</span>
         </div>
-        <div style="margin-top:8px;font-size:11px;color:rgba(255,255,255,.4);font-family:'Space Mono',monospace">WHAT DRIVES UPGRADE → Founder tier (belief in token, ECA, one-time cost)</div>
+        <div style="margin-top:8px;font-size:11px;color:rgba(255,255,255,.4);font-family:'Space Mono',monospace">Alpha is retired — see Founder from $250</div>
       </div>
     </div>
 
     <div style="display:grid;grid-template-columns:140px 1fr;gap:0;border-radius:0 0 14px 14px;overflow:hidden">
       <div style="background:rgba(232,196,92,.1);border:1px solid rgba(232,196,92,.35);border-top:none;padding:20px 16px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center">
         <div style="font-family:'Oxanium',sans-serif;font-size:22px;font-weight:800;color:var(--gold)">FOUNDER</div>
-        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">$100 once</div>
-        <div style="font-family:'Space Mono',monospace;font-size:7px;color:rgba(232,196,92,.6);margin-top:3px">25 SPOTS</div>
+        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim)">from $250 once</div>
+        <div style="font-family:'Space Mono',monospace;font-size:7px;color:rgba(232,196,92,.6);margin-top:3px">SEATS: PROPOSAL</div>
       </div>
       <div style="background:rgba(232,196,92,.03);border:1px solid rgba(232,196,92,.2);border-left:none;border-top:none;padding:20px 22px">
-        <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:700;color:var(--gold);margin-bottom:6px">◈ AHA MOMENT: "$100 gets you your slice of the token before it exists. 25 people ever."</div>
+        <div style="font-family:'Oxanium',sans-serif;font-size:13px;font-weight:700;color:var(--gold);margin-bottom:6px">◈ AHA MOMENT: "Founder (from $250) gets you your slice of the token before it exists. seat count undecided."</div>
         <div style="font-size:13px;color:var(--dim);line-height:1.65">
-          The Founder tier is not a subscription deal — it's a <strong style="color:var(--text)">token launch play.</strong> You pay $100 once to lock in your ECA: 1–2.5% of the SHD token allocation at launch. At a $1M market cap, 1% = <strong style="color:var(--text)">$10,000</strong>. At $10M, that's $100,000. You're not buying access — you're buying a founding stake in an AI economy before the public can touch it.<br><br>
-          On top: 5,000 credits to spend how you want, a Genesis Badge NFT that only 25 humans on Earth will ever hold, your name in Founders' Row, and 3 months of Pro included. After that, subscribe like everyone else — the token allocation is what you're really here for.
+          The Founder tier is a one-time founding pass, not a subscription. Founder is from $250 once for Pro in the first year plus founder accessories/early surfaces as they ship. No token allocation or yield is promised.<br><br>
+          Pro is included for the first year. Founder accessory set/prices and any seat count are PROPOSAL until Izzo locks them.
         </div>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">ECA 1–2.5% SHD at launch</span>
-          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">25 people ever · permanent</span>
-          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">5k credits included</span>
-          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">3 months Pro trial</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">No token/ECA promise</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">seat count undecided</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">No monthly credit allotment</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;padding:3px 10px;background:rgba(232,196,92,.1);border-radius:10px;color:var(--gold)">Pro first year</span>
         </div>
-        <div style="margin-top:8px;font-size:11px;color:rgba(232,196,92,.5);font-family:'Space Mono',monospace">⊛ 25 SPOTS TOTAL · Live Stripe link active</div>
+        <div style="margin-top:8px;font-size:11px;color:rgba(232,196,92,.5);font-family:'Space Mono',monospace">⊛ SEATS: PROPOSAL TOTAL · Live Stripe link active</div>
       </div>
     </div>
 
@@ -527,14 +518,14 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     <div class="path-card" style="--c:var(--em)">
       <span class="path-icon">◭</span>
       <div class="path-name">Dashboard Only</div>
-      <div class="path-cost">FREE → $30/mo</div>
+      <div class="path-cost">FREE → $49/mo</div>
       <div class="path-desc">Run AI agents, use the command hub. Never touch the pixel world or own land. Still earns Sparks.</div>
       <div class="path-need"><strong>Requires:</strong> Email sign-up only. No game. No land. No keys required.</div>
     </div>
     <div class="path-card" style="--c:var(--gold)">
       <span class="path-icon">✦</span>
       <div class="path-name">Land Investor</div>
-      <div class="path-cost">Pro $30 + Plot Deed</div>
+      <div class="path-cost">Pro $49 + Plot Deed</div>
       <div class="path-desc">Own a plot. Let it stream Sparks 24/7. Rent rooms to tenants. Collect passive income. No 2D game required.</div>
       <div class="path-need"><strong>Requires:</strong> Pro tier + Plot NFT. 2D game is optional.</div>
     </div>
@@ -555,9 +546,9 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     <div class="path-card" style="--c:var(--red)">
       <span class="path-icon">◈</span>
       <div class="path-name">Full Stack Founder</div>
-      <div class="path-cost">Alpha $199 or Founder $100</div>
-      <div class="path-desc">All agents, all land, all tools. Governance vote on SHD. ECA on token launch. 3D world + Founders' Row office. Maximum compounding.</div>
-      <div class="path-need"><strong>Requires:</strong> Alpha or Founder tier. Only 25 Founder spots total.</div>
+      <div class="path-cost">Founder from $250</div>
+      <div class="path-desc">All agents, all land, all tools. 3D world + Founders' Row office. Maximum compounding.</div>
+      <div class="path-need"><strong>Requires:</strong> Founder from $250 one-time. Seat count PROPOSAL — no scarcity claim.</div>
     </div>
   </div>
 
@@ -615,7 +606,7 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
       <div class="tier-price"><sup>$</sup>19<span>/mo</span></div>
       <div class="tier-note">First paid tier</div>
       <ul class="tier-perks">
-        <li>2,000 credits / month (included)</li>
+        <li>No monthly credit allotment</li>
         <li>BYOK + SHADDAI keys both work</li>
         <li>60 requests / minute</li>
         <li>8 agent skill slots</li>
@@ -627,10 +618,10 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     <div class="tier-card featured">
       <div class="tier-rbadge" style="background:rgba(0,255,156,.12);color:var(--em)">◈ BEST VALUE</div>
       <div class="tier-name">Pro</div>
-      <div class="tier-price"><sup>$</sup>30<span>/mo</span></div>
-      <div class="tier-note">Marketing $30 · checkout $49</div>
+      <div class="tier-price"><sup>$</sup>49<span>/mo</span></div>
+      <div class="tier-note">Build $9 · Builder $19 · Pro $49</div>
       <ul class="tier-perks">
-        <li>5,000 credits / month</li>
+        <li>No monthly credit allotment</li>
         <li>200 requests / minute</li>
         <li>20 agent skill slots</li>
         <li>Office deed in Founders' Row</li>
@@ -642,11 +633,11 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     </div>
 
     <div class="tier-card">
-      <div class="tier-name">Alpha</div>
-      <div class="tier-price"><sup>$</sup>199<span>/mo</span></div>
+      <div class="tier-name">Alpha (retired — not for sale)</div>
+      <div class="tier-price">retired</div>
       <div class="tier-note">Unlimited agents</div>
       <ul class="tier-perks">
-        <li>50,000 credits / month</li>
+        <li>Retired — not for sale</li>
         <li>1,000 requests / minute</li>
         <li>Unlimited agent skills</li>
         <li>All 3 worlds</li>
@@ -658,30 +649,30 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
     </div>
 
     <div class="tier-card">
-      <div class="tier-rbadge" style="background:rgba(232,196,92,.12);color:var(--gold)">◇ 25 SPOTS</div>
+      <div class="tier-rbadge" style="background:rgba(232,196,92,.12);color:var(--gold)">◇ SEATS: PROPOSAL</div>
       <div class="tier-name">Founder</div>
-      <div class="tier-price"><sup>$</sup>100<span> once</span></div>
-      <div class="tier-note">One-time · for the token launch</div>
+      <div class="tier-price">from <sup>$</sup>250<span> once</span></div>
+      <div class="tier-note">One-time · Pro first year</div>
       <ul class="tier-perks">
-        <li class="highlight">ECA: 1–2.5% SHD token allocation</li>
-        <li class="highlight">Genesis Badge NFT (only 25 ever)</li>
-        <li>5,000 credit grant (one-time, no expiry)</li>
-        <li>SHD governance vote (founding member)</li>
+        <li class="highlight">No token/ECA promise</li>
+        <li class="highlight">Founder accessories (PROPOSAL)</li>
+        <li>No credit allotment promised</li>
+        <li>Early surfaces / beta tools</li>
         <li>Founders' Row charter lot</li>
-        <li class="coming">3 months Pro access included</li>
-        <li class="coming">Subscription required after trial</li>
+        <li class="coming">Pro first year included</li>
+        <li class="coming">Renewal terms stated at purchase</li>
       </ul>
     </div>
   </div>
 
   <div class="callout callout-z" style="margin-top:28px">
     <span class="callout-label">◈ ZEROX — FOUNDER TIER: WHAT IT ACTUALLY IS</span>
-    The Founder tier is a <strong>pre-token-launch position</strong>, not a subscription. You pay $100 once. You get: 5,000 credits (one-time grant, no expiry), Genesis Badge NFT (provable founding membership, soul-bound, 25 total ever), ECA of 1–2.5% of SHD token supply at launch, governance vote, Founders' Row plot, and 3 months of Pro access. After 3 months, subscribe normally. The $100 is the price of your token allocation — everything else is the bonus.
+    Founder is from $250 one-time: Pro for the first year, founder accessories and early surfaces/beta tools as they ship. No token allocation, ECA, revenue share, yield, credit allotment, or seat-count claim is promised; accessory set/prices and seats are PROPOSAL.
   </div>
 
   <div class="eli5" style="margin-top:20px">
-    <span class="eli5-lbl">◇ ELI5 — WHAT DOES "ECA 1-2.5%" MEAN?</span>
-    <div class="eli5-text">Imagine a new cryptocurrency is about to launch. Before it's public, 25 people get to reserve a slice of the supply — 1 to 2.5% each. If the coin reaches $1M total value, your 1% is worth $10,000. You paid $100 to secure that reservation. That's ECA — Early Community Allocation. It's the "friends and family" round, but for a pixel-world AI economy. You don't have to do anything extra to claim it. It's yours at launch.</div>
+    <span class="eli5-lbl">◇ ELI5 — FOUNDER</span>
+    <div class="eli5-text">Founder (from $250 once) is a founding pass: Pro for year one plus founder accessories/early surfaces as they ship. It is not a token, investment, or allocation.</div>
   </div>
 </section>
 
@@ -689,14 +680,14 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
 <hr class="divider"><section id="credits">
   <div class="section-eyebrow">◈ ZEROX — UNIT ECONOMICS</div>
   <h2>Credits — What Are They Really?</h2>
-  <p class="section-desc">1 credit = $0.001. They are the fuel that powers AI model calls. Here is exactly what you get at each tier, what packs cost, and when you should switch to BYOK.</p>
+  <p class="section-desc">Sparks are $1 fixed, 0.1/use, Bought/Earned in one ledger, payout only from Earned. No monthly credit allotment is promised; BYOK + local models are free at every tier and cost is shown before charging.</p>
 
   <div class="bar-chart">
     <div class="bar-row"><div class="bar-label">FREE</div><div class="bar-track"><div class="bar-fill" style="width:0.5%;background:rgba(255,255,255,.2);min-width:80px;color:var(--text)">50 trial</div></div><div class="bar-val">50 cr one-time</div></div>
-    <div class="bar-row"><div class="bar-label">BUILDER</div><div class="bar-track"><div class="bar-fill" style="width:4%;background:rgba(34,211,238,.5)">2k</div></div><div class="bar-val">2,000 cr/mo</div></div>
-    <div class="bar-row"><div class="bar-label">PRO</div><div class="bar-track"><div class="bar-fill" style="width:10%;background:rgba(0,255,156,.6)">5k</div></div><div class="bar-val">5,000 cr/mo</div></div>
-    <div class="bar-row"><div class="bar-label">ALPHA</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,rgba(0,255,156,.5),rgba(232,196,92,.5))">50,000 credits per month</div></div><div class="bar-val">50,000 cr/mo</div></div>
-    <div class="bar-row"><div class="bar-label">FOUNDER GRANT</div><div class="bar-track"><div class="bar-fill" style="width:10%;background:rgba(232,196,92,.5)">5k one-time</div></div><div class="bar-val">5,000 cr grant</div></div>
+    <div class="bar-row"><div class="bar-label">BUILDER</div><div class="bar-track"><div class="bar-fill" style="width:4%;background:rgba(34,211,238,.5)">none promised</div></div><div class="bar-val">no allotment</div></div>
+    <div class="bar-row"><div class="bar-label">PRO</div><div class="bar-track"><div class="bar-fill" style="width:10%;background:rgba(0,255,156,.6)">none promised</div></div><div class="bar-val">no allotment</div></div>
+    <div class="bar-row"><div class="bar-label">ALPHA (RETIRED)</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,rgba(0,255,156,.5),rgba(232,196,92,.5))">retired</div></div><div class="bar-val">not for sale</div></div>
+    <div class="bar-row"><div class="bar-label">FOUNDER GRANT</div><div class="bar-track"><div class="bar-fill" style="width:10%;background:rgba(232,196,92,.5)">none promised</div></div><div class="bar-val">no allotment</div></div>
   </div>
 
   <h3 style="font-family:'Oxanium',sans-serif;margin:36px 0 16px;font-size:17px">Credit Packs — Buy More Any Time</h3>
@@ -802,7 +793,7 @@ body.gate-locked nav,body.gate-locked > *:not(#gate){visibility:hidden}
 
   <div class="bar-chart">
     <div class="bar-row"><div class="bar-label">P2P Trade</div><div class="bar-track"><div class="bar-fill" style="width:33%;background:rgba(96,165,250,.5)">5%</div></div><div class="bar-val">5% fee</div></div>
-    <div class="bar-row"><div class="bar-label">Bazaar</div><div class="bar-track"><div class="bar-fill" style="width:33%;background:rgba(0,255,156,.5)">5%</div></div><div class="bar-val">5% fee</div></div>
+    <div class="bar-row"><div class="bar-label">Marketplace</div><div class="bar-track"><div class="bar-fill" style="width:33%;background:rgba(0,255,156,.5)">5%</div></div><div class="bar-val">5% fee</div></div>
     <div class="bar-row"><div class="bar-label">Inn Rooms</div><div class="bar-track"><div class="bar-fill" style="width:53%;background:rgba(167,139,250,.5)">8%</div></div><div class="bar-val">8% fee</div></div>
     <div class="bar-row"><div class="bar-label">Office Deeds</div><div class="bar-track"><div class="bar-fill" style="width:66%;background:rgba(232,196,92,.5)">10%</div></div><div class="bar-val">10% fee</div></div>
     <div class="bar-row"><div class="bar-label">Collectibles</div><div class="bar-track"><div class="bar-fill" style="width:66%;background:rgba(34,211,238,.5)">10%</div></div><div class="bar-val">10% fee</div></div>
@@ -1006,7 +997,7 @@ rescue(user);       <span class="c">// teleport home</span>
       <span class="nft-icon">◭</span>
       <div class="nft-name">Genesis Badges</div>
       <div class="nft-desc">3 minted: SHADDAI, ZEROX, ORACLE. Character art, traits, factions. Soul-bound identity NFTs. Founders receive theirs at claim.</div>
-      <div class="nft-get">✦ HOW: Founder tier ($100 one-time, 25 spots)</div>
+      <div class="nft-get">✦ HOW: Founder from $250 one-time (seats PROPOSAL)</div>
     </div>
     <div class="nft-card nft-live" data-r="◈ DEVNET">
       <span class="nft-icon">✦</span>
@@ -1034,7 +1025,7 @@ rescue(user);       <span class="c">// teleport home</span>
     </div>
   </div>
 
-  <div class="callout callout-z" style="margin-top:24px"><span class="callout-label">◈ ZEROX — STRIPE IS LIVE</span>Payment links active: <span class="tag t-g">Founder $100</span> <span class="tag t-g">Pro $49</span> <span class="tag t-g">Alpha $199</span> <span class="tag t-g">Credits $10 · $25 · $50 · $100</span> <span class="tag t-r">Builder — link missing, add to payment-config.json</span>. Live Stripe publishable key confirmed in backend.</div>
+  <div class="callout callout-z" style="margin-top:24px"><span class="callout-label">◈ ZEROX — STRIPE IS LIVE</span>Checkout links (only when configured/verified): <span class="tag t-g">Founder from $250</span> <span class="tag t-g">Pro $49</span> <span class="tag t-g">Alpha (retired)</span> <span class="tag t-g">Credits $10 · $25 · $50 · $100</span> <span class="tag t-r">Build/Builder links must match canon before selling</span>. No live Stripe claim here — verify with tier-check.</div>
 
   <div class="callout callout-r" style="margin-top:14px"><span class="callout-label">⟁ RAG BRAIN — CONFIRMED STACK</span>Backend: <span style="font-family:'Space Mono',monospace">backend/lib/nft-mint.js</span> (Metaplex Core, devnet-safe, never fakes mints) + <span style="font-family:'Space Mono',monospace">backend/deed-routes.js</span> (30-plot city lots) + <span style="font-family:'Space Mono',monospace">backend/lib/collectible-rewards.js</span> (160 items, tier perks). UI: <span style="font-family:'Space Mono',monospace">public/SHADDAI-Collectables.html</span> (v4, rarity filters, owned tags, wardrobe equipping).</div>
 </section>
@@ -1077,7 +1068,7 @@ rescue(user);       <span class="c">// teleport home</span>
       <div class="pie-item"><div class="pie-dot" style="background:rgba(34,211,238,.7)"></div><span>Treasury <span class="pie-pct">18%</span></span></div>
       <div class="pie-item"><div class="pie-dot" style="background:rgba(167,139,250,.7)"></div><span>Ecosystem Fund <span class="pie-pct">15%</span></span></div>
       <div class="pie-item"><div class="pie-dot" style="background:rgba(96,165,250,.7)"></div><span>Early Investors <span class="pie-pct">10%</span></span></div>
-      <div class="pie-item"><div class="pie-dot" style="background:rgba(248,113,113,.7)"></div><span>Founders (ECA 1–2.5% ea, 25 spots) <span class="pie-pct">7%</span></span></div>
+      <div class="pie-item"><div class="pie-dot" style="background:rgba(248,113,113,.7)"></div><span>Founders (from $250; seats PROPOSAL) <span class="pie-pct">7%</span></span></div>
     </div>
   </div>
 
@@ -1111,17 +1102,17 @@ rescue(user);       <span class="c">// teleport home</span>
 <hr class="divider"><section id="roi">
   <div class="section-eyebrow">◈ ZEROX — BOOTSTRAPPER ROI</div>
   <h2>If You're Bootstrapping — Your Math</h2>
-  <p class="section-desc">You don't need $199/mo to compound value. Here's what $30/month actually unlocks — in plain numbers, no fluff.</p>
+  <p class="section-desc">You don't need retired to compound value. Here's what $49/month actually unlocks — in plain numbers, no fluff.</p>
 
-  <div class="callout callout-z"><span class="callout-label">◈ ZEROX — $30/MO PRO BREAKDOWN</span>You pay $30/mo. You get: 5,000 AI credits (retail value ~$50 at market API pricing) + office lot in 3D world + 200 RPM (enough for serious automation) + land ownership + Pro agent models + ORACLE Terminal signals dashboard + SHADDAI Clipper (coming). The credits alone are worth more than the subscription. Land and office compound on top of that.</div>
+  <div class="callout callout-z"><span class="callout-label">◈ ZEROX — $49/MO PRO BREAKDOWN</span>You pay $49/mo. You get: office lot in 3D world + 200 RPM (enough for serious automation) + land ownership + Pro agent models + ORACLE Terminal signals dashboard + SHADDAI Clipper (coming). BYOK + local models are free; platform cost is shown before charging.</div>
 
   <div class="roi-grid">
-    <div class="roi-card"><div class="roi-num">5,000</div><div class="roi-lbl">Credits included<br><span style="color:var(--dim);font-size:10px">Retail ~$50 at market rate</span></div></div>
+    <div class="roi-card"><div class="roi-num">0</div><div class="roi-lbl">Monthly credit allotment<br><span style="color:var(--dim);font-size:10px">None promised — Sparks $1, 0.1/use</span></div></div>
     <div class="roi-card"><div class="roi-num">∞</div><div class="roi-lbl">BYOK runs<br><span style="color:var(--dim);font-size:10px">0 credit spend with your own keys</span></div></div>
     <div class="roi-card"><div class="roi-num">0.5⚡</div><div class="roi-lbl">Stream rate base<br><span style="color:var(--dim);font-size:10px">From your Pro plot, 24/7</span></div></div>
     <div class="roi-card"><div class="roi-num">~900⚡</div><div class="roi-lbl">Max weekly yield<br><span style="color:var(--dim);font-size:10px">Maxed plot + 8 tenants</span></div></div>
-    <div class="roi-card"><div class="roi-num">25</div><div class="roi-lbl">Founder spots total<br><span style="color:var(--dim);font-size:10px">$100 once = lifetime Alpha + ECA</span></div></div>
-    <div class="roi-card"><div class="roi-num">1–2.5%</div><div class="roi-lbl">SHD ECA for Founders<br><span style="color:var(--dim);font-size:10px">Capped per Founder at launch</span></div></div>
+    <div class="roi-card"><div class="roi-num">—</div><div class="roi-lbl">Founder seats<br><span style="color:var(--dim);font-size:10px">PROPOSAL — from $250, Pro first year</span></div></div>
+    <div class="roi-card"><div class="roi-num">—</div><div class="roi-lbl">Token/ECA promise<br><span style="color:var(--dim);font-size:10px">None</span></div></div>
   </div>
 
   <div class="callout callout-r" style="margin-top:28px"><span class="callout-label">⟁ RAG BRAIN — HONEST TIMELINE</span>$30K MRR is NOT realistic in 90 days cold start. Real arc: $900–$4,500 MRR in months 1–3 (100–150 paying users). Compounds to $30K+ over 6–12 months as land economy matures and referral flywheel activates. Patience is the strategy. The economy is designed to compound — not to pop.</div>
@@ -1135,11 +1126,9 @@ rescue(user);       <span class="c">// teleport home</span>
 </footer>
 
 <script>
-// Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
-// page is only served after unlocking, so no PIN lives in the browser.
 function unlock(){ go(); }
 function go(){
-  document.getElementById('gate').classList.add('hide');
+  var _g=document.getElementById('gate'); if(_g)_g.classList.add('hide');
   document.body.classList.remove('gate-locked');
   try{document.getElementById('gatePin').blur();}catch(e){}
 }

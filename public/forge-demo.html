@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<script src="/shd-user.js?v=119"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/shd-user.js?v=120"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SHADDAI Forge Wizard</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tomorrow:wght@500;600&family=Albert+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500&family=Marcellus&display=swap">
@@ -18,16 +18,17 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--f-ui);font-size:15px;line-height:1.45;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
 #stage{position:fixed;inset:0;background:var(--bg)}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse 62% 46% at 50% 34%,transparent 42%,rgba(2,6,12,.24) 78%,rgba(1,3,7,.62) 100%),linear-gradient(180deg,rgba(47,214,255,.05),transparent 28%,transparent 72%,rgba(0,0,0,.22))}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .ui{position:absolute;pointer-events:none;z-index:5}
 .ui>*{pointer-events:auto}
 .hud{font-family:var(--f-hud);font-size:.78rem;letter-spacing:.06em;color:var(--accent)}
-#tl{top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));display:grid;gap:8px;width:min(300px,calc(100vw - 150px))}
+#tl{top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));display:grid;gap:8px;width:min(300px,calc(100vw - 190px));max-width:46vw}
 #tl b{font-weight:600}
 #tl .sub{color:var(--muted);font-size:.74rem}
 .seg{display:flex;gap:4px}.seg i{flex:1;height:4px;background:var(--line);transition:background .4s}.seg i.on{background:var(--accent)}.seg i.cur{background:var(--trim)}
-#tr{top:max(14px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right;display:grid;gap:4px;font-family:var(--f-hud)}
-#tr div{display:flex;gap:10px;justify-content:flex-end;align-items:baseline}
+#tr{top:max(14px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right;display:grid;gap:4px;font-family:var(--f-hud);max-width:46vw}
+#tr div{display:flex;gap:8px;justify-content:flex-end;align-items:baseline;flex-wrap:wrap}
 #tr .k{color:var(--trim);font-size:.78rem;letter-spacing:.08em}
 #tr .v{color:var(--accent);font-size:1.15rem;font-weight:600;min-width:3ch}
 #br{bottom:max(14px,env(safe-area-inset-bottom,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right;display:grid;gap:6px;justify-items:end}
@@ -54,10 +55,48 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 .ghost:hover{color:var(--accent)}
 
 /* step panel */
-.panel{background:var(--line);clip-path:var(--card);padding:1.5px}
-.panel>.in{background:rgba(6,18,32,.88);backdrop-filter:blur(8px);clip-path:var(--card);padding:18px 18px 14px;display:grid;gap:12px;max-height:calc(100vh - 150px);overflow:auto}
-.panel h2{font:400 1.45rem/1.1 var(--f-display);color:var(--trim);margin:0;letter-spacing:.03em}
-.panel p{margin:0;color:var(--muted);font-size:.9rem}
+.panel{background:linear-gradient(150deg,rgba(10,28,46,.88),rgba(4,10,16,.94));border:1px solid rgba(0,229,160,.55);border-radius:18px;padding:2px;box-shadow:0 0 26px rgba(0,229,160,.16),0 24px 60px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,212,94,.28)}
+.panel>.in{background:linear-gradient(150deg,rgba(0,229,160,.06),rgba(255,255,255,.02) 44%,rgba(4,10,16,.9));backdrop-filter:blur(12px) saturate(135%);border-radius:16px;padding:20px 20px 16px;display:grid;gap:12px;max-height:calc(100vh - 150px);overflow:auto}
+/* body step: holographic stage console — the body is the hero, choices orbit it */
+#bl.bodystep{left:50%;transform:translateX(-50%);width:min(820px,calc(100vw - 32px))}
+#bl.bodystep .panel{position:relative;border:1.5px solid rgba(0,229,160,.55);border-radius:20px;background:linear-gradient(160deg,rgba(0,229,160,.09),rgba(10,28,46,.74) 38%,rgba(4,10,16,.94));box-shadow:0 0 0 1px rgba(47,214,255,.22),0 0 38px rgba(0,229,160,.16),0 30px 70px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.16),inset 0 2px 0 rgba(230,184,74,.55);overflow:hidden;animation:consoleIn .45s cubic-bezier(.2,.9,.25,1)}
+#bl.bodystep .panel::before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px),linear-gradient(115deg,transparent 30%,rgba(47,214,255,.07) 48%,transparent 62%);mix-blend-mode:screen}
+#bl.bodystep .panel::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:20px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),inset 0 -30px 50px rgba(0,229,160,.06)}
+@keyframes consoleIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#bl.bodystep .panel>.in{gap:14px;background:transparent}
+.body-head{display:grid;gap:4px;text-align:center}
+.body-head h2{font-size:1.5rem;letter-spacing:.05em}
+.body-head p{font-size:.92rem;max-width:56ch;margin-inline:auto}
+.body-head .bh-kicker{font:600 .68rem var(--f-hud);letter-spacing:.22em;color:var(--accent);text-transform:uppercase}
+#bodyPlate{position:absolute;left:50%;top:max(28px,env(safe-area-inset-top,0px));transform:translateX(-50%);text-align:center;pointer-events:none;z-index:4;display:none;padding:6px 20px 2px;border-radius:999px;background:radial-gradient(ellipse at center,rgba(4,16,28,.58),rgba(4,16,28,.18) 62%,transparent 78%);backdrop-filter:blur(3px)}
+#bodyPlate.on{display:block;animation:plateIn .4s ease}
+@keyframes plateIn{from{opacity:0;transform:translateX(-50%) translateY(-6px)}to{opacity:1;transform:translateX(-50%)}}
+@keyframes platePulse{0%{transform:translateX(-50%) scale(.985)}55%{transform:translateX(-50%) scale(1.018)}100%{transform:translateX(-50%) scale(1)}}
+#bodyPlate.pulse{animation:platePulse .38s cubic-bezier(.2,.9,.25,1)}
+#bodyPlate .bp-ring{width:170px;height:36px;margin:1px auto 0;border-radius:50%;background:radial-gradient(ellipse at center,rgba(47,214,255,.4),rgba(47,214,255,.09) 55%,transparent 72%);filter:blur(1px)}
+#bodyPlate .bp-name{font:400 clamp(1.5rem,3.6vw,2.2rem)/1.08 var(--f-display);color:var(--trim);letter-spacing:.07em;text-shadow:0 2px 18px rgba(0,0,0,.9),0 0 26px rgba(230,184,74,.38)}
+#bodyPlate .bp-tag{font:600 .72rem var(--f-hud);letter-spacing:.2em;color:var(--accent);text-transform:uppercase;margin-top:5px;text-shadow:0 1px 12px rgba(0,0,0,.95)}
+#bodyPlate.premium .bp-tag{color:var(--trim)}
+#bodyPlate.premium .bp-ring{background:radial-gradient(ellipse at center,rgba(230,184,74,.4),rgba(230,184,74,.08) 55%,transparent 72%)}
+.body-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.body-foot .body-picked{flex:1 1 220px}
+.body-foot .btn{min-height:54px;padding:12px 28px;font-size:1.02rem}
+.body-foot .btn.primary{box-shadow:0 0 22px rgba(47,214,255,.35)}
+.body-glyph{display:block;margin:0 auto 3px;filter:drop-shadow(0 0 7px rgba(47,214,255,.45))}
+.body-group.premium .body-glyph{filter:drop-shadow(0 0 8px rgba(230,184,74,.5))}
+.body-card span{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 18%,rgba(47,214,255,.12),transparent 46%),linear-gradient(165deg,rgba(16,42,66,.72),#071526 62%);transition:border-color .18s,box-shadow .18s,background .18s,transform .18s}
+.body-card span::before{content:"";position:absolute;inset:auto 12% 8px;height:18px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(47,214,255,.22),transparent 70%);opacity:.55;pointer-events:none}
+.body-group.premium .body-card span{background:radial-gradient(circle at 50% 16%,rgba(230,184,74,.18),transparent 48%),linear-gradient(165deg,rgba(58,42,12,.55),#071526 64%)}
+.body-group.premium .body-card span::before{background:radial-gradient(ellipse at center,rgba(230,184,74,.28),transparent 70%)}
+.body-card span::after{content:"PICKED";position:absolute;top:6px;right:8px;font:600 .58rem var(--f-hud);letter-spacing:.14em;color:var(--accent);opacity:0;transform:translateY(-3px);transition:opacity .2s,transform .2s}
+.body-card input:checked+span::after{opacity:1;transform:none}
+.body-card input:checked+span{transform:translateY(-1px)}
+.body-group.premium .body-card input:checked+span::after{color:var(--trim)}
+.body-card{transition:transform .15s}
+.body-card:hover{transform:translateY(-2px)}
+.body-card:active{transform:translateY(0) scale(.99)}
+.panel h2{font:400 1.6rem/1.1 var(--f-display);color:var(--trim);margin:0;letter-spacing:.03em}
+.panel p{margin:0;color:var(--muted);font-size:.95rem;line-height:1.55}
 .panel label.f{display:grid;gap:5px;font-size:.82rem;color:var(--muted)}
 .panel input[type=text],.panel input[type=search],.panel select{background:#071526;border:1px solid var(--line);color:var(--text);font:500 .95rem var(--f-ui);padding:10px 12px;min-height:44px;width:100%;border-radius:0}
 .panel input[type=text]:focus,.panel input[type=search]:focus,.panel select:focus{outline:2px solid var(--accent);outline-offset:0}
@@ -73,7 +112,39 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 .opt input:checked+span{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,#071526)}
 .opt input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
 .opt input:disabled+span{opacity:.4}
-.sw{width:28px;height:28px;padding:0;border-radius:50%;border:2px solid var(--line);cursor:pointer}
+.body-shelf{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
+.body-group{display:grid;gap:8px;align-content:start;border:1px solid var(--line);border-radius:14px;padding:12px;background:linear-gradient(160deg,rgba(47,214,255,.06),rgba(7,21,38,.58) 46%);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.body-group.premium{border-color:rgba(230,184,74,.58);background:radial-gradient(circle at 50% 0,rgba(230,184,74,.14),transparent 52%),linear-gradient(160deg,rgba(230,184,74,.07),rgba(7,21,38,.62) 48%);box-shadow:0 0 24px rgba(230,184,74,.12),inset 0 1px 0 rgba(255,255,255,.07)}
+.body-group h3{margin:0;font:600 .82rem var(--f-hud);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.body-group.premium h3{color:var(--trim)}
+.body-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.body-cards.one{grid-template-columns:1fr}
+.body-card span{display:grid;gap:3px;min-height:64px;align-content:center;border-radius:12px;padding:12px 14px}
+.body-card b{font-size:1rem;color:var(--text)}
+.body-card small{font-size:.82rem;line-height:1.35;color:var(--muted)}
+.body-card input:checked+span{box-shadow:0 0 18px rgba(47,214,255,.22)}
+.body-group.premium .body-card input:checked+span{border-color:var(--trim);color:var(--trim);background:color-mix(in srgb,var(--trim) 12%,#071526);box-shadow:0 0 18px rgba(230,184,74,.25)}
+/* Body-pick button polish (2026-12-01): clearer edges, readable labels, obvious picked state, holographic depth kept. */
+#bl.bodystep .body-card span{border:2px solid rgba(120,220,255,.55);border-radius:14px;min-height:100px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -18px 26px rgba(0,0,0,.34),0 12px 24px rgba(0,0,0,.32),0 0 14px rgba(47,214,255,.10)}
+#bl.bodystep .body-group.premium .body-card span{border-color:rgba(230,184,74,.62)}
+#bl.bodystep .body-card:hover span{border-color:rgba(160,235,255,.78)}
+#bl.bodystep .body-group.premium .body-card:hover span{border-color:rgba(255,220,130,.85)}
+#bl.bodystep .body-card b{font-size:1.04rem;font-weight:650;color:#F2FBFF;letter-spacing:.01em}
+#bl.bodystep .body-card small{font-size:.84rem;color:#B9D9EE}
+#bl.bodystep .body-card input:checked+span{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 0 28px rgba(47,214,255,.40),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -16px 24px rgba(0,0,0,.24)}
+#bl.bodystep .body-group.premium .body-card input:checked+span{border-color:var(--trim);box-shadow:0 0 0 2px var(--trim),0 0 28px rgba(230,184,74,.42),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -16px 24px rgba(0,0,0,.24)}
+#bl.bodystep .body-card input:checked+span b{color:#FFFFFF}
+#bl.bodystep .body-card input:checked+span small{color:#D8F3FF}
+#bl.bodystep .body-card span::after{background:var(--accent);color:var(--on-accent);padding:3px 8px;border-radius:999px;font-weight:700;box-shadow:0 4px 12px rgba(47,214,255,.35)}
+#bl.bodystep .body-group.premium .body-card span::after{background:var(--trim);color:#241A05;box-shadow:0 4px 12px rgba(230,184,74,.35)}
+#bl.bodystep .body-card input:focus-visible+span{outline:3px solid var(--focus);outline-offset:3px}
+.body-picked{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#071526;color:var(--text);font-size:.95rem}
+.body-picked b{color:var(--accent)}
+.body-actions{margin-top:2px}
+.stylebox{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(7,21,38,.72)}
+.stylebox summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--text);font-weight:600}
+.stylebox .opts{margin-top:8px}
+.sw{width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--line);cursor:pointer}
 .sw[aria-pressed="true"]{border-color:#fff}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row .grow{flex:1}
@@ -83,8 +154,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 
 /* projected labels */
 #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
-.pl{position:absolute;left:0;top:0;transform:translate(-50%,-50%);text-align:center;transition:opacity .25s;white-space:nowrap}
-.pl button{pointer-events:auto;background:none;border:0;cursor:pointer;color:var(--trim);font:400 clamp(1rem,2.1vw,1.7rem)/1 var(--f-display);letter-spacing:.06em;padding:4px 8px;text-transform:uppercase}
+.pl{position:absolute;left:0;top:0;transform:translate(-50%,-50%);text-align:center;transition:opacity .25s;white-space:nowrap;max-width:36vw}
+.pl button{pointer-events:auto;background:none;border:0;cursor:pointer;color:var(--trim);font:400 clamp(1rem,2.1vw,1.7rem)/1 var(--f-display);letter-spacing:.06em;padding:4px 8px;text-transform:uppercase;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pl button:disabled{cursor:default}
 .pl button:focus-visible{outline:2px solid var(--focus)}
 .pl small{display:block;font:500 clamp(.52rem,.8vw,.7rem) var(--f-hud);letter-spacing:.14em;color:var(--accent);text-transform:uppercase}
@@ -102,14 +173,49 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #intro h1{margin:0;font:400 clamp(2.4rem,9vw,5.6rem)/1 var(--f-display);color:var(--trim);letter-spacing:.18em;text-shadow:0 0 30px color-mix(in srgb,var(--trim) 50%,transparent)}
 #intro p{margin:10px 0 0;font:500 clamp(.7rem,1.6vw,.95rem) var(--f-hud);letter-spacing:.3em;color:var(--accent)}
 #skip{position:absolute;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom,0px));z-index:7}
-#fallback{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--muted)}
+#fallback{position:absolute;inset:0;display:none;place-items:start center;text-align:center;padding:190px 24px 24px;color:var(--muted);z-index:1}
+#stage.bodystep #br{top:104px;bottom:auto}
 @media (max-width:760px){
   #bl{left:0;right:0;bottom:0;width:auto;padding-inline:max(10px,env(safe-area-inset-left,0px)) max(10px,env(safe-area-inset-right,0px));padding-bottom:env(safe-area-inset-bottom,0px)}
-  .panel>.in{max-height:44vh}
-  #br{bottom:auto;top:max(66px,calc(env(safe-area-inset-top,0px) + 56px));right:max(16px,env(safe-area-inset-right,0px))}
+  .panel>.in{max-height:62vh;padding:18px 16px 14px}
+  .panel h2{font-size:1.45rem}
+  .panel p{font-size:1rem}
+  #bl.bodystep{left:0;right:0;transform:none;width:auto}
+  #bl.bodystep .panel>.in{max-height:60vh;padding:14px 14px 12px;gap:10px}
+  #bodyPlate{top:max(88px,env(safe-area-inset-top,0px));padding:5px 12px 1px;border:1px solid rgba(0,229,160,.28)}
+  #bodyPlate .bp-name{font-size:1.35rem}
+  #bodyPlate .bp-tag{font-size:.62rem}
+  #bodyPlate .bp-ring{width:132px;height:28px}
+  .body-head{gap:2px}
+  .body-head h2{font-size:1.28rem}
+  .body-head p{font-size:.88rem;line-height:1.38}
+  .body-shelf{grid-template-columns:1fr;gap:8px}
+  .body-group{padding:10px;gap:6px}
+  .body-cards{grid-template-columns:repeat(3,1fr);gap:6px}
+  .body-cards.one{grid-template-columns:1fr}
+  .body-card span{min-height:84px;padding:8px 7px;gap:2px}
+  .body-card b{font-size:.9rem;line-height:1.15}
+  .body-card small{font-size:.72rem;line-height:1.25}
+  .body-foot{position:sticky;bottom:0;background:linear-gradient(180deg,transparent,rgba(4,10,16,.97) 28%);padding-top:8px;gap:8px}
+  .body-foot .body-picked{flex:1 1 100%;padding:8px 10px}
+  .body-foot .btn{flex:1 1 100%;min-height:52px}
+  #fallback{place-items:start center;padding-top:230px}
+  #stage.bodystep #br{display:none}
+  #bodyPlate .bp-tag{max-width:82vw;margin-inline:auto}
+  .body-glyph{width:22px;height:auto}
+  .btn{min-height:50px}
+  #br{top:auto;bottom:calc(62vh + 12px);right:max(10px,env(safe-area-inset-right,0px));gap:4px}
   #br .st{display:none}
+  .pal button{padding:5px 7px;font-size:.66rem}
   .pl small{display:none}
-  #tl{width:min(220px,calc(100vw - 140px))}
+  .pl{max-width:30vw}
+  .pl button{font-size:clamp(.85rem,3.4vw,1.1rem)}
+  #tl{width:44vw;max-width:44vw}
+  #tl .sub{display:none}
+  #tr{max-width:44vw}
+  #tr .k{font-size:.68rem}
+  #tr .v{font-size:.95rem}
+  #fj{font-size:.78rem!important}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -118,6 +224,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
   <canvas id="c" aria-hidden="true"></canvas>
   <div id="labels"></div>
   <div id="fallback"><p>This browser could not start the 3D Forge. The steps below still work.</p></div>
+  <div id="bodyPlate" aria-hidden="true"><div class="bp-name" id="bpName">Glow figure</div><div class="bp-tag" id="bpTag">Free standard body</div><div class="bp-ring"></div></div>
 
   <div class="ui hud" id="tl"><div><b>SD.FORGE // PROTOCOL 7</b></div><div class="sub">Agent summoning sequence</div><div class="seg" id="seg"></div></div>
   <div class="ui" id="tr"><div><span class="k">WALLET</span><span class="v" id="sparks">0</span></div><div><span class="k">FIRST JOB</span><span class="v" id="fj" style="font-size:.9rem">FREE ALLOWANCE</span></div></div>
@@ -128,18 +235,17 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
   <button class="btn secondary ui" id="skip" type="button" style="pointer-events:auto"><span>Skip intro</span></button>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-<!-- real council bodies (2026-11-05): r128 GLTFLoader reads the agents' meshopt + webp + quantized GLBs -->
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
-<script>
+<!-- Local Three r180 assets: the Forge stage must render without a CDN round-trip. -->
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script src="/vendor/meshopt_decoder.js"></script>
+<script type="module">
+import * as THREE_NS from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const THREE = Object.assign({}, THREE_NS, { EffectComposer, RenderPass, UnrealBloomPass, GLTFLoader });
+window.THREE = THREE;
 (function(){
 'use strict';
 var $=function(id){return document.getElementById(id)};
@@ -149,15 +255,25 @@ var PAL={grid:{n:'The Grid',a:0x2FD6FF,t:0xE6B84A,bg:0x04101C,css:['#2FD6FF','#E
          void:{n:'Deep Void',a:0x8B6BFF,t:0xC9B6FF,bg:0x0A0716,css:['#8B6BFF','#C9B6FF','#0A0716','#16102E','#33285E','#E6DCFF','#A99BD6']}};
 var STEPS=[{k:'bind',t:'Bind',s:'Seal the oath'},{k:'body',t:'Body',s:'Shape the form'},{k:'license',t:'License',s:'Grant the right'},{k:'labor',t:'Labor',s:'Perform the work'},{k:'vault',t:'PayBox',s:'Open the vault'}];
 var STATUS=['AWAITING OATH','FORM UNSHAPED','LICENSE PENDING','NO JOB RUN','VAULT SEALED'];
-var S={i:0,max:0,name:'',purpose:'Research and summaries',oath:false,kind:'SHADDAI',worldBody:'',look:'glow',glow:'figure',acc:'none',finish:'auto',skills:{'research.topic':true},job:'research.topic',topic:'',jobOut:'',jobErr:false,labor:0,vault:0,sparks:0,pal:'grid'};
+var S={i:0,max:0,name:'',purpose:'Research and summaries',oath:false,kind:'SHADDAI',bodyChoice:'glow-figure',look:'glow',glow:'figure',acc:'none',finish:'auto',skills:{'research.topic':true},job:'research.topic',topic:'',jobOut:'',jobErr:false,labor:0,vault:0,sparks:0,pal:'grid'};
+var FULL_BODY_MODEL='SHADDAI'; /* internal preview/default world model only; never presented as an agent pick */
+function bodyChoiceLabel(){return S.bodyChoice==='full-body'?'Full 3D body · premium shelf':(S.glow==='orb'?'Glow orb':S.glow==='crystal'?'Glow crystal':'Glow figure')+' · free'}
+function setBodyChoice(choice){S.bodyChoice=choice;if(choice==='full-body'){S.look='full'}else{S.look='glow';S.glow=choice==='glow-orb'?'orb':choice==='glow-crystal'?'crystal':'figure'}}
+/* Review handoff (2026-11-30): the agent-forge front door sends a reviewed
+   draft here for the EXISTING Body step, then returns for final confirm.
+   This does not create a second body step and does not bypass sign-in or
+   any dashboard/3D Forge entitlement gate. */
+var FROM_REVIEW=/[?&]from=agent-forge-review\b/.test(location.search);
+var RETURN_TO='/agent-forge.html#preview';
+try{var _rm=/[?&]return=([^&]+)/.exec(location.search);if(_rm)RETURN_TO=decodeURIComponent(_rm[1])}catch(e){}
+function reviewDraft(){try{var d=JSON.parse(sessionStorage.getItem('shd_forge_draft_v1')||'null');return d&&d.spec?d.spec:null}catch(e){return null}}
+function storeReviewBody(){try{sessionStorage.setItem('shd_agent_forge_3d_body_v1',JSON.stringify({body:S.bodyChoice,glow:S.glow,look:S.look,acc:S.acc,finish:S.finish,label:bodyChoiceLabel(),source:'3D Forge',at:Date.now()}))}catch(e){}}
 /* Real skills: every one is a workflow the dashboard can run (platform bridge). The four core ones always exist; the library adds more once you are signed in. */
 var CORE=[['research.topic','Research a topic','Look into any subject and summarise it'],['news.digest','News digest','Today\'s headlines in one read'],['market.snapshot','Market snapshot','Live prices and the fear and greed index'],['dashboard.report','Daily report','A summary of what happened in your dashboard']],LIB=[];
 var PACKS=[['Researcher',['research.topic','news.digest']],['Market watcher',['market.snapshot','news.digest']],['Reporter',['dashboard.report','news.digest','market.snapshot']]];
 function nice(id){return String(id).replace(/^lib\./,'').replace(/[-_.]/g,' ').replace(/^./,function(c){return c.toUpperCase()})}
 var SK=[];   /* dashboard skills from /api/bridge/skills: [id, name, description, kind, needs] */
-var ACAD=[]; /* the REAL academy catalogue from /api/agent-forge/skills — ids saved as 'academy:<id>' */
-var WBODIES=null; /* the body catalogue from /api/agent-forge/bodies: glow + council + archetypes + gate info */
-function skillList(){var seen={},core=CORE.map(function(k){return [k[0],k[1],k[2],'core',k[0]==='research.topic'?['query']:[]]});return core.concat(SK).concat(LIB).concat(ACAD).filter(function(k){if(seen[k[0]])return false;seen[k[0]]=1;return true})}
+function skillList(){var seen={},core=CORE.map(function(k){return [k[0],k[1],k[2],'core',k[0]==='research.topic'?['query']:[]]});return core.concat(SK).concat(LIB).filter(function(k){if(seen[k[0]])return false;seen[k[0]]=1;return true})}
 function skillMeta(id){return skillList().filter(function(k){return k[0]===id})[0]}
 function skillName(id){var f=skillMeta(id);return f?f[1]:nice(String(id).replace(/^skill:/,''))}
 function canRunAlone(id){var m=skillMeta(id);return !!m&&(m[3]==='core'||(m[3]==='lib'&&!(m[4]&&m[4].length)))}
@@ -170,29 +286,24 @@ function loadLib(){
     fetch('/api/bridge/skills',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
       if(!d||!d.skills)return;
       SK=d.skills.map(function(k){return ['skill:'+k.skill,nice(k.skill),(k.description||'A dashboard skill')+(k.agent?' ('+k.agent+')':''),'skill',k.required_input||[]]});
-      if(S.i===2&&typeof refreshSkills==='function')refreshSkills()}).catch(function(){});
-    fetch('/api/agent-forge/skills',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
-      if(!d||!d.skills)return;
-      ACAD=d.skills.map(function(k){return ['academy:'+k.id,(k.name||k.id)+' 🎓',((k.track||'Academy')+' — '+(k.summary||'An academy course'))+(k.price_sparks?' · '+k.price_sparks+' Sparks at the Athenaeum':''),'academy',[]]});
-      if(S.i===2&&typeof refreshSkills==='function')refreshSkills()}).catch(function(){});
-    fetch('/api/agent-forge/bodies',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
-      if(!d||!d.bodies)return;WBODIES=d;
-      if(S.i===1)render()}).catch(function(){})
+      if(S.i===2&&typeof refreshSkills==='function')refreshSkills()}).catch(function(){})
   }catch(e){}}
 function brief(outs){if(!outs)return '';var k=Object.keys(outs)[0],v=String(outs[k]||'');try{var j=JSON.parse(v);v=typeof j==='object'?(j.price?(j.symbol||k)+' '+j.price:j.title||j.summary||(Array.isArray(j)?(j[0]&&(j[0].title||j[0].name)):'')||JSON.stringify(j)):String(j)}catch(e){}return String(v).slice(0,300)}
 function realJob(){
   S.jobOut='';S.jobErr=false;
-  if(!authed()){S.jobErr=true;S.jobOut='Sign in to run real jobs. You can still create your agent.';return}
+  if(!authed()){S.jobErr=true;S.jobOut='Sign in to run real jobs. You can still create your agent.';S.labor=2;if(S.i===3)render();return}
   var params={};if(S.job==='research.topic')params.query=S.topic;
   fetch('/api/bridge/run',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({workflow_id:S.job,params:params,idempotency_key:'forge-'+Date.now()+'-'+Math.random().toString(36).slice(2,6)})})
   .then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok||!d.ok)throw new Error((d&&d.error)||('HTTP '+r.status));return d.run})})
   .then(function(run){var id=run.run_id,tries=0;(function poll(){fetch('/api/bridge/runs',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
       var x=((d&&d.runs)||[]).filter(function(y){return y.run_id===id})[0];
-      if(x&&x.status==='succeeded'){S.jobOut=brief(x.outputs)||'Done.';if(S.i===3)render();return}
-      if(x&&/failed|expired|cancelled/.test(x.status)){S.jobErr=true;S.jobOut=x.status+(x.error?': '+x.error:'');if(S.i===3)render();return}
-      if(++tries<30)setTimeout(poll,1200);else{S.jobOut='Still running. Check your office for the result.';if(S.i===3)render()}}).catch(function(){S.jobErr=true;S.jobOut='Could not read the result.';if(S.i===3)render()})})()})
-  .catch(function(e){S.jobErr=true;S.jobOut=/auth|sign in|401/i.test(e.message)?'Sign in to run real jobs. You can still create your agent.':'Could not start: '+e.message;if(S.i===3)render()})}
-/* The bodies a forged agent can wear in Shaddai World: the 7 council GLBs (backend/lib/operatives.js VALID_MODELS). */
+      if(x&&x.status==='succeeded'){S.jobOut=brief(x.outputs)||'Done.';S.labor=2;if(S.i===3)render();return}
+      if(x&&/failed|expired|cancelled/.test(x.status)){S.jobErr=true;S.jobOut=x.status+(x.error?': '+x.error:'');S.labor=2;if(S.i===3)render();return}
+      if(++tries<30)setTimeout(poll,1200);else{S.jobOut='Still running. Check your office for the result.';S.labor=2;if(S.i===3)render()}}).catch(function(){S.jobErr=true;S.jobOut='Could not read the result.';S.labor=2;if(S.i===3)render()})})()})
+  .catch(function(e){S.jobErr=true;S.jobOut=/auth|sign in|401/i.test(e.message)?'Sign in to run real jobs. You can still create your agent.':'Could not start: '+e.message;S.labor=2;if(S.i===3)render()})}
+/* Internal world-model validation for the full-body preview. The body step
+   does not ask the user to pick an agent/model; glow bodies are the free
+   shelf and the full 3D body is the premium shelf. */
 var BODY_ROLE={SHADDAI:'Sovereign',NEXUS:'Architect',ORACLE:'Seer',TURTLE:'Creative',QUILL:'Scribe',PIKADON:'Guardian',ZEROX:'Trader'},BODIES=Object.keys(BODY_ROLE);
 var bodyNoteText='';function bodyNote(t){bodyNoteText=t;var n=document.getElementById('bodyNote');if(n)n.textContent=t}
 function title(k){return k.charAt(0)+k.slice(1).toLowerCase()}
@@ -222,15 +333,25 @@ function buildWorld(){
 
   /* hologram shader */
   var HV='varying vec3 vWN;varying vec3 vV;varying float vY;void main(){vec4 wp=modelMatrix*vec4(position,1.);vY=wp.y;vV=normalize(cameraPosition-wp.xyz);vWN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*wp;}';
-  var HF='uniform vec3 uA;uniform vec3 uT;uniform float uTime;uniform float uBuild;uniform float uAlpha;varying vec3 vWN;varying vec3 vV;varying float vY;void main(){if(vY>uBuild)discard;float f=pow(1.-abs(dot(normalize(vWN),normalize(vV))),2.2);float sc=.5+.5*sin(vY*46.-uTime*3.);float band=smoothstep(uBuild-.18,uBuild,vY);vec3 col=mix(uA,uT,clamp(f*.8+band*.9,0.,1.));float a=(.16+f*.85+sc*.12+band*1.2)*uAlpha;gl_FragColor=vec4(col*(1.+band),a);}';
+  var HF='uniform vec3 uA;uniform vec3 uT;uniform float uTime;uniform float uBuild;uniform float uAlpha;varying vec3 vWN;varying vec3 vV;varying float vY;void main(){if(vY>uBuild)discard;float f=pow(1.-abs(dot(normalize(vWN),normalize(vV))),2.6);float sc=.5+.5*sin(vY*46.-uTime*3.);float band=smoothstep(uBuild-.18,uBuild,vY);vec3 col=mix(uA,uT,clamp(f*.75+band*.85,0.,1.));float a=(.10+f*.62+sc*.07+band*.85)*uAlpha;gl_FragColor=vec4(col*(.82+band*.55),a);}';
   function holoMat(col){return new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:ADD,side:THREE.DoubleSide,uniforms:{uA:{value:col||cA},uT:{value:cT},uTime:uTime,uBuild:{value:1e5},uAlpha:{value:1}},vertexShader:HV,fragmentShader:HF})}
   function limb(a,b,r1,r2,mat){var d=V(0,0,0).subVectors(b,a),len=d.length();var m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,len,10,1,false),mat);m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());return m}
   /* GLOW BOTS (2026-11-07): replace the old stick-figure placeholders. Same holo shader, soft glowing bodies: figure / orb / crystal.
      The "wheeled" name is kept so older callers still work; it now draws the orb. */
   function humanoid(mat){var g=new THREE.Group();
-    var b=new THREE.Mesh(new THREE.SphereGeometry(.6,24,18),mat);b.position.set(0,1.75,0);b.scale.set(1,1.5,.8);g.add(b);
-    var h=new THREE.Mesh(new THREE.SphereGeometry(.34,20,14),mat);h.position.set(0,3.02,0);g.add(h);
-    var r=new THREE.Mesh(new THREE.TorusGeometry(.62,.035,8,40),mat);r.rotation.x=Math.PI/2;r.position.y=.2;g.add(r);
+    var chest=new THREE.Mesh(new THREE.SphereGeometry(.47,26,18),mat);chest.position.set(0,2.26,0);chest.scale.set(1.05,.78,.62);g.add(chest);
+    var waist=new THREE.Mesh(new THREE.CylinderGeometry(.3,.42,.72,18),mat);waist.position.set(0,1.72,0);g.add(waist);
+    var hips=new THREE.Mesh(new THREE.SphereGeometry(.42,22,14),mat);hips.position.set(0,1.3,0);hips.scale.set(1.05,.62,.62);g.add(hips);
+    var core=new THREE.Mesh(new THREE.SphereGeometry(.085,14,10),mat);core.position.set(0,2.32,.26);g.add(core);
+    var h=new THREE.Mesh(new THREE.SphereGeometry(.27,22,16),mat);h.position.set(0,3.22,0);g.add(h);
+    var neck=new THREE.Mesh(new THREE.CylinderGeometry(.1,.13,.3,12),mat);neck.position.set(0,2.84,0);g.add(neck);
+    [-1,1].forEach(function(sd){
+      g.add(limb(V(sd*.58,2.48,0),V(sd*.78,1.95,.04),.11,.09,mat));
+      g.add(limb(V(sd*.78,1.95,.04),V(sd*.72,1.48,.1),.09,.07,mat));
+      g.add(limb(V(sd*.24,1.22,0),V(sd*.3,.68,.02),.13,.1,mat));
+      g.add(limb(V(sd*.3,.68,.02),V(sd*.32,.14,.05),.1,.07,mat));
+    });
+    var r=new THREE.Mesh(new THREE.TorusGeometry(.62,.03,8,44),mat);r.rotation.x=Math.PI/2;r.position.y=.16;g.add(r);
     return g}
   function wheeled(mat){var g=new THREE.Group();
     var o=new THREE.Mesh(new THREE.SphereGeometry(.92,28,20),mat);o.position.y=1.9;g.add(o);
@@ -263,10 +384,13 @@ function buildWorld(){
   floorLayer('grid',cA,.35,80,.01);floorLayer('gold',cT,.8,34,.02);
 
   /* lights */
-  scene.add(new THREE.HemisphereLight(0x6fa0ff,0x0a0a14,.5));
-  var rim=new THREE.DirectionalLight(0xffd9a0,.7);rim.position.set(-6,10,-12);scene.add(rim);
-  var pedLight=new THREE.PointLight(0xffffff,1.3,16);share(pedLight,'color',cA);pedLight.position.set(2,1.8,0);scene.add(pedLight);
-  var vaultLight=new THREE.PointLight(0xffffff,.5,18);share(vaultLight,'color',cT);vaultLight.position.set(10,3,-2);scene.add(vaultLight);
+  scene.add(new THREE.HemisphereLight(0x6fa0ff,0x0a0a14,.8));
+  var rim=new THREE.DirectionalLight(0xffd9a0,2.2);rim.position.set(-6,10,-12);scene.add(rim);
+  var emeraldRim=new THREE.DirectionalLight(0x00e5a0,1.5);emeraldRim.position.set(9,6,-9);scene.add(emeraldRim);
+  var key=new THREE.DirectionalLight(0xffffff,1.35);key.position.set(7,9,10);scene.add(key);
+  var pedLight=new THREE.PointLight(0xffffff,13,19,2);share(pedLight,'color',cA);pedLight.position.set(2,2.6,2.2);scene.add(pedLight);
+  var topSpot=new THREE.SpotLight(0xfff2cf,55,26,.5,.65,1.6);topSpot.position.set(2,11,3);topSpot.target.position.set(2,1.4,0);scene.add(topSpot);scene.add(topSpot.target);
+  var vaultLight=new THREE.PointLight(0xffffff,5,20,2);share(vaultLight,'color',cT);vaultLight.position.set(10,3,-2);scene.add(vaultLight);
 
   /* citadel backdrop */
   var city=new THREE.Group();scene.add(city);
@@ -290,11 +414,17 @@ function buildWorld(){
 
   /* pedestal + figure */
   var PX=2;var ped=new THREE.Group();ped.position.set(PX,0,0);scene.add(ped);
-  var pb=new THREE.Mesh(new THREE.CylinderGeometry(3.7,3.9,.5,64),gold());pb.position.y=.25;ped.add(pb);
-  var pt=new THREE.Mesh(new THREE.CylinderGeometry(3.1,3.1,.1,64),dark(0x061320));pt.position.y=.55;ped.add(pt);
+  var pb=new THREE.Mesh(new THREE.CylinderGeometry(3.7,3.95,.5,72),gold());pb.position.y=.25;ped.add(pb);
+  var pt=new THREE.Mesh(new THREE.CylinderGeometry(3.15,3.15,.12,72),dark(0x081a2c));pt.position.y=.56;ped.add(pt);
+  var contact=new THREE.Mesh(new THREE.CircleGeometry(1.55,48),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.42,depthWrite:false}));contact.rotation.x=-Math.PI/2;contact.position.y=.63;ped.add(contact);
+  var rimRing=ring(3.16,.022,bA(.9,cA),96);rimRing.rotation.x=Math.PI/2;rimRing.position.y=.62;ped.add(rimRing);
+  var backdropHalo=ring(2.55,.02,bA(.34,cA),96);backdropHalo.position.set(0,2.55,-1.9);ped.add(backdropHalo);
+  var backdropHalo2=ring(2.9,.012,bA(.2,cT),96);backdropHalo2.position.set(0,2.55,-2.05);ped.add(backdropHalo2);
   var pr=[];[[3.35,.08,cA,.95,.5],[2.7,.045,cT,.9,-.35],[2.1,.06,cA,.9,.7],[1.5,.035,cT,.8,-.6]].forEach(function(q){var r=ring(q[0],q[1],bA(q[3],q[2]),90);r.rotation.x=Math.PI/2;r.position.y=.62;r.userData.sp=q[4];ped.add(r);pr.push(r)});
-  var beam=new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,5,48,1,true),new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:ADD,side:THREE.DoubleSide,uniforms:{c:{value:cA}},vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 c;varying vec2 vU;void main(){gl_FragColor=vec4(c,(1.-vU.y)*.16);}'}));beam.position.y=3.1;ped.add(beam);
-  glow(PX,.7,0,9,cA,.5);
+  var stageHalo=ring(4.35,.028,bA(.5,cA),128);stageHalo.rotation.x=Math.PI/2;stageHalo.position.y=.66;ped.add(stageHalo);
+  var stageTicks=new THREE.Group();for(var ti=0;ti<36;ti++){var ta=ti/36*Math.PI*2,tick=new THREE.Mesh(new THREE.BoxGeometry(.035,.025,ti%3?.18:.3),bA(ti%3?.35:.75,ti%3?cA:cT));tick.position.set(Math.cos(ta)*4.05,.64,Math.sin(ta)*4.05);tick.rotation.y=-ta;stageTicks.add(tick)}ped.add(stageTicks);
+  var beam=new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,5,48,1,true),new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:ADD,side:THREE.DoubleSide,uniforms:{c:{value:cA}},vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 c;varying vec2 vU;void main(){gl_FragColor=vec4(c,(1.-vU.y)*.075);}'}));beam.position.y=3.1;ped.add(beam);
+  glow(PX,.7,0,8,cA,.3);glow(PX,2.4,0,6,cT,.1);
   var fig=new THREE.Group();ped.add(fig);fig.position.y=.6;
   var fm=holoMat(figCol);fm.uniforms.uBuild.value=-1;
   var hum=humanoid(fm),whl=wheeled(fm),crs=crystal(fm),accG=new THREE.Group();fig.add(hum);fig.add(whl);fig.add(crs);fig.add(accG);whl.visible=false;crs.visible=false;
@@ -336,22 +466,15 @@ function buildWorld(){
   var lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(lp,3));lg.setAttribute('color',new THREE.BufferAttribute(lc,3));
   var line=new THREE.Points(lg,new THREE.PointsMaterial({size:.12,vertexColors:true,transparent:true,blending:ADD,depthWrite:false}));scene.add(line);
 
-  /* crop field + bot */
-  var FX=-12,FZ=-3,COLS=12,ROWS=5;
-  for(var r=0;r<ROWS;r++){var bed=new THREE.Mesh(new THREE.BoxGeometry(12,.25,.95),dark(0x06101a));bed.position.set(FX,.12,FZ-2.6+r*1.3);scene.add(bed);
-    var rl=new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(FX-6,.27,FZ-2.6+r*1.3+.48),V(FX+6,.27,FZ-2.6+r*1.3+.48)]),lA(.7));scene.add(rl)}
-  var cone=new THREE.ConeGeometry(.2,.8,5);cone.translate(0,.4,0);
-  var cropM=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.9,blending:ADD,depthWrite:false});
-  var crops=new THREE.InstancedMesh(cone,cropM,COLS*ROWS),cd=new THREE.Object3D(),ccol=new THREE.Color();
-  for(var i=0;i<COLS*ROWS;i++){ccol.setHSL(.22+.08*((i*37)%10)/10,.9,.5);crops.setColorAt(i,ccol)}
-  scene.add(crops);glow(FX,1,FZ,20,cA,.04);
-  var bm=holoMat(cT);var bot=new THREE.Group();var bh=humanoid(bm),bw=wheeled(bm),bc=crystal(bm);bw.visible=false;bc.visible=false;bot.add(bh);bot.add(bw);bot.add(bc);bot.scale.setScalar(.55);bot.position.set(FX-7,.3,FZ-3.3);bot.rotation.y=Math.PI/2;scene.add(bot);bot.visible=false;
+  /* Left first-task plot removed (2026-12-01): no crop beds, field bot, or
+     walkthrough animation in the stage scene. The pedestal body is the hero. */
+  var cd=new THREE.Object3D();
 
   /* REAL BODIES (2026-11-05, owner: "finishing the models"): the chosen council GLB is built on the pedestal with the same scan-line
-     hologram (a skinned twin of the holo shader sharing uBuild), then materialises into its real textures and idles. The field bot is a
-     second parse of the same download, walking while it works. The primitive hologram stays as the placeholder and the fallback. */
+     hologram (a skinned twin of the holo shader sharing uBuild), then materialises into its real textures and idles.
+     The primitive hologram stays as the placeholder and the fallback. */
   var HVS='#include <common>\n#include <skinning_pars_vertex>\nvarying vec3 vWN;varying vec3 vV;varying float vY;void main(){\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\nvec4 wp=modelMatrix*vec4(transformed,1.);vY=wp.y;vV=normalize(cameraPosition-wp.xyz);vWN=normalize(mat3(modelMatrix)*objectNormal);gl_Position=projectionMatrix*viewMatrix*wp;}';
-  var bufs={},body={root:null,mixer:null,real:false,readyAt:0},botBody={root:null},loadTok=0;
+  var bufs={},body={root:null,mixer:null,real:false,readyAt:0},loadTok=0;
   function holoSkin(skinned){var m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:ADD,side:THREE.DoubleSide,
     uniforms:{uA:{value:figCol},uT:{value:cT},uTime:uTime,uBuild:fm.uniforms.uBuild,uAlpha:fm.uniforms.uAlpha},vertexShader:HVS,fragmentShader:HF});m.skinning=!!skinned;return m}
   function fetchBody(k){return bufs[k]||(bufs[k]=fetch('/assets/agents/'+k+'.glb').then(function(r){if(!r.ok)throw new Error(k+'.glb HTTP '+r.status);return r.arrayBuffer()}).catch(function(e){delete bufs[k];throw e}))}
@@ -381,17 +504,15 @@ function buildWorld(){
     root.traverse(function(o){if(o.isMesh){o.frustumCulled=false;o.userData.realMat=o.material;o.userData.holoMat=holoSkin(o.isSkinnedMesh)}});
     var wrap=new THREE.Group();wrap.add(root);return {root:wrap,mixer:mixer,idleA:idle&&mixer.clipAction(idle),walkA:walk&&mixer.clipAction(walk)}}
   function setReal(on){if(!body.root)return;body.real=on;body.root.traverse(function(o){if(o.isMesh)o.material=on?o.userData.realMat:o.userData.holoMat})}
-  function setBot(bb){if(botBody.root)bot.remove(botBody.root);botBody=bb||{root:null};if(bb){bb.root.traverse(function(o){if(o.isMesh)o.material=o.userData.realMat});bot.add(bb.root)}}
-  function showBody(k){var tok=++loadTok;
-    if(S.look==='glow'){if(body.root){fig.remove(body.root);body.root=null}setBot(null);setGlowVis(S.glow);rebuildAcc();bodyNote('Your glow bot. Change its shape and accessory below; its role is '+title(S.kind)+'.');return}
-    if(!BODY_ROLE[k]){if(body.root)fig.remove(body.root);body.root=null;setBot(null);hum.visible=k!=='wheeled';whl.visible=k==='wheeled';bodyNote('');return}
-    if(body.root){fig.remove(body.root);body.root=null}setGlowVis(S.glow);   // the glow bot stands in while the new body streams
-    bodyNote(k==='ZEROX'?'Loading ZEROX. It is the largest body (13 MB), so it takes a moment.':'Loading the '+title(k)+' body.');
-    fetchBody(k).then(function(buf){return Promise.all([parseBody(buf),parseBody(buf)])}).then(function(gs){if(tok!==loadTok)return;
-      if(body.root)fig.remove(body.root);var b=fitBody(gs[0],3.1);body.root=b.root;body.mixer=b.mixer;body.readyAt=0;fig.add(b.root);setReal(false);setGlowVis(null);
-      setBot(fitBody(gs[1],3.1));bodyNote(title(k)+' body ready. This is the body your agent wears in Shaddai World.')})
-    .catch(function(e){if(tok!==loadTok)return;console.warn('[forge] body load failed',e);if(body.root){fig.remove(body.root);body.root=null}setBot(null);setGlowVis(S.glow);
-      bodyNote('The '+title(k)+' body did not load, so the glow bot stands in. Your choice is still saved.')})}
+  function showBody(){var tok=++loadTok;
+    if(S.look==='glow'){if(body.root){fig.remove(body.root);body.root=null}setGlowVis(S.glow);rebuildAcc();bodyNote('Free glow bot ready. One tap picked it; style is optional below.');return}
+    if(body.root){fig.remove(body.root);body.root=null}setGlowVis(S.glow);   // the glow bot stands in while the full body streams
+    bodyNote('Loading the full 3D body preview. Your pick is saved — you can return now.');
+    fetchBody(FULL_BODY_MODEL).then(function(buf){return parseBody(buf)}).then(function(g){if(tok!==loadTok)return;
+      if(body.root)fig.remove(body.root);var b=fitBody(g,3.1);body.root=b.root;body.mixer=b.mixer;body.readyAt=0;fig.add(b.root);setReal(false);setGlowVis(null);
+      bodyNote('Full 3D body preview ready. Premium shelf — any gate or cost is shown before charge.')})
+    .catch(function(e){if(tok!==loadTok)return;console.warn('[forge] body load failed',e);if(body.root){fig.remove(body.root);body.root=null}setGlowVis(S.glow);
+      bodyNote('The full 3D body preview did not load, so the glow bot stands in. Your pick is still saved.')})}
 
   /* vault */
   var VX=12.5,VZ=-8,vault=new THREE.Group();vault.position.set(VX,0,VZ);vault.rotation.y=-.38;scene.add(vault);
@@ -427,17 +548,17 @@ function buildWorld(){
 
   /* post */
   var composer=null,bloom=null,glowOn=true;
-  function mkComposer(){try{composer=new THREE.EffectComposer(renderer);composer.addPass(new THREE.RenderPass(scene,camera));bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.6,.5,.22);composer.addPass(bloom)}catch(e){composer=null}}
+  function mkComposer(){try{composer=new THREE.EffectComposer(renderer);composer.addPass(new THREE.RenderPass(scene,camera));bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.36,.55,.38);composer.addPass(bloom)}catch(e){composer=null}}
   mkComposer();
 
   /* camera rig */
-  var GOALS=[{p:[-1,3.8,17],t:[1.5,4,-2]},{p:[2,3.4,12],t:[2,2.8,0]},{p:[3.5,3.6,12.5],t:[2,3.4,0]},{p:[-5.5,2.8,9],t:[-10,1.2,-2.5]},{p:[9,3.2,9],t:[12.5,3.6,-8]}];
+  var GOALS=[{p:[-1,3.8,17],t:[1.5,4,-2]},{p:[2,3.05,9.7],t:[2,2.08,0]},{p:[3.5,3.6,12.5],t:[2,3.4,0]},{p:[3.5,3.6,12.5],t:[2,3.4,0]},{p:[9,3.2,9],t:[12.5,3.6,-8]}];
   var cp=V(0,9,19),ct=V(2,2,-1),gp=V(),gt=V(),px=0,py=0,fit=1,introT=reduce?1:0,INTRO=7.2,introOn=!reduce,stepNow=0,W_=1,H_=1;
   window.addEventListener('pointermove',function(e){px=e.clientX/innerWidth*2-1;py=e.clientY/innerHeight*2-1});
-  function setGoal(i){var g=GOALS[i],t=V(g.t[0],g.t[1],g.t[2]),p=V(g.p[0],g.p[1],g.p[2]);p.sub(t).multiplyScalar(fit).add(t);gp.copy(p);gt.copy(t)}
+  function setGoal(i){var g=GOALS[i],t=V(g.t[0],g.t[1],g.t[2]),p=V(g.p[0],g.p[1],g.p[2]);p.sub(t).multiplyScalar(i===1?Math.min(fit,1.35):fit).add(t);gp.copy(p);gt.copy(t)}
   function resize(){var w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;W_=w;H_=h;var pr=Math.min(devicePixelRatio||1,glowOn?1.5:1);renderer.setPixelRatio(pr);renderer.setSize(w,h,false);if(composer){composer.setPixelRatio&&composer.setPixelRatio(pr);composer.setSize(w,h)}
     var a=w/h;camera.aspect=a;camera.fov=a<1?60:50;fit=Math.min(2.4,Math.max(1,1.45/a));
-    var mob=innerWidth<=760;if(mob){var ph=Math.min(innerHeight*.44,$('bl').offsetHeight||0);camera.setViewOffset(w,h,0,ph/2,w,h)}else camera.clearViewOffset();
+    var mob=innerWidth<=760;if(mob){var ph=Math.min(innerHeight*.44,$('bl').offsetHeight||0);camera.setViewOffset(w,h,0,ph/2,w,h)}else if(stepNow===1){var ph2=Math.min(innerHeight*.52,$('bl').offsetHeight||0);camera.setViewOffset(w,h,0,ph2/2,w,h)}else camera.clearViewOffset();
     camera.updateProjectionMatrix();setGoal(stepNow)}
   window.addEventListener('resize',resize);
 
@@ -449,71 +570,67 @@ function buildWorld(){
   var vl=document.createElement('div');vl.className='pl vl';vl.innerHTML='<svg viewBox="0 0 24 24" id="lock"><path d="M6 11V8a6 6 0 0112 0v3M5 11h14v10H5z" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--trim)"/></svg><div class="t">PAYBOX</div>';LB.appendChild(vl);
   LB.addEventListener('click',function(e){var b=e.target.closest('button[data-i]');if(b){var i=+b.dataset.i;if(i<=S.max)UI.go(i)}});
   var pv=V();
-  function place(el,x,y,z){pv.set(x,y,z).project(camera);var vis=pv.z<1&&Math.abs(pv.x)<1.15&&Math.abs(pv.y)<1.15;el.style.opacity=vis?1:0;el.style.visibility=vis?'visible':'hidden';el.style.left=((pv.x*.5+.5)*W_)+'px';el.style.top=((-pv.y*.5+.5)*H_)+'px'}
+  function place(el,x,y,z){pv.set(x,y,z).project(camera);var vis=pv.z<1&&Math.abs(pv.x)<1.08&&Math.abs(pv.y)<1.08;el.style.opacity=vis?1:0;el.style.visibility=vis?'visible':'hidden';var px=(pv.x*.5+.5)*W_,py=(-pv.y*.5+.5)*H_;var hw=(el.offsetWidth||0)/2,hh=(el.offsetHeight||0)/2;px=clamp(px,hw+8,Math.max(hw+8,W_-hw-8));py=clamp(py,hh+64,Math.max(hh+64,H_-hh-8));el.style.left=px+'px';el.style.top=py+'px'}
 
   /* palette */
   function setPal(k){var p=PAL[k];cA.setHex(p.a);cT.setHex(p.t);scene.fog.color.setHex(p.bg);scene.background.setHex(p.bg);
     var r=document.documentElement.style;['--accent','--trim','--bg','--surface','--line','--text','--muted'].forEach(function(n,i){r.setProperty(n,p.css[i])});r.setProperty('--on-accent',p.css[2])}
 
   /* state sync */
-  var buildTarget=-1,figKind='humanoid',laborP=0,vaultOpen=0,coinStart=-1,arrived=0,pLv=[.35,.35,.35,.35];
-  function sync(){stepNow=S.i;setGoal(S.i);
+  var buildTarget=-1,figKind='humanoid',vaultOpen=0,coinStart=-1,arrived=0,pLv=[.35,.35,.35,.35],pickPulse=0;
+  function sync(){stepNow=S.i;setGoal(S.i);resize();
+    pedLight.color=S.bodyChoice==='full-body'?cT:cA;stageHalo.material.color=S.bodyChoice==='full-body'?cT:cA;rimRing.material.color=S.bodyChoice==='full-body'?cT:cA;backdropHalo.material.color=S.bodyChoice==='full-body'?cT:cA;backdropHalo2.material.color=S.bodyChoice==='full-body'?cA:cT;
     var wantBuild=(S.max>=1&&S.i>=1)||(S.look==='glow'&&S.i>=1);
-    var fk=S.kind+'|'+S.look+'|'+S.glow;if(figKind!==fk){figKind=fk;setReal(false);showBody(S.kind);if(wantBuild)fm.uniforms.uBuild.value=-1}
+    var fk=S.bodyChoice+'|'+S.look+'|'+S.glow;if(figKind!==fk){figKind=fk;pickPulse=1;pedLight.intensity=S.bodyChoice==='full-body'?30:24;setReal(false);showBody();if(wantBuild)fm.uniforms.uBuild.value=-1}
     rebuildAcc();buildTarget=wantBuild?3.7:-1}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x))}
   function ease(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}
   var last=performance.now(),acc=0,nF=0,lowT=0,t0=last;
-  function frame(now){requestAnimationFrame(frame);var dt=Math.min(.05,(now-last)/1000);last=now;uTime.value=now/1000;var T=now/1000;
+  function frame(now){requestAnimationFrame(frame);var dt=Math.min(.25,(now-last)/1000);last=now;uTime.value=now/1000;var T=now/1000;
     /* adaptive quality */
     acc+=dt;nF++;if(nF>=90){if(acc/nF>.04&&glowOn)lowT++;else lowT=0;acc=0;nF=0;if(lowT>=2){setGlow(false,true);lowT=0}}
     var sp=reduce?.25:1;
     /* camera */
-    if(introOn){introT+=dt;var u=clamp(introT/INTRO,0,1),e=ease(u);var g0=GOALS[0],tg=V(g0.t[0],g0.t[1],g0.t[2]),pg=V(g0.p[0],g0.p[1],g0.p[2]);pg.sub(tg).multiplyScalar(fit).add(tg);
+    var stageVis=!document.hidden&&(canvas.clientWidth||0)>0;
+    if(introOn&&stageVis){introT+=dt;var u=clamp(introT/INTRO,0,1),e=ease(u);var g0=GOALS[0],tg=V(g0.t[0],g0.t[1],g0.t[2]),pg=V(g0.p[0],g0.p[1],g0.p[2]);pg.sub(tg).multiplyScalar(fit).add(tg);
       var cx=2,cz=-1,a1=Math.atan2(pg.x-cx,pg.z-cz),r1=Math.hypot(pg.x-cx,pg.z-cz),a=a1+(1-e)*2.5,r=r1+(1-e)*5;
       cp.set(cx+Math.sin(a)*r,pg.y+(1-e)*6.5,cz+Math.cos(a)*r);ct.set(2+(tg.x-2)*e,2+(tg.y-2)*e,-1+(tg.z+1)*e);
       if(u>=1)introOn=false;
       var io=$('intro');io.style.opacity=u<.55?1:Math.max(0,1-(u-.55)/.2);if(u>.78){io.style.display='none';$('skip').style.display='none'}}
-    else{var k=1-Math.exp(-dt*2.4);cp.lerp(gp,k);ct.lerp(gt,k)}
+    else if(!introOn){var k=1-Math.exp(-dt*2.4);cp.lerp(gp,k);ct.lerp(gt,k)}
     camera.position.copy(cp);camera.position.x+=px*.7;camera.position.y+=-py*.35;camera.lookAt(ct);
-    /* you silhouette */
-    var fw=V().subVectors(ct,cp);fw.y=0;fw.normalize();var rt=V(fw.z*-1,0,fw.x).multiplyScalar(-1);
-    you.position.set(cp.x+fw.x*8.5+fw.z*3.3,0,cp.z+fw.z*8.5-fw.x*3.3);you.rotation.y=Math.atan2(fw.x,fw.z);
-    you.scale.setScalar(.95);
+    /* you silhouette: never on the body stage — the picked body is the only figure there. */
+    you.visible=S.i!==1;
+    if(you.visible){var fw=V().subVectors(ct,cp);fw.y=0;fw.normalize();var rt=V(fw.z*-1,0,fw.x).multiplyScalar(-1);
+      you.position.set(cp.x+fw.x*8.5+fw.z*3.3,0,cp.z+fw.z*8.5-fw.x*3.3);you.rotation.y=Math.atan2(fw.x,fw.z);
+      you.scale.setScalar(.95)}
     /* pedestal */
-    pr.forEach(function(r){r.rotation.z+=dt*r.userData.sp*sp});
+    pr.forEach(function(r){r.rotation.z+=dt*r.userData.sp*sp});stageTicks.rotation.y-=dt*.12*sp;
     sigil.rotation.y+=dt*.8*sp;sigil.rotation.x=Math.sin(T*.6)*.25;sigil.position.y=2.3+Math.sin(T*1.2)*.08;
     var sv=S.i===0?1:0;sigil.scale.setScalar(lerp(sigil.scale.x,sv?1:.001,1-Math.exp(-dt*5)));sigil.visible=sigil.scale.x>.02;
     /* figure build */
     var fb=fm.uniforms.uBuild.value;if(buildTarget<0)fm.uniforms.uBuild.value=lerp(Math.min(fb,3.7),-1,1-Math.exp(-dt*6));else fm.uniforms.uBuild.value=Math.min(buildTarget,(fb<-.5?0:fb)+dt*1.7);
     var bv=fm.uniforms.uBuild.value;fig.visible=bv>0;scan.visible=bv>0&&bv<3.6;scan.position.y=bv-.6+.6;scan.position.y=bv;fig.rotation.y=Math.sin(T*.35)*.5;
     /* real body: once the scan finishes, materialise (hologram -> textures) with a light flare; any rebuild goes back to hologram */
-    if(body.root){if(bv>3.6){if(!body.real){if(!body.readyAt)body.readyAt=T+.45;else if(T>=body.readyAt){setReal(true);pedLight.intensity=5.5}}}else{body.readyAt=0;if(body.real)setReal(false)}
+    if(body.root){if(bv>3.6){if(!body.real){if(!body.readyAt)body.readyAt=T+.45;else if(T>=body.readyAt){setReal(true);pedLight.intensity=34;pickPulse=1}}}else{body.readyAt=0;if(body.real)setReal(false)}
       body.mixer.update(dt*sp)}
-    pedLight.intensity=lerp(pedLight.intensity,1.3,1-Math.exp(-dt*2.5));
+    pickPulse=Math.max(0,pickPulse-dt*1.7);fig.scale.setScalar(1+pickPulse*.035);stageHalo.rotation.z+=dt*(.35+pickPulse*1.8)*sp;stageHalo.material.opacity=.42+pickPulse*.38;
+    pedLight.intensity=lerp(pedLight.intensity,S.bodyChoice==='full-body'?15:13,1-Math.exp(-dt*2.5));
     if(S.finish==='auto')figCol.copy(cA);
     helix.visible=bv>3.5;helix.rotation.y=T*.7;helix.material.opacity=.55+.35*Math.sin(T*2);
     ward.visible=S.max>=2&&S.i>=2&&bv>3.5;ward.rotation.y=T*.5;if(ward.userData.sh)ward.userData.sh.rotation.y=-T*.9;
     /* pods */
-    pods.forEach(function(p,j){var st=S.i>4?2:(j<S.i?2:(j===S.i?1:0));var tgt=st===2?.9:st===1?1.15:.3;if(st===1)tgt+=.2*Math.sin(T*4);pLv[j]=lerp(pLv[j],tgt,1-Math.exp(-dt*6));var L=pLv[j],ud=p.userData;
+    vault.visible=S.i!==1;
+    pods.forEach(function(p,j){p.visible=S.i!==1;var st=S.i>4?2:(j<S.i?2:(j===S.i?1:0));var tgt=st===2?.9:st===1?1.15:.3;if(st===1)tgt+=.2*Math.sin(T*4);pLv[j]=lerp(pLv[j],tgt,1-Math.exp(-dt*6));var L=pLv[j],ud=p.userData;
       ud.fx.forEach(function(m){m.opacity=clamp((m.userData.base||1)*L,0,1)});ud.gold.emissiveIntensity=.08+.45*L;ud.halo.material.opacity=.12+.4*clamp(L-.3,0,1);
       ud.icon.rotation.y+=dt*(st===1?1.6:.6)*sp;ud.rings.forEach(function(r,i){r.rotation.z+=dt*(i?-1:1)*(st===1?1.8:.5)*sp});p.position.y=POD_Y+Math.sin(T*.9+j*1.3)*.12});
     /* data line */
     var prog=clamp(S.i,0,3)/3;for(var i=0;i<LN;i++){var u2=i/(LN-1),on=u2<=prog+.001;var pulse=.6+.4*Math.sin(T*5-i*.5);var c=on?cT:cA;var m=on?1:.28;lc[i*3]=c.r*m*pulse;lc[i*3+1]=c.g*m*pulse;lc[i*3+2]=c.b*m*pulse}lg.attributes.color.needsUpdate=true;
-    /* labor */
-    if(S.labor===1){laborP=Math.min(1,laborP+dt/4.2)}
-    var showBot=S.i>=3,realBot=!!botBody.root;bot.visible=showBot;var gk=S.look==='glow'?S.glow:(S.kind==='wheeled'?'orb':'figure');bh.visible=!realBot&&gk==='figure'&&showBot;bw.visible=!realBot&&gk==='orb'&&showBot;bc.visible=!realBot&&gk==='crystal'&&showBot;bm.uniforms.uBuild.value=1e5;
-    if(realBot&&showBot){var walking=S.labor===1;if(botBody.walkA&&botBody.idleA&&walking!==botBody.walking){botBody.walking=walking;var on=walking?botBody.walkA:botBody.idleA,off=walking?botBody.idleA:botBody.walkA;on.reset().fadeIn(.3).play();off.fadeOut(.3)}
-      botBody.mixer.update(dt*sp)}
-    var bx=FX-7+(laborP)*13,row=Math.floor(laborP*ROWS*.999);var zz=FZ-2.6+Math.min(ROWS-1,row)*1.3+.65;bot.position.set(bx,.3,zz);bot.rotation.y=Math.PI/2;
-    for(var i=0;i<COLS*ROWS;i++){var col=i%COLS,rw=(i/COLS)|0;var gr=S.labor===0?.18:clamp((laborP*1.5-col/COLS*.9)*2.2,0,1);if(S.labor===2)gr=1;var sc=.35+.65*gr+.04*Math.sin(T*2+i);
-      cd.position.set(FX-5.4+col*.98,.25,FZ-2.6+rw*1.3);cd.scale.set(sc,sc*(.6+.5*gr),sc);cd.updateMatrix();crops.setMatrixAt(i,cd.matrix)}
-    crops.instanceMatrix.needsUpdate=true;
-    if(S.labor===1&&laborP>=1&&!W._laborDone){W._laborDone=true;UI.laborDone()}
+    /* First-task visual walkthrough removed: no field bot or crop animation runs here. */
     /* vault */
     var vt=S.vault>=1?1:0;vaultOpen=lerp(vaultOpen,vt,1-Math.exp(-dt*1.6));
     wheel.rotation.z=vaultOpen<.98?-T*(.2+vt*5*(1-vaultOpen)):wheel.rotation.z;pivot.rotation.y=-vaultOpen*(vaultOpen>.25?1.5:vaultOpen*6);
-    inner.material.uniforms.k.value=vaultOpen*1.1;vaultLight.intensity=.5+vaultOpen*2.5;vg.material.opacity=.08+vaultOpen*.5;
+    inner.material.uniforms.k.value=vaultOpen*1.1;vaultLight.intensity=5+vaultOpen*15;vg.material.opacity=.08+vaultOpen*.5;
     $('lock').firstElementChild.setAttribute('d',vaultOpen>.5?'M6 11V8a6 6 0 0111-3M5 11h14v10H5z':'M6 11V8a6 6 0 0112 0v3M5 11h14v10H5z');
     if(S.vault===1&&coinStart<0&&vaultOpen>.6){coinStart=T;coins.visible=true;arrived=0}
     if(coinStart>=0){var tgt=V().copy(camera.position).add(V().subVectors(ct,cp).normalize().multiplyScalar(6));var cr=V().crossVectors(V().subVectors(ct,cp).normalize(),V(0,1,0)).normalize();tgt.addScaledVector(cr,2.3).y+=1.9;
@@ -523,15 +640,14 @@ function buildWorld(){
     /* dust */
     var dp2=dg.attributes.position.array;for(var i=0;i<dN;i++){dp2[i*3+1]+=dt*.12*sp;if(dp2[i*3+1]>14)dp2[i*3+1]=0}dg.attributes.position.needsUpdate=true;
     /* labels */
-    pl.forEach(function(o){var x=POD_X[o.i];place(o.t,x,POD_Y+2.05,POD_Z);place(o.c,x,POD_Y-1.75,POD_Z);o.t.classList.toggle('dim',o.i>S.max);if(S.i>=3){o.t.style.opacity=0;o.c.style.opacity=0}o.t.firstChild.disabled=o.i>S.max});
-    place(vl,VX-1.2,VY+5.3,VZ+.2);
+    pl.forEach(function(o){var x=POD_X[o.i];place(o.t,x,POD_Y+2.05,POD_Z);place(o.c,x,POD_Y-1.75,POD_Z);o.t.classList.toggle('dim',o.i>S.max);if(S.i>=3||S.i===1){o.t.style.opacity=0;o.c.style.opacity=0;o.t.style.visibility='hidden';o.c.style.visibility='hidden'}o.t.firstChild.disabled=o.i>S.max});
+    place(vl,VX-1.2,VY+5.3,VZ+.2);if(S.i===1){vl.style.opacity=0;vl.style.visibility='hidden'}
     if(composer&&glowOn)composer.render();else renderer.render(scene,camera)}
   function lerp(a,b,t){return a+(b-a)*t}
   function setGlow(on,auto){glowOn=on&&!!composer;var b=$('glow');b.textContent=glowOn?'Glow on':(auto?'Glow off (auto)':'Glow off');b.setAttribute('aria-pressed',glowOn);resize()}
   resize();requestAnimationFrame(frame);
-  return {sync:sync,setPal:setPal,setGlow:setGlow,resize:resize,
+  return {sync:sync,setPal:setPal,setGlow:setGlow,resize:resize,stageState:function(){return {build:fm.uniforms.uBuild.value,real:!!body.real,bodyLoaded:!!body.root,figVisible:fig.visible,youVisible:you.visible,cam:[+cp.x.toFixed(2),+cp.y.toFixed(2),+cp.z.toFixed(2)],intro:introOn?+(introT/INTRO).toFixed(3):1}},
     skip:function(){introT=INTRO},replay:function(){introOn=true;introT=0;var io=$('intro');io.style.display='grid';io.style.opacity=1;$('skip').style.display=''},
-    runLabor:function(){laborP=0;W._laborDone=false},resetLabor:function(){laborP=0},
     finish:function(k){var map={gold:0xE6B84A,violet:0x8B6BFF,green:0x4CC96A,cyan:0x2FD6FF};if(map[k])figCol.setHex(map[k])},
     noIntro:function(){introOn=false;introT=INTRO;$('intro').style.display='none';$('skip').style.display='none'}};
 }
@@ -546,8 +662,10 @@ var UI={
   sparks:function(n){S.sparks=0;$('sparks').textContent='0';if(n>=100){S.vault=2;$('status').textContent='VAULT OPEN';render()}}
 };
 function seg(){var h='';for(var i=0;i<5;i++)h+='<i class="'+(i<S.i?'on':(i===S.i?'cur':''))+'"></i>';$('seg').innerHTML=h}
+function syncBodyPlate(){var bp=$('bodyPlate');if(!bp)return;var on=S.i===1;bp.classList.toggle('on',on);bp.classList.toggle('premium',S.bodyChoice==='full-body');if(on){$('bpName').textContent=S.bodyChoice==='full-body'?'Full 3D body':(S.glow==='orb'?'Glow orb':S.glow==='crystal'?'Glow crystal':'Glow figure');$('bpTag').textContent=S.bodyChoice==='full-body'?'Premium · gate or cost shown before charge':'Free standard body';bp.classList.remove('pulse');void bp.offsetWidth;bp.classList.add('pulse')}}
 function render(){
   seg();$('status').textContent=S.vault>=1?(S.vault===2?'VAULT OPEN':'VAULT OPENING'):STATUS[S.i];
+  $('bl').classList.toggle('bodystep',S.i===1);$('stage').classList.toggle('bodystep',S.i===1);syncBodyPlate();
   [0,1,2,3].forEach(function(i){var c=$('ck'+i);if(c)c.classList.toggle('on',i<S.i||S.i===4)});
   var st=STEPS[S.i],h='';
   if(S.i===0){h='<h2>Bind</h2><p>Name your agent and seal the oath. The oath is what lets PIKADON check its work later.</p>'+
@@ -555,20 +673,19 @@ function render(){
     '<label class="f">What it is for<select id="f-purpose">'+['Research and summaries','Writing and threads','Design briefs','Market scanning'].map(function(o){return '<option'+(o===S.purpose?' selected':'')+'>'+o+'</option>'}).join('')+'</select></label>'+
     '<label class="chk"><input type="checkbox" id="f-oath"'+(S.oath?' checked':'')+'><span>It acts only through SHADDAI tools, within the spend cap I set, and I can pause it at any time.</span></label>'+
     '<div class="row"><button class="btn primary grow" id="nx" type="button"><span>Seal the oath</span></button></div>'}
-  else if(S.i===1){h='<h2>Body</h2><p>Your agent is a glow bot that lives in your office. Pick its shape and style. You can import it into the 3D realm from the office later.</p>'+
-    (S.look==='glow'?('<div class="opts" role="radiogroup" aria-label="Glow shape">'+[['figure','Figure'],['orb','Orb'],['crystal','Crystal']].map(function(k){return '<label class="opt"><input type="radio" name="glow" value="'+k[0]+'"'+(S.glow===k[0]?' checked':'')+'><span>'+k[1]+'</span></label>'}).join('')+'</div>'):'')+
-    (S.look==='glow'?('<div class="opts" role="radiogroup" aria-label="Accessory">'+['none','halo','ring','hat','antenna','crown'].map(function(k){return '<label class="opt"><input type="radio" name="acc" value="'+k+'"'+(S.acc===k?' checked':'')+'><span>'+title(k)+'</span></label>'}).join('')+'</div>'):'')+
-    '<p class="fine">'+('Role (what it is good at):')+'</p>'+
-    '<div class="opts" role="radiogroup" aria-label="Body">'+BODIES.map(function(k){return '<label class="opt"><input type="radio" name="kind" value="'+k+'"'+(S.kind===k?' checked':'')+'><span>'+title(k)+' <small class="fine">'+BODY_ROLE[k]+'</small></span></label>'}).join('')+'</div>'+
-    '<p class="fine">3D world body — the glow bot above is your free office body. A 3D body is the paid step; the pick is saved exactly as picked, never swapped:</p>'+
-    '<div class="opts" role="radiogroup" aria-label="World body" id="wbody">'+
-    '<label class="opt"><input type="radio" name="wbody" value=""'+(S.worldBody===''?' checked':'')+'><span>Same as role <small class="fine">the council body for the role above</small></span></label>'+
-    (WBODIES?WBODIES.bodies.filter(function(b){return b.assignable&&(b.kind==='council'||b.kind==='archetype')}).map(function(b){var lock=b.gate&&b.gate.required&&!b.gate.entitled;return '<label class="opt"><input type="radio" name="wbody" value="'+b.key+'"'+(S.worldBody===b.key?' checked':'')+'><span>'+esc(b.name)+' <small class="fine">'+(b.kind==='archetype'?'Forge archetype':'Council')+(lock?' · 🔒 '+esc(b.gate.required.name)+' $'+b.gate.required.price+'/'+esc(b.gate.required.interval||'mo'):'')+'</small></span></label>'}).join(''):'<span class="fine">Loading the body catalogue…</span>')+
+  else if(S.i===1){h='<div class="body-head"><div class="bh-kicker">Body stage</div><h2>Pick a body</h2><p>'+(FROM_REVIEW?'Review is done. Pick one body, then return to Review to confirm. All agents are included — there is no agent pick. Any premium gate or cost is shown before charge.':'Pick one body. All agents are included — there is no agent pick. Glow bots live in your office now; full 3D bodies are the premium shelf.')+'</p></div>'+
+    '<div class="body-shelf" role="radiogroup" aria-label="Pick a body">'+
+    '<section class="body-group"><h3>Glow bodies · free</h3><div class="body-cards">'+[['glow-figure','Glow figure','Free · ready now','<svg class="body-glyph" width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><ellipse cx="15" cy="34" rx="9" ry="2.4" fill="#2FD6FF" opacity=".28"/><circle cx="15" cy="6" r="4.2" fill="#2FD6FF"/><path d="M15 11c4.6 0 7 3.4 7 8v8h-3.4v-6.4h-7.2V27H8v-8c0-4.6 2.4-8 7-8z" fill="#2FD6FF" opacity=".88"/><circle cx="15" cy="18" r="2.2" fill="#DFF8FF"/></svg>'],['glow-orb','Glow orb','Free · helper / watcher','<svg class="body-glyph" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><ellipse cx="17" cy="30" rx="10" ry="2.2" fill="#2FD6FF" opacity=".25"/><circle cx="17" cy="16" r="9" fill="#2FD6FF"/><circle cx="13.5" cy="12.5" r="2.6" fill="#DFF8FF"/><ellipse cx="17" cy="16" rx="14" ry="5.2" fill="none" stroke="#2FD6FF" stroke-opacity=".55" transform="rotate(-18 17 16)"/></svg>'],['glow-crystal','Glow crystal','Free · guide / reader','<svg class="body-glyph" width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><ellipse cx="15" cy="34" rx="9" ry="2.3" fill="#2FD6FF" opacity=".25"/><path d="M15 2l8 10-8 21L7 12z" fill="#2FD6FF" opacity=".92"/><path d="M15 2v31M7 12h16M15 12l-4 8M15 12l4 8" stroke="#04101C" stroke-width="1.2" opacity=".55"/><path d="M11 9l4-5 2 7z" fill="#DFF8FF" opacity=".75"/></svg>']].map(function(k){return '<label class="opt body-card"><input type="radio" name="bodyChoice" value="'+k[0]+'"'+(S.bodyChoice===k[0]?' checked':'')+'><span>'+k[3]+'<b>'+k[1]+'</b><small>'+k[2]+'</small></span></label>'}).join('')+'</div></section>'+
+    '<section class="body-group premium"><h3>Full 3D body · premium</h3><div class="body-cards one"><label class="opt body-card"><input type="radio" name="bodyChoice" value="full-body"'+(S.bodyChoice==='full-body'?' checked':'')+'><span><svg class="body-glyph" width="32" height="42" viewBox="0 0 32 42" aria-hidden="true"><ellipse cx="16" cy="38" rx="10" ry="2.5" fill="#E6B84A" opacity=".3"/><circle cx="16" cy="6" r="4.2" fill="#E6B84A"/><path d="M16 11c5.2 0 8 3.8 8 9l-2.2 8h-3.4l1.2-6.2h-7.2L13.6 28H10.2L8 20c0-5.2 2.8-9 8-9z" fill="#E6B84A" opacity=".92"/><path d="M11 28h3.4v9H11zM17.6 28H21v9h-3.4z" fill="#E6B84A" opacity=".78"/><path d="M12 16h8M16 13v9" stroke="#04101C" stroke-width="1.2" opacity=".45"/><circle cx="16" cy="18" r="1.8" fill="#FFF3C4"/></svg><b>Full 3D body</b><small>Premium · full body. Cost shown before charge.</small></span></label></div></section>'+
     '</div>'+
+    '<div class="body-foot"><div class="body-picked" id="bodyPicked" aria-live="polite">Picked: <b>'+esc(bodyChoiceLabel())+'</b></div>'+
+    (FROM_REVIEW?'<button class="btn primary" id="returnReview" type="button"><span>Use this body and return to Review</span></button>':'<button class="btn primary" id="nx" type="button"><span>Lock the form</span></button>')+'</div>'+
     '<p class="fine" id="bodyNote" aria-live="polite">'+esc(bodyNoteText)+'</p>'+
-    '<div class="row" role="group" aria-label="Hologram tint"><span class="fine">Hologram tint</span>'+[['auto','Theme'],['gold','#E6B84A'],['violet','#8B6BFF'],['green','#4CC96A'],['cyan','#2FD6FF']].map(function(f){return '<button type="button" class="sw" data-fin="'+f[0]+'" aria-label="'+f[0]+'" aria-pressed="'+(S.finish===f[0])+'" style="background:'+(f[0]==='auto'?'conic-gradient(var(--accent),var(--trim),var(--accent))':f[1])+'"></button>'}).join('')+'</div>'+
-    navRow('Lock the form')}
-  else if(S.i===2){var n=Object.keys(S.skills).length;h='<h2>Skills</h2><p>Pick what your agent can do. Every one is a real workflow or skill in your dashboard, and PIKADON checks it before it runs. Entries marked 🎓 are from the academy catalogue — the selection is saved on the agent, and the course itself is taken at the Athenaeum, where passing the exam installs the skill for real. Start from a pack, or search everything.</p>'+
+    '<details class="stylebox" id="styleBox"'+(S.look==='glow'?'':' hidden')+'><summary>Style (optional)</summary>'+
+    '<p class="fine">Accessory candidates — tiers are candidates only; no prices or founder set are locked here.</p><div class="opts" role="radiogroup" aria-label="Accessory candidates">'+['none','halo','ring','hat','antenna','crown'].map(function(k){return '<label class="opt"><input type="radio" name="acc" value="'+k+'"'+(S.acc===k?' checked':'')+'><span>'+title(k)+'</span></label>'}).join('')+'</div>'+
+    '<div class="row" role="group" aria-label="Hologram tint"><span class="fine">Hologram tint</span>'+[['auto','Theme'],['gold','#E6B84A'],['violet','#8B6BFF'],['green','#4CC96A'],['cyan','#2FD6FF']].map(function(f){return '<button type="button" class="sw" data-fin="'+f[0]+'" aria-label="'+f[0]+'" aria-pressed="'+(S.finish===f[0])+'" style="background:'+(f[0]==='auto'?'conic-gradient(var(--accent),var(--trim),var(--accent))':f[1])+'"></button>'}).join('')+'</div></details>'+
+    (FROM_REVIEW?'<div class="row body-actions"><button class="ghost" id="backReview" type="button">Back to Review</button></div>':'<div class="row body-actions"><button class="ghost" id="bk" type="button">Back</button></div>')}
+  else if(S.i===2){var n=Object.keys(S.skills).length;h='<h2>Skills</h2><p>Pick what your agent can do. Every one is a real workflow or skill in your dashboard, and PIKADON checks it before it runs. Start from a pack, or search everything. Forge connects these skills; learn more later in the Atheneum, or buy them in the Marketplace.</p>'+
     '<div class="row" role="group" aria-label="Starter packs">'+PACKS.map(function(pk,i){return '<button type="button" class="ghost" data-pack="'+i+'">'+pk[0]+'</button>'}).join('')+'</div>'+
     '<label class="f">Search skills and workflows<input type="search" id="sk-q" placeholder="e.g. price, news, research, report" autocomplete="off"></label>'+
     '<div class="row" id="sk-sel" aria-live="polite"></div>'+
@@ -576,11 +693,11 @@ function render(){
     '<p class="fine" id="skn"></p>'+navRow('Grant the skills')}
   else if(S.i===3){var run=S.labor,ids=Object.keys(S.skills).filter(canRunAlone);if(ids.length&&ids.indexOf(S.job)<0)S.job=ids[0];
     if(!ids.length){h='<h2>First job</h2><p>None of the skills you chose can run on their own yet (they need an input first), so there is no instant demo. You can run them any time from your office.</p><div class="row">'+(S.i>0?'<button class="ghost" id="bk" type="button">Back</button>':'')+'<button class="btn primary grow" id="skipjob" type="button"><span>Continue to the wallet</span></button></div>'}
-    else{h='<h2>First job</h2>'+'<p>Run one of its skills for real. It uses your free allowance.</p>'+
+    else{h='<h2>First job</h2>'+'<p>Run one of its skills for real. It uses your free allowance first. If a run ever costs Sparks, the cost is shown before it runs, and a failed run is refunded — broken runs do not burn Sparks.</p>'+
     '<div class="opts" role="radiogroup" aria-label="First job">'+ids.map(function(k){return '<label class="opt"><input type="radio" name="job" value="'+esc(k)+'"'+(S.job===k?' checked':'')+(run?' disabled':'')+'><span>'+esc(skillName(k))+'</span></label>'}).join('')+'</div>'+
     (S.job==='research.topic'&&!run?'<label class="f">Topic<input type="text" id="f-topic" maxlength="80" placeholder="e.g. mangrove restoration" value="'+esc(S.topic||'')+'"></label>':'')+
     (run===2?'<div class="receipt"><b>'+(S.jobErr?'COULD NOT RUN':'RESULT')+'</b><br>Job: '+esc(skillName(S.job))+'<br>'+esc(S.jobOut||'Waiting for the result...')+'</div>':'')+
-    '<div class="row">'+(S.i>0?'<button class="ghost" id="bk" type="button">Back</button>':'')+(run===2?'<button class="btn primary grow" id="nx" type="button"><span>Open the wallet</span></button>':'<button class="btn primary grow'+(run===1?' loading':'')+'" id="runjob" type="button"'+(run===1?' disabled':'')+'><span>'+(run===1?'Working in the field':'Run first job')+'</span></button>')+'</div>'}}
+    '<div class="row">'+(S.i>0?'<button class="ghost" id="bk" type="button">Back</button>':'')+(run===2?'<button class="btn primary grow" id="nx" type="button"><span>Open the wallet</span></button>':'<button class="btn primary grow'+(run===1?' loading':'')+'" id="runjob" type="button"'+(run===1?' disabled':'')+'><span>'+(run===1?'Running first job':'Run first job')+'</span></button>')+'</div>'}}
   else{var v=S.vault;h='<h2>Wallet</h2><p>'+(v===0?'Every agent has its own PAYBOX wallet, controlled by you. Open it to see it.':v===1?'Opening the wallet.':'Your agent\'s PAYBOX wallet is ready. It starts at 0 credits, and you can add funds any time from the Wallet page.')+'</p>'+
     '<div class="row">'+(v===0?'<button class="ghost" id="bk" type="button">Back</button><button class="btn primary grow" id="openv" type="button"><span>Open the wallet</span></button>':v===2?'<button class="ghost" id="again" type="button">Forge another</button><button class="btn primary grow" id="enter" type="button"><span>Create my agent</span></button>':'<button class="btn primary grow loading" type="button" disabled><span>Opening the wallet</span></button>')+'</div>'+
     (v===2?'<p class="fine" id="regNote" aria-live="polite">'+esc(S.name||'Your agent')+' will join your office as a glow bot. From the office you can import it into the 3D realm. Sparks stay inside SHADDAI; there is no cash-out.</p>':'')}
@@ -602,11 +719,12 @@ function navRow(label){return '<div class="row">'+(S.i>0?'<button class="ghost" 
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function wire(){var q=function(s){return panel.querySelector(s)},qa=function(s){return panel.querySelectorAll(s)};
   var nx=q('#nx'),bk=q('#bk');if(bk)bk.onclick=UI.back;if(nx&&!q('#f-name'))nx.onclick=UI.next;
+  var rr=q('#returnReview');if(rr)rr.onclick=function(){storeReviewBody();location.href=RETURN_TO};
+  var br=q('#backReview');if(br)br.onclick=function(){storeReviewBody();location.href=RETURN_TO};
   if(q('#f-name')){var nm=q('#f-name'),oa=q('#f-oath'),pu=q('#f-purpose');var chk=function(){S.name=nm.value.trim();S.oath=oa.checked;S.purpose=pu.value;nx.disabled=!(S.name.length>=2&&S.oath)};chk();
     nm.oninput=chk;oa.onchange=chk;pu.onchange=chk;nx.onclick=function(){chk();if(!nx.disabled)UI.next()};nm.onkeydown=function(e){if(e.key==='Enter'&&!nx.disabled)UI.next()}}
-  qa('input[name=kind]').forEach(function(r){r.onchange=function(){S.kind=r.value;W&&W.sync()}});
-  qa('input[name=wbody]').forEach(function(r){r.onchange=function(){S.worldBody=r.value;bodyNote(r.value?('World body: '+r.value+' — saved as picked when you create the agent.'):('World body: the role body above.'))}});
-  ['look','glow','acc'].forEach(function(n){qa('input[name='+n+']').forEach(function(r){r.onchange=function(){S[n]=r.value;W&&W.sync();if(n==='look')render()}})});
+  qa('input[name=bodyChoice]').forEach(function(r){r.onchange=function(){setBodyChoice(r.value);var p=q('#bodyPicked');if(p)p.innerHTML='Picked: <b>'+esc(bodyChoiceLabel())+'</b>';var sb=q('#styleBox');if(sb)sb.hidden=S.look!=='glow';syncBodyPlate();W&&W.sync()}});
+  qa('input[name=acc]').forEach(function(r){r.onchange=function(){S.acc=r.value;W&&W.sync()}});
   qa('[data-fin]').forEach(function(b){b.onclick=function(){S.finish=b.dataset.fin;W&&W.finish(S.finish);qa('[data-fin]').forEach(function(x){x.setAttribute('aria-pressed',x===b)})}});
   qa('[data-pack]').forEach(function(b){b.onclick=function(){var pk=PACKS[+b.dataset.pack];S.skills={};pk[1].forEach(function(id){S.skills[id]=true});render()}});
   if(S.i===2){refreshSkills();var sq=q('#sk-q');if(sq)sq.oninput=function(){filterSkills(sq.value)}}
@@ -614,7 +732,7 @@ function wire(){var q=function(s){return panel.querySelector(s)},qa=function(s){
   if(S.i===2&&nx)nx.disabled=Object.keys(S.skills).length<1;
   qa('input[name=job]').forEach(function(r){r.onchange=function(){S.job=r.value;render()}});
   var rj=q('#runjob');if(rj)rj.onclick=function(){var t=q('#f-topic');if(t)S.topic=t.value.trim();if(S.job==='research.topic'&&!S.topic){if(t){t.focus();t.placeholder='Type a topic first'}return}
-    S.labor=1;W&&W.runLabor();realJob();if(!W){setTimeout(UI.laborDone,1200)}render()};
+    S.labor=1;realJob();render()};
   var ov=q('#openv');if(ov)ov.onclick=function(){S.vault=1;if(!W)UI.sparks(100);render()};
   var ag=q('#again');if(ag)ag.onclick=function(){location.hash='#nointro';location.reload()};
   var en=q('#enter');if(en)en.onclick=function(){var note=q('#regNote'),who=S.name||'Your agent';
@@ -626,7 +744,6 @@ function wire(){var q=function(s){return panel.querySelector(s)},qa=function(s){
       note.textContent=who+' is created and joined your office.';announceForged(d);setTimeout(goOffice,900)})
     .catch(function(e){en.disabled=false;en.classList.remove('loading');
       if(e&&e.code==='AUTH'){askSignIn(note,en,who);return}
-      if(e&&e.code==='SERVER'){en.firstChild.textContent='Create my agent';note.textContent='Not saved: '+e.message+' — adjust the pick and try again. Nothing was substituted.';return}
       en.dataset.go='world';en.firstChild.textContent='Enter the world anyway';
       note.textContent='The server did not answer ('+e.message+'), so '+who+' is saved on this device only. Try again in a moment.'})}
   /* after the dashboard finishes a sign-in it tells this page, so the same button just works */
@@ -643,27 +760,28 @@ function announceForged(d){try{if(embedded())window.parent.postMessage({type:'sh
 function goWorld(){if(embedded())window.parent.postMessage({type:'shd:goto',view:'world'},location.origin);else location.href='/SHADDAI-WORLD-3D.html'}
 function goOffice(){if(embedded())window.parent.postMessage({type:'shd:goto',view:'office'},location.origin);else location.href='/?view=office'}
 /* FINISH: register the operative with the same endpoint forge.html uses. The server sets the owner from the session (never the client)
-   and validates `model` against the body catalogue (7 council + 8 Forge archetype bodies + PIXEL): the pick persists exactly as
-   picked, and an unavailable or unentitled body comes back as an explicit error the user sees — never a silent substitution. */
+   and validates `model` against the 7 council bodies, so this record is what makes the agent appear in Shaddai World. */
 function enterWorld(){
-  var picked=Object.keys(S.skills);
-  var rec={codename:(S.name||'Unnamed').slice(0,24),archetype:S.kind.toLowerCase(),model:S.worldBody||S.kind,look:Object.assign({archetype:S.kind.toLowerCase(),model:S.kind},S.look==='glow'?{orb:(function(){var G={auto:['#00e5a0','#00b4ff'],gold:['#f0b429','#fb923c'],violet:['#a78bfa','#f43f5e'],green:['#34d399','#fde047'],cyan:['#00f0ff','#7c3aed']}[S.finish]||['#00e5a0','#00b4ff'];return {form:S.glow,c1:G[0],c2:G[1],acc:S.acc,glow:1}})()}:{}),
-    brain:{tier:'free',persona:'You are '+(S.name||'an operative')+', a SHADDAI operative. Purpose: '+S.purpose+'.'},tools:picked,
-    academySkills:picked.filter(function(id){return id.indexOf('academy:')===0}).map(function(id){return id.slice(8)}),
-    workflows:picked.filter(function(id){var m=skillMeta(id);return m&&m[3]==='lib'})};
-  rec.look.bodyType='glow';   // the office body is the glow bot; the 3D world body rides in `model`, picked in the Body step
+  var rec={codename:(S.name||'Unnamed').slice(0,24),archetype:S.kind.toLowerCase(),model:S.kind,look:Object.assign({archetype:S.kind.toLowerCase(),model:S.kind},S.look==='glow'?{orb:(function(){var G={auto:['#00e5a0','#00b4ff'],gold:['#f0b429','#fb923c'],violet:['#a78bfa','#f43f5e'],green:['#34d399','#fde047'],cyan:['#00f0ff','#7c3aed']}[S.finish]||['#00e5a0','#00b4ff'];return {form:S.glow,c1:G[0],c2:G[1],acc:S.acc,glow:1}})()}:{}),
+    brain:{tier:'free',persona:'You are '+(S.name||'an operative')+', a SHADDAI operative. Purpose: '+S.purpose+'.'},tools:Object.keys(S.skills)};
+  rec.body=S.bodyChoice; rec.look.bodyType=S.bodyChoice==='full-body'?'full':'glow';   // body pick only; no agent/model pick is asked of the user
   try{localStorage.setItem('shd_forge_demo_agent_v1',JSON.stringify(Object.assign({savedAt:Date.now(),firstJob:S.job},rec)))}catch(e){}
   return fetch('/api/operatives',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(rec)})
-    .then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(r.status===401){var er=new Error('sign in required');er.code='AUTH';throw er}if(!r.ok||d.ok===false){var er2=new Error((d&&d.error)||('HTTP '+r.status));er2.code='SERVER';throw er2}return d})})}
+    .then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(r.status===401||r.status===403){var er=new Error('sign in required');er.code='AUTH';throw er}if(!r.ok||d.ok===false)throw new Error((d&&d.error)||('HTTP '+r.status));return d})})}
 
 function mount(){loadLib();
+  if(FROM_REVIEW){var rd=reviewDraft();if(rd){if(rd.name)S.name=String(rd.name).slice(0,24);if(rd.role)S.purpose=String(rd.role).slice(0,80);if(rd.body)setBodyChoice(rd.body)}S.i=1;S.max=1;S.oath=true}
   var pal=$('pal');Object.keys(PAL).forEach(function(k){var b=document.createElement('button');b.type='button';b.textContent=PAL[k].n;b.setAttribute('aria-pressed',k===S.pal);b.onclick=function(){S.pal=k;W?W.setPal(k):0;[].forEach.call(pal.children,function(x){x.setAttribute('aria-pressed',x===b)})};pal.appendChild(b)});
   $('skip').onclick=function(){W&&W.skip();$('skip').style.display='none'};
   $('replay').onclick=function(){W&&W.replay()};
   $('glow').onclick=function(){W&&W.setGlow($('glow').getAttribute('aria-pressed')!=='true')};
   try{W=buildWorld()}catch(e){W=null;console.warn('3D unavailable',e);$('fallback').style.display='grid';$('intro').style.display='none';$('skip').style.display='none'}
+  /* the dashboard tells us every time the Forge is entered: replay the swivel-in at step 0, re-sync mid-flow */
+  window.addEventListener('message',function(ev){if(ev.origin!==location.origin||!ev.data||ev.data.type!=='shd:forge-open')return;
+    if(!W)return;W.resize();if(S.i===0&&location.hash!=='#nointro')W.replay();else W.sync()});
   render();W&&W.sync();
-  var qs=location.hash;if(W&&qs==='#nointro')W.noIntro();
+  var qs=location.hash;if(W&&(qs==='#nointro'||FROM_REVIEW))W.noIntro();
+  if(FROM_REVIEW){var sk=$('skip');if(sk)sk.style.display='none'}
   window.__forge={S:S,UI:UI,W:W};
 }
 mount();

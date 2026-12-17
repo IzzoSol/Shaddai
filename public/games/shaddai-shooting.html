@@ -1572,13 +1572,13 @@ function postScore(s){
   // arcade hub / leaderboard integration (mirrors football.html)
   try{ window.parent.postMessage({type:'arcadeResult',game:'shooting',agent:agent.id,score:s,wave:wave},'*'); }catch(e){}
   try{
-    fetch('/api/arcade/result',{method:'POST',headers:{'Content-Type':'application/json'},
+    fetch('/api/arcade/result',{method:'POST',headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
       body:JSON.stringify({game:'shooting',agent:agent.id,score:s,wave:wave})}).catch(()=>{});
   }catch(e){}
   // legacy channels (kept for backward compat)
   try{ window.parent.postMessage({type:'shaddai-game-score',game:'shooting',score:s},'*'); }catch(e){}
   try{
-    fetch('/api/leaderboard/shooting',{method:'POST',headers:{'Content-Type':'application/json'},
+    fetch('/api/leaderboard/shooting',{method:'POST',headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
       body:JSON.stringify({game:'shooting',agent:agent.id,score:s,wave:wave})}).catch(()=>{});
   }catch(e){}
 }

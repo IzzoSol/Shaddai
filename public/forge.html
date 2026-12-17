@@ -57,17 +57,22 @@
     text-shadow:0 0 24px rgba(255,106,43,.4); }
   #stageName .role{ font-family:var(--mono); font-size:11px; letter-spacing:.32em; color:var(--ash); margin-top:4px; text-transform:uppercase; }
   #stageTag{ position:absolute; top:14px; left:18px; z-index:3; font-family:var(--mono); font-size:10px; letter-spacing:.2em; color:var(--rune); opacity:.7; }
-  /* archetype rail */
-  #rail{ position:absolute; top:14px; right:16px; z-index:4; display:flex; flex-direction:column; gap:7px; }
-  .rbtn{ width:46px; height:46px; border-radius:50%; border:1px solid var(--bd); background:#0e0a05cc; cursor:pointer;
-    background-size:cover; background-position:center top; filter:grayscale(.5) brightness(.7); transition:.2s; }
-  .rbtn:hover{ filter:none; border-color:var(--gold); }
-  .rbtn.on{ filter:none; border-color:var(--gold); box-shadow:0 0 0 1px var(--gold), 0 0 16px rgba(240,180,41,.5); transform:scale(1.08); }
-  .navarrow{ position:absolute; bottom:80px; z-index:4; width:42px; height:42px; border-radius:50%; border:1px solid var(--bd);
-    background:#100a05cc; color:var(--gold); font-size:18px; cursor:pointer; }
-  /* group both arrows bottom-left so #next never overlaps the right-side archetype rail */
-  #prev{ left:20px; } #next{ left:70px; }
-  .navarrow:hover{ border-color:var(--gold); box-shadow:0 0 14px rgba(240,180,41,.4); }
+  /* body shelf: free glow first, premium full bodies one tap away */
+  .body-shelf{ display:grid; gap:10px; }
+  .body-group h3{ margin:0 0 7px; font-family:var(--mono); font-size:10px; letter-spacing:.22em; text-transform:uppercase; color:var(--gold); }
+  .body-group.premium h3{ color:var(--rune); }
+  .body-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+  .body-card{ min-height:64px; border:1px solid var(--bd); border-radius:8px; background:#0d0905; color:var(--parch); cursor:pointer; padding:9px; text-align:left; font-family:var(--body); }
+  .body-card b{ display:block; font-size:14px; color:var(--gold2); }
+  .body-card small{ display:block; margin-top:3px; font-size:11px; line-height:1.35; color:var(--ash); }
+  .body-card.free{ min-height:72px; border-color:rgba(240,180,41,.55); background:linear-gradient(160deg,rgba(240,180,41,.14),#0d0905); }
+  .body-card.on{ border-color:var(--gold); box-shadow:0 0 0 1px var(--gold),0 0 16px rgba(240,180,41,.35); }
+  .body-card.premium{ padding:0; overflow:hidden; min-height:92px; }
+  .body-card.premium .thumb{ display:block; height:52px; background-size:cover; background-position:center top; }
+  .body-card.premium b,.body-card.premium small{ padding-left:8px; padding-right:8px; }
+  .body-card.premium b{ padding-top:6px; font-size:12px; }
+  .body-card.premium small{ padding-bottom:7px; font-size:10px; }
+  @media(max-width:560px){ .body-grid{ grid-template-columns:repeat(2,1fr); } }
   /* ── grimoire panel ── */
   #panel{ border-left:1px solid var(--bd); background:linear-gradient(180deg,#140e07,#0c0805); overflow-y:auto; padding:8px 26px 26px; }
   #panel::-webkit-scrollbar{ width:8px; } #panel::-webkit-scrollbar-thumb{ background:#3a2a14; border-radius:4px; }
@@ -198,15 +203,40 @@
     </svg>
     <div id="stage"></div>
     <div id="fallback"></div>
-    <div id="stageTag">▣ 3D ARCHETYPE</div>
-    <div id="rail"></div>
-    <button id="prev" class="navarrow">‹</button>
-    <button id="next" class="navarrow">›</button>
-    <div id="stageName"><div class="nm">—</div><div class="role">—</div></div>
+    <div id="stageTag">FREE GLOW BODY</div>
+    <div id="stageName"><div class="nm">Glow bot</div><div class="role">Free standard body</div></div>
   </div>
 
   <!-- grimoire -->
   <div id="panel">
+    <div class="reveal" style="animation-delay:.2s">
+      <div class="lab">Body</div>
+      <div class="body-shelf" id="bodyShelf" role="radiogroup" aria-label="Pick a body">
+        <section class="body-group"><h3>Free glow body</h3><button type="button" class="body-card free on" data-body="glow" role="radio" aria-checked="true"><b>Glow bot</b><small>Free standard body · ready now</small></button></section>
+        <section class="body-group premium"><h3>Premium full bodies</h3><div class="body-grid">
+          <button type="button" class="body-card premium" data-body="premium" data-i="0" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/vanguard-art.jpg')"></span><b>Vanguard</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="1" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/ghost-art.jpg')"></span><b>Ghost</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="2" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/artisan-art.jpg')"></span><b>Artisan</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="3" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/oracle-art.jpg')"></span><b>Oracle</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="4" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/street-deity-art.jpg')"></span><b>Street Deity</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="5" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/gaia-link-art.jpg')"></span><b>Gaia-Link</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="6" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/psionic-art.jpg')"></span><b>Psionic</b><small>Premium full body</small></button>
+          <button type="button" class="body-card premium" data-body="premium" data-i="7" role="radio" aria-checked="false"><span class="thumb" style="background-image:url('/assets/forge-models/harvester-art.jpg')"></span><b>Harvester</b><small>Premium full body</small></button>
+        </div></section>
+      </div>
+      <script>
+        window.__forgeBodyPick = { body: 'glow', i: 0 };
+        document.querySelectorAll('#bodyShelf [data-body]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            window.__forgeBodyPick = { body: b.dataset.body, i: +(b.dataset.i || 0) };
+            document.querySelectorAll('#bodyShelf [data-body]').forEach(function (x) {
+              var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on));
+            });
+          });
+        });
+      </script>
+      <div style="font-family:var(--body);font-style:italic;font-size:12px;color:var(--ash);margin-top:8px">All agents are included — no agent pick. Glow is free; full bodies are the premium shelf.</div>
+    </div>
     <div class="reveal" style="animation-delay:.25s">
       <div class="lab">True Name</div>
       <input id="name" class="f" placeholder="name your operative…" maxlength="24" />
@@ -216,8 +246,8 @@
       <textarea id="persona" class="f" placeholder="What is it for? Tone, rules, mission…"></textarea>
     </div>
     <div class="reveal" style="animation-delay:.35s">
-      <div class="lab">Compute Core</div>
-      <div class="cores" id="cores"></div>
+      <div class="lab">Brain</div>
+      <div style="font-family:var(--body);font-size:12px;color:var(--ash)">All agents are included — no model picking here. Your agent runs on the free local brain, or on your own key when you connect one below. Forging costs 0 Sparks.</div>
     </div>
     <div class="reveal" style="animation-delay:.4s">
       <div class="lab">Tools <span id="eqCount" style="color:var(--ash)">— 0 bound</span></div>
@@ -250,7 +280,7 @@
     </div>
   </div>
 
-  <div id="scroll"><span class="glyph">✦</span> Choose an archetype, name it, bind skills &amp; your key — then FORGE. AWAKEN to test it on a real task.</div>
+  <div id="scroll"><span class="glyph">✦</span> Pick a body, name it, bind skills &amp; your key — then FORGE. All agents are included. AWAKEN to test it on a real task.</div>
 </div>
 
 <!-- Agent Academy / Grok Training modal -->
@@ -270,6 +300,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const ARCHES = [
@@ -293,7 +324,7 @@ const presetImg = id => '/assets/forge-models/' + id + '-art.jpg';
 const fullImg   = id => '/assets/forge-models/' + id + '.png';
 const $ = id => document.getElementById(id);
 const owner = (()=>{ try{ return JSON.parse(localStorage.getItem('shaddai_user')||'{}').email || 'demo'; }catch{ return 'demo'; } })();
-let idx = 0, core = 'light';
+let idx = (window.__forgeBodyPick && window.__forgeBodyPick.i) || 0, core = 'light', bodyChoice = (window.__forgeBodyPick && window.__forgeBodyPick.body) || 'glow';
 const skills = new Set();
 function log(m, c){ const s=$('scroll'); s.innerHTML = '<span class="glyph">✦</span> ' + m; s.style.color = c || 'var(--gold2)'; }
 
@@ -319,17 +350,20 @@ try{
   (function loop(){ requestAnimationFrame(loop); if(mixer)mixer.update(clock.getDelta()); controls.update(); renderer.render(scene,camera); })();
 }catch(e){ webgl=false; }
 const loader = webgl ? new GLTFLoader() : null;
+if(loader) loader.setMeshoptDecoder(MeshoptDecoder); // forge GLBs are meshopt+webp (same loader config as realm agentBodyLoader)
 
-function showFallback(id){ const f=$('fallback'); f.style.display='block'; f.style.backgroundImage=`url('${fullImg(id)}')`; if(renderer)renderer.domElement.style.display='none'; $('stageTag').textContent='▣ ARCHETYPE ART'; }
-function hideFallback(){ $('fallback').style.display='none'; if(renderer)renderer.domElement.style.display='block'; $('stageTag').textContent='▣ 3D ARCHETYPE'; }
+function showFallback(id){ const f=$('fallback'); f.style.display='block'; f.style.backgroundImage=`url('${fullImg(id)}')`; if(renderer)renderer.domElement.style.display='none'; $('stageTag').textContent='PREMIUM FULL BODY'; }
+function hideFallback(){ $('fallback').style.display='none'; if(renderer)renderer.domElement.style.display='block'; $('stageTag').textContent='PREMIUM FULL BODY'; }
+function showGlowStage(){ if(current) scene.remove(current); current=null; if(mixer){ mixer.stopAllAction(); mixer=null; } const f=$('fallback'); f.style.display='block'; f.style.backgroundImage="url('/assets/ui/hero-orb.jpg')"; if(renderer)renderer.domElement.style.display='none'; $('stageTag').textContent='FREE GLOW BODY'; $('stageName').innerHTML='<div class="nm">Glow bot</div><div class="role">Free standard body</div>'; }
 
 function loadModel(){
+  if(bodyChoice==='glow'){ showGlowStage(); return; }
   const a = ARCHES[idx];
-  $('stageName').innerHTML = `<div class="nm">${a.name}</div><div class="role">${a.role}</div>`;
-  document.querySelectorAll('.rbtn').forEach((b,i)=>b.classList.toggle('on', i===idx));
+  $('stageName').innerHTML = `<div class="nm">${a.name}</div><div class="role">${a.role} · Premium full body</div>`;
   if(!webgl){ showFallback(a.id); return; }
   hideFallback();
-  const urls=[`/assets/forge-models/${a.id}-walk.glb?v=3`,`/assets/forge-models/${a.id}.glb?v=3`];
+  // -final = proven identical geometry/skin to the 1-clip files, with the full 23-clip set (idle/walk/run/attack…)
+  const urls=[`/assets/forge-models/${a.id}-final.glb?v=20261128b`,`/assets/forge-models/${a.id}-walk.glb?v=3`,`/assets/forge-models/${a.id}.glb?v=3`];
   const tryUrl=(i)=>{ if(i>=urls.length){ showFallback(a.id); return; }
     loader.load(urls[i], g=>{
       if(current) scene.remove(current); if(mixer){ mixer.stopAllAction(); mixer=null; }
@@ -339,27 +373,28 @@ function loadModel(){
       const b2=new THREE.Box3().setFromObject(current), c=new THREE.Vector3(); b2.getCenter(c);
       current.position.x-=c.x; current.position.z-=c.z; current.position.y-=b2.min.y;
       current.traverse(m=>{ if(m.isMesh&&m.material){ (Array.isArray(m.material)?m.material:[m.material]).forEach(mt=>{ if(mt.color)mt.color.set(0xffffff); }); } });
-      if(g.animations&&g.animations.length){ mixer=new THREE.AnimationMixer(current); mixer.clipAction(g.animations[0]).play(); }
+      if(g.animations&&g.animations.length){ mixer=new THREE.AnimationMixer(current); const clip=g.animations.find(c=>c.name==='walk')||g.animations[0]; mixer.clipAction(clip).play(); }
       scene.add(current);
     }, undefined, ()=>tryUrl(i+1));
   };
   tryUrl(0);
 }
-// rail thumbnails
-$('rail').innerHTML = ARCHES.map((a,i)=>`<button class="rbtn" data-i="${i}" title="${a.name}" style="background-image:url('${presetImg(a.id)}')"></button>`).join('');
-$('rail').querySelectorAll('.rbtn').forEach(b=> b.onclick=()=>{ idx=+b.dataset.i; loadModel(); });
-$('prev').onclick=()=>{ idx=(idx-1+ARCHES.length)%ARCHES.length; loadModel(); };
-$('next').onclick=()=>{ idx=(idx+1)%ARCHES.length; loadModel(); };
+// body shelf: free glow first, premium full bodies one tap away. No agent pick.
+function renderBodyShelf(){
+  const shelf=$('bodyShelf'); if(!shelf) return;
+  shelf.innerHTML =
+    '<section class="body-group"><h3>Free glow body</h3><button type="button" class="body-card free'+(bodyChoice==='glow'?' on':'')+'" data-body="glow" role="radio" aria-checked="'+(bodyChoice==='glow')+'"><b>Glow bot</b><small>Free standard body · ready now</small></button></section>' +
+    '<section class="body-group premium"><h3>Premium full bodies</h3><div class="body-grid">' +
+    ARCHES.map((a,i)=>`<button type="button" class="body-card premium${bodyChoice==='premium'&&idx===i?' on':''}" data-body="premium" data-i="${i}" role="radio" aria-checked="${bodyChoice==='premium'&&idx===i}"><span class="thumb" style="background-image:url('${presetImg(a.id)}')"></span><b>${a.name}</b><small>Premium full body</small></button>`).join('') +
+    '</div></section>';
+  shelf.querySelectorAll('[data-body]').forEach(b=> b.onclick=()=>{ bodyChoice=b.dataset.body; if(bodyChoice==='premium') idx=+b.dataset.i; renderBodyShelf(); loadModel(); });
+}
+renderBodyShelf();
 addEventListener('resize', ()=>{ if(!renderer)return; renderer.setSize(stage.clientWidth,stage.clientHeight); camera.aspect=stage.clientWidth/stage.clientHeight; camera.updateProjectionMatrix(); });
 
-// ── compute cores ──
-$('cores').innerHTML = CORES.map(c=>`<div class="core${c.id==='light'?' on':''}" data-c="${c.id}"><div class="g">${c.g}</div><div class="h">${c.h} · ${c.cap}</div></div>`).join('');
-$('cores').querySelectorAll('.core').forEach(el=> el.onclick=()=>{ core=el.dataset.c; $('cores').querySelectorAll('.core').forEach(x=>x.classList.toggle('on',x===el));
-  // clear any "core full" warning and show the new capacity
-  updCount();
-  log('◈ '+coreName()+' core — holds up to '+capOf()+' tools · '+skills.size+' bound.', skills.size>capOf()?'var(--ember)':'var(--gold2)'); });
-const capOf=()=> (CORES.find(c=>c.id===core)||CORES[0]).cap;
-const brainOf=()=> (CORES.find(c=>c.id===core)||CORES[0]).brain;
+// ── no compute-core picker: the server derives the brain (no model picking in Forge) ──
+const capOf=()=> 20;
+const brainOf=()=> 'ollama-local'; // server derives the brain; no model picking in Forge
 
 // ── tools only — real, runnable tool-chains (recipes). knowledge skills are excluded
 //    so everything you bind actually executes when the operative runs in the dashboard.
@@ -385,7 +420,7 @@ function detail(s){ if(!s)return;
     '<span class="pill">'+(MODEL_LABEL[s.model]||'⚙ Balanced model')+'</span> · <span class="pill">'+(s.estCost||'~$0.001')+'</span>'; }
 const coreName=()=> core.charAt(0).toUpperCase()+core.slice(1);
 function updCount(){ const el=$('eqCount'); if(!el)return; el.textContent='— '+skills.size+' / '+capOf()+' tools'; el.style.color = skills.size>=capOf()?'var(--ember)':'var(--ash)'; }
-function toggle(n){ if(skills.has(n))skills.delete(n); else { if(skills.size>=capOf()){ log('⛔ '+coreName()+' core holds '+capOf()+' tools — upgrade the core for more.','var(--ember)'); return; } skills.add(n); }
+function toggle(n){ if(skills.has(n))skills.delete(n); else { if(skills.size>=capOf()){ log('⛔ Up to '+capOf()+' tools can be bound here.','var(--ember)'); return; } skills.add(n); }
   updCount(); $('equipped').textContent=skills.size?('bound: '+[...skills].join(' · ')):''; renderSkills(); }
 let _t; $('skillSearch').oninput=e=>{ clearTimeout(_t); _t=setTimeout(()=>loadSkills(e.target.value.trim()),250); };
 
@@ -410,13 +445,15 @@ $('bindKey').onclick=async()=>{
 $('forgeBtn').onclick=async()=>{
   const name=$('name').value.trim(); if(!name){ log('give your operative a True Name first.','var(--ember)'); $('name').focus(); return; }
   const a=ARCHES[idx]; const btn=$('forgeBtn'); btn.disabled=true;
-  log('⟳ forging "'+name+'" ('+a.name+')… casting its likeness');
-  let portrait=presetImg(a.id), rarity='rare', buildHash=null;
-  try{ const fr=await (await fetch('/api/forge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archetype:a.id,owner,name})})).json();
-    if(fr&&fr.ok){ portrait=fr.image||portrait; if(fr.metadata){ rarity=fr.metadata.rarity||rarity; buildHash=fr.metadata.buildHash; } } }catch(e){}
-  const persona=$('persona').value.trim()||('You are '+name+', a SHADDAI '+a.name+' operative.');
-  try{ await fetch('/api/brains/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,persona,brainId:brainOf(),tools:[...skills],look:a.id,portrait,rarity})}); }catch(e){}
-  try{ const op=await (await fetch('/api/operatives',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,codename:name,archetype:a.id,rarity,portrait,look:{archetype:a.id},brain:{tier:core,brainId:brainOf(),persona},tools:[...skills],buildHash})})).json();
+  const premium=bodyChoice==='premium';
+  log('⟳ forging "'+name+'" ('+(premium?a.name+' premium full body':'Glow bot · free')+')… casting its likeness');
+  let portrait=premium?presetImg(a.id):'/assets/ui/hero-orb.jpg', rarity=premium?'rare':'common', buildHash=null;
+  if(premium){ try{ const fr=await (await fetch('/api/forge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archetype:a.id,owner,name})})).json();
+    if(fr&&fr.ok){ portrait=fr.image||portrait; if(fr.metadata){ rarity=fr.metadata.rarity||rarity; buildHash=fr.metadata.buildHash; } } }catch(e){} }
+  const persona=$('persona').value.trim()||('You are '+name+', a SHADDAI operative.');
+  const archId=premium?a.id:'forged', look=premium?{archetype:a.id,bodyType:'full'}:{bodyType:'glow',form:'figure'};
+  try{ await fetch('/api/brains/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,persona,brainId:brainOf(),tools:[...skills],look:premium?a.id:'glow-figure',portrait,rarity})}); }catch(e){}
+  try{ const op=await (await fetch('/api/operatives',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,codename:name,archetype:archId,rarity,portrait,look,brain:{persona},tools:[...skills],buildHash})})).json();
     if(op&&op.operative){ log('✦ FORGED — "'+name+'" walks into Shaddai World · '+rarity.toUpperCase()+' · '+skills.size+' skills. Press ⚡ AWAKEN to put it to work.','var(--gold2)'); offerEditTools(op.operative);
       try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'shd:operative-created',id:op.operative.id,name:name},location.origin); }catch(e){} }
     else log('⚠ '+((op&&op.error)||'forge failed'),'var(--ember)');
@@ -426,7 +463,7 @@ $('forgeBtn').onclick=async()=>{
 
 // ── AWAKEN (test run on a real task) ──
 $('awakenBtn').onclick=async()=>{
-  const name=$('name').value.trim()||ARCHES[idx].name;
+  const name=$('name').value.trim()||(bodyChoice==='premium'?ARCHES[idx].name:'Glow bot');
   const goal=$('persona').value.trim()
     ? 'Introduce yourself in one line, then do this: '+$('persona').value.trim()
     : 'Introduce yourself in one line, then use one of your tools to fetch something real and report it.';

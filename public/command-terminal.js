@@ -2,7 +2,7 @@
    SHADDAI — COMMAND HUB  (command-terminal.js)
    Merged INTO the dashboard Office tab (v2 — no overlay).
    The 🏢 Office tab now hosts: Command Center · Your Property ·
-   Gallery · Showcase · Bazaar · Treasury.
+   Gallery · Showcase · Marketplace · Treasury.
    (World-facing Rooms & Forge live in the 2D/3D World — not here.)
    window.renderOfficeTab(tab) renders a hub panel into its office
    container. window.openCommandTerminal(tab) is a compat shim that
@@ -13,6 +13,7 @@
   if (window.__commandTerminalV2) return; window.__commandTerminalV2 = true;
 
   function owner() { try { return (typeof window.opOwner === 'function') ? window.opOwner() : 'guest'; } catch (e) { return 'guest'; } }
+  function authHeaders(extra) { var h = extra || {}; try { var t = localStorage.getItem('shd_token'); if (t) h.Authorization = 'Bearer ' + t; } catch (e) {} return h; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]); }); }
 
   function css() {
@@ -68,7 +69,7 @@
     if (!host) return;
     host.innerHTML = '<div id="shdtClaim" class="claim" style="display:none"></div><div id="shdtOfMgr"></div>';
     var claim = document.getElementById('shdtClaim'), mgr = document.getElementById('shdtOfMgr');
-    fetch('/api/office').then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/api/office', { headers: authHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.needSignIn) {
         claim.style.display = '';
         claim.innerHTML = '<div><h2>Claim your office</h2><p>Sign in to create your one office — a building you own in SHADDAI City, with your agents\' rooms inside.</p><button id="shdtSignIn">Sign in →</button></div>';
@@ -86,11 +87,11 @@
   // action (Save or lot-pick), then run cb. For a claimed office it just runs cb.
   function ensureOffice(unclaimed, cb) {
     if (!unclaimed) return cb();
-    fetch('/api/office/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
+    fetch('/api/office/claim', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({}) })
       .then(function (r) { return r.json(); }).then(function () { cb(); }).catch(function () { cb(); });
   }
   function patchOffice(body, done) {
-    fetch('/api/office', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    fetch('/api/office', { method: 'PATCH', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
       .then(function (r) { return r.json(); }).then(function () { if (done) done(); }).catch(function () { if (done) done(); });
   }
   function paintOffice(o, sm, unclaimed, host) {
@@ -117,12 +118,13 @@
       '<button class="cl" onclick="window.open(\'/game.html?embed=office&walk=1' + (o.ownerUserId ? '&uid=' + encodeURIComponent(o.ownerUserId) : '') + '\',\'_blank\')">◈ Enter &amp; walk your office →</button>' +
       '<button class="cl" onclick="window.open(\'/game.html?embed=office' + (o.ownerUserId ? '&uid=' + encodeURIComponent(o.ownerUserId) : '') + '\',\'_blank\')">◇ View from the city</button>' +
       '<button class="cl" onclick="window.open(\'/game.html\',\'_blank\')">🚪 Rooms · 2D World</button>' +
+      '<button class="cl" onclick="window.open(\'/pixel-forge.html\',\'_blank\')">⬡ Forge · Pixel Forge</button>' +
       '</div>' +
       '<div style="font-family:\'IBM Plex Mono\';font-size:10px;color:#9a86c8;margin-top:12px;line-height:1.5">Your office is persistent — the same lot shows up in the shared 2D game. Others visit by permission.</div></div>' +
       '<div class="rsec">Your lot <span class="c">Founders\' Row · pick an open lot to set up / switch</span></div>' +
       '<div class="grid" id="shdtOfLots" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))"><div class="empty">Loading…</div></div>';
     Promise.all([
-      fetch('/api/office/lots').then(function (r) { return r.json(); }).catch(function () { return { lots: [] }; })
+      fetch('/api/office/lots', { headers: authHeaders() }).then(function (r) { return r.json(); }).catch(function () { return { lots: [] }; })
     ]).then(function (res) {
       var lots = (res[0] && res[0].lots) || [];
       var le = document.getElementById('shdtOfLots');
@@ -139,7 +141,7 @@
         c.addEventListener('click', function () {
           if (c.getAttribute('data-state') === 'you') return;
           ensureOffice(unclaimed, function () {
-            fetch('/api/office/switch-lot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slot: parseInt(c.getAttribute('data-lot'), 10) }) })
+            fetch('/api/office/switch-lot', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ slot: parseInt(c.getAttribute('data-lot'), 10) }) })
               .then(function (r) { return r.json(); }).then(function (d) { if (d && d.error) { try { if (window.notify) notify('Lot ' + d.error); } catch (e) {} return; } renderOffice(); });
           });
         });
@@ -173,7 +175,7 @@
       '<div class="rsec">3D Models <span class="c">hero & personal</span></div><div class="grid">' +
       card('▣', 'Generate a 3D model', 'Meshy · three.js', 'Build a 3D model for an agent — free for yourself, Pro to place in world.', '⬡ Open 3D Forge') + '</div>';
     var gp = document.getElementById('shdtGalPix');
-    fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner())).then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner()), { headers: authHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
       var rooms = (d && d.rooms) || [];
       if (!rooms.length) { gp.innerHTML = '<div class="empty">No pixel agents yet — forge one in the Pixel Forge.</div>'; return; }
       gp.innerHTML = rooms.map(function (r) { var a = r.agent || {}; return card('✦', a.name || 'Agent', 'pixel2D', 'Published to your office.', 'Edit', ['public', 'in office']); }).join('');
@@ -193,11 +195,11 @@
       card('＋', 'List your model', 'sell to community', 'Publish a Meshy/three.js model · earn Sparks.', 'Publish model', null) + '</div>';
   }
 
-  // ── BAZAAR: your public storefront ──
+  // ── MARKETPLACE: your public storefront ──
   function renderBazaar() {
     var host = document.getElementById('officeBazaar');
     if (!host) return;
-    host.innerHTML = section('Bazaar', 'your public storefront', [card('◈', 'Your services', 'agent hires', 'Buyers pay via credits / x402 — you take the spread.', 'Manage'), card('🎫', 'Skill & MD packs', 'bundles', 'Bundle tools & workflows for sale.', 'Create pack')]);
+    host.innerHTML = section('Marketplace', 'your public storefront', [card('◈', 'Your services', 'agent hires', 'Buyers pay via credits / x402 — you take the spread.', 'Manage'), card('🎫', 'Skill & MD packs', 'bundles', 'Bundle tools & workflows for sale.', 'Create pack')]);
   }
 
   // ── TREASURY: Sparks · reputation · referrals (Reputation + Referrals folded in) ──

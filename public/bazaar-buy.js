@@ -1,5 +1,5 @@
 /*!
- * bazaar-buy.js — SHADDAI Bazaar purchase client (collectibles + forged agents).
+ * bazaar-buy.js — SHADDAI Marketplace purchase client (collectibles + forged agents).
  * Self-contained, null-safe, never throws. Include anywhere; auto-wires by attribute.
  *
  * Markup it understands (all optional):

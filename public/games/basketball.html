@@ -343,7 +343,7 @@ function apBadge(){
 function apReport(scoreVal, win){
   if(!AP.on || AP.reported) return; AP.reported=true;
   var s=Math.round(scoreVal)|0;
-  try{ fetch('/api/arcade/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:'basketball',agent:AP.agent,score:s,win:!!win})}).catch(function(){}); }catch(e){}
+  try{ fetch('/api/arcade/result',{method:'POST',headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},body:JSON.stringify({game:'basketball',agent:AP.agent,score:s,win:!!win})}).catch(function(){}); }catch(e){}
   try{ window.parent.postMessage({type:'arcadeResult',game:'basketball',agent:AP.agent,score:s,win:!!win}, '*'); }catch(e){}
   apEndCard(s, !!win);
 }
@@ -1214,7 +1214,7 @@ function postScore(finalScoreVal){
   try{ window.parent.postMessage({type:'shaddai-game-score', game:'basketball', score:finalScoreVal}, '*'); }catch(e){}
   try{
     fetch('/api/leaderboard/basketball', {
-      method:'POST', headers:{'Content-Type':'application/json'},
+      method:'POST', headers:{'Content-Type':'application/json', ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
       body: JSON.stringify({ game:'basketball', score:finalScoreVal, agent:G.playerAgent.key,
         scoreA:G.scoreA, scoreB:G.scoreB, made:G.madeA, dunks:G.dunksA, steals:G.stealsA, victory:!!G.victory, ts:Date.now() })
     }).catch(function(){});

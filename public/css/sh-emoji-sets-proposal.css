@@ -1,0 +1,56 @@
+/* Emoji/button set proposals (2026-12-06) — presentation for
+   sh-emoji-sets-proposal.js. Scope: topbar, top tabs, main Dash
+   buttons and the phone home Simple tiles only. The left sidebar
+   rail is never styled here. */
+
+/* Background-off art (Izzo, 2026-12-06 18:27 EST): emoji-only,
+   transparent outside the artwork, no plate/radius/shadow seat. */
+.sh-set-img{
+  display:block;object-fit:contain;border-radius:0;background:transparent;
+  width:24px;height:24px;box-shadow:none;
+}
+.dl-icon.sh-has-emoji .sh-set-img{
+  width:70px;height:70px;border-radius:0;box-shadow:none;
+}
+#topBar .sh-set-img{ width:26px;height:26px; }
+/* Phone home (Simple view, 2026-12-07) — medallions at tile scale:
+   the old inline SVGs were 54px and the unicode span 54px; 64px
+   keeps the medallion legible in a 104px-min tile without growing
+   any tile past the chrome slice's dock-clearance math. */
+#simpleView .sm-ic .sh-set-img{ width:64px;height:64px; }
+@media (max-width:768px){
+  .dl-icon.sh-has-emoji .sh-set-img{ width:48px;height:48px; }
+}
+
+/* Set A — Neon Glow: per-button hue bloom around the emoji */
+html[data-sh-emoji-set="A"] .sh-set-emoji{
+  filter:drop-shadow(0 0 9px hsl(var(--sh-hue,160) 100% 62%))
+         drop-shadow(0 0 22px hsl(var(--sh-hue,160) 100% 55% / .45))
+         saturate(1.3) brightness(1.08);
+}
+html[data-sh-emoji-set="A"] .dl-icon.sh-has-emoji{
+  filter:drop-shadow(0 0 18px hsl(var(--sh-hue,160) 100% 58% / .55))
+         drop-shadow(0 6px 16px rgba(0,0,0,.65)) saturate(1.25);
+}
+
+/* Set B — Deep Shaddai: gold halo, silver seat, calm saturation */
+html[data-sh-emoji-set="B"] .sh-set-emoji{
+  filter:drop-shadow(0 0 8px rgba(232,196,92,.7))
+         drop-shadow(0 2px 7px rgba(210,214,220,.35))
+         saturate(1.06) brightness(1.05);
+}
+html[data-sh-emoji-set="B"] .dl-icon.sh-has-emoji{
+  filter:drop-shadow(0 0 16px rgba(232,196,92,.45))
+         drop-shadow(0 6px 16px rgba(0,0,0,.7)) saturate(1.08);
+}
+
+/* Set C — Classic Terminal: green phosphor tint, scanline-calm */
+html[data-sh-emoji-set="C"] .sh-set-emoji{
+  filter:grayscale(.3) sepia(.45) hue-rotate(68deg) saturate(1.5)
+         drop-shadow(0 0 6px rgba(0,229,160,.6)) brightness(1.06);
+}
+html[data-sh-emoji-set="C"] .dl-icon.sh-has-emoji{
+  filter:grayscale(.25) sepia(.4) hue-rotate(68deg) saturate(1.45)
+         drop-shadow(0 0 12px rgba(0,229,160,.4))
+         drop-shadow(0 5px 14px rgba(0,0,0,.7));
+}

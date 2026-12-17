@@ -42,6 +42,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const ARCHES = [
@@ -54,10 +55,11 @@ const ARCHES = [
   { id:'psionic',      name:'Psionic',      role:'Mind / Logic',      color:'#ff5db1' },
   { id:'harvester',    name:'Harvester',    role:'Reaper / Ops',      color:'#ff5a6e' },
 ];
-const VER = 3; // bump to bust GLB cache after a rebuild
+const VER = '20261128b'; // bump to bust GLB cache after a rebuild
 const presetImg = id => '/api/forge/art/arch-' + id + '.png';
 const grid = document.getElementById('grid');
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder); // forge GLBs are meshopt+webp (same loader config as realm agentBodyLoader)
 let done = 0;
 
 ARCHES.forEach(a => {
@@ -95,7 +97,8 @@ function setupViewer(card, a){
   controls.enableDamping = true; controls.target.set(0,1,0); controls.autoRotate = true; controls.autoRotateSpeed = 1.8;
   const clock = new THREE.Clock(); let mixer = null;
 
-  const urls = [`/assets/forge-models/${a.id}-walk.glb?v=${VER}`, `/assets/forge-models/${a.id}.glb?v=${VER}`];
+  // -final = proven identical geometry/skin to the 1-clip files, with the full 23-clip set (idle/walk/run/attack…)
+  const urls = [`/assets/forge-models/${a.id}-final.glb?v=${VER}`, `/assets/forge-models/${a.id}-walk.glb?v=3`, `/assets/forge-models/${a.id}.glb?v=3`];
   const attempt = (i) => {
     if (i >= urls.length){ fb.style.display='block'; tag.textContent='PRESET (GLB failed)'; stat.textContent='model did not load'; return; }
     loader.load(urls[i], (g) => {
@@ -107,9 +110,9 @@ function setupViewer(card, a){
       let tris=0, meshes=0, tex=0;
       m.traverse(o=>{ if(o.isMesh){ meshes++; const gg=o.geometry; if(gg&&gg.index)tris+=gg.index.count/3; else if(gg&&gg.attributes.position)tris+=gg.attributes.position.count/3; if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(mt=>{ if(mt.color)mt.color.set(0xffffff); if(mt.map)tex++; });} } });
       scene.add(m);
-      if (g.animations && g.animations.length){ mixer = new THREE.AnimationMixer(m); mixer.clipAction(g.animations[0]).play(); }
+      if (g.animations && g.animations.length){ mixer = new THREE.AnimationMixer(m); const clip = g.animations.find(c=>c.name==='walk') || g.animations[0]; mixer.clipAction(clip).play(); }
       tag.textContent = g.animations.length ? '3D · ANIMATED' : '3D · STATIC';
-      stat.textContent = `${Math.round(tris).toLocaleString()} tris · ${tex} tex · ${urls[i].includes('-walk')?'walk':'static'}`;
+      stat.textContent = `${Math.round(tris).toLocaleString()} tris · ${tex} tex · ${g.animations.length} clips · ${urls[i].includes('-final')?'final':urls[i].includes('-walk')?'walk':'static'}`;
       done++; document.getElementById('status').textContent = `${done}/${ARCHES.length} models loaded`;
     }, undefined, () => attempt(i+1));
   };

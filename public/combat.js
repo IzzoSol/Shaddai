@@ -79,6 +79,63 @@
   };
   for (var _dk in DARK_TYPES) { TYPES[_dk] = DARK_TYPES[_dk]; }
 
+  // castle ward kinds — spawned by dark-realm.js (_castleKnights/_basementAmbush).
+  // Registered here as first-class types (2026-11-28 pass2: previously only a
+  // runtime injection in dark-realm.js, with no MOTION profile). Sprite art
+  // supplied 2026-11-29 (lane 16R8, original code-drawn): enemy-tower_knight.png
+  // / enemy-basement_guard.png render through the slice-stack path; the humanoid
+  // shape remains the fallback only while a sprite is loading or absent.
+  TYPES.tower_knight   = { name: 'Tower Knight',   hp: 240, speed: 1.5, dmg: 26, r: 1.2, color: '#4a4f5e', size: 1.4, tough: 3.2, shape: 'humanoid', eye: '#ffd700', glow: '#b89a2a' };
+  TYPES.basement_guard = { name: 'Basement Guard', hp: 140, speed: 1.8, dmg: 20, r: 1.1, color: '#2a2e3a', size: 1.2, tough: 2.2, shape: 'humanoid', eye: '#ff6a3a', glow: '#c03060' };
+
+  // ---- per-kind motion rig (sprite locomotion profiles) ---------------------
+  // lift: hover height in px at s=1 (0 = feet planted on the ground point).
+  // amp/rate: bob amplitude (px at s=1) and phase rate (rad/s at full move).
+  // pad: transparent bottom padding of the sprite as a fraction of its height
+  // (measured from the PNG alpha bbox, 2026-11-28) so feet land on the shadow.
+  // sway: lateral scuttle offset (px at s=1) while moving.
+  var MOTION = {
+    _ground:       { lift: 0, amp: 1.6, rate: 3.0, pad: 0,    sway: 0 },
+    wolf:          { lift: 0, amp: 1.8, rate: 3.4, pad: 0.01, sway: 0 },
+    direwolf:     { lift: 0, amp: 1.4, rate: 2.6, pad: 0,    sway: 0 },
+    boar:          { lift: 0, amp: 1.5, rate: 2.8, pad: 0,    sway: 0 },
+    coyote:        { lift: 0, amp: 1.7, rate: 3.4, pad: 0,    sway: 0 },
+    bonehound:     { lift: 0, amp: 1.8, rate: 3.6, pad: 0,    sway: 0 },
+    lavahound:     { lift: 0, amp: 1.7, rate: 3.2, pad: 0.07, sway: 0 },
+    crab:          { lift: 0, amp: 0.8, rate: 5.0, pad: 0.12, sway: 1.6 },
+    scorpion:      { lift: 0, amp: 1.0, rate: 3.8, pad: 0,    sway: 0.8 },
+    mugger:        { lift: 0, amp: 1.5, rate: 3.2, pad: 0,    sway: 0 },
+    cultist:       { lift: 0, amp: 1.2, rate: 2.4, pad: 0,    sway: 0 },
+    magmagolem:    { lift: 0, amp: 0.7, rate: 1.3, pad: 0,    sway: 0 },
+    gate_guardian: { lift: 0, amp: 0.7, rate: 1.2, pad: 0,    sway: 0 },
+    tower_knight:  { lift: 0, amp: 0.9, rate: 2.0, pad: 0,    sway: 0 },
+    basement_guard:{ lift: 0, amp: 1.2, rate: 2.6, pad: 0,    sway: 0 },
+    gull:          { lift: 7, amp: 2.6, rate: 5.2, pad: 0,    sway: 0 },
+    drone:         { lift: 8, amp: 1.6, rate: 1.8, pad: 0.19, sway: 0.7 },
+    shade:         { lift: 5, amp: 2.4, rate: 1.5, pad: 0,    sway: 0.5 },
+    wraith:        { lift: 5, amp: 2.2, rate: 1.4, pad: 0,    sway: 0.5 },
+    shadow_wraith: { lift: 6, amp: 2.4, rate: 1.3, pad: 0,    sway: 0.5 }
+  };
+  function motionFor(kind) { return MOTION[kind] || MOTION._ground; }
+
+  // ---- slice-stack sprite presentation (2026-11-29) -------------------------
+  // The roster sprites are single frames; the slice-stack read comes from
+  // drawing each sprite as stacked horizontal slices (our own stacked-slice
+  // technique): the bottom slice stays planted on the ground point, higher
+  // slices sway with the bob phase and lift a hair, so the body reads as a
+  // stacked volume in motion instead of a pasted card. Hover kinds sway
+  // wider. Presentation only — no timing, balance, or hit logic changes.
+  var SLICE_N = 10;
+  function sliceOffsets(kind, bob, moving, s) {
+    var mo = motionFor(kind), out = [];
+    var amp = (mo.lift > 0 ? 1.7 : 1.15) * (moving ? 1 : 0.45) * s;
+    for (var i = 0; i < SLICE_N; i++) {
+      var k = i / (SLICE_N - 1);   // 0 = bottom slice (feet), 1 = top slice (head)
+      out.push({ dx: Math.sin((bob || 0) * 1.3 + k * 1.25) * amp * k * k, dy: -k * 0.4 * s });
+    }
+    return out;
+  }
+
   // zone 1-5 enemy pools — variety and average toughness increase per zone
   var DARK_ZONE_POOL = [
     ['shade'],
@@ -117,7 +174,11 @@
       dead: false,
       hitFlash: 0,             // seconds remaining of hit-flash
       aggro: 6,                // chase radius (tiles)
-      bob: rnd(0, Math.PI * 2) // per-enemy animation phase
+      bob: rnd(0, Math.PI * 2), // per-enemy animation phase
+      atkT: 0,                 // seconds remaining of the attack lunge
+      lx: 0, ly: 0,            // lunge direction (unit, toward the player)
+      dying: 0,                // seconds remaining of the death fall (then dead)
+      moving: 0                // 1 while actually translating (drives bob rate)
     };
   }
 
@@ -192,9 +253,15 @@
       var e = enemies[i];
       if (e.dead) continue;
 
+      // death fall: no AI, no attacks; the host filters the corpse at dead=true
+      if (e.dying > 0) { e.dying -= dt; if (e.dying <= 0) e.dead = true; continue; }
+
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.atkCd > 0) e.atkCd -= dt;
-      e.bob += dt * 6;
+      if (e.atkT > 0) e.atkT = Math.max(0, e.atkT - dt);
+      var mo = motionFor(e.kind);
+      e.bob += dt * mo.rate * (e.moving ? 2.0 : 0.5);
+      var prevCol = e.col, prevRow = e.row;
 
       // knockback from a player hit — a quick slide, wall-aware
       if (e.knock && e.knock.t > 0) {
@@ -216,6 +283,9 @@
         if (dToP <= e.r && e.atkCd <= 0) {
           totalDmg += e.dmg;
           e.atkCd = rnd(0.9, 1.2);
+          e.atkT = 0.28;   // lunge visual (draw reads atkT + lx/ly)
+          var ll = Math.sqrt((px - e.col) * (px - e.col) + (py - e.row) * (py - e.row)) || 1;
+          e.lx = (px - e.col) / ll; e.ly = (py - e.row) / ll;
         }
       } else {
         // wander: pick a new nearby target when close to current one
@@ -246,6 +316,7 @@
           if (wf(Math.floor(e.col), Math.floor(ny))) e.row = ny;
         }
       }
+      e.moving = (e.col !== prevCol || e.row !== prevRow) ? 1 : 0;
     }
     return totalDmg;
   }
@@ -257,17 +328,57 @@
     var s = (t.size || 1) * (TW / 84); // px scale, tied to tile width
     var flash = e.hitFlash > 0;
     var body = flash ? '#ffffff' : t.color;
-    var bob = Math.sin((e.bob || 0)) * 2 * s;
+    var mo = motionFor(e.kind);
+    var bobRaw = Math.sin(e.bob || 0) * mo.amp * s;
+    var bob = mo.lift > 0 ? bobRaw : Math.abs(bobRaw) * 0.7;   // ground kinds lift, never sink
+    var lift = mo.lift * s + bob;                               // px the feet sit above sy
+    var swayX = mo.sway ? Math.sin((e.bob || 0) * 1.7) * mo.sway * s * (e.moving ? 1 : 0.3) : 0;
+    // attack lunge: out-and-back punch toward the player over atkT
+    var lungeK = e.atkT > 0 ? Math.sin((0.28 - e.atkT) / 0.28 * Math.PI) : 0;
+    var offX = (e.lx || 0) * lungeK * 5 * s + swayX, offY = (e.ly || 0) * lungeK * 2.5 * s;
+    var punch = 1 + lungeK * 0.08 + (flash ? 0.05 : 0);
+    // death fall: sink + fade + tilt over the dying window
+    var dprog = e.dying > 0 ? clamp(1 - e.dying / 0.45, 0, 1) : 0;
+    var sink = dprog * 6 * s, tilt = dprog * 0.55, fade = 1 - dprog * 0.85;
 
     ctx.save();
 
-    // shadow
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = '#000';
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, 16 * s, 8 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // shadow (shrinks + fades as the body lifts off the ground) — soft radial
+    // falloff so feet read as planted on the ground, not pasted over it
+    var liftFrac = clamp(lift / (16 * s || 1), 0, 1);
+    var shA = 0.34 * (1 - liftFrac * 0.55) * fade, shR = 17 * s * (1 - liftFrac * 0.3);
+    ctx.save();
+    ctx.translate(sx, sy); ctx.scale(1, 0.5);
+    var shG = ctx.createRadialGradient(0, 0, 1, 0, 0, shR);
+    shG.addColorStop(0, 'rgba(0,0,0,' + shA.toFixed(3) + ')');
+    shG.addColorStop(0.62, 'rgba(0,0,0,' + (shA * 0.55).toFixed(3) + ')');
+    shG.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shG;
+    ctx.beginPath(); ctx.arc(0, 0, shR, 0, Math.PI * 2); ctx.fill();
+    // detail r2: darker contact core so the feet read planted, plus a thin
+    // eye-colour ground accent ring (bosses get a wider gold ring)
+    ctx.fillStyle = 'rgba(0,0,0,' + (shA * 0.5).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(0, 0, shR * 0.45, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = t.boss ? 'rgba(232,196,92,0.55)' : t.eye;
+    ctx.globalAlpha = (t.boss ? 0.8 : 0.28) * fade;
+    ctx.lineWidth = (t.boss ? 2 : 1) * s;
+    ctx.beginPath(); ctx.arc(0, 0, shR * (t.boss ? 1.15 : 0.92), 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // detail r2: soft per-kind aura behind the body (eye colour, subtle;
+    // glow kinds keep their stronger glow below) — layered depth, no motion change
+    if (!t.glow) {
+      ctx.globalAlpha = 0.16 * fade;
+      var ag = ctx.createRadialGradient(sx, sy - 13 * s, 2, sx, sy - 13 * s, 20 * s);
+      ag.addColorStop(0, t.eye);
+      ag.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 13 * s, 20 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
 
     // optional glow (lava/drone)
     if (t.glow) {
@@ -284,13 +395,34 @@
 
     var top = sy - 8 * s - bob; // reference for the body top
 
-    // fal sprite (12:10 sprite-cam box) when loaded; voxel shapes otherwise ----
+    // fal sprite when loaded; voxel shapes otherwise. The sprite is drawn in a
+    // feet-anchored frame: content bottom sits at sy - lift (grounded kinds
+    // plant on the shadow; hover kinds float at their profile lift).
     var spr = spriteImg(e.kind);
+    var sprTop = null;
     if (spr.complete && spr.naturalWidth > 0) {
-      var bw = 22 * s, bh = 34 * s, full = bw / spr.naturalWidth;
+      var bw = 22 * s, full = bw / spr.naturalWidth, drawnH = spr.naturalHeight * full;
+      sprTop = sy - drawnH - lift + mo.pad * drawnH;
       ctx.save();
-      if (flash) { ctx.globalAlpha = 0.85; if (ctx.filter !== undefined) ctx.filter = 'brightness(2.4) saturate(0)'; }
-      ctx.drawImage(spr, sx - bw / 2, sy - bh - bob + 4 * s, spr.naturalWidth * full, spr.naturalHeight * full);
+      ctx.translate(sx + offX, sy + offY + sink);
+      ctx.rotate(tilt);
+      ctx.scale(punch, punch);
+      ctx.globalAlpha = fade * (flash ? 0.9 : 1);
+      var baseY = -drawnH - lift + mo.pad * drawnH;
+      if (!flash && ctx.filter !== undefined) {   // slice-stack depth layer: dark silhouette offset behind the stack
+        ctx.filter = 'brightness(0)';
+        ctx.globalAlpha = fade * 0.32;
+        ctx.drawImage(spr, -bw / 2 + 2.4 * s, baseY + 1.6 * s, bw, drawnH);
+        ctx.globalAlpha = fade;
+        ctx.filter = 'none';
+      }
+      if (flash && ctx.filter !== undefined) ctx.filter = 'brightness(2.4) saturate(0)';
+      var offs = sliceOffsets(e.kind, e.bob || 0, e.moving, s);
+      var srcH = spr.naturalHeight / SLICE_N, dstH = drawnH / SLICE_N;
+      for (var si = 0; si < SLICE_N; si++) {   // bottom slice first (draw order is the depth test)
+        var o4 = offs[si], srcY = spr.naturalHeight - srcH * (si + 1);
+        ctx.drawImage(spr, 0, srcY, spr.naturalWidth, srcH + 1, -bw / 2 + o4.dx, baseY + drawnH - dstH * (si + 1) + o4.dy, bw, dstH + 1);
+      }
       ctx.filter = 'none';
       ctx.restore();
     } else {
@@ -306,13 +438,16 @@
       }
     }
 
-    // HP bar (only when damaged) --------------------------------------------
-    if (e.hp < e.maxhp) {
-      var bw = 26 * s, bh = 3.5;
-      var by = sy - 34 * s - bob;
+    // Nameplate: name + HP bar (bosses always show a wider gold-framed bar) --
+    if ((e.hp < e.maxhp || t.boss) && !(e.dying > 0)) {
+      var bw = (t.boss ? 44 : 28) * s, bh = t.boss ? 5 : 3.5;
+      var by = (sprTop !== null ? sprTop - 14 * s : sy - 42 * s - bob);
       var bx = sx - bw / 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
+      ctx.fillRect(bx - 2, by - 10 * s, bw + 4, bh + 13 * s);
+      if (t.boss) { ctx.strokeStyle = '#e8c45c'; ctx.lineWidth = 1.5; ctx.strokeRect(bx - 2, by - 10 * s, bw + 4, bh + 13 * s); }
+      ctx.fillStyle = '#ffffff'; ctx.font = '700 ' + Math.max(8, 8 * s) + 'px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText((t.boss ? '★ ' : '') + t.name, sx, by - 2 * s);
       ctx.fillStyle = '#3a0d0d';
       ctx.fillRect(bx, by, bw, bh);
       var frac = clamp(e.hp / e.maxhp, 0, 1);
@@ -342,6 +477,11 @@
     // top facet (iso light)
     ctx.fillStyle = flash ? '#ffffff' : shade(t.color, 0.18);
     ctx.fillRect(sx - 12 * s, sy - 18 * s - bob * 0.3, 24 * s, 4 * s);
+    // detail r2: fur slice lines across the back + tail
+    ctx.fillStyle = dark;
+    for (var fsl = 0; fsl < 4; fsl++) ctx.fillRect(sx - 11 * s + fsl * 5 * s, sy - 19 * s - bob * 0.3, 2 * s, 5 * s);
+    ctx.fillRect(sx - 16 * s, sy - 16 * s - bob * 0.3, 4 * s, 3 * s);
+    ctx.fillRect(sx - 18 * s, sy - 19 * s - bob * 0.3, 3 * s, 3 * s);
     // head
     ctx.fillStyle = body;
     ctx.fillRect(sx + 6 * s, sy - 24 * s - bob * 0.3, 12 * s, 10 * s);
@@ -392,6 +532,12 @@
     ctx.beginPath();
     ctx.ellipse(sx, sy - 14 * s, 8 * s, 4 * s, 0, 0, Math.PI * 2);
     ctx.fill();
+    // detail r2: shell slice lines + claw teeth
+    ctx.strokeStyle = shade(t.color, -0.35); ctx.lineWidth = 1.2 * s;
+    for (var csl = 0; csl < 3; csl++) { ctx.beginPath(); ctx.ellipse(sx, sy - 12 * s, (9 - csl * 2) * s, (6.5 - csl * 1.4) * s, 0, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
+    ctx.fillStyle = '#e8d8b0';
+    ctx.fillRect(sx - 16 * s, sy - 15 * s, 2 * s, 3 * s);
+    ctx.fillRect(sx + 14 * s, sy - 15 * s, 2 * s, 3 * s);
     eyes(ctx, sx, sy - 16 * s, 3.5 * s, 1.5 * s, t.eye);
   }
 
@@ -407,6 +553,11 @@
     ctx.fillRect(sx - 14 * s, sy - 34 * s, 28 * s, 24 * s);
     ctx.fillStyle = lite;
     ctx.fillRect(sx - 14 * s, sy - 34 * s, 28 * s, 6 * s);
+    // detail r2: chest slice plates
+    ctx.fillStyle = dark;
+    for (var gsl = 0; gsl < 3; gsl++) ctx.fillRect(sx - 12 * s, sy - 26 * s + gsl * 5 * s, 24 * s, 1.8 * s);
+    ctx.fillRect(sx - 15 * s, sy - 36 * s, 6 * s, 4 * s);
+    ctx.fillRect(sx + 9 * s, sy - 36 * s, 6 * s, 4 * s);
     // molten cracks
     if (t.glow) {
       ctx.strokeStyle = t.glow; ctx.lineWidth = 2 * s;
@@ -460,6 +611,13 @@
     ctx.fillRect(sx - 8 * s, sy - 30 * s, 16 * s, 20 * s);
     ctx.fillStyle = shade(t.color, 0.12);
     ctx.fillRect(sx - 8 * s, sy - 30 * s, 16 * s, 4 * s);
+    // detail r2: layered torso slices + belt + shoulder plates
+    ctx.fillStyle = dark;
+    for (var tsl = 0; tsl < 3; tsl++) ctx.fillRect(sx - 8 * s, sy - 24 * s + tsl * 5 * s, 16 * s, 1.6 * s);
+    ctx.fillRect(sx - 8 * s, sy - 13 * s, 16 * s, 2.4 * s);
+    ctx.fillStyle = shade(t.color, 0.25);
+    ctx.fillRect(sx - 11 * s, sy - 31 * s, 5 * s, 3 * s);
+    ctx.fillRect(sx + 6 * s, sy - 31 * s, 5 * s, 3 * s);
     // arms
     ctx.fillStyle = dark;
     ctx.fillRect(sx - 11 * s, sy - 28 * s, 3 * s, 14 * s);
@@ -485,7 +643,7 @@
 
     for (var i = 0; i < enemies.length; i++) {
       var e = enemies[i];
-      if (e.dead) continue;
+      if (e.dead || e.dying > 0) continue;
       var d = dist(e.col, e.row, player.col, player.row);
       if (d > reach) continue;
 
@@ -501,7 +659,7 @@
 
       var killed = false;
       if (e.hp <= 0) {
-        e.hp = 0; e.dead = true; killed = true;
+        e.hp = 0; e.dying = 0.45; killed = true;   // death fall plays, then update sets dead
         var t = TYPES[e.kind] || TYPES.wolf;
         var tough = t.tough || 1;
         e.loot = {
@@ -518,6 +676,11 @@
   // ---- publish -------------------------------------------------------------
   window.Combat = {
     TYPES: TYPES,
+    MOTION: MOTION,
+    motionFor: motionFor,
+    SLICE_N: SLICE_N,
+    sliceOffsets: sliceOffsets,
+    makeEnemy: makeEnemy,
     spawnFor: spawnFor,
     spawnDarkZone: spawnDarkZone,
     update: update,

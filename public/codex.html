@@ -329,17 +329,7 @@
   <div id="enterVeil" style="position:fixed;inset:0;z-index:9999;background:radial-gradient(circle at 50% 45%, #1a1206, #050301 70%);opacity:0;pointer-events:none;transition:opacity .55s ease;display:flex;align-items:center;justify-content:center">
     <div style="font-family:'Cinzel',serif;font-weight:900;letter-spacing:.3em;color:#c4a24e;font-size:clamp(20px,5vw,44px);text-transform:uppercase;text-shadow:0 0 30px rgba(196,162,78,.6);opacity:0;transform:scale(.9);transition:opacity .5s ease .1s, transform .8s ease" id="veilWord">⚡ SHADDAI</div>
   </div>
-  <div id="gate">
-    <div class="gate-hex">⬡</div>
-    <div class="gate-logo">SHADDAI</div>
-    <div class="gate-rule"></div>
-    <div class="gate-sub">THE CELESTIAL ALMANAC · ENTER THE CODEX</div>
-    <input class="gate-pin" id="gatePin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]*" placeholder="••••" autocomplete="off" aria-label="Access code" oninput="this.value=this.value.replace(/\D/g,'')" onkeydown="if(event.key==='Enter')unlock()">
-    <button class="gate-btn" id="gateBtn" onclick="unlock()">UNLOCK</button>
-    <div class="gate-err" id="gateErr"></div>
-    <a class="gate-link" href="/home.html">← return home</a>
-  </div>
-  <canvas id="fxCanvas" aria-hidden="true"></canvas>
+    <canvas id="fxCanvas" aria-hidden="true"></canvas>
   <div id="cursorGlow" aria-hidden="true"></div>
   <div class="bar">
     <span class="barL">
@@ -452,9 +442,9 @@
       </div>
 
       <div class="dir-group">
-        <div class="gh"><span class="gg">◈</span> Shop — the bazaar &amp; economy</div>
+        <div class="gh"><span class="gg">◈</span> Shop — the marketplace &amp; economy</div>
         <div class="dir-rows">
-          <a class="dir-item" href="/marketplace-shop-v2.html"><span class="dn">The Bazaar</span><span class="dp">/marketplace-shop-v2.html</span></a>
+          <a class="dir-item" href="/marketplace-shop-v2.html"><span class="dn">The Marketplace</span><span class="dp">/marketplace-shop-v2.html</span></a>
           <a class="dir-item" href="/collectibles-nft.html"><span class="dn">Collectibles</span><span class="dp">/collectibles-nft.html</span></a>
           <a class="dir-item" href="/solana-pay.html"><span class="dn">Checkout · Solana Pay</span><span class="dp">/solana-pay.html</span></a>
         </div>
@@ -565,7 +555,7 @@
         <li><span class="rp done">Now</span> <span><strong>Public Beta</strong> — the Council, the Forge, the 3D world, AURA live, and open browsing. <em>Sign in to create &amp; save.</em></span></li>
         <li><span class="rp">Next</span> <span><strong>Pixel Forge + 3D Forge</strong> — two build modes, both open; forged agents flow Forge → Rooms → Dashboard.</span></li>
         <li><span class="rp">Next</span> <span><strong>Expanded Markets</strong> — Sentiment, Signals, and the SHADDAI Telegram bot.</span></li>
-        <li><span class="rp">Next</span> <span><strong>The Economy</strong> — bazaar, cosmetics, workflows &amp; knowledge packs, on Solana rails.</span></li>
+        <li><span class="rp">Next</span> <span><strong>The Economy</strong> — marketplace, cosmetics, workflows &amp; knowledge packs, on Solana rails.</span></li>
         <li><span class="rp">Later</span> <span><strong>AURA deepened</strong> — richer distillation, semantic caching, and the open-source MCP server.</span></li>
       </ul>
     </section>
@@ -672,8 +662,6 @@
 
   loadLedger(); setInterval(loadLedger, 4000);
 
-    // Access is checked by the server (PAGE_GATE_PIN, backend/lib/security/page-gate.js): when a PIN is set this
-  // page is only served after unlocking, so no PIN lives in the browser.
   function ok(){ return true; }
   function unlock(){ const g=document.getElementById('gate'); if(g) g.style.display='none'; }
   if(!ok()){

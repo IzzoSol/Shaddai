@@ -388,6 +388,8 @@
     apiStatus.textContent = up ? "● API online" : "● API offline";
   }
   async function api(path, opts){
+    opts = opts || {};
+    try { var _t = localStorage.getItem("shd_token"); if(_t){ opts.headers = Object.assign({}, opts.headers, {Authorization: "Bearer " + _t}); } } catch(e){}
     var res = await fetch(path, opts);
     if(!res.ok) throw new Error("HTTP "+res.status);
     return res.json();

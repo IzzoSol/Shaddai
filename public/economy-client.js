@@ -8,13 +8,13 @@
  *   gate({el,result,...})   → the value-moment paywall: blur a FINISHED output for a
  *                             FREE user over the free limit; premium card w/ 2 buttons:
  *                               ⬡ Unlock this output — $2.99  → POST /api/sub-billing/checkout/unlock
- *                               Go Pro — $29.99/mo             → POST /api/sub-billing/checkout/subscribe
+ *                               Go Pro — $49/mo (Build $9 / Builder $19) → POST /api/sub-billing/checkout/subscribe
  *                             → redirect to returned Stripe Checkout url; reveal on return.
  *   goProChip(opts)         → small reusable "⬡ GO PRO" upsell chip element.
  *   freeUsed()/markFreeUse()→ client-side daily free-count (localStorage; server later).
  *
  * Currency is ALWAYS "Sparks" (never gold/coin/currency). Paid tiers
- * (pro/builder/creator/alpha) are NEVER gated. If billing/economy endpoints are
+ * (build/builder/pro/founder) are NEVER gated. Alpha/creator retired. If billing/economy endpoints are
  * not live yet, everything DEGRADES to a soft "⬡ GO PRO" chip — no hard block,
  * no thrown errors, no console spam. Scoped under `.eco-*`; injects its own CSS.
  * ==========================================================================*/
@@ -22,10 +22,10 @@
   'use strict';
   if (window.Economy) return;
 
-  var PAID = { pro:1, builder:1, creator:1, alpha:1, founder:1, genesis:1 };
+  var PAID = { pro:1, builder:1, build:1, founder:1 }; // canon only; alpha/creator retired
   var FREE_DAILY_LIMIT = 1;         // free tier: 1 watermarked output/day
   var PRICE_UNLOCK = '$2.99';
-  var PRICE_PRO = '$29.99/mo';
+  var PRICE_PRO = '$49/mo';
   var LS_COUNT = 'shaddai_free_count_v1';
   var LS_UNLOCKED = 'shaddai_unlocked_v1';   // outputs unlocked on this device
 
@@ -173,7 +173,7 @@
           successUrl: ret + '?unlock=' + encodeURIComponent((meta && meta.key) || '1'),
           cancelUrl: ret }
       : { userId: uid(),
-          tier: (meta && meta.tier) || 'pro',                // "Go Pro" = $29.99/mo
+          tier: (meta && meta.tier) || 'pro',                // "Go Pro" = $49/mo canon
           successUrl: ret + '?pro=1',
           cancelUrl: ret };
     return jpost(url, body).then(function (d) {
