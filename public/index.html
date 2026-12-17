@@ -4540,7 +4540,7 @@ setTimeout(function(){ var el=document.getElementById('sboSlow'); if(el) el.styl
   <button class="nav-btn" onclick="window.open('/games/academy.html','_blank')" style="color:#b07aff;font-weight:700;border-color:rgba(150,80,255,0.3)" title="SHADDAI Academy — lessons, badges, pay-lab"><span class="nic vi">★</span> Academy</button>
   <button class="nav-btn nav-img" onclick="showView('aura');try{loadAuraTab()}catch(e){}" data-guest-lock="AURA" style="color:#27e0ff;font-weight:700;--nav-img:url(/assets/nav/aura.webp)" title="AURA token-saver — live savings + MCP"><img src="/api/forge/art/part-aura-neon-pulse.png" alt="" onerror="this.outerHTML='⚡'" style="width:18px;height:18px;vertical-align:-4px;margin-right:4px;border-radius:4px;box-shadow:0 0 5px rgba(39,224,255,0.45)"> AURA</button>
   <!-- Games live in-world (NEXUS arcade) + on the Codex as "Shaddai Games" — no standalone dashboard games page (owner) -->
-  <button class="nav-btn" onclick="window.open('/forge-demo.html','_blank')" data-guest-lock="3D Forge" style="color:#e8c45c;font-weight:700;border-color:rgba(232,196,92,0.3)" title="3D Forge — generate & trade GLB agent models"><span class="nic">⬡</span> 3D Forge</button>
+  <button class="nav-btn" onclick="window.open('/forge-demo.html','_blank')" data-guest-lock="Forge" style="color:#e8c45c;font-weight:700;border-color:rgba(232,196,92,0.3)" title="The Forge — glow bots free, full 3D bodies premium"><span class="nic">⬡</span> The Forge ↗</button>
   <button class="nav-btn nav-img" onclick="window.shdPlans&&shdPlans.open()" style="color:#00ff88;font-weight:700;--nav-img:url(/assets/nav/plans.webp)" title="Plans & pricing">◈ Plans</button>
   <button class="nav-btn" onclick="location.href='/simple-signals.html'" style="color:#e8c45c;font-weight:700;border-color:rgba(232,196,92,0.3)" title="Shaddai Signals"><span class="nic cy">◉</span> Terminal</button>
   <button class="nav-btn" onclick="location.href='/tufish.html'" style="color:#00d4dc;font-weight:700;border-color:rgba(0,212,220,0.3)" title="TuFish Sentiment Swimmer — scan coins & topics, the fish reacts"><span class="nic cy">≋</span> TuFish</button>
@@ -4769,26 +4769,20 @@ window.enter3DWorld=function(){
       <!-- Step 1 -->
       <div class="shd-step" data-step="1">
         <div style="font-size:2rem;text-align:center;margin-bottom:10px;"><span class="nic vi">⬡</span></div>
-        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 1 — Pick an Agent</div>
-        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">Tap <strong>Agents</strong> in the nav or the agent bar above. Each agent is a specialist: ZEROX handles money, NEXUS builds tech, ORACLE researches, TURTLE designs.</div>
+        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 1 — Forge Your Agent</div>
+        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">All seven council agents are already yours — no agent to pick. Forge one of your own in <strong>The Forge</strong> and give it a job.</div>
       </div>
       <!-- Step 2 -->
       <div class="shd-step" data-step="2" style="display:none">
         <div style="font-size:2rem;text-align:center;margin-bottom:10px;"><span class="nic mg">◈</span></div>
-        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 2 — Give It a Job</div>
-        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">Open <strong>Chat</strong>, select an agent, and type what you need — "Research Bitcoin trends", "Write a product description", "Build a workflow". The agent responds with real AI output.</div>
+        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 2 — PayBox Wallet (Optional)</div>
+        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">Add a <strong>PayBox</strong> wallet only if you want — skip it and add one later from <strong>Wallet / PayBox</strong>. Approval always stays in your own PayBox.</div>
       </div>
       <!-- Step 3 -->
       <div class="shd-step" data-step="3" style="display:none">
         <div style="font-size:2rem;text-align:center;margin-bottom:10px;"><span class="nic">✦</span></div>
-        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 3 — Run a Workflow</div>
-        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">Chain agents together in <strong>Workflow</strong>. One agent's output feeds the next — automate research → writing → posting in one click.</div>
-      </div>
-      <!-- Step 4 -->
-      <div class="shd-step" data-step="4" style="display:none">
-        <div style="font-size:2rem;text-align:center;margin-bottom:10px;"><span class="nic">◆</span></div>
-        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 4 — Earn & Grow</div>
-        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">Check <strong>Markets</strong> for live crypto data, <strong>Marketplace</strong> to buy/sell agent skills, and <strong>Wallet</strong> to track earnings. Got your own API key? Add it under <strong>APIs</strong> for faster, unlimited agent runs. This is your sovereign AI command center.</div>
+        <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:8px;text-align:center;">Step 3 — Continue</div>
+        <div style="color:var(--text-secondary);font-size:11px;line-height:1.6;text-align:center;">That is it. Your dashboard, all seven agents and the Forge are ready when you are.</div>
       </div>
     </div>
     <!-- Progress dots -->
@@ -4796,7 +4790,6 @@ window.enter3DWorld=function(){
       <span class="shd-dot" data-dot="1" style="width:8px;height:8px;border-radius:50%;background:var(--accent);transition:background 0.2s;"></span>
       <span class="shd-dot" data-dot="2" style="width:8px;height:8px;border-radius:50%;background:var(--border);transition:background 0.2s;"></span>
       <span class="shd-dot" data-dot="3" style="width:8px;height:8px;border-radius:50%;background:var(--border);transition:background 0.2s;"></span>
-      <span class="shd-dot" data-dot="4" style="width:8px;height:8px;border-radius:50%;background:var(--border);transition:background 0.2s;"></span>
     </div>
     <!-- Buttons -->
     <div style="display:flex;gap:8px;">
@@ -9136,24 +9129,18 @@ window.enter3DWorld=function(){
   <!-- Chat -->
 
   <!-- Skills View with 3D Agent Model Revolver -->
-<!-- ═══════════ THE FORGE — consolidated: 2D · 3D · Marketplace ═══════════ -->
+<!-- ═══════════ THE FORGE — one glow Forge · Marketplace · Forge an Agent · World Forge ═══════════ -->
   <div id="forgeView" class="view">
     <div class="forge-tabs" style="display:flex;gap:4px;padding:8px 8px 0;border-bottom:1px solid rgba(0,255,136,0.2);background:rgba(0,255,136,0.03);border-radius:8px 8px 0 0">
-      <button class="forge-tab" data-forge-tab="2d" onclick="switchForgeTab('2d')" style="flex:1;padding:10px 16px;background:rgba(0,255,136,0.15);color:#00ff88;border:none;border-bottom:2px solid #00ff88;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;font-weight:700;cursor:pointer">2D Forge</button>
       <button class="forge-tab" data-forge-tab="3d" onclick="switchForgeTab('3d')" style="flex:1;padding:10px 16px;background:transparent;color:rgba(255,255,255,.5);border:none;border-bottom:2px solid transparent;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;font-weight:700;cursor:pointer">3D Forge</button>
       <button class="forge-tab" data-forge-tab="market" onclick="switchForgeTab('market')" style="flex:1;padding:10px 16px;background:transparent;color:rgba(255,255,255,.5);border:none;border-bottom:2px solid transparent;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;font-weight:700;cursor:pointer">Marketplace</button>
       <button class="forge-tab active" data-forge-tab="agent" onclick="switchForgeTab('agent')" style="flex:1;padding:10px 16px;background:transparent;color:rgba(255,255,255,.5);border:none;border-bottom:2px solid transparent;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;font-weight:700;cursor:pointer" title="Forge an agent — name it, give it real skills, a voice, and a wallet. Sign in to save."><span class="nic vi">⬡</span> Forge an Agent</button>
       <button class="forge-tab" data-forge-tab="world" onclick="switchForgeTab('world');wfLoad()" style="flex:1;padding:10px 16px;background:transparent;color:rgba(255,255,255,.5);border:none;border-bottom:2px solid transparent;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;font-weight:700;cursor:pointer" title="World Forge — describe a room, office or realm and generate it. Worlds are private by default."><span class="nic cy">◎</span> World Forge</button>
     </div>
     <div class="fg-head" id="forgeFlowStatus" style="padding:8px 12px;font-size:11px;color:var(--text-muted);border-bottom:1px solid rgba(0,255,136,0.14)">Forge checks sign-in first. Complete onboarding, then forge with your account attached.</div>
-    <div id="forge2dPanel" class="forge-panel" style="display:none;height:calc(100vh - 160px);min-height:580px">
-      <div style="width:100%;height:100%;border:1px solid rgba(0,255,136,0.2);border-radius:0 0 8px 8px;overflow:hidden;background:#0b0805;box-shadow:0 0 40px rgba(0,0,0,0.5)">
-        <iframe id="forgeFrame2d" data-src="/forge.html" style="width:100%;height:100%;border:0;display:block" title="SHADDAI 2D Forge" loading="lazy"></iframe>
-      </div>
-    </div>
     <div id="forge3dPanel" class="forge-panel" style="display:none;height:calc(100vh - 160px);min-height:580px">
       <div style="width:100%;height:100%;border:1px solid rgba(124,58,237,0.2);border-radius:0 0 8px 8px;overflow:hidden;background:#0b0805;box-shadow:0 0 40px rgba(0,0,0,0.5)">
-        <iframe id="forgeFrame3d" data-src="/forge-demo.html" style="width:100%;height:100%;border:0;display:block" title="SHADDAI 3D Forge" loading="lazy"></iframe>
+        <iframe id="forgeFrame3d" data-src="/forge-demo.html" style="width:100%;height:100%;border:0;display:block" title="SHADDAI The Forge" loading="lazy"></iframe>
       </div>
     </div>
     <div id="forgeMarketPanel" class="forge-panel" style="display:none;height:calc(100vh - 160px);min-height:580px">
@@ -10697,7 +10684,7 @@ window.enter3DWorld=function(){
           <span id="wsearchBadge" title="Web Search — click to search the web and inject results as context" onclick="toggleWebResearch();document.getElementById('wsTab2')&&document.getElementById('wsTab2').click()" style="font-size:8px;font-family:'Share Tech Mono',monospace;cursor:pointer;padding:2px 7px;border-radius:3px;border:1px solid rgba(0,200,255,0.25);background:rgba(0,200,255,0.06);color:#00c8ff;white-space:nowrap;letter-spacing:0.5px"><span class="nic cy">◎</span> Web <b id="wsearchCount">0</b>/<b id="wsearchLimit">5</b></span>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
-          <select id="chatAgentSelect" onchange="pickAgent(this.value)" title="Choose which agent you're talking to" style="padding:6px 8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:11px;font-family:'Share Tech Mono',monospace">
+          <select id="chatAgentSelect" onchange="pickAgent(this.value)" title="All seven agents are yours — who are you talking to?" style="padding:6px 8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:11px;font-family:'Share Tech Mono',monospace">
             <option value="SHADDAI"><span class="nic">★</span> SHADDAI</option><option value="NEXUS"><span class="nic">⚒</span> NEXUS</option><option value="ZEROX"><span class="nic">◆</span> ZEROX</option><option value="ORACLE"><span class="nic vi">✦</span> ORACLE</option><option value="TURTLE"><span class="nic">◆</span> TURTLE</option><option value="QUILL"><span class="nic">✎</span> QUILL</option><option value="PIKADON"><span class="nic">⬡</span> PIKADON</option><option value="ALL">◉ ALL AIs</option>
           </select>
           <button class="btn btn-ghost" onclick="exportChatMd()" title="Export conversation as Markdown" style="padding:6px 10px;font-size:10px;white-space:nowrap"><span class="nic">⬇</span> Export</button>
@@ -12343,11 +12330,11 @@ window.enter3DWorld=function(){
         </div>
       </div>
 
-      <!-- ── E10: AGENT-FILL FLOW (pick agent → describe → preview → approve) ── -->
+      <!-- ── E10: AGENT-FILL FLOW (all seven agents yours → describe → preview → approve) ── -->
       <div class="card" style="margin-top:12px;border:1px solid rgba(0,229,160,0.28)">
         <div class="card-head">
           <span class="card-title"><span class="nic vi">⬡</span> Agent Calendar Builder</span>
-          <span style="font-size:8px;color:var(--text-muted);letter-spacing:.06em">pick an agent → describe → preview → approve</span>
+          <span style="font-size:8px;color:var(--text-muted);letter-spacing:.06em">all seven agents are yours · describe → preview → approve</span>
         </div>
         <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
           <div>
@@ -13618,7 +13605,7 @@ window.enter3DWorld=function(){
           <button class="btn btn-ghost creationAgent" id="agentCreate-ORACLE" onclick="selectCreationAgent('ORACLE')" style="background:rgba(139,92,246,0.15);color:#8b5cf6;font-size:8px"><span class="nic vi">✦</span> ORACLE</button>
           <button class="btn btn-ghost creationAgent" id="agentCreate-ZEROX" onclick="selectCreationAgent('ZEROX')" style="background:rgba(0,255,136,0.15);color:#00ff88;font-size:8px"><span class="nic">◆</span> ZEROX</button>
         </div>
-        <div id="creationAgentInfo" style="font-size:8px;color:var(--text-muted);padding:6px;background:rgba(0,0,0,0.2);border-radius:4px;text-align:center">Select an agent...</div>
+        <div id="creationAgentInfo" style="font-size:8px;color:var(--text-muted);padding:6px;background:rgba(0,0,0,0.2);border-radius:4px;text-align:center">All seven agents are yours — delegate this job to one above.</div>
       </div>
       
       <!-- Creation Mode Tabs -->
@@ -28409,7 +28396,7 @@ function editProject(id) {
       <input type="text" id="projName" class="input" value="${p.name}" placeholder="Project name">
       <textarea id="projDesc" class="input" rows="3" placeholder="Description...">${p.desc || ''}</textarea>
       <div style="display:flex;align-items:center;gap:10px">
-        <span style="font-size:10px;color:var(--text-muted)">Lead Agent:</span>
+        <span style="font-size:10px;color:var(--text-muted)">Project lead:</span>
         <select class="select" id="projAgent">${agentOpts}</select>
       </div>
       <div style="font-size:10px;color:var(--text-muted)">
@@ -31515,7 +31502,7 @@ function aiSocialCalendar() {
     var card = document.getElementById('calDraftPreview');
     if (brief) { brief.scrollIntoView({behavior:'smooth', block:'center'}); brief.focus(); }
   } catch(e){}
-  notify('Pick an agent + describe the calendar, then hit ⚡ Draft Calendar');
+  notify('All seven agents are yours — describe the calendar, then hit ⚡ Draft Calendar');
 }
 
 // Holds the pending (un-approved) draft entries.
@@ -32445,7 +32432,8 @@ function switchForgeTab(tab) {
   // Panel ids are mixed-case (forgeAgentPanel, forgeMarketPanel, forgeWorldPanel) —
   // building the id from the tab name ('forge'+tab+'Panel') missed them and left
   // every panel hidden. Map explicitly.
-  var _fgPanels = { '2d': 'forge2dPanel', '3d': 'forge3dPanel', market: 'forgeMarketPanel', agent: 'forgeAgentPanel', world: 'forgeWorldPanel' };
+  // One Forge (2026-12-16): legacy '2d' opens the glow Forge panel.
+  var _fgPanels = { '2d': 'forge3dPanel', '3d': 'forge3dPanel', market: 'forgeMarketPanel', agent: 'forgeAgentPanel', world: 'forgeWorldPanel' };
   var panel = document.getElementById(_fgPanels[tab] || ('forge' + tab + 'Panel'));
   // Duplicate entry timers (two wrappers land on '3d') must not restart the swivel:
   // if this panel is already the visible one, leave it as is.
@@ -33086,7 +33074,7 @@ function renderOfficeGallery(){
         '<div style="font-size:22px;margin-bottom:8px"><span class="nic cy">◆</span></div>'+
         '<b>3D Gallery</b> — wire the 3D Forge &amp; marketplace to mint and store your GLB assets here.'+
         '<div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
-          '<button class="btn btn-accent" style="font-size:10px" onclick="window.open(\'/forge-demo.html\',\'_blank\')"><span class="nic">⬡</span> Open 3D Forge</button>'+
+          '<button class="btn btn-accent" style="font-size:10px" onclick="window.open(\'/forge-demo.html\',\'_blank\')"><span class="nic">⬡</span> Open The Forge</button>'+
           '<button class="btn btn-ghost" style="font-size:10px" onclick="sessionStorage.setItem(\'shd_3dg\',\'1\');renderOfficeGallery()">Unlock preview</button>'+
         '</div>'+
         '</div>';
@@ -48087,7 +48075,7 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
         <div style="font-family:'Share Tech Mono',monospace;font-size:8px;color:rgba(255,107,53,0.5);letter-spacing:2px;margin-bottom:10px;display:flex;align-items:center;gap:8px">
           ▸ AGENT CHAMBERS
           <div style="flex:1;height:1px;background:rgba(255,107,53,0.15)"></div>
-          <span style="color:rgba(255,255,255,0.2);font-size:7px">PICK AN AGENT · DRAG TO SPIN · ENTER THE CHAMBER</span>
+          <span style="color:rgba(255,255,255,0.2);font-size:7px">ALL SEVEN AGENTS ARE YOURS · DRAG TO SPIN · ENTER A CHAMBER</span>
         </div>
 
         <!-- HERO STAGE: live rotating GLB (left) + agent dossier (right). Accent driven by --ch / --chg. -->
@@ -60990,7 +60978,7 @@ Provide a comprehensive analysis:
 (function() {
   var ONBOARD_FLAG = 'shaddai_onboarded';
   var currentStep = 1;
-  var totalSteps = 4;
+  var totalSteps = 3;
 
   function shdOnboardShow() {
     var el = document.getElementById('shdOnboardOverlay');
@@ -61047,7 +61035,7 @@ Provide a comprehensive analysis:
     var alreadyOnboarded = localStorage.getItem(ONBOARD_FLAG);
     if (!alreadyOnboarded) {
       // Small delay so the rest of the page can load first
-      /* v119: legacy 4-step overlay no longer auto-opens; the single holo wizard (shd-holo.js) runs after sign-in */
+      /* v119: legacy overlay no longer auto-opens; the single holo wizard (shd-holo.js) runs after sign-in */
     }
   });
 })();
@@ -62772,9 +62760,9 @@ body.in-world #mainNav, body.in-world #sbNav { display:none !important; }
 <link rel="stylesheet" href="/shd-holo.css?v=119">
 <script defer src="/onboarding.js"></script>
 <script defer src="/shd-holo.js?v=119"></script>
-<link rel="stylesheet" href="/onboarding-wizard.css?v=wiz2sim3">
-<script defer src="/onboarding-wizard-core.js?v=wiz2sim3"></script>
-<script defer src="/onboarding-wizard.js?v=wiz2sim3"></script>
+<link rel="stylesheet" href="/onboarding-wizard.css?v=wiz3sim1">
+<script defer src="/onboarding-wizard-core.js?v=wiz3sim1"></script>
+<script defer src="/onboarding-wizard.js?v=wiz3sim1"></script>
 <script defer src="/achievements-unlock.js"></script>
 <link rel="stylesheet" href="/shd-tidy.css?v=119">
 <script defer src="/shd-tidy.js?v=119"></script>
