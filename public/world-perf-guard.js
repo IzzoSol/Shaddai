@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var MIN_PX = (function () { var m = typeof location !== 'undefined' && /[?&]specpx=([\d.]+)/.exec(location.search); return m ? +m[1] : 2.0; })(), HIDE_LAYER = 31, SCAN_S = 1.5, STEP_S = 0.25;   // scan often: skinned meshes must be guarded before their first frustum test
-  var S = { on: true, list: [], scanT: 0, stepT: 0, hidden: 0, checked: 0, badSkins: [], o: null, sph: null, v: null };
+  var S = { on: true, list: [], scanT: 0, stepT: 0, hidden: 0, checked: 0, badSkins: [], o: null, sph: null, v: null, cursor: 0 };
   function path(o) { var a = []; for (var x = o; x && x.parent; x = x.parent) a.push(x.name || x.type); return a.reverse().join(' > ').slice(0, 160); }
   function guardSkin(m) {
     if (m.userData.__skinChecked) return; m.userData.__skinChecked = true;   // 2026-11-15 wave1 fix 1: __skinClean council rigs are NO LONGER exempt. This guard only READS indices per-component (interleaved-safe) and pins bounds on genuinely bad skins — the Nov-7 spike came from _repairSkins WRITING interleaved data, and that repair still skips clean files in world-main.
@@ -33,12 +33,14 @@
       if (!o.isMesh || o.isInstancedMesh || (o.userData && o.userData.noCull) || !o.geometry) return;
       list.push(o);
     });
-    S.list = list;
+    S.list = list; S.cursor = 0;
+    var hid = 0; for (var i = 0; i < list.length; i++) if (list[i].userData.__pgMask != null) hid++;
+    S.hidden = hid;
   }
-  function step() {
-    var cam = S.o.camera, T = S.o.THREE, H = (S.o.renderer.domElement.clientHeight || 600), k = H / 2 / Math.tan(cam.fov * Math.PI / 360), far = cam.far;
-    var cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, hid = 0;
-    for (var i = 0; i < S.list.length; i++) {
+  function stepRange(from, to) {
+    var cam = S.o.camera, H = (S.o.renderer.domElement.clientHeight || 600), k = H / 2 / Math.tan(cam.fov * Math.PI / 360), far = cam.far;
+    var cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+    for (var i = from; i < to; i++) {
       var m = S.list[i], g = m.geometry; if (!m.parent) continue;
       if (!g.boundingSphere) g.computeBoundingSphere(); var bs = g.boundingSphere; if (!bs) continue;
       var e = m.matrixWorld.elements, sx = e[0] * e[0] + e[1] * e[1] + e[2] * e[2], sy = e[4] * e[4] + e[5] * e[5] + e[6] * e[6], sz = e[8] * e[8] + e[9] * e[9] + e[10] * e[10];
@@ -47,15 +49,23 @@
       var d = Math.sqrt((wx - cx) * (wx - cx) + (wy - cy) * (wy - cy) + (wz - cz) * (wz - cz));
       var speck = d > r && (r * k / d < MIN_PX || d - r > far);
       var U = m.userData;
-      if (speck && S.on) { if (U.__pgMask == null) { U.__pgMask = m.layers.mask; m.layers.set(HIDE_LAYER); } hid++; }
-      else if (U.__pgMask != null) { m.layers.mask = U.__pgMask; U.__pgMask = null; }
+      if (speck && S.on) { if (U.__pgMask == null) { U.__pgMask = m.layers.mask; m.layers.set(HIDE_LAYER); S.hidden++; } }
+      else if (U.__pgMask != null) { m.layers.mask = U.__pgMask; U.__pgMask = null; S.hidden--; }
     }
-    S.hidden = hid; S.checked = S.list.length;
   }
+  function step() { stepRange(0, S.list.length); S.checked = S.list.length; S.cursor = 0; }
   function tick(dt) {
-    if (!S.o) return; S.scanT -= dt; S.stepT -= dt;
+    if (!S.o) return; S.scanT -= dt;
     if (S.scanT <= 0) { S.scanT = SCAN_S; scan(); }
-    if (S.stepT <= 0) { S.stepT = STEP_S; step(); }
+    // Amortized sweep: the same per-mesh decisions as a full step(), spread
+    // across frames so the whole list is covered every STEP_S seconds
+    // without a single-frame spike (2026-12-05 perf pass).
+    var n = S.list.length; if (!n) return;
+    var slice = Math.max(1, Math.min(n, Math.ceil(n * dt / STEP_S)));
+    var from = S.cursor, to = Math.min(n, from + slice);
+    stepRange(from, to);
+    if (to >= n) { S.cursor = 0; S.checked = n; if (slice < n) stepRange(0, Math.min(n, slice - (n - from))); }
+    else S.cursor = to;
   }
   function enable(on) { S.on = !!on; if (!S.on) step(); }
   function attach(o) {

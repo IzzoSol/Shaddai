@@ -19,12 +19,14 @@
   var PICK = { ammo: 1, repair: 1, shield: 1, speed: 1, crate: 1 };
   var MON = { serpent: { hp: 130, speed: 8.5, r: 2.4, bite: 22, cd: 1.8 }, kraken: { hp: 520, r: 6, slam: 48, slamR: 7, tele: 1.3, cd: 4.5, reach: 34 } };
   function rng(seed) { var s = (seed >>> 0) || 1; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-  function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function wrapPi(a) { if (!isFinite(a)) return 0; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }   // non-finite heading recovers to 0 instead of looping forever on Infinity
   function hyp(a, b) { return Math.sqrt(a * a + b * b); }
 
   function create(o) {
-    var A = o.A || 62, B = o.B || 44, rand = rng(o.seed || 1), mode = o.mode || 'fleet', t = 0, events = [], boats = [], shots = [], pickups = [], monsters = [], nextId = 1;
-    var G = { over: false, winner: null, wave: 0, score: {}, timeLimitS: o.timeLimitS || (mode === 'fleet' ? 180 : mode === 'salvage' ? 120 : 600), monstersOn: o.monsters != null ? !!o.monsters : mode !== 'fleet' };
+    o = o || {};
+    var posFin = function (v, dflt) { return (typeof v === 'number' && isFinite(v) && v > 0) ? v : dflt; };   // arena/time config fails closed to finite defaults
+    var A = posFin(o.A, 62), B = posFin(o.B, 44), rand = rng(o.seed || 1), mode = o.mode || 'fleet', t = 0, events = [], boats = [], shots = [], pickups = [], monsters = [], nextId = 1;
+    var G = { over: false, winner: null, wave: 0, score: {}, timeLimitS: posFin(o.timeLimitS, mode === 'fleet' ? 180 : mode === 'salvage' ? 120 : 600), monstersOn: o.monsters != null ? !!o.monsters : mode !== 'fleet' };
     var pickCd = 3, monCd = mode === 'fleet' ? 60 : 8;
     function ev(type, d) { d = d || {}; d.type = type; d.t = +t.toFixed(2); events.push(d); }
     function inside(x, z, k) { k = k || 1; return (x * x) / ((A * k) * (A * k)) + (z * z) / ((B * k) * (B * k)) <= 1; }
@@ -42,8 +44,8 @@
     function hostile(a, b) { return mode === 'fleet' ? a.team !== b.team : false; }   // hunt/salvage: boats never shoot each other (salvage ramming only)
 
     function spawnShot(b, kind, ang, dmg) {
-      var S = SHOT[kind], C = CLASSES[b.cls]; shots.push({ id: nextId++, kind: kind, owner: b.id, team: b.team, x: b.x + Math.sin(ang) * C.r, z: b.z + Math.cos(ang) * C.r, vx: Math.sin(ang) * S.v + Math.sin(b.psi) * b.v * 0.3, vz: Math.cos(ang) * S.v + Math.cos(b.psi) * b.v * 0.3, life: S.life, dmg: dmg, r: S.r, ang: ang });
-      ev('fire', { id: b.id, kind: kind, x: b.x, z: b.z, ang: ang });
+      var S = SHOT[kind], C = CLASSES[b.cls], sx = b.x + Math.sin(ang) * C.r, sz = b.z + Math.cos(ang) * C.r; shots.push({ id: nextId++, kind: kind, owner: b.id, team: b.team, x: sx, z: sz, vx: Math.sin(ang) * S.v + Math.sin(b.psi) * b.v * 0.3, vz: Math.cos(ang) * S.v + Math.cos(b.psi) * b.v * 0.3, life: S.life, dmg: dmg, r: S.r, ang: ang });
+      ev('fire', { id: b.id, kind: kind, x: b.x, z: b.z, sx: sx, sz: sz, ang: ang });
     }
     function fire(b, inp) {
       var C = CLASSES[b.cls];
@@ -59,10 +61,11 @@
     }
     function damage(b, amount, kind, srcId, pierce) {
       if (!b.alive) return 0;
-      if (b.sub && (kind === 'cannon' || kind === 'energy')) { ev('miss', { id: b.id, why: 'submerged' }); return 0; }
+      if (!isFinite(amount) || amount <= 0) return 0;   // damage intake fails closed: no NaN hp, no negative heal
+      if (b.sub && (kind === 'cannon' || kind === 'energy')) { ev('miss', { id: b.id, why: 'submerged', kind: kind, src: srcId, x: b.x, z: b.z }); return 0; }
       var C = CLASSES[b.cls], armor = C.armor * (pierce ? 0.5 : 1), d = Math.max(1, Math.round(amount - armor));
-      if (b.shield > 0) { b.shield -= d; ev('hit', { id: b.id, dmg: 0, shield: true, src: srcId }); if (b.shield < 0) { d = -b.shield; b.shield = 0; } else return 0; }
-      b.hp -= d; ev('hit', { id: b.id, dmg: d, kind: kind, src: srcId, hp: Math.max(0, b.hp) });
+      if (b.shield > 0) { b.shield -= d; ev('hit', { id: b.id, dmg: 0, shield: true, kind: kind, src: srcId, x: b.x, z: b.z, shieldLeft: Math.max(0, b.shield) }); if (b.shield < 0) { d = Math.max(1, Math.round(-b.shield)); b.shield = 0; } else return 0; }   // shield decays fractionally; hull damage stays whole
+      b.hp -= d; ev('hit', { id: b.id, dmg: d, kind: kind, src: srcId, hp: Math.max(0, b.hp), x: b.x, z: b.z });
       if (b.hp <= 0) sink(b, srcId); return d;
     }
     function sink(b, srcId) {
@@ -72,10 +75,48 @@
     function move(b, dt, inp) {
       var C = CLASSES[b.cls], thr = Math.max(-1, Math.min(1, inp.thr || 0)), turn = Math.max(-1, Math.min(1, inp.turn || 0));
       var top = b.cls === 'nautilus' ? (b.sub ? C.subSpeed : C.speed) : C.speed, boost = b.boostT > 0 ? C.boostMul : 1, spd = (b.speedT > 0 ? 1.35 : 1) * boost;
-      var target = thr * top * spd; b.v += Math.max(-C.accel * dt * 2, Math.min(C.accel * dt * 2, target - b.v)); b.v *= (1 - Math.min(1, 0.25 * dt));
+      var target = thr * top * spd; b.v += Math.max(-C.accel * dt * 2, Math.min(C.accel * dt * 2, target - b.v)); b.v *= (1 - Math.min(1, 0.25 * dt)); b.v -= 0.012 * b.v * Math.abs(b.v) * dt; b.turnIn = turn;   // quadratic hull drag (top speed held by thrust curve); turnIn feeds view heel
       b.psi = wrapPi(b.psi + turn * C.turn * dt * (0.45 + 0.55 * Math.min(1, Math.abs(b.v) / (top * 0.6 + 0.01))));
       b.x += Math.sin(b.psi) * b.v * dt; b.z += Math.cos(b.psi) * b.v * dt;
-      if (!inside(b.x, b.z, 0.97)) { var k = Math.sqrt((b.x * b.x) / (A * A) + (b.z * b.z) / (B * B)); b.x *= 0.97 / k; b.z *= 0.97 / k; b.v *= 0.5; ev('wall', { id: b.id }); }
+      // arena bounds: the hull circle (class radius) stays inside the ellipse; the outward
+      // velocity component is removed so the boat slides along the wall instead of sticking
+      var eA = Math.max(4, A - C.r), eB = Math.max(4, B - C.r), q = Math.sqrt((b.x * b.x) / (eA * eA) + (b.z * b.z) / (eB * eB));
+      b.wallCd = Math.max(0, (b.wallCd || 0) - dt);
+      if (q > 1) {
+        b.x /= q; b.z /= q;
+        var nx = b.x / (eA * eA), nz = b.z / (eB * eB), nl = hyp(nx, nz) || 1; nx /= nl; nz /= nl;
+        var vx = Math.sin(b.psi) * b.v, vz = Math.cos(b.psi) * b.v, out = vx * nx + vz * nz;
+        if (out > 0) { vx -= out * nx; vz -= out * nz; b.v = vx * Math.sin(b.psi) + vz * Math.cos(b.psi); }
+        if (out > 0.5 && b.wallCd <= 0) { b.wallCd = 0.4; ev('wall', { id: b.id, impact: +out.toFixed(2), x: b.x, z: b.z }); }
+      }
+    }
+    var collisionCd = {};
+    function collideBoats(dt) {
+      // circle hulls (class radii): positional separation split by inverse mass (hpMax proxy)
+      // + a restitution impulse on the closing velocity, projected back onto each heading.
+      // A submerged boat passes under a surfaced one; two submerged boats still collide.
+      for (var i = 0; i < boats.length; i++) for (var j = i + 1; j < boats.length; j++) {
+        var a = boats[i], c = boats[j]; if (!a.alive || !c.alive) continue; if (!!a.sub !== !!c.sub) continue;
+        var dx = a.x - c.x, dz = a.z - c.z, minD = CLASSES[a.cls].r + CLASSES[c.cls].r, d2 = dx * dx + dz * dz;
+        if (d2 >= minD * minD) continue;
+        var d = Math.sqrt(d2), nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0, overlap = minD - d;
+        var ma = a.hpMax, mc = c.hpMax, ima = 1 / ma, imc = 1 / mc, imSum = ima + imc;
+        a.x += nx * overlap * (ima / imSum); a.z += nz * overlap * (ima / imSum);
+        c.x -= nx * overlap * (imc / imSum); c.z -= nz * overlap * (imc / imSum);
+        var vax = Math.sin(a.psi) * a.v, vaz = Math.cos(a.psi) * a.v, vcx = Math.sin(c.psi) * c.v, vcz = Math.cos(c.psi) * c.v;
+        var rel = (vax - vcx) * nx + (vaz - vcz) * nz, impulse = 0;
+        if (rel < 0) {
+          impulse = -(1 + 0.18) * rel / imSum;
+          vax += impulse * ima * nx; vaz += impulse * ima * nz; vcx -= impulse * imc * nx; vcz -= impulse * imc * nz;
+          a.v = vax * Math.sin(a.psi) + vaz * Math.cos(a.psi); c.v = vcx * Math.sin(c.psi) + vcz * Math.cos(c.psi);
+          // glancing contact deflects each bow away from the other hull a little
+          var kick = Math.min(0.06, impulse * 0.004);
+          a.psi = wrapPi(a.psi + (Math.sin(a.psi) * nz - Math.cos(a.psi) * nx > 0 ? -kick : kick));
+          c.psi = wrapPi(c.psi + (Math.sin(c.psi) * nz - Math.cos(c.psi) * nx > 0 ? kick : -kick));
+        }
+        var key = a.id + '|' + c.id;
+        if (impulse > 0.5 && (collisionCd[key] || 0) <= t) { collisionCd[key] = t + 0.3; ev('collision', { id: a.id, other: c.id, impulse: +impulse.toFixed(2), overlap: +overlap.toFixed(2), x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 }); }
+      }
     }
     function special(b, inp, dt) {
       var C = CLASSES[b.cls], edge = inp.special && !b.last.special;
@@ -128,11 +169,17 @@
       }
     }
     // ----- shots -----
+    function segHit(px, pz, x, z, cx, cz, r) {   // swept segment-vs-circle: fast shots cannot tunnel past a hull between frames
+      var dx = x - px, dz = z - pz, L2 = dx * dx + dz * dz, u = L2 > 0 ? ((cx - px) * dx + (cz - pz) * dz) / L2 : 0; u = Math.max(0, Math.min(1, u));
+      var qx = px + dx * u - cx, qz = pz + dz * u - cz; return qx * qx + qz * qz <= r * r;
+    }
     function shotStep(s, dt) {
+      var px = s.x, pz = s.z;
       s.x += s.vx * dt; s.z += s.vz * dt; s.life -= dt; if (s.kind === 'torpedo') { var tg = null, bd = 28; boats.forEach(function (b) { if (b.alive && b.team !== s.team && hostileTo(s, b)) { var d = hyp(b.x - s.x, b.z - s.z); if (d < bd) { bd = d; tg = b; } } }); monsters.forEach(function (m) { if (m.alive) { var d = hyp(m.x - s.x, m.z - s.z); if (d < bd) { bd = d; tg = m; } } }); if (tg) { var want = Math.atan2(tg.x - s.x, tg.z - s.z), cur = Math.atan2(s.vx, s.vz), na = cur + wrapPi(want - cur) * Math.min(1, dt * 1.2); s.vx = Math.sin(na) * SHOT.torpedo.v; s.vz = Math.cos(na) * SHOT.torpedo.v; } }
-      if (!inside(s.x, s.z, 1.02)) { s.life = 0; return; }
-      for (var i = 0; i < boats.length; i++) { var b = boats[i]; if (!b.alive || b.id === s.owner || !hostileTo(s, b)) continue; if (b.sub && s.kind !== 'torpedo') continue; if (hyp(b.x - s.x, b.z - s.z) <= CLASSES[b.cls].r + s.r) { damage(b, s.dmg, s.kind, s.owner, s.kind === 'torpedo'); s.life = 0; return; } }
-      for (var j = 0; j < monsters.length; j++) { var m = monsters[j]; if (!m.alive) continue; if (hyp(m.x - s.x, m.z - s.z) <= MON[m.kind].r + s.r) { m.hp -= s.kind === 'torpedo' ? s.dmg * 1.3 : s.dmg; ev('monster-hit', { id: m.id, hp: Math.max(0, m.hp), by: s.owner }); s.life = 0; if (m.hp <= 0) { m.alive = false; ev('monster-dead', { id: m.id, kind: m.kind, by: s.owner }); var ow = boat(s.owner); if (ow) { ow.kills++; G.score[ow.team] = (G.score[ow.team] || 0) + (m.kind === 'kraken' ? 5 : 1); } } return; } }
+      if (!inside(s.x, s.z, 1.02)) { ev('splash', { kind: s.kind, x: s.x, z: s.z, by: s.owner }); s.life = 0; return; }
+      for (var i = 0; i < boats.length; i++) { var b = boats[i]; if (!b.alive || b.id === s.owner || !hostileTo(s, b)) continue; if (b.sub && s.kind !== 'torpedo') continue; if (segHit(px, pz, s.x, s.z, b.x, b.z, CLASSES[b.cls].r + s.r)) { damage(b, s.dmg, s.kind, s.owner, s.kind === 'torpedo'); s.life = 0; return; } }
+      for (var j = 0; j < monsters.length; j++) { var m = monsters[j]; if (!m.alive) continue; if (segHit(px, pz, s.x, s.z, m.x, m.z, MON[m.kind].r + s.r)) { m.hp -= s.kind === 'torpedo' ? s.dmg * 1.3 : s.dmg; ev('monster-hit', { id: m.id, hp: Math.max(0, m.hp), by: s.owner, kind: s.kind, x: m.x, z: m.z }); s.life = 0; if (m.hp <= 0) { m.alive = false; ev('monster-dead', { id: m.id, kind: m.kind, by: s.owner }); var ow = boat(s.owner); if (ow) { ow.kills++; G.score[ow.team] = (G.score[ow.team] || 0) + (m.kind === 'kraken' ? 5 : 1); } } return; } }
+      if (s.life <= 0) ev('splash', { kind: s.kind, x: s.x, z: s.z, by: s.owner });   // spent shot lands in the water: the view shows the splash
     }
     function hostileTo(s, b) { return mode === 'fleet' ? b.team !== s.team : false; }
 
@@ -146,7 +193,7 @@
     function end(winner, why) { G.over = true; G.winner = winner; ev('end', { winner: winner, why: why }); }
 
     function step(dt, inputs) {
-      if (G.over) return; dt = Math.min(dt, 0.1); t += dt; inputs = inputs || {};
+      if (G.over) return; if (!isFinite(dt) || dt < 0) return; dt = Math.min(dt, 0.1); t += dt; inputs = inputs || {};   // bad frame clock freezes the sim instead of NaNing t/boats forever
       boats.forEach(function (b) {
         if (!b.alive) { if (b.respawn > 0) { b.respawn -= dt; if (b.respawn <= 0) { var p = randIn(0.6); b.x = p.x; b.z = p.z; b.hp = Math.round(b.hpMax * 0.6); b.alive = true; b.v = 0; b.shield = 8; ev('respawn', { id: b.id }); } } return; }
         var inp = b.ai ? aiInput(b) : (inputs[b.id] || {}); b.cd = Math.max(0, b.cd - dt); b.cdAlt = Math.max(0, b.cdAlt - dt); b.speedT = Math.max(0, b.speedT - dt); b.shield = Math.max(0, b.shield - dt * 0.5);
@@ -154,7 +201,7 @@
         special(b, inp, dt); move(b, dt, inp); fire(b, inp);
         for (var i = pickups.length - 1; i >= 0; i--) { var p = pickups[i]; if (hyp(p.x - b.x, p.z - b.z) <= CLASSES[b.cls].r + 2.2) { collect(b, p); pickups.splice(i, 1); } }
       });
-      if (mode === 'salvage') boats.forEach(function (a) { boats.forEach(function (c) { if (a.id < c.id && a.alive && c.alive && hyp(a.x - c.x, a.z - c.z) < CLASSES[a.cls].r + CLASSES[c.cls].r) { var nx = a.x - c.x, nz = a.z - c.z, L = hyp(nx, nz) || 1; a.x += nx / L * 0.4; a.z += nz / L * 0.4; c.x -= nx / L * 0.4; c.z -= nz / L * 0.4; } }); });
+      collideBoats(dt);
       for (var si = shots.length - 1; si >= 0; si--) { shotStep(shots[si], dt); if (shots[si].life <= 0) shots.splice(si, 1); }
       pickCd -= dt; if (pickCd <= 0) { pickCd = 6; var cap = mode === 'salvage' ? 9 : 6; if (pickups.length < cap) spawnPickup(mode === 'salvage' && rand() < 0.7 ? 'crate' : null); }
       for (var pi = pickups.length - 1; pi >= 0; pi--) { pickups[pi].life -= dt; if (pickups[pi].life <= 0) pickups.splice(pi, 1); }
@@ -167,7 +214,7 @@
       checkEnd();
     }
     function state() { return { t: +t.toFixed(2), mode: mode, boats: boats, shots: shots, pickups: pickups, monsters: monsters, wave: G.wave, over: G.over, winner: G.winner, score: G.score, timeLeft: Math.max(0, G.timeLimitS - t) }; }
-    return { step: step, state: state, boat: boat, drain: function () { var e = events; events = []; return e; }, A: A, B: B, _spawnPickup: spawnPickup, _spawnMonster: spawnMonster, _setT: function (v) { t = v; } };
+    return { step: step, state: state, boat: boat, drain: function () { var e = events; events = []; return e; }, A: A, B: B, _spawnPickup: spawnPickup, _spawnMonster: spawnMonster, _setT: function (v) { if (isFinite(v)) t = v; } };
   }
   root.WorldNaval = { CLASSES: CLASSES, SHOT: SHOT, MON: MON, create: create };
 })(typeof window !== 'undefined' ? window : globalThis);

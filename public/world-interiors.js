@@ -4,7 +4,7 @@
  *
  * Exposes ONE global factory:
  *   window.buildWorldInteriors({ THREE, scene, camera, controls, playerPos, layout })
- *     → { enter(code), exit(), isInside(), update(dt, t), nearestDoor(x, z) }
+ *     → { enter(code), exit(), isInside(), update(dt, t), nearestDoor(x, z, y?) }
  *
  * v2 UPGRADES:
  *   • 3-light cinematic rig per room  (key + soft fill + accent rim)
@@ -45,8 +45,8 @@
   //   NEXUS/TURTLE fp140→64 · ZEROX/PIKADON fp145→67 · ORACLE fp138→64 · QUILL/Library fp258→119.
   //   QUILL was the big miss: the library was grown 172→258 but this table still read 78, putting the
   //   ENTER trigger (78+16=94) a full ~24u INSIDE the fp*0.46=119 wall — you hit the wall before the
-  //   prompt could ever fire ("can't get into the library"). Now 119 matches the wall. SHADDAI is unused
-  //   here (skipped below — the ground centre is the open bazaar), left as-is.
+  //   prompt could ever fire ("can't get into the library"). Now 119 matches the wall. SHADDAI's entry
+  //   here is unused (its door uses TEMPLE_DOOR_R at the sky temple — the ground centre is the open marketplace).
   var COLLIDER_R = {
     SHADDAI: 76, ZEROX: 67, ORACLE: 64, NEXUS: 64,
     TURTLE: 64,  QUILL: 119, PIKADON: 67, bazaar: 37,
@@ -68,6 +68,29 @@
 
   var DOOR_EXTRA = 16;   // how far OUTSIDE the wall the prompt still triggers — walk up to the door and it fires
 
+  /* SHADDAI sky-temple door (2026-11-28, throne-room entry lane): the temple floats on its
+     island off the Sky Nexus (world-elevators.js: temple (0,-250), island top y216, colonnade
+     R 23 × scale 1.9 ≈ 43.7, base R ≈ 57). Its door anchors to the TEMPLE, not the sector
+     pos [0,0] (the open ground forum), and is Y-gated to deck altitude — the same gate as
+     SHADDAI dialogue (world-dialogue.js: y > 100) — so it can never fire from the ground
+     below the island. Threshold = colonnade face + DOOR_EXTRA → the prompt fires at the
+     temple steps on the bridge-facing (+Z) side. */
+  var TEMPLE_DOOR_R     = 46;
+  var TEMPLE_DOOR_MIN_Y = 100;
+
+  /* GROUND-DOOR FLOOR BAND (2026-12-03 centre doors slice): ground doors are
+     lounge-level features, but nearestDoor() scanned XZ only, so the ENTER
+     prompt fired from the floor-2 deck (+46u), while flying, and from the
+     bazaar cavern below — the same ghost class the v3 doors fixed earlier
+     today. Each ground door bakes its floor height from WORLD_HEIGHT_AT at
+     its wall face (lazily, once terrain is ready) and only fires within
+     [floorY − 1.5 m, floorY + 4 m]: +4 m covers the tallest legitimate door
+     stand (Colosseum podium steps, 3.5 m) while the floor-2 deck (11.8 m)
+     stays out; −1.5 m is step-down slack. No heightAt yet → no gate (old
+     contract), and a missing player y keeps the old contract. */
+  var DOOR_FLOOR_BELOW = 1.5 * (7 / 1.8);
+  var DOOR_FLOOR_ABOVE = 4 * (7 / 1.8);
+
   /* ─── themes ─────────────────────────────────────────────────────────────── */
   var THEMES = {
     SHADDAI : { label: 'SHADDAI — The Source',    accent: 0xffcf4a, floor: 0x100d00, propFn: 'throneRoom'    },
@@ -77,7 +100,7 @@
     TURTLE  : { label: 'TURTLE — The Museum',     accent: 0x1fd6c4, floor: 0x001414, propFn: 'museum'        },
     PIKADON : { label: 'PIKADON — The Aegis',     accent: 0xff5a6e, floor: 0x1a0206, propFn: 'vaultRoom'     },
     ZEROX   : { label: 'ZEROX — The Markets',     accent: 0x27e0ff, floor: 0x001220, propFn: 'tradingFloor'  },
-    bazaar  : { label: 'THE BAZAAR — Agora Hall', accent: 0x00e5a0, floor: 0x000d08, propFn: 'bazaarHall'    },
+    bazaar  : { label: 'THE MARKETPLACE — Agora Hall', accent: 0x00e5a0, floor: 0x000d08, propFn: 'bazaarHall'    },
     // REALM VENUES (interior law): themed rooms behind the realm-structure doors. V1 reuses
     // the strongest existing room-builders with new accents; Thursday's fal pass dresses
     // each with its own furniture kit + dressed walls in the same code slots.
@@ -85,19 +108,19 @@
     ATHENAEUM: { label: 'THE ATHENAEUM: Academy Campus', accent: 0x00ff9c, floor: 0x16222a, propFn: 'tradingFloor' },
     GARAGE   : { label: 'GARAGE — Hover Works',     accent: 0x00ff9c, floor: 0x00140d, propFn: 'serverRoom'   },
     FORTRESS : { label: 'EMBERFALL — War Room',     accent: 0xff5a10, floor: 0x140802, propFn: 'throneRoom'  },
-    CASTLE   : { label: 'DARKREALM — Siege Keep',    accent: 0x9b59f5, floor: 0x0c0514, propFn: 'arcaneLibrary' },
+    CASTLE   : { label: 'DARKREALM — Siege Keep',    accent: 0x9b59f5, floor: 0x0c0514, propFn: 'castleKeep' },
   };
 
   /* ─── factory ────────────────────────────────────────────────────────────── */
   /* per-room furniture plans: [kind, side (-1 left wall, +1 right wall, 0 back wall), along (-1..1 of the wall), rotY extra] */
   var FURNISH = {
-    SHADDAI: [['sofa', -1, -0.2], ['sofa', -1, 0.25], ['rug', -1, 0.02], ['lectern', 1, 0], ['planter', 1, -0.7], ['holo-shelf', 1, 0.6]],
-    NEXUS:   [['server-rack', 1, -0.6], ['server-rack', 1, -0.35], ['server-rack', 1, -0.1], ['terminal', -1, -0.4], ['terminal', -1, 0], ['desk', -1, 0.45]],
-    ORACLE:  [['holo-shelf', -1, -0.55], ['holo-shelf', -1, -0.15], ['shelf', 1, -0.5], ['shelf', 1, -0.1], ['desk', 1, 0.45], ['rug', 0, 0]],
-    TURTLE:  [['gallery-frame', -1, -0.5], ['gallery-frame', -1, 0], ['gallery-frame', 1, -0.5], ['gallery-frame', 1, 0], ['workbench', 0, -0.5], ['planter', 0, 0.5]],
-    PIKADON: [['wardrobe', -1, -0.6], ['wardrobe', -1, -0.35], ['stash', -1, 0.1], ['stash', -1, 0.3], ['terminal', 1, -0.3], ['comms-console', 1, 0.2]],
-    ZEROX:   [['desk', -1, -0.5], ['desk', -1, 0], ['desk', 1, -0.5], ['desk', 1, 0], ['broadcast-desk', 0, 0], ['mail-terminal', 1, 0.5]],
-    QUILL:   [['shelf', -1, -0.6], ['shelf', -1, -0.25], ['shelf', 1, -0.6], ['shelf', 1, -0.25], ['lectern', 0, 0], ['class-desk-row', -1, 0.4]]
+    SHADDAI: [['sofa', -1, -0.2], ['sofa', -1, 0.25], ['rug', -1, 0.02], ['lectern', 1, 0], ['planter', 1, -0.7], ['holo-shelf', 1, 0.6], ['desk', 0, -0.5], ['terminal', 0, 0.5]],
+    NEXUS:   [['server-rack', 1, -0.6], ['server-rack', 1, -0.35], ['server-rack', 1, -0.1], ['terminal', -1, -0.4], ['terminal', -1, 0], ['desk', -1, 0.45], ['sofa', 0, 0.3]],
+    ORACLE:  [['holo-shelf', -1, -0.55], ['holo-shelf', -1, -0.15], ['shelf', 1, -0.5], ['shelf', 1, -0.1], ['desk', 1, 0.45], ['rug', 0, 0], ['sofa', -1, 0.3], ['terminal', 0, -0.4]],
+    TURTLE:  [['gallery-frame', -1, -0.5], ['gallery-frame', -1, 0], ['gallery-frame', 1, -0.5], ['gallery-frame', 1, 0], ['workbench', 0, -0.5], ['planter', 0, 0.5], ['desk', 0, 0], ['sofa', 1, 0.7]],
+    PIKADON: [['wardrobe', -1, -0.6], ['wardrobe', -1, -0.35], ['stash', -1, 0.1], ['stash', -1, 0.3], ['terminal', 1, -0.3], ['comms-console', 1, 0.2], ['desk', 0, 0], ['sofa', 0, -0.55]],
+    ZEROX:   [['desk', -1, -0.5], ['desk', -1, 0], ['desk', 1, -0.5], ['desk', 1, 0], ['broadcast-desk', 0, 0], ['mail-terminal', 1, 0.5], ['sofa', 0, 0.6]],
+    QUILL:   [['shelf', -1, -0.6], ['shelf', -1, -0.25], ['shelf', 1, -0.6], ['shelf', 1, -0.25], ['lectern', 0, 0], ['class-desk-row', -1, 0.4], ['desk', 1, 0.45], ['sofa', 1, 0.8]]
   };
   var PM_F = 7 / 1.8;   /* furniture is authored in metres */
   function furnishRoom(group, code) {
@@ -119,8 +142,27 @@
         else if (side === 0) { obj.position.set(along * ROOM_W * 0.42, 0, -ROOM_D / 2 + 1.5 + d / 2); }             /* back wall, faces +z */
         else { obj.position.set(0, ROOM_H - (meta ? meta.height_m * PM_F : 0.3), along * ROOM_D * 0.5); }          /* ceiling */
         obj.name = 'furn-' + code + '-' + kind; group.add(obj);
+        if (kind === 'sofa') registerSofaSeats(group, code, obj);
       });
     };
+    /* sofas get real sittable seats (world-sit.js): two cushion points in world space, registered once the room
+       group is in the scene so its world matrix is final (2026-11-28 buildings-furnished lane). */
+    var _seatSeq = 0;
+    function registerSofaSeats(group, code, obj) {
+      var idx = _seatSeq++, tries = 0;
+      var attempt = function () {
+        if (!global.WorldSit || !global.WorldSit.register) return;
+        if (!group.parent) { if (++tries < 10 && typeof setTimeout === 'function') setTimeout(attempt, 3000); return; }
+        group.updateWorldMatrix(true, false); obj.updateWorldMatrix(false, false);
+        var dir = obj.position.clone(); obj.getWorldDirection(dir);
+        var yaw = Math.atan2(dir.x, dir.z);
+        [-0.55, 0.55].forEach(function (sx, s) {
+          var v = obj.position.clone(); v.set(sx, 0.45, 0.06); obj.localToWorld(v);
+          global.WorldSit.register({ id: 'agentroom-' + code + '-sofa' + idx + '-' + s, x: v.x, y: v.y, z: v.z, yaw: yaw });
+        });
+      };
+      attempt();
+    }
     wait();
   }
 
@@ -141,7 +183,7 @@
       for (var i = 0; i < layout.sectors.length; i++) allSectors.push(layout.sectors[i]);
     }
     var baz = layout.landmark && layout.landmark('bazaar');
-    if (baz) allSectors.push({ code: 'bazaar', name: 'The Bazaar',
+    if (baz) allSectors.push({ code: 'bazaar', name: 'The Marketplace',
                                pos: baz.pos, color: baz.color || 0x00e5a0 });
 
     // ── REALM STRUCTURES as enterable doors (interior law, 2026-09-23) ─────────────
@@ -184,6 +226,7 @@
     var _entering     = false;
     var _exiting      = false;
     var _warnedOnce   = {};
+    var _lastT        = 0;   /* last finite absolute clock time for prop pulse/bob/custom updates */
     /* the room island band: rooms at ROOM_ISLAND_X + idx*ROOM_SPACING, the colosseum instance at
        ROOM_ISLAND_X + COLOSSEUM_ISLAND_DX (v3: x=12000, ±1200 walkable). Anything outside this X band is the
        normal map → you are NOT inside. (v3: [5000, 14500]; v4: [29000, 38500] — beyond the ±19444u terrain.) */
@@ -223,12 +266,18 @@
     var doors = [];
     for (var _di = 0; _di < allSectors.length; _di++) {
       var _ds  = allSectors[_di];
-      if (String(_ds.code).toUpperCase() === 'SHADDAI') continue;   // SHADDAI temple moved to the sky observatory — no "[E] ENTER SHADDAI" at the ground center (that's the open bazaar/forum now)
+      /* SHADDAI: no door at the ground centre (that's the open bazaar/forum now) — its door
+         stands at the sky temple instead (see TEMPLE_DOOR_R above). Interiors build BEFORE
+         elevators (world-main.js), so SHADDAI_SKY may not exist yet at bake time: fall back
+         to the known temple spot and snap to SHADDAI_SKY lazily in nearestDoor(). */
+      var _isSkyTemple = String(_ds.code).toUpperCase() === 'SHADDAI';
+      var _sky = _isSkyTemple ? (global.SHADDAI_SKY || null) : null;
       // FIX 2026-10-04 (owner: "ENTERING CASTLE" fired far from any castle): realm structures take their collider from the WHOLE model
       // (castle/fortress radius = hundreds of units), so their "door" covered half the map and stole every E. Cap at the biggest agent building.
-      var _thr = Math.min(colliderR(_ds.code) + DOOR_EXTRA, (_ds.code === 'CASTLE' || _ds.code === 'FORTRESS') ? 60 : 140);   // 2026-10-11: realm keeps need you at the gate, not 36 m away (owner: hoverboard/E "takes me to the castle")
-      var _sx  = _ds.pos ? _ds.pos[0] : 0;
-      var _sz  = _ds.pos ? _ds.pos[1] : 0;
+      var _thr = _isSkyTemple ? TEMPLE_DOOR_R + DOOR_EXTRA
+               : (_ds.code === 'CASTLE' || _ds.code === 'FORTRESS') ? colliderR(_ds.code) + DOOR_EXTRA : Math.min(colliderR(_ds.code) + DOOR_EXTRA, 140);   // 2026-11-28: realm keeps fire at their real gate (collider + extra); the old 60u cap sat inside the keep collider, so collision stopped the player before the prompt could fire
+      var _sx  = _isSkyTemple ? ((_sky && isFinite(_sky.templeX)) ? _sky.templeX : 0)    : (_ds.pos ? _ds.pos[0] : 0);
+      var _sz  = _isSkyTemple ? ((_sky && isFinite(_sky.templeZ)) ? _sky.templeZ : -250) : (_ds.pos ? _ds.pos[1] : 0);
       /* front vector = normalize(centre - buildingPos). SHADDAI sits at centre so its
          door faces -Z (fallback). Baked once here — nearestDoor() stays allocation-free. */
       var _fdx = WORLD_CX - _sx, _fdz = WORLD_CZ - _sz;
@@ -236,13 +285,20 @@
       var _fx, _fz;
       if (_flen < 1e-3) { _fx = 0; _fz = -1; }
       else              { _fx = _fdx / _flen; _fz = _fdz / _flen; }
+      var _faceR = colliderR(_ds.code);   /* wall-face radius: where the player stands to use this door */
       doors.push({
         code:  _ds.code,
         sx:    _sx,
         sz:    _sz,
         fx:    _fx,
         fz:    _fz,
-        thrSq: _thr * _thr,
+        thrSq: _thr * _thr + 1,   /* +1 epsilon: diagonal sectors (NEXUS/TURTLE) land a float hair past the exact boundary at wall+16 and the ENTER prompt never fired there */
+        minY:  _isSkyTemple ? TEMPLE_DOOR_MIN_Y : null,   /* sky-temple door only fires at deck altitude */
+        sky:   _isSkyTemple,                              /* anchor follows SHADDAI_SKY once elevators build */
+        skySnapped: !!_sky,
+        faceX: _sx + _fx * _faceR,   /* door-face point: floor height bakes here, not at the building centre */
+        faceZ: _sz + _fz * _faceR,
+        floorY: null,                /* ground-door floor height, baked lazily from WORLD_HEIGHT_AT (see DOOR_FLOOR_*) */
       });
     }
 
@@ -407,6 +463,162 @@
         sk.position.set(sdefs[k].x, 0.30, sdefs[k].z);
         group.add(sk);
       }
+    }
+
+    /* AGENT-ROOM FLOOR + IDENTITY POLISH (2026-11-28, Israel: agent rooms + agent-building floors polished):
+       visual-only floor inlay for the seven council rooms — accent border, centre medallion, door runner,
+       per-agent identity bars on the back wall, warm emissive practical strips. No colliders, no use points,
+       no furniture/seat changes. Hidden with the code shell when a K34 hall replaces it. */
+    var AGENT_ROOM_CODES = ['SHADDAI', 'NEXUS', 'QUILL', 'ORACLE', 'TURTLE', 'PIKADON', 'ZEROX'];
+    function polishAgentRoom(group, uc, theme) {
+      var ai = AGENT_ROOM_CODES.indexOf(uc); if (ai < 0) return;
+      var accent = theme.accent, pieces = 0;
+      var inM = mat(accent, accent, 0.35, 0.4, 0.6); glow(inM, 0.22, ai * 0.7, 0.08);
+      var darkM = mat(0x0a0d12, accent, 0.06, 0.7, 0.3);
+      function bx(w, h, d, x, y, z, m, name) { var o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.name = name; group.add(o); pieces++; return o; }
+      var hw = ROOM_W / 2 - 1.1, hd = ROOM_D / 2 - 1.1;
+      bx(ROOM_W - 2.0, 0.06, 0.35, 0, 0.04, -hd, inM, 'agentroom-polish-border');
+      bx(ROOM_W - 2.0, 0.06, 0.35, 0, 0.04, hd, inM, 'agentroom-polish-border');
+      bx(0.35, 0.06, ROOM_D - 2.0, -hw, 0.04, 0, inM, 'agentroom-polish-border');
+      bx(0.35, 0.06, ROOM_D - 2.0, hw, 0.04, 0, inM, 'agentroom-polish-border');
+      var med = new THREE.Mesh(new THREE.TorusGeometry(Math.min(ROOM_W, ROOM_D) * 0.16, 0.09, 6, 48), inM);
+      med.rotation.x = Math.PI / 2; med.position.y = 0.05; med.name = 'agentroom-polish-medallion'; group.add(med); pieces++;
+      bx(2.6, 0.05, ROOM_D * 0.42, 0, 0.035, ROOM_D * 0.27, darkM, 'agentroom-polish-runner');
+      bx(0.18, 0.06, ROOM_D * 0.42, -1.35, 0.04, ROOM_D * 0.27, inM, 'agentroom-polish-runner-edge');
+      bx(0.18, 0.06, ROOM_D * 0.42, 1.35, 0.04, ROOM_D * 0.27, inM, 'agentroom-polish-runner-edge');
+      var bars = ai + 2;
+      for (var b = 0; b < bars; b++) bx(0.5, 2.6 + (b % 3) * 0.7, 0.14, (b - (bars - 1) / 2) * 1.15, ROOM_H * 0.62, -ROOM_D / 2 + 0.3, inM, 'agentroom-polish-identity');
+      bx(ROOM_W * 0.5, 0.16, 0.16, 0, ROOM_H - 0.75, -ROOM_D / 2 + 0.3, inM, 'agentroom-polish-practical');
+      bx(ROOM_W * 0.5, 0.16, 0.16, 0, ROOM_H - 0.75, ROOM_D / 2 - 0.3, inM, 'agentroom-polish-practical');
+      // deeper floor treatment (2026-11-28): cross inlay strips, door threshold, corner inlays
+      [-0.28, 0, 0.28].forEach(function (fz) { bx(ROOM_W - 2.4, 0.045, 0.22, 0, 0.03, ROOM_D * fz, darkM, 'agentroom-polish-floor-strip'); });
+      bx(4.4, 0.07, 0.5, 0, 0.05, ROOM_D / 2 - 0.75, inM, 'agentroom-polish-threshold');
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (cs) { bx(1.1, 0.05, 1.1, cs[0] * (hw - 0.8), 0.04, cs[1] * (hd - 0.8), inM, 'agentroom-polish-corner'); });
+      group.userData.agentPolish = { code: uc, pieces: pieces };
+    }
+
+    /* AGENT-ROOM CLARITY LAYER (2026-11-28, Israel on the QUILL frame: "that room looks janky
+       idk what that is"): the K34 hall GLBs hide the code shell + themed props, so the council
+       rooms lost their readable identity (QUILL read as partitions + a paper tree). This layer
+       is built AFTER the K34 hide slices are captured (called after hangArt in buildRoom), so
+       it stays visible with or without the hall: plain room-name signage, warm practical
+       lamps + light, twin identity banners, and one readable set piece per agent. Visual
+       only — no colliders, no use points, seats/uses/elevators untouched. */
+    function clarityAgentRoom(group, uc, theme) {
+      var ai = AGENT_ROOM_CODES.indexOf(uc); if (ai < 0) return;
+      var accent = theme.accent, pieces = 0;
+      var woodM = mat(0x2a1c10, 0x000000, 0, 0.85, 0.05);
+      var darkM = mat(0x14161c, accent, 0.05, 0.7, 0.3);
+      var accM = mat(accent, accent, 0.3, 0.45, 0.4); glow(accM, 0.2, ai * 0.9, 0.06);
+      var warmM = mat(0xffe2b0, 0xffc060, 0.45, 0.8, 0);
+      function bx(w, h, d, x, y, z, m, name, ry) { var o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); if (ry) o.rotation.y = ry; o.name = name; group.add(o); pieces++; return o; }
+      function cyl(rt, rb, h, seg, x, y, z, m, name) { var o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); o.position.set(x, y, z); o.name = name; group.add(o); pieces++; return o; }
+      /* plain signage: the room names itself (the prop-builder label hides with the K34 shell) */
+      buildNameLabel(group, theme.label, accent); pieces++;
+      /* warm practicals: two standing lamps + one warm light so the room reads warm, not dark */
+      [-20, 20].forEach(function (lx) {
+        cyl(0.12, 0.2, 5.2, 6, lx, 2.6, -12, darkM, 'agentroom-clarity-lamp-pole');
+        var sh = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.3, 10, 1, true), warmM); sh.position.set(lx, 5.6, -12); sh.name = 'agentroom-clarity-lamp-shade'; group.add(sh); pieces++;
+      });
+      var warm = new THREE.PointLight(0xffd9a0, 0.85, ROOM_W * 1.2); warm.position.set(0, 13, -10); warm.name = 'agentroom-clarity-warm-light'; group.add(warm); pieces++;
+      /* twin identity banners flanking the back wall */
+      [-18, 18].forEach(function (bxp) {
+        bx(3.4, 11, 0.18, bxp, 12.5, -ROOM_D / 2 + 0.7, darkM, 'agentroom-clarity-banner');
+        bx(3.4, 0.5, 0.22, bxp, 17.6, -ROOM_D / 2 + 0.7, accM, 'agentroom-clarity-banner-trim');
+        bx(0.7, 6.5, 0.22, bxp, 12.5, -ROOM_D / 2 + 0.72, accM, 'agentroom-clarity-banner-mark');
+      });
+      var bookPal = [0x7a1e1e, 0x1e3a5a, 0x264d2a, 0x5a3a12, 0x4a1e4a, 0x8a6a1e, 0x2a2a4a, 0x6a2a2a];
+      function bookRow(x, y, z, n, ry) {   // y is the board top; each book centre sits half its height above it
+        for (var i = 0; i < n; i++) {
+          var bm = mat(bookPal[(i * 3 + ai) % bookPal.length], 0x000000, 0, 0.9, 0.02);
+          var off = (i - (n - 1) / 2) * 0.85, bh = 1.45 + (i % 3) * 0.12;
+          bx(0.62, bh, 1.1, x + Math.cos(ry || 0) * off, y + bh / 2, z - Math.sin(ry || 0) * off, bm, 'agentroom-clarity-book', ry || 0);
+        }
+      }
+      function shelfUnit(x, z, ry) {   // shelf detail pass (2026-12-05): open frame — back panel, uprights, boards, brackets — books seated inside
+        var c = Math.cos(ry || 0), s = Math.sin(ry || 0);
+        function lb(w, h, d, lx, y, lz, m, name) { return bx(w, h, d, x + c * lx + s * lz, y, z - s * lx + c * lz, m, name, ry || 0); }
+        lb(7.6, 10.5, 0.18, 0, 5.25, -0.71, woodM, 'agentroom-clarity-shelf-back');
+        [-3.625, 3.625].forEach(function (lx) { lb(0.35, 10.5, 1.6, lx, 5.25, 0, woodM, 'agentroom-clarity-shelf-upright'); });
+        lb(7.6, 0.35, 1.6, 0, 10.325, 0, woodM, 'agentroom-clarity-shelf-top');
+        lb(7.6, 0.5, 1.6, 0, 0.25, 0, woodM, 'agentroom-clarity-shelf-plinth');
+        lb(7.2, 0.18, 0.08, 0, 10.05, 0.82, accM, 'agentroom-clarity-shelf-trim');
+        [0.5, 2.9, 5.3, 7.7].forEach(function (seatY, r) {
+          if (r > 0) {
+            lb(7.2, 0.22, 1.5, 0, seatY - 0.11, 0, darkM, 'agentroom-clarity-shelf-board');
+            [-2.8, 2.8].forEach(function (lx) { lb(0.18, 0.5, 0.9, lx, seatY - 0.47, -0.2, darkM, 'agentroom-clarity-shelf-bracket'); });
+          }
+          bookRow(x + s * 0.15, seatY, z + c * 0.15, 7, ry || 0);
+        });
+      }
+      function deskUnit(x, z, ry, screen) {
+        bx(7.5, 0.5, 3.2, x, 2.6, z, woodM, 'agentroom-clarity-desk', ry);
+        bx(0.5, 2.4, 2.8, x - Math.cos(ry || 0) * 3.3, 1.2, z + Math.sin(ry || 0) * 3.3, darkM, 'agentroom-clarity-desk-leg', ry);
+        bx(0.5, 2.4, 2.8, x + Math.cos(ry || 0) * 3.3, 1.2, z - Math.sin(ry || 0) * 3.3, darkM, 'agentroom-clarity-desk-leg', ry);
+        if (screen) {
+          var sm = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.85, toneMapped: false });
+          var scr = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.6), sm);
+          scr.position.set(x - Math.sin(ry || 0) * 1.1, 4.6, z - Math.cos(ry || 0) * 1.1); scr.rotation.y = ry || 0; scr.name = 'agentroom-clarity-screen'; group.add(scr); pieces++;
+          bx(4.9, 0.25, 0.2, x - Math.sin(ry || 0) * 1.15, 6.0, z - Math.cos(ry || 0) * 1.15, darkM, 'agentroom-clarity-screen-frame', ry);
+        }
+      }
+      if (uc === 'QUILL') {
+        shelfUnit(-ROOM_W / 2 + 2.2, -18, Math.PI / 2);
+        shelfUnit(-ROOM_W / 2 + 2.2, -6, Math.PI / 2);
+        shelfUnit(-14, -ROOM_D / 2 + 2.2, 0);
+        shelfUnit(16, -ROOM_D / 2 + 2.2, 0);
+        deskUnit(-15, -15, 0, false);
+        var parch = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.8), mat(0xf0e6c8, 0x000000, 0, 1, 0));
+        parch.rotation.x = -Math.PI / 2; parch.position.set(-15, 2.88, -15); parch.name = 'agentroom-clarity-parchment'; group.add(parch); pieces++;
+        var qsh2 = cyl(0.05, 0.16, 3.4, 6, -13.4, 3.6, -14.2, mat(0xf0e8d0, 0x000000, 0, 0.9, 0), 'agentroom-clarity-quill'); qsh2.rotation.z = 0.5;
+        var vn = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.4), mat(0xe8dfc0, accent, 0.08, 1, 0, true, 0.9));
+        vn.position.set(-12.7, 4.4, -14.2); vn.rotation.z = 0.5; vn.name = 'agentroom-clarity-quill-vane'; group.add(vn); pieces++;
+        cyl(0.5, 0.6, 0.8, 10, -16.6, 3.25, -15.8, darkM, 'agentroom-clarity-inkwell');
+      } else if (uc === 'SHADDAI') {
+        deskUnit(0, -ROOM_D / 2 + 8, 0, false);
+        bx(1.2, 4.6, 1.2, -10, 2.3, -ROOM_D / 2 + 8, woodM, 'agentroom-clarity-lectern');
+        bx(2.6, 0.3, 1.8, -10, 4.8, -ROOM_D / 2 + 8, accM, 'agentroom-clarity-lectern-top');
+        cyl(0.14, 0.14, 11, 6, 10, 5.5, -ROOM_D / 2 + 8, darkM, 'agentroom-clarity-standard-pole');
+        var disc = cyl(1.7, 1.7, 0.3, 20, 10, 10.6, -ROOM_D / 2 + 8, accM, 'agentroom-clarity-standard-disc'); disc.rotation.x = Math.PI / 2;
+      } else if (uc === 'ZEROX') {
+        deskUnit(-13, -ROOM_D / 2 + 8, 0, true);
+        deskUnit(0, -ROOM_D / 2 + 8, 0, true);
+        deskUnit(13, -ROOM_D / 2 + 8, 0, true);
+        bx(ROOM_W * 0.6, 0.7, 0.2, 0, 9.5, -ROOM_D / 2 + 0.7, accM, 'agentroom-clarity-ticker');
+      } else if (uc === 'ORACLE') {
+        cyl(2.2, 2.8, 2.4, 12, 0, 1.2, -ROOM_D / 2 + 10, darkM, 'agentroom-clarity-orrery-base');
+        var core = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 12), accM); core.position.set(0, 6.2, -ROOM_D / 2 + 10); core.name = 'agentroom-clarity-orrery-core'; group.add(core); pieces++;
+        [[3.4, Math.PI / 2, 0], [4.2, Math.PI / 3, 0.6], [5.0, Math.PI / 5, -0.4]].forEach(function (rd) {
+          var ring = new THREE.Mesh(new THREE.TorusGeometry(rd[0], 0.09, 6, 40), accM);
+          ring.position.set(0, 6.2, -ROOM_D / 2 + 10); ring.rotation.set(rd[1], rd[2], 0); ring.name = 'agentroom-clarity-orrery-ring'; group.add(ring); pieces++;
+        });
+        shelfUnit(-ROOM_W / 2 + 2.2, -14, Math.PI / 2);
+      } else if (uc === 'NEXUS') {
+        deskUnit(-11, -ROOM_D / 2 + 8, 0, true);
+        bx(6.5, 9.5, 2.2, 12, 4.75, -ROOM_D / 2 + 2.4, darkM, 'agentroom-clarity-server-rack');
+        for (var sl2 = 0; sl2 < 5; sl2++) bx(5.6, 0.35, 0.2, 12, 1.8 + sl2 * 1.7, -ROOM_D / 2 + 3.6, accM, 'agentroom-clarity-server-light');
+        bx(7.5, 0.4, 3.0, 0, 2.4, -ROOM_D / 2 + 8, woodM, 'agentroom-clarity-workbench');
+        bx(1.4, 0.8, 1.0, -1.6, 3.0, -ROOM_D / 2 + 8, accM, 'agentroom-clarity-tool-block');
+        bx(1.0, 0.6, 0.8, 1.2, 2.9, -ROOM_D / 2 + 8, darkM, 'agentroom-clarity-tool-block');
+      } else if (uc === 'TURTLE') {
+        var easel = bx(0.3, 6.5, 0.3, -12, 3.25, -ROOM_D / 2 + 9, woodM, 'agentroom-clarity-easel'); easel.rotation.x = -0.15;
+        var canvas = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.4), mat(0x2fb7c9, 0x2fb7c9, 0.18, 0.9, 0));
+        canvas.position.set(-12, 4.4, -ROOM_D / 2 + 9.4); canvas.rotation.x = -0.15; canvas.name = 'agentroom-clarity-canvas'; group.add(canvas); pieces++;
+        [-6, 6, 12].forEach(function (px) {
+          cyl(1.1, 1.4, 1.6, 10, px, 0.8, -ROOM_D / 2 + 7, darkM, 'agentroom-clarity-planter');
+          var bush = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 0), mat(0x1f6a3a, 0x000000, 0, 0.9, 0));
+          bush.position.set(px, 2.8, -ROOM_D / 2 + 7); bush.name = 'agentroom-clarity-plant'; group.add(bush); pieces++;
+        });
+        deskUnit(14, -ROOM_D / 2 + 8, 0, false);
+      } else if (uc === 'PIKADON') {
+        var shield = cyl(3.4, 3.4, 0.35, 24, 0, 9, -ROOM_D / 2 + 1.0, accM, 'agentroom-clarity-shield'); shield.rotation.x = Math.PI / 2;
+        bx(0.8, 5.6, 0.4, 0, 9, -ROOM_D / 2 + 1.25, darkM, 'agentroom-clarity-shield-cross');
+        bx(5.6, 0.8, 0.4, 0, 9, -ROOM_D / 2 + 1.25, darkM, 'agentroom-clarity-shield-cross');
+        deskUnit(0, -ROOM_D / 2 + 9, 0, true);
+        bx(1.6, 7.5, 0.8, -16, 3.75, -ROOM_D / 2 + 3, woodM, 'agentroom-clarity-weapon-rack');
+        [-17.2, -16, -14.8].forEach(function (wx) { cyl(0.09, 0.09, 6.4, 6, wx, 3.4, -ROOM_D / 2 + 3.8, darkM, 'agentroom-clarity-weapon'); });
+      }
+      group.userData.agentClarity = { code: uc, pieces: pieces };
     }
 
     /* ── EXIT PORTAL (front wall, +Z side) ── */
@@ -626,7 +838,7 @@
       TURTLE:  { file: 'turtle.jpg',  z:  0,  w: 13 },
       PIKADON: { file: 'pikadon.jpg', z:  0,  w: 12 },
       ZEROX:   { file: 'zerox.jpg',   z:  0,  w: 12 },
-      bazaar:  { file: 'bazaar.jpg',  z:  0,  w: 13 },
+      bazaar:  { file: 'marketplace.jpg',  z:  0,  w: 13 },
     };
 
     /* Hang the matching room's framed piece on the LEFT wall (x=-40), facing +X.
@@ -1206,24 +1418,33 @@
       scriptorium: function (group, accent) {
         group.userData.animObjs = [];
 
-        /* --- FLOOR-TO-CEILING bookshelves (InstancedMesh, 7 per side wall) --- */
-        var shelfGeo = new THREE.BoxGeometry(2.5, ROOM_H - 1.5, 6.5);
+        /* --- FLOOR-TO-CEILING bookshelves (open frames, 7 per side wall): back panels + uprights + boards --- */
+        var shelfGeo = new THREE.BoxGeometry(0.25, ROOM_H - 1.5, 6.5);   /* back panel */
         var shelfM   = mat(0x0e0820, accent, 0.06, 0.95, 0);
         var shelfIM  = new THREE.InstancedMesh(shelfGeo, shelfM, 14);
         var xSides   = [-ROOM_W/2 + 2.0, ROOM_W/2 - 2.0];
         var shIdx    = 0;
         for (var ws = 0; ws < 2; ws++) {
           for (var sr = 0; sr < 7; sr++) {
-            dum.position.set(xSides[ws], (ROOM_H - 1.5) * 0.5, -27 + sr * 9);
+            dum.position.set(ws === 0 ? -ROOM_W / 2 + 0.85 : ROOM_W / 2 - 0.85, (ROOM_H - 1.5) * 0.5, -27 + sr * 9);
             dum.rotation.set(0, 0, 0); dum.updateMatrix();
             shelfIM.setMatrixAt(shIdx++, dum.matrix);
           }
         }
         shelfIM.instanceMatrix.needsUpdate = true;
         group.add(shelfIM);
+        var upIM = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5, ROOM_H - 1.5, 0.3), shelfM, 28);
+        var upIdx = 0;
+        for (var uw = 0; uw < 2; uw++) for (var ur = 0; ur < 7; ur++) for (var ue = 0; ue < 2; ue++) {
+          dum.position.set(xSides[uw], (ROOM_H - 1.5) * 0.5, -27 + ur * 9 + (ue ? 3.1 : -3.1));
+          dum.rotation.set(0, 0, 0); dum.updateMatrix();
+          upIM.setMatrixAt(upIdx++, dum.matrix);
+        }
+        upIM.instanceMatrix.needsUpdate = true;
+        group.add(upIM);
 
-        /* shelf level strips glowing accent (InstancedMesh) */
-        var sdGeo = new THREE.BoxGeometry(6.4, 0.22, 0.35);
+        /* shelf boards (InstancedMesh) */
+        var sdGeo = new THREE.BoxGeometry(2.3, 0.22, 6.3);
         var sdM   = mat(accent, accent, 0.14, 0.65, 0.20);
         glow(sdM, 0.12, 0.8, 0.07);
         var SHELF_LEVELS = 6;
@@ -1248,39 +1469,50 @@
         var bookM   = mat(0xffffff, accent, 0.03, 0.94, 0.03); /* white base × instanceColor */
         var BK_SPN = 6, BK_LV = 6;
         var stripYs = [2.2, 5.2, 8.2, 11.2, 14.2, 17.2];       /* matches shelf-level strips */
-        var bookPal = [0x7a1e1e, 0x1e3a5a, 0x264d2a, 0x5a3a12, 0x4a1e4a,
-                       0x8a6a1e, 0x2a2a4a, 0x6a2a2a, 0x1e4a4a, 0x9a7a2a];
-        var sideBookIM = new THREE.InstancedMesh(bookGeo, bookM, 2 * 7 * BK_LV * BK_SPN);
+        var bookPal = [0x9a2e2e, 0x2e4e72, 0x356b3a, 0x7a521e, 0x63306a,
+                       0xb08a2e, 0x3c3c66, 0x8a3a3a, 0x2e6a6a, 0xc9a24a];   // shelves fix 2026-12-05: spines read at distance, not silhouettes
+        var BK_CAP = 16;
+        var sideBookIM = new THREE.InstancedMesh(bookGeo, bookM, 2 * 7 * BK_LV * BK_CAP);
         var bkI = 0, bkC = new THREE.Color();
         for (var bkSide = 0; bkSide < 2; bkSide++) {
-          var bkX = (bkSide === 0) ? (-ROOM_W / 2 + 2 + 2.9) : (ROOM_W / 2 - 2 - 2.9);
+          var bkX = xSides[bkSide] + (bkSide === 0 ? 0.35 : -0.35);   /* inside the open frame, front recessed from the upright face */
           for (var bkR = 0; bkR < 7; bkR++) {
             var bkZc = -27 + bkR * 9;
-            for (var bkL = 0; bkL < BK_LV; bkL++) {
-              for (var bkS = 0; bkS < BK_SPN; bkS++) {
-                var bkSeed = Math.sin(bkI * 12.9898) * 43758.5453; bkSeed -= Math.floor(bkSeed);
-                var bkH = 0.72 + bkSeed * 0.5;   /* vary book height 0.72..1.22 */
-                var bkZ = bkZc - 2.7 + bkS * (5.4 / (BK_SPN - 1)) + (bkSeed - 0.5) * 0.22;
-                dum.position.set(bkX, stripYs[bkL] + 0.12 + 2.4 * bkH * 0.5, bkZ);
-                dum.rotation.set(0, 0, (bkSeed - 0.5) * 0.12);
-                dum.scale.set(1, bkH, 1);
+            for (var bkL = 0; bkL < BK_LV; bkL++) {   /* shelves fix 2026-12-05: dense varied rows */
+              var bkZ = bkZc - 2.7, bkN = 0;
+              while (bkZ < bkZc + 2.7 && bkN < BK_CAP) {
+                var bkSeed = Math.sin((bkSide * 613 + bkR * 271 + bkL * 97 + bkN * 37) * 12.9898) * 43758.5453; bkSeed -= Math.floor(bkSeed);
+                var bkW = 0.4 + bkSeed * 0.5;
+                var bkH = 0.72 + bkSeed * 0.4;   /* vary book height 0.72..1.12, clear of the board above */
+                if (bkSeed > 0.95) { bkZ += 0.35; bkN++; continue; }
+                dum.position.set(bkX, stripYs[bkL] + 0.12 + 2.4 * bkH * 0.5, bkZ + 0.55 * bkW * 0.5);
+                dum.rotation.set(bkSeed > 0.9 ? 0.06 : 0, 0, 0);
+                dum.scale.set(1, bkH, bkW);
                 dum.updateMatrix();
                 sideBookIM.setMatrixAt(bkI, dum.matrix);
                 sideBookIM.setColorAt(bkI, bkC.setHex(bookPal[(bkI * 7) % bookPal.length]));
-                bkI++;
+                bkI++; bkN++;
+                bkZ += 0.55 * bkW + 0.03;
               }
             }
           }
         }
+        sideBookIM.count = bkI;
         dum.scale.set(1, 1, 1);   /* IMPORTANT: reset shared scratch scale for later builders */
         sideBookIM.instanceMatrix.needsUpdate = true;
         if (sideBookIM.instanceColor) sideBookIM.instanceColor.needsUpdate = true;
         group.add(sideBookIM);
 
-        /* --- grand bookcase back wall (full height) --- */
+        /* --- grand bookcase back wall (open frame: back panel + uprights + top rail) --- */
         var bcM = mat(0x0c0818, accent, 0.07, 0.92, 0);
-        var bc  = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 8, ROOM_H - 1, 2.2), bcM);
-        bc.position.set(0, (ROOM_H - 1) * 0.5, -ROOM_D/2 + 1.6); group.add(bc);
+        var bc  = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 8, ROOM_H - 1, 0.25), bcM);
+        bc.position.set(0, (ROOM_H - 1) * 0.5, -ROOM_D/2 + 0.65); group.add(bc);
+        [-1, 1].forEach(function (bs) {
+          var up = new THREE.Mesh(new THREE.BoxGeometry(0.4, ROOM_H - 1, 2.2), bcM);
+          up.position.set(bs * (ROOM_W / 2 - 4.2), (ROOM_H - 1) * 0.5, -ROOM_D / 2 + 1.6); group.add(up);
+        });
+        var bcTop = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 8, 0.4, 2.2), bcM);
+        bcTop.position.set(0, ROOM_H - 1.2, -ROOM_D / 2 + 1.6); group.add(bcTop);
 
         /* bookcase shelf dividers (horizontal, instanced) */
         var bcShGeo = new THREE.BoxGeometry(ROOM_W - 10, 0.28, 2.4);
@@ -1298,24 +1530,29 @@
         /* books lining the grand back bookcase (face +Z, one InstancedMesh) */
         var bbGeo = new THREE.BoxGeometry(0.55, 2.2, 1.3);   /* spineX · heightY · depthZ */
         var bbM   = mat(0xffffff, accent, 0.03, 0.94, 0.03);
-        var BB_PER = 26, BB_SH = 7;
+        var BB_SH = 7, BB_CAP = 150;
         var bbShelfY = [2.5, 5.3, 8.1, 10.9, 13.7, 16.5, 19.3];
-        var backBookIM = new THREE.InstancedMesh(bbGeo, bbM, BB_SH * BB_PER);
+        var backBookIM = new THREE.InstancedMesh(bbGeo, bbM, BB_SH * BB_CAP);
         var bbI = 0, bbC = new THREE.Color();
-        for (var bbS = 0; bbS < BB_SH; bbS++) {
-          for (var bbK = 0; bbK < BB_PER; bbK++) {
-            var bbSeed = Math.sin(bbI * 78.233) * 43758.5453; bbSeed -= Math.floor(bbSeed);
-            var bbH = 0.74 + bbSeed * 0.46;
-            var bbX = -32.5 + bbK * (65 / (BB_PER - 1)) + (bbSeed - 0.5) * 0.25;
-            dum.position.set(bbX, bbShelfY[bbS] + 1.55 + 2.2 * bbH * 0.5, -ROOM_D / 2 + 1.6 + 1.35);
-            dum.rotation.set(0, 0, (bbSeed - 0.5) * 0.10);
-            dum.scale.set(1, bbH, 1);
+        for (var bbS = 0; bbS < BB_SH; bbS++) {   /* shelves fix 2026-12-05: dense varied rows, no sparse slabs */
+          var bbX = -32.5, bbN = 0;
+          while (bbX < 32.5 && bbN < BB_CAP) {
+            var bbSeed = Math.sin((bbS * 977 + bbN * 131) * 78.233) * 43758.5453; bbSeed -= Math.floor(bbSeed);
+            var bbW = 0.35 + bbSeed * 0.55;   /* spine width scale 0.35..0.9 of 0.55 m */
+            var bbMax = (bbS < BB_SH - 1 ? 2.52 : 1.5) / 2.2;   /* clear the divider above; top row clears the bookcase top */
+            var bbH = Math.min(0.72 + bbSeed * 0.38, bbMax);
+            if (bbSeed > 0.94) { bbX += 0.7; bbN++; continue; }   /* occasional breathing gap */
+            dum.position.set(bbX + 0.55 * bbW * 0.5, bbShelfY[bbS] + 0.14 + 2.2 * bbH * 0.5, -ROOM_D / 2 + 1.7);   /* seated on the divider top, inside the frame */
+            dum.rotation.set(0, 0, bbSeed > 0.88 ? 0.07 : 0);
+            dum.scale.set(bbW, bbH, 1);
             dum.updateMatrix();
             backBookIM.setMatrixAt(bbI, dum.matrix);
             backBookIM.setColorAt(bbI, bbC.setHex(bookPal[(bbI * 3 + 4) % bookPal.length]));
-            bbI++;
+            bbI++; bbN++;
+            bbX += 0.55 * bbW + 0.03;
           }
         }
+        backBookIM.count = bbI;
         dum.scale.set(1, 1, 1);
         backBookIM.instanceMatrix.needsUpdate = true;
         if (backBookIM.instanceColor) backBookIM.instanceColor.needsUpdate = true;
@@ -1511,6 +1748,663 @@
         buildNameLabel(group, 'QUILL', accent);
       },
 
+      /* ── CASTLE — Darkrealm Keep hall + throne + crypt (2026-11-28 castle upgrade) ──
+         Entry hall with guard posts, the empty throne seat of the keep at the back (Villain #1's
+         seat — chamber only, no villain model exists), and a sunken crypt vault reached by stairs
+         through a floor opening on the east side. The crypt floor comes from a __groundHooks entry
+         (same host pattern as the bazaar/levels), so the player walks down and back up.
+         Pass 20 (2026-11-28): lighting + detail — brazier PointLights at the flames, violet
+         ambient lift, banners, runner, pillar/dais trim, crypt door/chest/altar detail.
+         Depth rebuild (same pass): procedural ashlar stone + banner/rune textures, carved-relief
+         pillar shafts with capitals/bases, wall torches with light falloff, sprite-stacked
+         flames, chandelier, dressed benches/altar/door/chests, stair stringers + handrail.
+         Crypt hook, chest gadget tags and the empty throne are unchanged. */
+      castleKeep: function (group, accent) {
+        group.userData.animObjs = [];
+        function box(w, h, d, m, x, y, z, ry) { var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); if (ry) b.rotation.y = ry; group.add(b); return b; }
+        /* Pass 20 depth rebuild: procedural ashlar stone, banner cloth and rune textures (canvas,
+           original art), the shared carved-relief map on pillar shafts, sprite-stacked flames. */
+        function canvasTex(w, h, draw, rx, ry) {
+          try {
+            var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+            draw(cv.getContext('2d'), w, h);
+            var tx = new THREE.CanvasTexture(cv);
+            tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(rx || 1, ry || 1);
+            if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
+            tx.anisotropy = 4;
+            return tx;
+          } catch (e) { return null; }
+        }
+        var stoneTex = canvasTex(256, 256, function (g, w, h) {
+          g.fillStyle = '#5a5570'; g.fillRect(0, 0, w, h);
+          var rows = 6, bh = h / rows;
+          for (var r = 0; r < rows; r++) {
+            var off = (r % 2) * 42;
+            for (var bx = -1; bx < 4; bx++) {
+              var x = bx * 84 + off, v = 118 + ((r * 37 + bx * 53) % 46);
+              g.fillStyle = 'rgb(' + v + ',' + (v - 4) + ',' + (v + 18) + ')';
+              g.fillRect(x + 2, r * bh + 2, 80, bh - 4);
+              g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x + 2, r * bh + 2, 80, 3);
+              g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + 2, (r + 1) * bh - 5, 80, 3);
+            }
+          }
+          g.strokeStyle = 'rgba(20,16,34,0.55)'; g.lineWidth = 1;
+          for (var c = 0; c < 7; c++) { g.beginPath(); var cx = (c * 71) % w, cy = (c * 43) % h; g.moveTo(cx, cy); g.lineTo(cx + 12, cy + 22); g.lineTo(cx + 5, cy + 40); g.stroke(); }
+          for (var s = 0; s < 260; s++) { g.fillStyle = 'rgba(' + (s % 2 ? '255,255,255' : '0,0,0') + ',0.05)'; g.fillRect((s * 97) % w, (s * 57) % h, 2, 2); }
+        }, 2, 2);
+        function stoneMat(color, ei) {
+          var m = mat(color, accent, ei, 0.92, 0.05);
+          if (stoneTex) { m.map = stoneTex; m.bumpMap = stoneTex; m.bumpScale = 0.35; }
+          return m;
+        }
+        var stone = stoneMat(0x6a6288, 0.10);
+        var stoneL = stoneMat(0x7d74a0, 0.12);
+        var stoneTrim = stoneMat(0x8f84b4, 0.14);
+        var gold = mat(0xc9a227, 0xc9a227, 0.25, 0.45, 0.65);
+        var tealGlow = mat(0x2affd0, 0x2affd0, 0.5, 0.4, 0.1, true, 0.85); glow(tealGlow, 0.3, 0, 0.1);
+        var flameCore = mat(0xffc060, 0xffa030, 0.5, 0.4, 0.1, true, 0.9); glow(flameCore, 0.35, 1.3, 0.12);
+        var reliefTex = null;
+        try { var _tl = new THREE.TextureLoader(); reliefTex = _tl.load('/assets/pillar-relief.jpg', undefined, undefined, function () {}); reliefTex.wrapS = reliefTex.wrapT = THREE.RepeatWrapping; reliefTex.repeat.set(2, 4); reliefTex.anisotropy = 4; if (THREE.SRGBColorSpace) reliefTex.colorSpace = THREE.SRGBColorSpace; } catch (e) { reliefTex = null; }
+        var shaftMat = mat(0x8a80ac, accent, 0.12, 0.88, 0.06); if (reliefTex) { shaftMat.map = reliefTex; shaftMat.bumpMap = reliefTex; shaftMat.bumpScale = 0.8; }
+        var bannerTex = canvasTex(256, 512, function (g, w, h) {
+          g.fillStyle = '#0e4a3c'; g.fillRect(0, 0, w, h);
+          for (var f = 0; f < 8; f++) { var grd = g.createLinearGradient(f * w / 8, 0, (f + 1) * w / 8, 0); grd.addColorStop(0, 'rgba(0,0,0,0.28)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.07)'); grd.addColorStop(1, 'rgba(0,0,0,0.28)'); g.fillStyle = grd; g.fillRect(f * w / 8, 0, w / 8, h); }
+          g.strokeStyle = '#c9a227'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
+          g.lineWidth = 3; g.strokeRect(34, 34, w - 68, h - 68);
+          g.fillStyle = '#2affd0'; g.beginPath(); g.moveTo(w / 2, h * 0.30); g.lineTo(w * 0.68, h * 0.44); g.lineTo(w / 2, h * 0.58); g.lineTo(w * 0.32, h * 0.44); g.closePath(); g.fill();
+          g.fillStyle = '#0e4a3c'; g.beginPath(); g.moveTo(w / 2, h * 0.37); g.lineTo(w * 0.59, h * 0.44); g.lineTo(w / 2, h * 0.51); g.lineTo(w * 0.41, h * 0.44); g.closePath(); g.fill();
+          g.fillStyle = '#c9a227'; for (var i = 0; i < 9; i++) g.fillRect(24 + i * (w - 48) / 8 - 3, h - 26, 6, 18);
+        }, 1, 1);
+        var bannerMat = mat(0xffffff, 0x0a2f28, 0.3, 0.92, 0.02); bannerMat.side = THREE.DoubleSide; if (bannerTex) bannerMat.map = bannerTex;
+        var runeTex = canvasTex(256, 256, function (g, w, h) {
+          g.fillStyle = '#241f3d'; g.fillRect(0, 0, w, h);
+          g.strokeStyle = '#2affd0'; g.lineWidth = 5; g.strokeRect(12, 12, w - 24, h - 24);
+          g.lineWidth = 4;
+          for (var r = 0; r < 5; r++) for (var c = 0; c < 4; c++) { var x = 44 + c * 56, y = 44 + r * 44; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18, y + 12); g.lineTo(x, y + 26); if ((r + c) % 2) { g.moveTo(x + 18, y); g.lineTo(x, y + 12); } g.stroke(); }
+          g.fillStyle = '#c9a227'; g.beginPath(); g.moveTo(w / 2, 86); g.lineTo(w / 2 + 26, 112); g.lineTo(w / 2, 138); g.lineTo(w / 2 - 26, 112); g.closePath(); g.fill();
+        }, 1, 1);
+        var runeMat = mat(0xffffff, 0x2affd0, 0.18, 0.85, 0.05); if (runeTex) runeMat.map = runeTex;
+        var haloTex = canvasTex(128, 128, function (g, w, h) { var grd = g.createRadialGradient(64, 64, 2, 64, 64, 62); grd.addColorStop(0, 'rgba(255,255,255,0.85)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.28)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 0, w, h); }, 1, 1);
+        var runnerMat = mat(0x2a1450, accent, 0.12, 0.95, 0.02);
+        var inlayM = mat(accent, accent, 0.22, 0.8, 0.1, true, 0.55); glow(inlayM, 0.16, 0.4, 0.06);
+        function flameStack(x, y, z, s) {
+          /* sprite-stacked flame: stone-thin slices shrinking + rotating as they rise, warm core low */
+          for (var i = 0; i < 6; i++) {
+            var f = i / 5, sz = (1.5 - f * 1.05) * s;
+            var sl = new THREE.Mesh(new THREE.BoxGeometry(sz, 0.16 * s, sz), i < 2 ? flameCore : tealGlow);
+            sl.rotation.y = i * 0.5;
+            sl.position.set(x + Math.sin(i * 1.7) * 0.08 * s, y + i * 0.34 * s, z + Math.cos(i * 1.3) * 0.08 * s);
+            sl.renderOrder = 3; group.add(sl);
+          }
+          var tip = new THREE.Mesh(new THREE.ConeGeometry(0.32 * s, 1.1 * s, 8), tealGlow); tip.position.set(x, y + 2.15 * s, z); group.add(tip);
+          if (haloTex) { var halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0x7dffdf, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.set(5.5 * s, 5.5 * s, 1); halo.position.set(x, y + 1.1 * s, z); group.add(halo); }
+        }
+        function reliefDiamond(x, y, z, s, m, ry) {
+          for (var i = 0; i < 3; i++) {
+            var d = new THREE.Mesh(new THREE.BoxGeometry(s * (1 - i * 0.28), s * (1 - i * 0.28), 0.16), i === 2 ? gold : m);
+            d.rotation.order = 'YXZ'; d.rotation.y = ry || 0; d.rotation.z = Math.PI / 4;
+            d.position.set(x + Math.sin(ry || 0) * i * 0.12, y, z + Math.cos(ry || 0) * i * 0.12); group.add(d);
+          }
+        }
+        /* Pass 20 lighting: a low violet lift (gallery-room precedent: ambient + hemisphere)
+           so the Darkrealm stone reads in the dark theme, plus a real PointLight at every
+           brazier flame — the flames were emissive cones with no light of their own. */
+        group.add(new THREE.HemisphereLight(0xb9a8ff, 0x140a20, 0.4));
+        group.add(new THREE.AmbientLight(0x6a5f9e, 0.26));
+        function brazier(x, y, z, s, inten, dist) {
+          s = s || 1;
+          var bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.15 * s, 0.55 * s, 0.7 * s, 10), stone); bowl.position.set(x, y, z); group.add(bowl);
+          var rim = new THREE.Mesh(new THREE.TorusGeometry(1.12 * s, 0.13 * s, 8, 18), gold); rim.rotation.x = Math.PI / 2; rim.position.set(x, y + 0.38 * s, z); group.add(rim);
+          for (var lg = 0; lg < 3; lg++) { var la = lg / 3 * Math.PI * 2; var leg = box(0.2 * s, 0.9 * s, 0.2 * s, gold, x + Math.cos(la) * 0.55 * s, y - 0.55 * s, z + Math.sin(la) * 0.55 * s); leg.rotation.z = Math.cos(la) * 0.35; leg.rotation.x = -Math.sin(la) * 0.35; }
+          flameStack(x, y + 0.55 * s, z, s);
+          var li = new THREE.PointLight(0xffb35c, inten || 26, dist || 48, 1.6); li.position.set(x, y + 2.0 * s, z); group.add(li);
+          return li;
+        }
+        function torch(x, y, z, ry, inten) {
+          var nx = Math.sin(ry), nz = Math.cos(ry);
+          box(0.7, 2.2, 0.25, stoneTrim, x, y, z, ry);
+          reliefDiamond(x + nx * 0.16, y - 0.4, z + nz * 0.16, 0.55, stoneL, ry);
+          box(0.22, 0.22, 1.5, gold, x + nx * 0.7, y + 0.55, z + nz * 0.7, ry);
+          var cup = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.28, 0.6, 8), gold); cup.position.set(x + nx * 1.35, y + 0.85, z + nz * 1.35); group.add(cup);
+          flameStack(x + nx * 1.35, y + 1.15, z + nz * 1.35, 0.85);
+          var li = new THREE.PointLight(0xffb35c, inten || 15, 34, 1.7); li.position.set(x + nx * 1.6, y + 2.0, z + nz * 1.6); group.add(li);
+          return li;
+        }
+        function pillar(x, z) {
+          box(4.2, 0.7, 4.2, stone, x, 0.35, z); box(3.6, 0.6, 3.6, stoneL, x, 1.0, z);
+          var base = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.1, 0.7, 12), stoneTrim); base.position.set(x, 1.65, z); group.add(base);
+          var shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.45, 14.6, 12), shaftMat); shaft.position.set(x, 9.3, z); group.add(shaft);
+          for (var f = 0; f < 8; f++) { var fa = f / 8 * Math.PI * 2; box(0.28, 14.6, 0.28, stoneTrim, x + Math.cos(fa) * 1.38, 9.3, z + Math.sin(fa) * 1.38); }
+          var neck = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.22, 8, 16), gold); neck.rotation.x = Math.PI / 2; neck.position.set(x, 16.75, z); group.add(neck);
+          var cap = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 1.3, 1.3, 12), stoneTrim); cap.position.set(x, 17.5, z); group.add(cap);
+          box(3.8, 0.55, 3.8, stoneL, x, 18.4, z);
+          [[-1.55, -1.55], [1.55, -1.55], [-1.55, 1.55], [1.55, 1.55]].forEach(function (v) { var vol = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), gold); vol.position.set(x + v[0], 17.9, z + v[1]); group.add(vol); });
+          box(0.18, 12, 0.7, tealGlow, x - Math.sign(x) * 1.55, 9.3, z);
+        }
+        function banner(x, y, z, w, h, ry) {
+          ry = ry || 0;
+          var geo = new THREE.PlaneGeometry(w, h, 10, 14);
+          var pa = geo.attributes.position;
+          for (var i = 0; i < pa.count; i++) { var vx = pa.getX(i), vy = pa.getY(i); var depth = 0.5 - vy / h; pa.setZ(i, Math.sin((vx / w + 0.5) * Math.PI * 5) * 0.16 * (0.35 + depth)); }
+          geo.computeVertexNormals();
+          var bn = new THREE.Mesh(geo, bannerMat); bn.position.set(x, y, z); bn.rotation.y = ry; group.add(bn);
+          var rod = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, w + 1.0, 8), gold); rod.rotation.order = 'YXZ'; rod.rotation.y = ry; rod.rotation.z = Math.PI / 2; rod.position.set(x, y + h / 2 + 0.18, z); group.add(rod);
+          [-1, 1].forEach(function (sd) { var fin = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), gold); fin.position.set(x + Math.cos(ry) * sd * (w / 2 + 0.5), y + h / 2 + 0.18, z - Math.sin(ry) * sd * (w / 2 + 0.5)); group.add(fin); });
+          box(w, 0.3, 0.1, gold, x, y - h / 2 + 0.15, z, ry);
+        }
+        /* entry hall: full pillars (plinth, fluted relief shaft, capital) + entablature beams */
+        [-20, 20].forEach(function (px) { [-18, 2, 22].forEach(function (pz) { pillar(px, pz); }); });
+        [-20, 20].forEach(function (px) { box(2.4, 1.0, 46, stone, px, 19.2, 2); box(2.6, 0.25, 46, gold, px, 18.65, 2); });
+        [-18, 2, 22].forEach(function (pz) { box(42, 0.9, 2.0, stoneTrim, 0, 19.6, pz); });
+        box(30, 0.3, 30, stone, 0, 21.8, 3); box(31, 0.18, 0.4, gold, 0, 21.6, -12); box(31, 0.18, 0.4, gold, 0, 21.6, 18);   /* ceiling panel */
+        /* wall stonework: wainscot, panel frames, relief diamonds — no bare wall planes */
+        [-1, 1].forEach(function (sd) {
+          box(0.4, 4.4, 78, stoneL, sd * 39.7, 2.2, 0); box(0.5, 0.35, 78, gold, sd * 39.7, 4.55, 0);
+          [-30, -18, -6, 6, 18, 30].forEach(function (pz) { box(0.3, 7, 4.6, stone, sd * 39.75, 8.6, pz); box(0.34, 0.3, 4.9, gold, sd * 39.75, 12.2, pz); box(0.34, 0.3, 4.9, gold, sd * 39.75, 5.0, pz); });
+          [-24, -12, 0, 12, 24].forEach(function (pz) { reliefDiamond(sd * 39.8, 15.5, pz, 1.5, stoneTrim, sd < 0 ? Math.PI / 2 : -Math.PI / 2); });
+          torch(sd * 39.55, 9, -12, sd < 0 ? Math.PI / 2 : -Math.PI / 2, 15);
+          torch(sd * 39.55, 9, 12, sd < 0 ? Math.PI / 2 : -Math.PI / 2, 15);
+        });
+        box(78, 4.4, 0.4, stoneL, 0, 2.2, -39.7); box(78, 0.35, 0.5, gold, 0, 4.55, -39.7);
+        box(34, 15, 0.4, stone, 0, 10.5, -39.65); box(35, 0.4, 0.3, gold, 0, 18.2, -39.5); box(35, 0.4, 0.3, gold, 0, 2.9, -39.5);   /* throne backdrop panel */
+        [-26, 26].forEach(function (tx) { torch(tx, 10, -39.55, 0, 15); });
+        /* entry (+z) wall stonework: same wainscot/panel/relief language as the side walls,
+           split around the exit portal (jambs x±2.75, header top y9.06) so the opening,
+           portal fill and EXIT label stay clear; no new lights (lane5 refill-11) */
+        [-1, 1].forEach(function (sd) { box(35.4, 4.4, 0.4, stoneL, sd * 21.3, 2.2, 39.7); box(35.4, 0.35, 0.5, gold, sd * 21.3, 4.55, 39.7); });
+        [-31.5, -19.5, -7.5, 7.5, 19.5, 31.5].forEach(function (px) { box(4.6, 7, 0.3, stone, px, 8.6, 39.75); box(4.9, 0.3, 0.34, gold, px, 12.2, 39.75); box(4.9, 0.3, 0.34, gold, px, 5.0, 39.75); });
+        [-25.5, -13.5, 0, 13.5, 25.5].forEach(function (px) { reliefDiamond(px, 15.5, 39.8, 1.5, stoneTrim, Math.PI); });
+        /* chandelier ring over the runner */
+        (function () {
+          var ring = new THREE.Mesh(new THREE.TorusGeometry(6, 0.35, 8, 32), gold); ring.rotation.x = Math.PI / 2; ring.position.set(0, 16.8, 3); group.add(ring);
+          for (var ci = 0; ci < 8; ci++) { var ca = ci / 8 * Math.PI * 2, cx = Math.cos(ca) * 6, cz = 3 + Math.sin(ca) * 6; var cd = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.8, 6), stoneTrim); cd.position.set(cx, 17.4, cz); group.add(cd); flameStack(cx, 17.85, cz, 0.4); }
+          [[-4, -4], [4, -4], [-4, 4], [4, 4]].forEach(function (v) { var ch = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.2, 5), gold); ch.position.set(v[0] * 0.7, 19.4, 3 + v[1] * 0.7); ch.rotation.z = v[0] * 0.06; ch.rotation.x = -v[1] * 0.06; group.add(ch); });
+          var cl = new THREE.PointLight(0xffd9a0, 26, 58, 1.6); cl.position.set(0, 17.6, 3); group.add(cl);
+        })();
+        [-9, 9].forEach(function (gx) {
+          box(2.4, 5.5, 2.4, stoneL, gx, 2.75, 16);                                   /* guard post plinth */
+          reliefDiamond(gx, 2.8, 17.25, 1.2, stoneTrim, 0);
+          box(2.8, 0.4, 2.8, gold, gx, 5.6, 16);
+          brazier(gx, 6.1, 16, 1.1, 30, 52);
+          box(0.5, 7, 0.5, gold, gx, 3.5, 20.5);                                      /* spear standard */
+          var spear = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.0, 8), gold); spear.position.set(gx, 7.5, 20.5); group.add(spear);
+          box(2.8, 0.2, 0.2, gold, gx, 6.2, 20.5);
+          banner(gx, 4.4, 20.9, 2.6, 3.2, 0);
+        });
+        [-13, 13].forEach(function (gx) { box(1.6, 3.2, 1.6, stone, gx, 1.6, 2); reliefDiamond(gx - Math.sign(gx) * 0.85, 1.8, 2, 0.9, stoneTrim, gx < 0 ? Math.PI / 2 : -Math.PI / 2); brazier(gx, 3.6, 2, 1, 26, 48); });   /* mid-hall braziers */
+        /* carpet runner spawn → dais + floor medallion inlay */
+        var runner = new THREE.Mesh(new THREE.PlaneGeometry(7, 56), runnerMat); runner.rotation.x = -Math.PI / 2; runner.position.set(0, 0.06, 3); runner.renderOrder = 1; group.add(runner);
+        [-3.3, 3.3].forEach(function (rx) { box(0.35, 0.07, 56, gold, rx, 0.07, 3); });
+        [-22, -12, -2, 8, 18, 28].forEach(function (rz) { box(7, 0.07, 0.4, stoneTrim, 0, 0.07, rz); });
+        [9, 13].forEach(function (rr) { var ring = new THREE.Mesh(new THREE.RingGeometry(rr - 0.5, rr, 48), inlayM); ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.05, 3); ring.renderOrder = 1; group.add(ring); });
+        /* wall banners: back wall flanking the throne label, side walls clear of the left-wall art (z 0) */
+        [-16, 16].forEach(function (bx) { banner(bx, 10, -39.4, 5, 12, 0); });
+        [-14, 16].forEach(function (bz) { banner(-39.4, 10.5, bz, 5, 11, Math.PI / 2); banner(39.4, 10.5, bz, 5, 11, -Math.PI / 2); });
+        /* throne dais at the back — the empty seat of the keep */
+        box(30, 1.2, 12, stoneL, 0, 0.6, -32); box(22, 1.2, 9, stone, 0, 1.8, -33); box(14, 1.2, 6.5, stoneL, 0, 3.0, -34);
+        box(30, 0.28, 0.28, gold, 0, 1.06, -25.9); box(22, 0.28, 0.28, gold, 0, 2.26, -28.4); box(14, 0.28, 0.28, gold, 0, 3.46, -30.65);   /* step-edge trim */
+        box(5.5, 2.2, 5, stone, 0, 4.7, -35); box(5.5, 8.5, 1.2, stone, 0, 8.2, -37.2); box(6.5, 0.7, 1.6, gold, 0, 12.7, -37.2);
+        box(4.6, 0.35, 4.2, runnerMat, 0, 5.95, -35);                                 /* seat cushion */
+        box(3.6, 5.5, 0.25, stoneTrim, 0, 8.6, -36.55);                               /* back inset panel */
+        var backGem = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), tealGlow); backGem.rotation.z = Math.PI / 4; backGem.position.set(0, 9.6, -36.35); group.add(backGem);
+        [-2.9, 2.9].forEach(function (ax) { box(0.5, 2.6, 0.5, stone, ax, 4.9, -33.4); box(0.7, 0.5, 4.2, gold, ax, 6.3, -35); });   /* armrests */
+        [-4.2, 4.2].forEach(function (tx) { box(1.1, 9, 1.1, gold, tx, 8.1, -37.2); var fin = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), gold); fin.position.set(tx, 13.1, -37.2); group.add(fin); });
+        var throneGlowM = tealGlow.clone(); throneGlowM.opacity = 0.45;
+        var throneGlow = new THREE.Mesh(new THREE.PlaneGeometry(9, 5), throneGlowM); throneGlow.position.set(0, 7, -38.05); group.add(throneGlow);
+        /* dais carpet treads + front reliefs + throne arch, spire and studs */
+        box(5, 0.1, 3.4, runnerMat, 0, 1.26, -27.5); box(5, 0.1, 2.6, runnerMat, 0, 2.46, -29.6); box(5, 0.1, 2.2, runnerMat, 0, 3.66, -31.6);
+        [-12, -6, 0, 6, 12].forEach(function (rx) { reliefDiamond(rx, 0.6, -25.85, 1.1, stoneTrim, 0); });
+        [-1, 1].forEach(function (sd) { var arch = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.6, 0.8), gold); arch.position.set(sd * 2.1, 14.0, -37.2); arch.rotation.z = -sd * 0.588; group.add(arch); });
+        var spire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 8), gold); spire.position.set(0, 16.0, -37.2); group.add(spire);
+        var spireGem = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), tealGlow); spireGem.position.set(0, 16.75, -37.2); group.add(spireGem);
+        [-1.7, 1.7].forEach(function (sx) { [6.2, 7.5, 8.8, 10.1, 11.4].forEach(function (sy) { box(0.22, 0.22, 0.14, gold, sx, sy, -36.35); }); });
+        box(3.4, 4.6, 0.18, mat(0x4a2a7a, accent, 0.12, 0.95, 0.02), 0, 8.4, -36.42);   /* back cushion panel */
+        box(3.7, 0.22, 0.2, gold, 0, 10.8, -36.4); box(3.7, 0.22, 0.2, gold, 0, 6.0, -36.4); box(0.22, 4.9, 0.2, gold, -1.82, 8.4, -36.4); box(0.22, 4.9, 0.2, gold, 1.82, 8.4, -36.4);   /* cushion frame */
+        box(4.8, 0.3, 0.2, gold, 0, 5.6, -32.45);                                     /* seat front trim */
+        [-7.5, 7.5].forEach(function (gx) { box(1.6, 3.2, 1.6, stone, gx, 1.6, -24); brazier(gx, 3.6, -24, 1, 28, 50); });   /* dais braziers */
+        /* council benches facing the throne */
+        [-11, 11].forEach(function (bx) {
+          box(3, 1.6, 16, stone, bx, 0.8, -18); box(3.4, 0.5, 16.4, gold, bx, 1.85, -18);
+          box(0.5, 2.6, 16, stoneL, bx + Math.sign(bx) * 1.55, 2.6, -18); box(0.6, 0.3, 16.2, gold, bx + Math.sign(bx) * 1.55, 4.0, -18);   /* backrest + rail */
+          box(3.6, 2.2, 0.6, stoneTrim, bx, 1.1, -26.2); box(3.6, 2.2, 0.6, stoneTrim, bx, 1.1, -9.8);                                       /* end caps */
+          [-23, -18, -13].forEach(function (cz) { box(2.6, 0.35, 4.6, runnerMat, bx, 2.25, cz); reliefDiamond(bx + Math.sign(bx) * 1.85, 2.6, cz, 1.0, stoneTrim, bx < 0 ? -Math.PI / 2 : Math.PI / 2); });
+          [-26.2, -9.8].forEach(function (fz) { var bf = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), gold); bf.position.set(bx + Math.sign(bx) * 1.55, 4.35, fz); group.add(bf); });
+        });
+        /* ── crypt: floor opening (east), stairs down to a vault floor at y=-16 ── */
+        var fl0 = group.children[0]; if (fl0) fl0.visible = false;                    /* shell floor → replaced with holed slabs */
+        var fm = fl0 ? fl0.material : stone;
+        function slab(w, d, x, z) { var s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), fm); s.rotation.x = -Math.PI / 2; s.position.set(x, 0, z); group.add(s); }
+        slab(13, 80, -9.5, 0); slab(13, 80, 9.5, 0); slab(6, 32, 0, -24); slab(6, 32, 0, 24);   /* centre slabs around the shortcut-stair hole x[-3,3] z[-8,8] (secret-doors lane) */
+        slab(24, 14, 28, 33); slab(17, 34, 24.5, 9); slab(1, 34, 39.5, 9); slab(24, 2, 28, -39);   /* east slabs: crypt hole + service-corridor stair hole x[33,39] z[-8,26] (castle-deep lane) */
+        slab(24, 14, -28, 33); slab(17, 34, -24.5, 9); slab(1, 34, -39.5, 9); slab(24, 2, -28, -39);   /* west slabs: ossuary hole + sand-sluice stair hole x[-39,-33] z[-8,26] (castle-deep lane) */
+        box(8.8, 16, 0.8, stone, 20.4, -8, -38.4); box(8.8, 16, 0.8, stone, 35.6, -8, -38.4); box(6.4, 9, 0.8, stone, 28, -3.5, -38.4);   /* south crypt wall split around the boss-vault secret-door opening x[24.8,31.2] y[-16,-7] */
+        box(24, 16, 0.8, stone, 28, -8, -7.6); box(0.8, 16, 30, stone, 39.6, -8, -23);
+        box(24, 0.8, 30, stoneL, 28, -16.4, -23);                                     /* vault floor */
+        for (var si = 0; si < 10; si++) { box(2, 0.8, 12, si % 2 ? stone : stoneL, 17 + si * 1.05, -1.2 - si * 1.6, -23); box(0.28, 0.18, 12, tealGlow, 17 + si * 1.05 - 0.88, -0.78 - si * 1.6, -23); box(0.14, 0.5, 12, tealGlow, 17 + si * 1.05 - 1.02, -1.2 - si * 1.6, -23); }   /* stair flight + tread/riser glow */
+        box(1, 16, 18, stone, 16.4, -8, -31); box(1, 16, 8, stone, 16.4, -8, -20); box(1, 8, 10, stone, 16.4, -4, -11);  /* stairwell cheeks; south cheek split so the under-hall tunnel mouth (z[-16,-8], y[-16,-8]) opens under its lintel */
+        [-29.3, -16.7].forEach(function (sz) { var str = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.5, 0.4), stoneTrim); str.position.set(21.25, -8.6, sz); str.rotation.z = -0.99; group.add(str); });   /* stringers */
+        var rail2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 19.1, 8), gold); rail2.rotation.z = 0.581; rail2.position.set(21.25, -5.2, -17.4); group.add(rail2);   /* handrail */
+        [[18, -1.65], [21.25, -6.6], [24.5, -11.55]].forEach(function (pp) { var post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.8, 6), gold); post.position.set(pp[0], pp[1], -17.4); group.add(post); });
+        /* crypt pit rim trim (west segments leave the stair band z[-29,-17] open) */
+        box(24.6, 0.35, 0.7, stoneTrim, 28, 0.12, -38.2); box(24.6, 0.35, 0.7, stoneTrim, 28, 0.12, -7.8); box(0.7, 0.35, 30.6, stoneTrim, 40.2, 0.12, -23);
+        box(0.7, 0.35, 8.6, stoneTrim, 15.8, 0.12, -33.7); box(0.7, 0.35, 8.6, stoneTrim, 15.8, 0.12, -12.3);
+        box(24.6, 0.14, 0.25, gold, 28, 0.34, -38.2); box(24.6, 0.14, 0.25, gold, 28, 0.34, -7.8);
+        /* vault dressing: altar, braziers, loot chests (existing gadget ids only — visual tags, no economy wiring) */
+        box(9, 0.6, 4.4, stone, 28, -15.7, -35); box(8, 0.6, 3.8, stoneL, 28, -15.1, -35);   /* altar stepped base */
+        box(7, 1.6, 3, stoneL, 28, -15.2, -35); box(7.6, 0.5, 3.4, gold, 28, -14.2, -35);   /* lowered altar profile (top -13.95) so the sealed boss slab reads over it from the crypt floor (lane5 refill-4) */
+        box(5, 0.3, 0.15, tealGlow, 28, -14.2, -33.22);                               /* altar rune strip (on the gold cap front) */
+        reliefDiamond(28, -15.1, -33.02, 0.55, stoneTrim, 0);
+        function candelabrum(cx3, cz3) {
+          var st2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.3, 2.2, 8), gold); st2.position.set(cx3, -12.85, cz3); group.add(st2);
+          box(1.8, 0.16, 0.16, gold, cx3, -11.9, cz3);
+          [-0.8, 0, 0.8].forEach(function (off) { var cd = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.7, 6), stoneTrim); cd.position.set(cx3 + off, -11.55, cz3); group.add(cd); flameStack(cx3 + off, -11.15, cz3, 0.32); });
+        }
+        candelabrum(25.2, -35.8); candelabrum(30.8, -35.8);
+        [25.5, 30.5].forEach(function (tx3) { var tablet = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.4, 0.25), runeMat); tablet.position.set(tx3, -12.7, -36.2); tablet.rotation.x = -0.15; group.add(tablet); });   /* twin rune tablets flank the door ring/gem/handles (was one centred tablet shadowing the slab centre) */
+        var bowl2 = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.18, 8, 18), gold); bowl2.rotation.x = Math.PI / 2; bowl2.position.set(28, -13.7, -34.2); group.add(bowl2);
+        [[27.6, -34.4], [28.3, -34.0], [28, -34.5]].forEach(function (gp) { var gem = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), tealGlow); gem.position.set(gp[0], -13.55, gp[1]); group.add(gem); });
+        var altarLight = new THREE.PointLight(0xffc060, 22, 36, 1.6); altarLight.position.set(28, -11.6, -34.5); group.add(altarLight);
+        [[20, -11], [31, -11], [20, -35], [36, -35]].forEach(function (bp) { box(1.6, 3.4, 1.6, stone, bp[0], -14.3, bp[1]); brazier(bp[0], -12.4, bp[1], 0.95, 24, 40); });   /* north-east brazier at x31, clear of the arctic sluice slab x[34,39] (was x36: pedestal sat on the slab, gem inside it — lane5 refill-7) */
+        var lootIds = ['dressing-spray', 'holowall', 'emp', 'jetpack'];
+        lootIds.forEach(function (id, li) {
+          var cx2 = 21 + li * 4.6;
+          var ch = box(3.2, 1.8, 2.2, stoneL, cx2, -15.1, -31); ch.name = 'castle-crypt-chest'; ch.userData.gadgetId = id;
+          box(3.4, 0.3, 2.4, gold, cx2, -14.15, -31);                                 /* rim band */
+          var lid = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 3.2, 12), stoneL); lid.rotation.z = Math.PI / 2; lid.scale.x = 0.55; lid.position.set(cx2, -14.2, -31); group.add(lid);   /* curved lid */
+          [-1.0, 1.0].forEach(function (off) { box(0.3, 0.2, 2.5, gold, cx2 + off, -13.85, -31); box(0.3, 1.9, 0.18, gold, cx2 + off, -15.05, -29.9); });   /* straps */
+          box(0.25, 1.9, 2.3, stone, cx2 - 1.35, -15.05, -31); box(0.25, 1.9, 2.3, stone, cx2 + 1.35, -15.05, -31);   /* side bands */
+          box(0.5, 0.7, 0.18, gold, cx2, -14.6, -29.85);                              /* latch */
+          box(0.34, 0.34, 0.14, tealGlow, cx2, -15.05, -29.85);                       /* gem */
+          [[-1.5, -29.95], [1.5, -29.95]].forEach(function (cp2) { box(0.28, 0.5, 0.14, gold, cx2 + cp2[0], -14.4, cp2[1]); });   /* corner brackets */
+        });
+        /* boss vault SECRET door (2026-11-28 secret-doors lane, Israel: "secret doors with keys
+           needed from each realm"): the framed slab is now a working door — it reads as wall
+           dressing, sinks into the floor only for a bearer of the Darkforest, Deep Void and
+           Emberfall keys, and gates the boss-vault annex behind the south crypt wall. */
+        box(10, 12, 0.8, stone, 28, -10, -37.8);
+        var bossDoorGroup = new THREE.Group(); bossDoorGroup.name = 'castle-secret-door-boss'; group.add(bossDoorGroup);
+        function dbox(w, h, d, m, x, y, z) { var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); bossDoorGroup.add(b); return b; }
+        dbox(6.4, 8.6, 0.5, stoneL, 28, -11.2, -37.3);
+        dbox(0.4, 8.6, 0.2, gold, 24.9, -11.2, -37.0); dbox(0.4, 8.6, 0.2, gold, 31.1, -11.2, -37.0); dbox(6.8, 0.4, 0.2, gold, 28, -7.0, -37.0);
+        box(0.5, 1.2, 0.25, gold, 24.75, -9, -37.0); box(0.5, 1.2, 0.25, gold, 24.75, -13.5, -37.0);   /* hinges (frame side, stay) */
+        box(1.6, 1.0, 0.7, gold, 28, -6.3, -37.5);                                    /* keystone crowning the door */
+        var doorRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 24), tealGlow); doorRing.position.set(28, -11, -36.95); bossDoorGroup.add(doorRing);
+        var doorGem = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), tealGlow); doorGem.rotation.z = Math.PI / 4; doorGem.position.set(28, -11, -36.9); bossDoorGroup.add(doorGem);
+        dbox(0.18, 8.6, 0.1, stone, 28, -11.2, -37.02);                                /* double-door split */
+        [25.8, 28, 30.2].forEach(function (sx) { [-13.5, -11.5, -9.5].forEach(function (sy) { var stud = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), gold); stud.position.set(sx, sy, -37.0); bossDoorGroup.add(stud); }); });
+        [26.8, 29.2].forEach(function (hx) { var hnd = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.09, 8, 16), gold); hnd.position.set(hx, -11, -36.9); bossDoorGroup.add(hnd); });
+        dbox(3.4, 2.2, 0.15, runeMat, 28, -8.6, -37.0);                                /* rune panel */
+        /* boss-vault annex behind the secret door: x[19,37] z[-47,-38], floor y=-16 (visual dressing only) */
+        box(18, 0.8, 9, stoneL, 28, -16.4, -42.5); box(18, 0.8, 9, stone, 28, -7.6, -42.5);
+        box(18, 16, 0.8, stone, 28, -8, -47.4); box(0.8, 16, 9, stone, 18.6, -8, -42.5); box(0.8, 16, 9, stone, 37.4, -8, -42.5);
+        var annexSar = box(3.2, 1.7, 6.2, stoneL, 28, -15.15, -44.5); annexSar.name = 'castle-boss-vault-sarcophagus';
+        box(3.5, 0.45, 6.5, stoneTrim, 28, -14.1, -44.5); reliefDiamond(28, -14.9, -41.3, 1.0, stoneTrim, 0);
+        [[21, -40], [35, -40]].forEach(function (bp) { box(1.6, 3.4, 1.6, stone, bp[0], -14.3, bp[1]); brazier(bp[0], -12.4, bp[1], 0.95, 24, 40); });
+        [[23.5, -43], [32.5, -43]].forEach(function (gp) { var pile = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.9, 10), gold); pile.position.set(gp[0], -15.55, gp[1]); pile.name = 'castle-boss-vault-gold'; group.add(pile); });
+        var annexRing = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.0, 36), inlayM); annexRing.rotation.x = -Math.PI / 2; annexRing.position.set(28, -15.93, -42.5); annexRing.renderOrder = 1; group.add(annexRing);
+        torch(28, -10, -47.0, 0, 13);
+        [-1, 1].forEach(function (sd) { var darch = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 0.5), gold); darch.position.set(28 + sd * 1.6, -6.0, -37.2); darch.rotation.z = -sd * 0.5; group.add(darch); });
+        [23.8, 32.2].forEach(function (px2) { var dp = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 8.6, 10), stoneTrim); dp.position.set(px2, -11.2, -37.1); group.add(dp); box(1.3, 0.5, 1.3, gold, px2, -6.7, -37.1); box(1.3, 0.5, 1.3, gold, px2, -15.7, -37.1); });   /* door mini-pillars */
+        [-14, -23, -32].forEach(function (pz) { box(1.0, 16, 2.2, stoneL, 39.1, -8, pz); box(1.2, 0.6, 2.6, gold, 39.1, -1.2, pz); });   /* east-wall pilasters */
+        [-18.5, -27.5].forEach(function (pz) { box(0.3, 7, 4.2, stone, 39.15, -9, pz); box(0.34, 0.3, 4.5, gold, 39.15, -5.4, pz); box(0.34, 0.3, 4.5, gold, 39.15, -12.6, pz); reliefDiamond(38.95, -9, pz, 1.3, stoneTrim, -Math.PI / 2); });   /* east-wall niches */
+        torch(39.55, -8, -18.5, -Math.PI / 2, 13);
+        [24, 32].forEach(function (bx) { banner(bx, -9, -8.15, 3.4, 6, Math.PI); });   /* south-wall banners */
+        torch(28, -8, -8.15, Math.PI, 13);
+        [20, 24, 28, 32, 36].forEach(function (fx) { box(0.18, 0.05, 29, stone, fx, -15.96, -23); });
+        [-36, -31.7, -27.4, -23.1, -18.8, -14.5, -10.2].forEach(function (fz) { box(23, 0.05, 0.18, stone, 28, -15.96, fz); });   /* vault floor tile lines */
+        var vaultRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.2, 40), inlayM); vaultRing.rotation.x = -Math.PI / 2; vaultRing.position.set(28, -15.93, -23); vaultRing.renderOrder = 1; group.add(vaultRing);
+        box(2.4, 0.08, 2.4, gold, 28, -15.95, -23, Math.PI / 4);                      /* floor diamond */
+        /* ── west ossuary + under-hall tunnel + hall side corridors (2026-11-28 tunnels lane,
+           Israel: "More tunnels or crypt and corridors inside") ──
+           A second crypt chamber mirrors the east vault on the west side, reached by its own
+           stair flight from the hall; an under-hall tunnel at vault level (z[-16,-8]) joins the
+           two chambers. Torch-lit side corridors run along both hall walls (front half). The
+           east crypt, its hook returns, chest tags and the empty throne are unchanged. */
+        box(24, 16, 0.8, stone, -28, -8, -38.4); box(24, 16, 0.8, stone, -28, -8, -7.6); box(0.8, 16, 30, stone, -39.6, -8, -23);
+        box(24, 0.8, 30, stoneL, -28, -16.4, -23);                                   /* west vault floor */
+        for (var wi = 0; wi < 10; wi++) { box(2, 0.8, 12, wi % 2 ? stoneL : stone, -17 - wi * 1.05, -1.2 - wi * 1.6, -23); box(0.28, 0.18, 12, tealGlow, -17 - wi * 1.05 + 0.88, -0.78 - wi * 1.6, -23); box(0.14, 0.5, 12, tealGlow, -17 - wi * 1.05 + 1.02, -1.2 - wi * 1.6, -23); }   /* west stair flight + glow */
+        box(1, 16, 18, stone, -16.4, -8, -31); box(1, 16, 8, stone, -16.4, -8, -20); box(1, 8, 10, stone, -16.4, -4, -11);   /* west stairwell cheeks + tunnel lintel */
+        [-29.3, -16.7].forEach(function (sz) { var str = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.5, 0.4), stoneTrim); str.position.set(-21.25, -8.6, sz); str.rotation.z = 0.99; group.add(str); });
+        var rail3 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 19.1, 8), gold); rail3.rotation.z = -0.581; rail3.position.set(-21.25, -5.2, -17.4); group.add(rail3);
+        [[-18, -1.65], [-21.25, -6.6], [-24.5, -11.55]].forEach(function (pp) { var post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.8, 6), gold); post.position.set(pp[0], pp[1], -17.4); group.add(post); });
+        box(24.6, 0.35, 0.7, stoneTrim, -28, 0.12, -38.2); box(24.6, 0.35, 0.7, stoneTrim, -28, 0.12, -7.8); box(0.7, 0.35, 30.6, stoneTrim, -40.2, 0.12, -23);
+        box(0.7, 0.35, 8.6, stoneTrim, -15.8, 0.12, -33.7); box(0.7, 0.35, 8.6, stoneTrim, -15.8, 0.12, -12.3);
+        box(24.6, 0.14, 0.25, gold, -28, 0.34, -38.2); box(24.6, 0.14, 0.25, gold, -28, 0.34, -7.8);
+        /* ossuary dressing: sarcophagi, niches, braziers, torches — visual only, no loot/economy */
+        [-33, -23].forEach(function (sz) {
+          var sar = box(3.2, 1.7, 6.2, stoneL, -36.8, -15.15, sz); sar.name = 'castle-ossuary-sarcophagus';
+          box(3.5, 0.45, 6.5, stoneTrim, -36.8, -14.1, sz); box(3.5, 0.22, 0.5, gold, -36.8, -13.8, sz);
+          reliefDiamond(-35.1, -14.9, sz, 1.0, stoneTrim, Math.PI / 2);
+          box(0.3, 6.4, 4.4, stone, -39.2, -9.5, sz); box(0.34, 0.3, 4.7, gold, -39.2, -6.2, sz); box(0.34, 0.3, 4.7, gold, -39.2, -12.8, sz);
+        });
+        /* third sarcophagus on the south wall: the old z-13 west-wall spot overlapped the meadow
+           drain slab x[-39,-34] z[-13.5,-8.5] with the door gem inside the sarcophagus box
+           (lane5 refill-7 frame 35 + raycast) — relocated, not removed */
+        var sarS = box(6.2, 1.7, 3.2, stoneL, -28, -15.15, -36.8); sarS.name = 'castle-ossuary-sarcophagus';
+        box(6.5, 0.45, 3.5, stoneTrim, -28, -14.1, -36.8); box(0.5, 0.22, 3.5, gold, -28, -13.8, -36.8);
+        reliefDiamond(-28, -14.9, -35.1, 1.0, stoneTrim, 0);
+        box(4.4, 6.4, 0.3, stone, -28, -9.5, -37.85); box(4.7, 0.3, 0.34, gold, -28, -6.2, -37.85); box(4.7, 0.3, 0.34, gold, -28, -12.8, -37.85);
+        [[-31, -11], [-20, -11], [-36, -35], [-20, -35]].forEach(function (bp) { box(1.6, 3.4, 1.6, stone, bp[0], -14.3, bp[1]); brazier(bp[0], -12.4, bp[1], 0.95, 24, 40); });   /* north-west brazier at x-31, clear of the meadow drain slab x[-39,-34] (was x-36: pedestal sat on the slab, gem inside it — lane5 refill-7) */
+        torch(-39.55, -8, -23, Math.PI / 2, 13); torch(-28, -8, -8.15, Math.PI, 13);
+        [-32, -24].forEach(function (bx) { banner(bx, -9, -8.15, 3.4, 6, Math.PI); });
+        [0, 1, 2, 3, 4].forEach(function (fi) { box(0.18, 0.05, 29, stone, -36 + fi * 4, -15.96, -23); });
+        [-36, -31.7, -27.4, -23.1, -18.8, -14.5, -10.2].forEach(function (fz) { box(23, 0.05, 0.18, stone, -28, -15.96, fz); });
+        var westRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.2, 40), inlayM); westRing.rotation.x = -Math.PI / 2; westRing.position.set(-28, -15.93, -23); westRing.renderOrder = 1; group.add(westRing);
+        var westLight = new THREE.PointLight(0x2affd0, 20, 58, 1.5); westLight.position.set(-28, -5, -23); group.add(westLight);
+        torch(-17.0, -3.2, -19.5, -Math.PI / 2, 12); torch(-17.0, -9.2, -26.5, -Math.PI / 2, 12);
+        /* under-hall tunnel: vault-level corridor joining the two chambers (floor y=-16) */
+        box(53, 0.8, 8, stoneL, 0, -16.4, -12); box(53, 0.8, 8, stone, 0, -7.6, -12);
+        box(53, 8, 0.8, stone, 0, -12, -16.4);
+        box(23.5, 8, 0.8, stone, -14.75, -12, -7.6); box(23.5, 8, 0.8, stone, 14.75, -12, -7.6);   /* south tunnel wall split around the shortcut secret door x[-3,3] */
+        var shortcutSlab = box(6, 8, 0.5, stoneL, 0, -12, -7.8); shortcutSlab.name = 'castle-secret-door-shortcut';
+        /* door trim rides the slab (slides with it) on BOTH faces: the tunnel face is the approach
+           (prompt at (0,-9.5)) — lane5 refill-7 frame 29 showed plain brick from the tunnel while
+           trim+ring sat on the stair face and would float mid-opening when the slab slides open */
+        [-1, 1].forEach(function (sd) {
+          [-2.85, 2.85].forEach(function (tx) { var tr = new THREE.Mesh(new THREE.BoxGeometry(0.3, 8, 0.2), gold); tr.position.set(tx, 0, sd * 0.32); shortcutSlab.add(tr); });
+          var tb = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 0.2), gold); tb.position.set(0, 3.8, sd * 0.32); shortcutSlab.add(tb);
+          var rg = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.1, 8, 20), tealGlow); rg.position.set(0, 0, sd * 0.38); shortcutSlab.add(rg);
+        });
+        /* shortcut stair: tunnel floor (z=-8) up to the hall floor (z=8), behind the secret door */
+        for (var ssi = 0; ssi < 10; ssi++) { box(6, 0.8, 1.7, ssi % 2 ? stone : stoneL, 0, -15.2 + ssi * 1.6, -7.2 + ssi * 1.6); box(6, 0.14, 0.24, tealGlow, 0, -14.75 + ssi * 1.6, -7.95 + ssi * 1.6); }
+        box(0.6, 16, 16, stone, -3.3, -8, 0); box(0.6, 16, 16, stone, 3.3, -8, 0);
+        box(0.7, 0.35, 16.6, stoneTrim, -3.3, 0.12, 0); box(0.7, 0.35, 16.6, stoneTrim, 3.3, 0.12, 0);
+        torch(-3.0, -13, -6.5, Math.PI / 2, 12); torch(3.0, -3, 6.5, -Math.PI / 2, 12);
+        box(53, 0.06, 0.4, tealGlow, 0, -15.95, -12);
+        [-20, -12, -4, 4, 12, 20].forEach(function (bx) { box(0.6, 0.6, 8, stoneTrim, bx, -8.2, -12); box(0.6, 8, 0.3, stoneTrim, bx, -12, -16.05); box(0.6, 8, 0.3, stoneTrim, bx, -12, -7.95); });
+        [-26.5, 26.5].forEach(function (px3) {
+          box(0.7, 8.6, 1.0, stoneTrim, px3, -11.7, -16.2); box(0.7, 8.6, 1.0, stoneTrim, px3, -11.7, -7.8);
+          box(0.7, 0.8, 9.4, gold, px3, -7.9, -12); box(0.5, 2.2, 3.4, runeMat, px3, -9.4, -12);
+          var tRing = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.11, 8, 20), tealGlow); tRing.rotation.y = Math.PI / 2; tRing.position.set(px3, -11.5, -12); group.add(tRing);
+        });
+        [-18, -6, 6, 18].forEach(function (tx2, ti) { if (ti % 2) torch(tx2, -12, -7.85, Math.PI, 12); else torch(tx2, -12, -16.15, 0, 12); });
+        var tunnelLight = new THREE.PointLight(0xffc060, 18, 44, 1.6); tunnelLight.position.set(0, -10, -12); group.add(tunnelLight);
+        /* hall side corridors: partition walls with arch gaps along both front-half walls */
+        [-1, 1].forEach(function (sd) {
+          var px4 = sd * 32;
+          box(0.6, 10, 10, stone, px4, 5, -3); box(0.6, 10, 12, stone, px4, 5, 14); box(0.6, 10, 10, stone, px4, 5, 31);
+          box(0.7, 2.2, 6, stoneTrim, px4, 9.1, 5); box(0.7, 2.2, 6, stoneTrim, px4, 9.1, 23);
+          box(0.75, 0.3, 44, gold, px4, 10.15, 14); box(0.75, 0.3, 44, gold, px4, 0.4, 14);
+          [5, 23].forEach(function (az) { box(0.8, 0.35, 6.4, gold, px4, 7.9, az); reliefDiamond(px4 - sd * 0.45, 8.9, az, 0.8, stoneTrim, sd < 0 ? Math.PI / 2 : -Math.PI / 2); });
+          box(7, 0.06, 44, runnerMat, sd * 36, 0.05, 14);
+          torch(px4 + sd * 0.45, 6, 5, sd < 0 ? -Math.PI / 2 : Math.PI / 2, 12);
+          torch(px4 + sd * 0.45, 6, 23, sd < 0 ? -Math.PI / 2 : Math.PI / 2, 12);
+        });
+        /* ── CASTLE DEEP (2026-11-30, Israel: "under the castle to be water when you go deep
+           enough and this is something you have to fight" + bigger + more dangerous + the
+           5-people-with-all-keys difficulty law) ──
+           A flooded deep below the crypt: maintenance stair from the tunnel (the long
+           unkeyed route), keyed shortcut stairs, a flooded channel, a dry shore landing
+           and the serpent arena (floor -44, water -34). Five new key doors give the five
+           previously-ungated realm keys their gates; with the two existing doors every
+           one of the 9 keys now gates a castle route. The serpent itself is built by
+           world-castle-deep.js into deepGroup. */
+        var deepGroup = new THREE.Group(); deepGroup.name = 'castle-deep'; group.add(deepGroup);
+        function dbox2(w, h, d, m, x, y, z) { var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); deepGroup.add(b); return b; }
+        function stairFlight(cx, w, zTop, zBot, yTop, yBot, steps) {
+          for (var i = 0; i < steps; i++) {
+            var f = (i + 0.5) / steps, zz = zTop + (zBot - zTop) * f, yy = yTop + (yBot - yTop) * f;
+            dbox2(w, 0.8, Math.abs(zBot - zTop) / steps + 0.4, i % 2 ? stone : stoneL, cx, yy - 0.4, zz);
+            dbox2(w, 0.14, 0.3, tealGlow, cx, yy + 0.05, zz + (zBot > zTop ? -1 : 1) * (Math.abs(zBot - zTop) / steps / 2 - 0.15));
+          }
+        }
+        function deepGem(x, y, z, ry) { var gm = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), tealGlow); gm.rotation.order = 'YXZ'; gm.rotation.y = ry || 0; gm.rotation.z = Math.PI / 4; gm.position.set(x, y, z); deepGroup.add(gm); return gm; }
+        /* keyed hall<->crypt stairs (sand sluice west / service corridor east) */
+        stairFlight(-36, 6, 26, -8, 0, -16, 14); stairFlight(36, 6, 26, -8, 0, -16, 14);
+        dbox2(0.6, 16, 34, stone, -32.7, -8, 9); dbox2(0.6, 16, 34, stone, 32.7, -8, 9);
+        var sandDoor = dbox2(6, 0.5, 8, stoneL, -36, 0.25, 22); sandDoor.name = 'castle-secret-door-sand-sluice';
+        dbox2(6.4, 0.3, 0.4, gold, -36, 0.55, 18.2); dbox2(6.4, 0.3, 0.4, gold, -36, 0.55, 25.8); deepGem(-36, 0.6, 22, 0).rotation.x = -Math.PI / 2;
+        var serviceDoor = dbox2(6, 0.5, 8, stoneL, 36, 0.25, 22); serviceDoor.name = 'castle-secret-door-service-corridor';
+        dbox2(6.4, 0.3, 0.4, gold, 36, 0.55, 18.2); dbox2(6.4, 0.3, 0.4, gold, 36, 0.55, 25.8); deepGem(36, 0.6, 22, 0).rotation.x = -Math.PI / 2;
+        /* deep stairs: maintenance (public long route), meadow drain, arctic sluice, boss-vault stair */
+        stairFlight(-21, 6, -16, -30, -16, -32, 8);
+        stairFlight(-36.5, 5, -8, -20, -16, -32, 7);
+        stairFlight(36.5, 5, -8, -20, -16, -32, 7);
+        stairFlight(34.5, 5, -47, -56, -16, -32, 6);
+        dbox2(0.6, 16, 14, stone, -24.3, -24, -23); dbox2(0.6, 16, 14, stone, -17.7, -24, -23);
+        var meadowDoor = dbox2(5, 0.4, 5, stoneL, -36.5, -15.8, -11); meadowDoor.name = 'castle-secret-door-meadow-drain';
+        dbox2(5.4, 0.25, 0.35, gold, -36.5, -15.5, -8.7); deepGem(-36.5, -15.45, -11, 0).rotation.x = -Math.PI / 2;
+        var arcticDoor = dbox2(5, 0.4, 5, stoneL, 36.5, -15.8, -11); arcticDoor.name = 'castle-secret-door-arctic-sluice';
+        dbox2(5.4, 0.25, 0.35, gold, 36.5, -15.5, -8.7); deepGem(36.5, -15.45, -11, 0).rotation.x = -Math.PI / 2;
+        /* deep landings + flooded channel + shore + arena */
+        dbox2(22, 1, 10, stoneL, -29, -32.5, -25);                                   /* west landing x[-40,-18] z[-30,-20] */
+        dbox2(14, 1, 36, stoneL, 37, -32.5, -38);                                    /* east landing x[30,44] z[-56,-20] */
+        dbox2(6, 1, 26, stone, -21, -44.5, -43);                                     /* channel floor x[-24,-18] z[-56,-30] */
+        dbox2(0.8, 28, 26, stone, -24.4, -30, -43); dbox2(0.8, 28, 26, stone, -17.6, -30, -43);
+        dbox2(140, 1, 6, stoneL, 0, -32.5, -53);                                     /* shore landing x[-70,70] z[-56,-50] */
+        dbox2(6, 1, 6, stone, -37, -44.5, -53);                                      /* west breach swim x[-40,-34] */
+        for (var bs = 0; bs < 4; bs++) dbox2(12, 0.8, 1.8, bs % 2 ? stone : stoneL, 38, -33.5 - bs * 3, -50.8 - bs * 1.5);   /* boss-gate shore slope */
+        dbox2(140, 1, 64, stone, 0, -44.5, -88);                                     /* arena floor x[-70,70] z[-120,-56] */
+        dbox2(30, 24, 1, stone, -55, -32, -56); dbox2(10, 24, 1, stone, -29, -32, -56); dbox2(50, 24, 1, stone, 7, -32, -56); dbox2(26, 24, 1, stone, 57, -32, -56);   /* arena north wall (gate gaps: breach/ocean/boss) */
+        dbox2(140, 24, 1, stone, 0, -32, -120); dbox2(1, 24, 64, stone, -70, -32, -88); dbox2(1, 24, 64, stone, 70, -32, -88);
+        /* drowned-hall pillars + living water (2026-11-30 visual pass): carved stone
+           columns with algae waterlines and broken variants; segmented water with
+           travelling waves, foam at pillar bases/walls, and reflected pillar light.
+           Presentation only — layout, ground, water height and serpent tune unchanged. */
+        var deepWetStone = stoneMat(0x52646a, 0.08);
+        var deepAlgaeM = mat(0x1f6f4a, 0x062015, 0.10, 0.96, 0.02);
+        var deepDarkWetM = mat(0x24383d, 0x041014, 0.08, 0.92, 0.03);
+        var deepWaterTex = canvasTex(256, 256, function (g, w, h) {
+          g.fillStyle = '#0d5f6d'; g.fillRect(0, 0, w, h);
+          for (var i = 0; i < 42; i++) {
+            var y = (i * 37) % h, x = (i * 61) % w, len = 34 + (i % 5) * 13;
+            g.strokeStyle = i % 3 ? 'rgba(150,240,255,0.20)' : 'rgba(42,255,208,0.16)';
+            g.lineWidth = 2 + (i % 3);
+            g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + len * 0.3, y - 7, x + len * 0.7, y + 7, x + len, y); g.stroke();
+          }
+          for (var s = 0; s < 180; s++) { g.fillStyle = 'rgba(220,255,250,' + (0.04 + (s % 4) * 0.025) + ')'; g.fillRect((s * 83) % w, (s * 47) % h, 3, 2); }
+        }, 8, 4);
+        var deepFoamTex = canvasTex(128, 128, function (g, w, h) {
+          g.clearRect(0, 0, w, h);
+          for (var i = 0; i < 54; i++) {
+            var x = (i * 41) % w, y = (i * 67) % h, r = 4 + (i % 5) * 2;
+            g.fillStyle = 'rgba(240,255,250,' + (0.20 + (i % 4) * 0.10) + ')';
+            g.beginPath(); g.ellipse(x, y, r * 1.7, r * 0.55, (i % 7) * 0.4, 0, Math.PI * 2); g.fill();
+          }
+        }, 2, 2);
+        var deepCausticTex = canvasTex(256, 256, function (g, w, h) {
+          g.clearRect(0, 0, w, h);
+          for (var i = 0; i < 90; i++) {
+            var x = (i * 53) % w, y = (i * 71) % h, r = 10 + (i % 5) * 6;
+            g.strokeStyle = 'rgba(170,255,240,' + (0.10 + (i % 4) * 0.06) + ')'; g.lineWidth = 1.6 + (i % 3);
+            g.beginPath(); g.ellipse(x, y, r * 1.5, r * 0.55, (i % 7) * 0.45, 0, Math.PI * 2); g.stroke();
+            g.strokeStyle = 'rgba(90,220,255,' + (0.06 + (i % 3) * 0.04) + ')';
+            g.beginPath(); g.ellipse(x + 9, y + 5, r, r * 0.4, (i % 5) * 0.5, 0, Math.PI * 2); g.stroke();
+          }
+        }, 10, 5);
+        var deepWaterM = new THREE.MeshStandardMaterial({ color: 0x12707f, emissive: 0x0a4a55, emissiveIntensity: 0.42, emissiveMap: deepCausticTex || undefined, roughness: 0.18, metalness: 0.22, transparent: true, opacity: 0.82, map: deepWaterTex || undefined, bumpMap: deepWaterTex || undefined, bumpScale: 0.28 });
+        var deepFoamM = new THREE.MeshBasicMaterial({ color: 0xdffcf4, map: deepFoamTex || undefined, transparent: true, opacity: 0.58, depthWrite: false, side: THREE.DoubleSide });
+        var deepReflectM = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, map: haloTex || undefined, transparent: true, opacity: 0.20, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+        var deepCausticM = new THREE.MeshBasicMaterial({ color: 0x9fffe8, map: deepCausticTex || undefined, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+        var deepShaftM = new THREE.MeshBasicMaterial({ color: 0x7fe8d8, map: deepCausticTex || undefined, transparent: true, opacity: 0.10, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+        var deepPillars = [], deepFoams = [], deepWaters = [], deepCaustics = [], deepReflections = [], deepShafts = [];
+        function deepPillar(x, z, variant) {
+          var pg = new THREE.Group(); pg.name = 'castle-deep-pillar-' + x + '-' + z; pg.userData.variant = variant; deepGroup.add(pg); deepPillars.push(pg);
+          function pbox(w, h, d, m, px, py, pz, ry, rz) { var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(px, py, pz); if (ry) b.rotation.y = ry; if (rz) b.rotation.z = rz; pg.add(b); return b; }
+          function pcyl(rt, rb, h, m, px, py, pz, seg) { var c = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 14), m); c.position.set(px, py, pz); pg.add(c); return c; }
+          pbox(4.6, 0.8, 4.6, stone, x, -43.6, z); pbox(4.0, 0.7, 4.0, stoneL, x, -42.9, z);
+          pcyl(2.05, 2.3, 0.8, stoneTrim, x, -42.2, z, 14);
+          var shaftH = variant === 'broken' ? 11.5 : variant === 'cracked' ? 17.5 : 19;
+          var shaftY = -41.8 + shaftH / 2;
+          pcyl(1.35, 1.55, shaftH, shaftMat, x, shaftY, z, 16);
+          for (var f = 0; f < 8; f++) { var fa = f / 8 * Math.PI * 2; pbox(0.24, shaftH, 0.24, stoneTrim, x + Math.cos(fa) * 1.48, shaftY, z + Math.sin(fa) * 1.48); }
+          pcyl(1.62, 1.66, 0.55, deepAlgaeM, x, -34.55, z, 16); pcyl(1.58, 1.62, 0.42, deepAlgaeM, x, -33.85, z, 16); pcyl(1.54, 1.58, 0.34, deepWetStone, x, -33.15, z, 16);
+          var wl = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.09, 8, 20), deepDarkWetM); wl.rotation.x = Math.PI / 2; wl.position.set(x, -34.02, z); pg.add(wl);
+          for (var sp = 0; sp < 7; sp++) { var sa = sp * 2.399, speck = new THREE.Mesh(new THREE.SphereGeometry(0.16 + (sp % 3) * 0.05, 7, 5), deepAlgaeM); speck.position.set(x + Math.cos(sa) * 1.58, -34.8 + (sp % 4) * 0.55, z + Math.sin(sa) * 1.58); pg.add(speck); }
+          deepGem(x, variant === 'broken' ? -31.4 : -28.5, z + (z < -88 ? -1.66 : 1.66), z < -88 ? Math.PI : 0);
+          if (variant === 'broken') {
+            [-0.8, 0.1, 0.85].forEach(function (off, ji) { var jag = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5 + ji * 0.35, 6), stoneTrim); jag.position.set(x + off, -29.9 + ji * 0.22, z + (ji - 1) * 0.45); jag.rotation.z = off * 0.18; pg.add(jag); });
+            var fallenCap = pcyl(2.0, 1.35, 1.25, stoneTrim, x + 3.4, -42.9, z + 2.5, 12); fallenCap.rotation.z = 1.15; fallenCap.rotation.x = 0.25;
+            var drum = pcyl(1.25, 1.25, 2.4, shaftMat, x - 3.1, -42.75, z + 3.1, 14); drum.rotation.z = Math.PI / 2; drum.rotation.y = 0.5;
+          } else {
+            var neck = new THREE.Mesh(new THREE.TorusGeometry(1.48, 0.22, 8, 18), gold); neck.rotation.x = Math.PI / 2; neck.position.set(x, -22.65, z); pg.add(neck);
+            var cap = pcyl(2.05, 1.35, 1.2, stoneTrim, x, -21.85, z, 14);
+            if (variant === 'cracked') { cap.rotation.z = 0.10; pbox(2.0, 0.55, 3.8, stoneL, x - 0.9, -20.95, z, 0, 0.06); pbox(0.28, 4.8, 0.28, deepDarkWetM, x + 1.52, -26.5, z + 0.4, 0, 0.16); }
+            else { pbox(3.8, 0.55, 3.8, stoneL, x, -20.95, z); pbox(3.4, 0.28, 3.4, gold, x, -20.55, z); }
+          }
+          var foam = new THREE.Mesh(new THREE.RingGeometry(2.05, 3.65, 30), deepFoamM.clone());
+          foam.rotation.x = -Math.PI / 2; foam.position.set(x, -33.78, z); foam.renderOrder = 4; foam.name = 'castle-deep-foam-' + x + '-' + z; deepGroup.add(foam); deepFoams.push(foam);
+          var refl = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 18), deepReflectM.clone());
+          refl.rotation.x = -Math.PI / 2; refl.position.set(x, -33.86, z + (z < -88 ? 9 : -9)); refl.renderOrder = 3; refl.name = 'castle-deep-pillar-reflection-' + x + '-' + z; refl.userData.phase = (x * 0.37 + z * 0.61) % 6.28; deepGroup.add(refl); deepReflections.push(refl);
+          return pg;
+        }
+        [[-52, -62, 'full'], [-26, -62, 'full'], [26, -62, 'cracked'], [52, -62, 'full'], [-52, -114, 'full'], [-26, -114, 'broken'], [26, -114, 'full'], [52, -114, 'cracked']].forEach(function (p) { deepPillar(p[0], p[1], p[2]); });
+        [[-39, -62, 26], [0, -62, 52], [39, -62, 26], [-39, -114, 26], [39, -114, 26]].forEach(function (bm) { dbox2(bm[2], 1.1, 2.4, stoneTrim, bm[0], -20.2, bm[1]); dbox2(bm[2], 0.22, 2.6, gold, bm[0], -20.85, bm[1]); });
+        [[-52, -88, 52], [52, -88, 52], [26, -75, 26]].forEach(function (rb) { dbox2(2.2, 1.0, rb[2], stoneTrim, rb[0], -20.35, rb[1]); dbox2(2.4, 0.2, rb[2], gold, rb[0], -20.95, rb[1]); });
+        dbox2(140, 1.1, 0.18, deepAlgaeM, 0, -34.4, -119.45); dbox2(0.18, 1.1, 64, deepAlgaeM, -69.45, -34.4, -88); dbox2(0.18, 1.1, 64, deepAlgaeM, 69.45, -34.4, -88);
+        dbox2(140, 0.28, 0.2, gold, 0, -24.5, -119.45); dbox2(0.2, 0.28, 64, gold, -69.45, -24.5, -88); dbox2(0.2, 0.28, 64, gold, 69.45, -24.5, -88);
+        [-40, 0, 40].forEach(function (px6) { dbox2(2.2, 2.2, 2.2, stone, px6, -31, -53); var fl = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.8, 8), tealGlow); fl.position.set(px6, -29.2, -53); deepGroup.add(fl); });
+        var deepLight = new THREE.PointLight(0x2affd0, 30, 90, 1.5); deepLight.position.set(0, -26, -88); deepGroup.add(deepLight);
+        var deepLight2 = new THREE.PointLight(0xffc060, 18, 60, 1.6); deepLight2.position.set(-21, -26, -43); deepGroup.add(deepLight2);
+        /* water surfaces (the flooded deep): segmented, wave-displaced, foam-edged */
+        function waterPlane(w, d, x, z, nm, segX, segZ, amp) {
+          var wp = new THREE.Mesh(new THREE.PlaneGeometry(w, d, segX, segZ), deepWaterM);
+          wp.rotation.x = -Math.PI / 2; wp.position.set(x, -34, z); wp.name = nm; wp.renderOrder = 2;
+          wp.userData.waveAmp = amp; wp.userData.base = new Float32Array(wp.geometry.attributes.position.array);
+          deepGroup.add(wp); deepWaters.push(wp); return wp;
+        }
+        waterPlane(140, 64, 0, -88, 'castle-deep-water', 64, 30, 0.22); waterPlane(6, 26, -21, -43, 'castle-deep-water-channel', 4, 20, 0.10); waterPlane(6, 6, -37, -53, 'castle-deep-water-breach', 4, 4, 0.08);
+        [[140, 1.2, 0, -56.8, 'castle-deep-foam-shore'], [140, 1.2, 0, -119.2, 'castle-deep-foam-south'], [1.2, 64, -69.2, -88, 'castle-deep-foam-west'], [1.2, 64, 69.2, -88, 'castle-deep-foam-east'], [0.7, 26, -23.6, -43, 'castle-deep-foam-channel-west'], [0.7, 26, -18.4, -43, 'castle-deep-foam-channel-east'], [0.7, 6, -39.6, -53, 'castle-deep-foam-breach-west'], [0.7, 6, -34.4, -53, 'castle-deep-foam-breach-east']].forEach(function (fs) {
+          var strip = new THREE.Mesh(new THREE.PlaneGeometry(fs[0], fs[1]), deepFoamM.clone());
+          strip.rotation.x = -Math.PI / 2; strip.position.set(fs[2], -33.8, fs[3]); strip.renderOrder = 4; strip.name = fs[4]; deepGroup.add(strip); deepFoams.push(strip);
+        });
+        /* caustic light sheets on the flooded floors (refraction read under the surface) */
+        [[140, 64, 0, -88, 'castle-deep-caustics-arena'], [6, 26, -21, -43, 'castle-deep-caustics-channel'], [6, 6, -37, -53, 'castle-deep-caustics-breach']].forEach(function (cs) {
+          var sheet = new THREE.Mesh(new THREE.PlaneGeometry(cs[0], cs[1]), deepCausticM.clone());
+          sheet.rotation.x = -Math.PI / 2; sheet.position.set(cs[2], -43.94, cs[3]); sheet.renderOrder = 1; sheet.name = cs[4]; deepGroup.add(sheet); deepCaustics.push(sheet);
+        });
+        function updateDeepWater(t) {
+          if (deepWaterTex) { deepWaterTex.offset.x = (t * 0.012) % 1; deepWaterTex.offset.y = (t * 0.007) % 1; }
+          if (deepCausticTex) { deepCausticTex.offset.x = (-t * 0.009) % 1; deepCausticTex.offset.y = (t * 0.013) % 1; }
+          var q = (typeof window !== 'undefined' && window.__quality) || 'MEDIUM';
+          var qk = q === 'POTATO' ? 0.35 : q === 'LOW' ? 0.6 : 1;
+          deepWaters.forEach(function (wp) {
+            var pos = wp.geometry.attributes.position, base = wp.userData.base, amp = wp.userData.waveAmp;
+            for (var i = 0; i < pos.count; i++) {
+              var x = base[i * 3], y = base[i * 3 + 1];
+              pos.array[i * 3 + 2] = Math.sin(x * 0.32 + t * 1.7) * amp + Math.cos(y * 0.41 - t * 1.25) * amp * 0.72 + Math.sin((x + y) * 0.18 + t * 0.8) * amp * 0.45 + Math.sin(x * 0.11 - y * 0.23 + t * 0.55) * amp * 0.3;
+            }
+            pos.needsUpdate = true; wp.geometry.computeVertexNormals();
+          });
+          deepFoams.forEach(function (f, i) { var s = 1 + Math.sin(t * 1.6 + i * 1.37) * 0.045; f.scale.set(s, s, 1); f.material.opacity = 0.46 + Math.sin(t * 1.25 + i * 0.9) * 0.12; });
+          deepCaustics.forEach(function (c, i) { c.material.opacity = (0.24 + Math.sin(t * 1.4 + i * 1.9) * 0.07) * qk; });
+          deepReflections.forEach(function (r) { var ph = r.userData.phase || 0; r.material.opacity = (0.16 + Math.sin(t * 1.8 + ph) * 0.05) * qk; var sx = 1 + Math.sin(t * 1.3 + ph) * 0.08; r.scale.set(sx, 1, 1); });
+          deepWaterM.emissiveIntensity = 0.38 + Math.sin(t * 0.9) * 0.05 * qk;
+        }
+        updateDeepWater(0);
+        group.userData.animObjs.push({ mesh: deepGroup, update: function (t) { updateDeepWater(t); } });
+        [14, 22, 30].forEach(function (rr2) { var wr = new THREE.Mesh(new THREE.RingGeometry(rr2 - 0.4, rr2, 48), inlayM); wr.rotation.x = -Math.PI / 2; wr.position.set(0, -33.82, -88); wr.renderOrder = 3; deepGroup.add(wr); });
+        /* ocean portcullis (raises with the Crystal Sea Key) */
+        var oceanDoor = new THREE.Group(); oceanDoor.name = 'castle-secret-door-ocean-portcullis'; deepGroup.add(oceanDoor);
+        [-23.5, -22.25, -21, -19.75, -18.5].forEach(function (bx2) { var bar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 10, 0.35), gold); bar.position.set(bx2, -39, -53); oceanDoor.add(bar); });
+        var beam2 = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.6, 0.6), stoneTrim); beam2.position.set(-21, -34.2, -53); oceanDoor.add(beam2);
+        var oGem = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), tealGlow); oGem.rotation.z = Math.PI / 4; oGem.position.set(-21, -36.5, -52.6); oceanDoor.add(oGem);
+        group.userData.castleCrypt = { floorY: -16, hole: { x0: 16, x1: 40, z0: -38, z1: -8 }, stair: { x0: 16, x1: 26.5, z0: -29, z1: -17 }, lootIds: lootIds, west: { floorY: -16, hole: { x0: -40, x1: -16, z0: -38, z1: -8 }, stair: { x0: -26.5, x1: -16, z0: -29, z1: -17 } }, tunnel: { floorY: -16, x0: -26.5, x1: 26.5, z0: -16, z1: -8 }, corridors: 2, deep: { landingY: -32, floorY: -44, waterY: -34, arena: { x0: -70, x1: 70, z0: -120, z1: -56 } }, secretDoors: [{ id: 'boss-vault', keys: ['key-darkforest', 'key-void', 'key-volcano'] }, { id: 'tunnel-shortcut', keys: ['key-forest'] }, { id: 'sand-sluice', keys: ['key-desert'] }, { id: 'service-corridor', keys: ['key-suburb'] }, { id: 'meadow-drain', keys: ['key-meadow'] }, { id: 'arctic-sluice', keys: ['key-arctic'] }, { id: 'ocean-portcullis', keys: ['key-ocean'] }] };
+        if (typeof window !== 'undefined' && !window.__castleCryptHook) {
+          window.__castleCryptHook = true;
+          var ox = group.position.x, oz = group.position.z;
+          var belowLevel = false;   /* tunnel runs under the hall floor: only a player already at vault level (via either stair/chamber) stands in it */
+          /* SECRET DOORS (2026-11-28): locked doors return no ground beyond their line, so the
+             16 m riser blocks passage exactly like the platform tiers; holding every named realm
+             key slides the slab open and the hook serves the chamber/stair ground. */
+          var KEY_NAMES = { 'key-void': 'Deep Void Key', 'key-desert': 'Sand Sea Key', 'key-volcano': 'Emberfall Key', 'key-forest': 'Quill Forest Key', 'key-suburb': 'Suburbs Key', 'key-meadow': 'Meadowfields Key', 'key-ocean': 'Crystal Sea Key', 'key-darkforest': 'Darkforest Key', 'key-arctic': 'Arctic Vault Key' };
+          var DOORS = [
+            { id: 'boss-vault', keys: ['key-darkforest', 'key-void', 'key-volcano'], mesh: bossDoorGroup, axis: 'y', base: 0, open: -9.5, px: 28, pz: -35.5, r: 6.5 },
+            { id: 'tunnel-shortcut', keys: ['key-forest'], mesh: shortcutSlab, axis: 'x', base: 0, open: 6.2, px: 0, pz: -9.5, r: 5 },
+            { id: 'sand-sluice', keys: ['key-desert'], mesh: sandDoor, axis: 'x', base: 0, open: 6.2, px: -36, pz: 24, r: 6 },
+            { id: 'service-corridor', keys: ['key-suburb'], mesh: serviceDoor, axis: 'x', base: 0, open: -6.2, px: 36, pz: 24, r: 6 },
+            { id: 'meadow-drain', keys: ['key-meadow'], mesh: meadowDoor, axis: 'x', base: 0, open: 5.2, px: -36, pz: -9, r: 6 },
+            { id: 'arctic-sluice', keys: ['key-arctic'], mesh: arcticDoor, axis: 'x', base: 0, open: -5.2, px: 36, pz: -9, r: 6 },
+            { id: 'ocean-portcullis', keys: ['key-ocean'], mesh: oceanDoor, axis: 'y', base: 0, open: 9, px: -21, pz: -49, r: 7 }
+          ];
+          var deepLevel = false;   /* flooded-deep state: deep zones serve ground only to a player who descended (stairs set it) */
+          window.__castleInteriorOrigin = { x: ox, z: oz };
+          window.__castleDeepGroup = deepGroup;
+          window.__castleDeepWaterAt = function (x, z) {
+            var lx = x - ox, lz = z - oz;
+            if (lx >= -70 && lx <= 70 && lz >= -120 && lz <= -56) return -34;                 /* serpent arena */
+            if (lx >= -24 && lx <= -18 && lz >= -56 && lz <= -30) return -34;                 /* flooded channel + ocean gate */
+            if (lx >= -40 && lx <= -34 && lz >= -56 && lz <= -50) return -34;                 /* west breach */
+            if (lx >= 32 && lx <= 44 && lz >= -56 && lz <= -53) return -34;                   /* boss-gate slope foot */
+            return null;
+          };
+          function doorMissing(d) { return d.keys.filter(function (k) { return !(window.WorldGadgets && window.WorldGadgets.has && window.WorldGadgets.has(k)); }); }
+          function doorIsOpen(d) { return doorMissing(d).length === 0; }
+          function doorPrompt(d) { var m = doorMissing(d); if (!m.length) return ''; var names = m.map(function (k) { return (window.WorldGadgets && window.WorldGadgets.keyName) ? window.WorldGadgets.keyName(k) : (KEY_NAMES[k] || k); }); var list = names.length > 1 ? names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1] : names[0]; return 'Sealed — needs the ' + list; }
+          function refreshDoors() {
+            DOORS.forEach(function (d) {
+              if (!d.mesh) return;
+              var want = d.base + (doorIsOpen(d) ? d.open : 0);
+              var cur = d.axis === 'y' ? d.mesh.position.y : d.mesh.position.x;
+              var step = Math.max(-0.35, Math.min(0.35, want - cur));
+              if (d.axis === 'y') d.mesh.position.y = cur + step; else d.mesh.position.x = cur + step;
+            });
+          }
+          window.__castleSecretDoors = {
+            list: function () { return DOORS.map(function (d) { return { id: d.id, keys: d.keys.slice(), open: doorIsOpen(d), missing: doorMissing(d) }; }); },
+            isOpen: function (id) { var d = DOORS.find(function (x) { return x.id === id; }); return d ? doorIsOpen(d) : false; },
+            missing: function (id) { var d = DOORS.find(function (x) { return x.id === id; }); return d ? doorMissing(d) : []; },
+            promptText: function (id) { var d = DOORS.find(function (x) { return x.id === id; }); return d ? doorPrompt(d) : ''; },
+            refresh: refreshDoors
+          };
+          var lastDoorPrompt = -99;
+          (window.__groundHooks = window.__groundHooks || []).push(function (p) {
+            var lx = p.x - ox, lz = p.z - oz;
+            refreshDoors();
+            var nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+            if (nowS - lastDoorPrompt > 4) {
+              for (var di = 0; di < DOORS.length; di++) {
+                var dd = DOORS[di];
+                if (!doorIsOpen(dd) && Math.hypot(lx - dd.px, lz - dd.pz) < dd.r) {
+                  lastDoorPrompt = nowS;
+                  try { if (window.Navi && window.Navi.toast) window.Navi.toast(doorPrompt(dd)); } catch (e) { }
+                  break;
+                }
+              }
+            }
+            /* CASTLE DEEP routes (2026-11-30): keyed hall<->crypt stairs, deep stairs, flooded deep */
+            if (lx >= -39 && lx <= -33 && lz >= -8 && lz <= 26) { if (!doorIsOpen(DOORS[2])) return null; var ssy2 = -16 * (26 - lz) / 34; if (belowLevel || ssy2 > -8) { belowLevel = ssy2 <= -4; deepLevel = false; return ssy2; } return null; }   /* sand sluice (key-desert) */
+            if (lx >= 33 && lx <= 39 && lz >= -8 && lz <= 26) { if (!doorIsOpen(DOORS[3])) return null; var ssy3 = -16 * (26 - lz) / 34; if (belowLevel || ssy3 > -8) { belowLevel = ssy3 <= -4; deepLevel = false; return ssy3; } return null; }   /* service corridor (key-suburb) */
+            if (lx >= -24 && lx <= -18 && lz >= -30 && lz <= -16) { var my = -16 - 16 * (-16 - lz) / 14; if (belowLevel || deepLevel || my > -20) { deepLevel = my <= -24; belowLevel = true; return my; } return null; }   /* maintenance stair: the long unkeyed route down */
+            if (lx >= -39 && lx <= -34 && lz >= -20 && lz <= -8) { if (!doorIsOpen(DOORS[4])) return null; var dy = -16 - 16 * (-8 - lz) / 12; deepLevel = dy <= -24; belowLevel = true; return dy; }   /* meadow drain (key-meadow) */
+            if (lx >= 34 && lx <= 39 && lz >= -20 && lz <= -8) { if (!doorIsOpen(DOORS[5])) return null; var ay = -16 - 16 * (-8 - lz) / 12; deepLevel = ay <= -24; belowLevel = true; return ay; }   /* arctic sluice (key-arctic) */
+            if (lx >= 32 && lx <= 37 && lz >= -56 && lz <= -47) { if (!doorIsOpen(DOORS[0])) return null; var by = -16 - 16 * (-47 - lz) / 9; deepLevel = by <= -24; belowLevel = true; return by; }   /* boss-vault deep stair */
+            if (deepLevel) {
+              if (lx >= -70 && lx <= 70 && lz >= -120 && lz <= -56) return -44;   /* serpent arena floor (water -34) */
+              if (lx >= -70 && lx <= 70 && lz > -56 && lz <= -50) {
+                if (lx >= -24 && lx <= -18) { if (!doorIsOpen(DOORS[6])) return null; return -44; }   /* ocean portcullis (key-ocean) */
+                if (lx >= -40 && lx <= -34) return -44;   /* west breach swim (unkeyed way in) */
+                if (lx >= 32 && lx <= 44) return -32 - 12 * (-50 - lz) / 6;   /* boss-gate shore slope */
+                return -32;   /* dry shore landing */
+              }
+              if (lx >= -24 && lx <= -18 && lz > -50 && lz <= -30) return -44;   /* flooded channel */
+              if (lx >= -40 && lx <= -18 && lz >= -30 && lz <= -20) return -32;   /* west deep landing */
+              if (lx >= 30 && lx <= 44 && lz >= -56 && lz <= -20) return -32;   /* east deep landing */
+            }
+            if (lx >= 19 && lx <= 37 && lz >= -47 && lz < -38) { if (doorIsOpen(DOORS[0])) { belowLevel = true; return -16; } return null; }   /* boss-vault annex: key-gated */
+            if (lx >= -3 && lx <= 3 && lz >= -8 && lz <= 8) {   /* shortcut stair (key-gated) */
+              if (!doorIsOpen(DOORS[1])) return null;
+              var ssy = -16 * (8 - lz) / 16;
+              if (belowLevel || ssy > -1.5) { belowLevel = ssy <= -8; return ssy; }
+              return null;
+            }
+            if (lx >= 26.5 && lx <= 40 && lz >= -38 && lz <= -8) { belowLevel = true; return -16; }
+            if (lx >= 16 && lx < 26.5 && lz >= -29 && lz <= -17) { var sy = -((lx - 16) / 10.5) * 16; belowLevel = sy <= -8; return sy; }
+            if (lx >= -40 && lx < -26.5 && lz >= -38 && lz <= -8) { belowLevel = true; return -16; }
+            if (lx >= -26.5 && lx < -16 && lz >= -29 && lz <= -17) { var wy = ((lx + 16) / 10.5) * 16; belowLevel = wy <= -8; return wy; }
+            if (lx >= -26.5 && lx < 26.5 && lz >= -16 && lz <= -8) return belowLevel ? -16 : null;
+            if (lx >= -40 && lx <= 40 && lz >= -40 && lz <= 40) { belowLevel = false; deepLevel = false; }
+            return null;
+          });
+        }
+        var throneLight = new THREE.PointLight(0xffd9a0, 34, 64, 1.5); throneLight.position.set(0, 10, -24); group.add(throneLight);
+        var cryptLight = new THREE.PointLight(0x2affd0, 20, 58, 1.5); cryptLight.position.set(28, -5, -23); group.add(cryptLight);
+        var stairLight = new THREE.PointLight(0x2affd0, 16, 32, 1.6); stairLight.position.set(21, -3.5, -23); group.add(stairLight);
+        torch(17.0, -3.2, -19.5, Math.PI / 2, 12); torch(17.0, -9.2, -26.5, Math.PI / 2, 12);   /* stairwell wall torches */
+        group.userData.motes = buildMotes(group, accent, 40, false);
+        buildNameLabel(group, 'DARKREALM KEEP', accent);
+      },
+
       /* ── ORACLE — arcane library / orrery room ── */
       arcaneLibrary: function (group, accent) {
         group.userData.animObjs = [];
@@ -1692,6 +2586,41 @@
         var sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
         var stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xe8f0ff, size: 0.35, transparent: true, opacity: 0.85, depthWrite: false })); group.add(stars);
         anim.push({ mesh: stars, axis: 'y', speed: 0.01 });
+        /* OBSERVATORY IDENTITY (2026-11-30, Israel's reference): star-dome ceiling with a radial
+           sunburst centre, sacred-geometry floor rings, teal glow with warm lantern accents.
+           Sacred geometry only — concentric rings + star-polygon spokes, no occult styling. */
+        var teal = 0x2fe8d8, tealM = mat(0x062a2a, teal, 0.85, 0.3, 0.1, true, 0.9);
+        var idKeep = group.userData.observatoryIdentity = [mount, stars];   /* K34 hall load keeps the telescope + identity (2026-11-30 finalization) */
+        /* sunburst dome disc: canvas radial rays around a bright centre, hung under the ceiling */
+        var cv = document.createElement('canvas'); cv.width = cv.height = 256;
+        var cx2 = cv.getContext('2d'); cx2.fillStyle = '#04202a'; cx2.fillRect(0, 0, 256, 256);
+        cx2.translate(128, 128);
+        for (var ri = 0; ri < 48; ri++) { var ra = ri / 48 * Math.PI * 2; cx2.strokeStyle = ri % 2 ? 'rgba(47,232,216,0.55)' : 'rgba(160,255,240,0.85)'; cx2.lineWidth = ri % 2 ? 2 : 3; cx2.beginPath(); cx2.moveTo(Math.cos(ra) * 14, Math.sin(ra) * 14); cx2.lineTo(Math.cos(ra) * 118, Math.sin(ra) * 118); cx2.stroke(); }
+        [34, 62, 92, 118].forEach(function (rr) { cx2.strokeStyle = 'rgba(47,232,216,0.8)'; cx2.lineWidth = 2; cx2.beginPath(); cx2.arc(0, 0, rr, 0, Math.PI * 2); cx2.stroke(); });
+        var grd = cx2.createRadialGradient(0, 0, 0, 0, 0, 30); grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.4, 'rgba(160,255,240,0.9)'); grd.addColorStop(1, 'rgba(47,232,216,0)');
+        cx2.fillStyle = grd; cx2.beginPath(); cx2.arc(0, 0, 30, 0, Math.PI * 2); cx2.fill();
+        var sunTex = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) sunTex.colorSpace = THREE.SRGBColorSpace;
+        var domeDisc = new THREE.Mesh(new THREE.CircleGeometry(26, 48), new THREE.MeshBasicMaterial({ map: sunTex, transparent: true, opacity: 0.95, depthWrite: false }));
+        domeDisc.rotation.x = Math.PI / 2; domeDisc.position.set(0, 21.4, -8); domeDisc.renderOrder = 2; group.add(domeDisc); idKeep.push(domeDisc);
+        var domeRim = new THREE.Mesh(new THREE.TorusGeometry(26, 0.35, 8, 64), tealM); domeRim.rotation.x = Math.PI / 2; domeRim.position.set(0, 21.4, -8); group.add(domeRim); idKeep.push(domeRim);
+        /* sacred-geometry floor rings around the telescope axis: concentric rings + 8 spokes */
+        [6, 10, 15, 21].forEach(function (rr, i2) {
+          var fr = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.16, 6, 72), tealM);
+          fr.rotation.x = Math.PI / 2; fr.position.set(0, 0.12 + i2 * 0.02, -8); group.add(fr); idKeep.push(fr);
+        });
+        for (var si = 0; si < 8; si++) {
+          var sa = si / 8 * Math.PI * 2;
+          var spoke = new THREE.Mesh(new THREE.BoxGeometry(15, 0.1, 0.35), tealM);
+          spoke.position.set(Math.cos(sa) * 13.5, 0.14, -8 + Math.sin(sa) * 13.5); spoke.rotation.y = -sa; group.add(spoke); idKeep.push(spoke);
+        }
+        var floorCore = new THREE.Mesh(new THREE.CircleGeometry(3.2, 32), tealM); floorCore.rotation.x = -Math.PI / 2; floorCore.position.set(0, 0.16, -8); group.add(floorCore); idKeep.push(floorCore);
+        /* warm lantern accents on stands between the pillars */
+        var warmM = mat(0x2a1806, 0xffa63c, 0.9, 0.4, 0.1, true, 0.95);
+        [[-22, -18], [22, -18], [-22, 6], [22, 6]].forEach(function (lp) {
+          var stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.4, 5, 8), steel); stand.position.set(lp[0], 2.5, lp[1]); group.add(stand);
+          var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 8), warmM); lamp.position.set(lp[0], 5.6, lp[1]); group.add(lamp);
+          var cap = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.8, 8), brass); cap.position.set(lp[0], 6.6, lp[1]); group.add(cap); idKeep.push(stand, lamp, cap);
+        });
       },
 
       /* ── QUILL — LIBRARY hero (2026-10-23, TURTLE spec): the Quill Tree, branches holding floating glowing scrolls. Wraps scriptorium. ── */
@@ -1714,11 +2643,18 @@
         [[-26, -8, 12], [26, -12, 15], [-24, 18, 16], [24, 16, 11], [0, 26, 17]].forEach(function (c, k) {
           var piv = new THREE.Group(); piv.position.set(c[0], c[2], c[1]); group.add(piv);
           var bc = new THREE.Group(); piv.add(bc);
-          var frame = new THREE.Mesh(new THREE.BoxGeometry(7, 6, 2.2), shelfM); bc.add(frame);
-          for (var row = 0; row < 3; row++) for (var bk = 0; bk < 9; bk++) {
-            var bh = 1.2 + ((bk * 7 + row * 3) % 4) * 0.12, spine = new THREE.Mesh(new THREE.BoxGeometry(0.62, bh, 0.25), mat(spineCols[(bk + row + k) % 6], spineCols[(bk + row) % 6], 0.12, 0.7, 0.05));
-            spine.position.set(-2.9 + bk * 0.72, -1.9 + row * 1.9 + bh / 2 - 0.6, 1.15); bc.add(spine);
-            var back = spine.clone(); back.position.z = -1.15; bc.add(back);
+          /* open double-sided frame: centre spine panel, uprights, top/bottom rails, boards under each row */
+          var spinePanel = new THREE.Mesh(new THREE.BoxGeometry(7, 6, 0.18), shelfM); bc.add(spinePanel);
+          [-3.35, 3.35].forEach(function (fx) { var up = new THREE.Mesh(new THREE.BoxGeometry(0.3, 6, 2.2), shelfM); up.position.x = fx; bc.add(up); });
+          [-2.85, 2.85].forEach(function (fy) { var rail = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 2.2), shelfM); rail.position.y = fy; bc.add(rail); });
+          for (var row = 0; row < 3; row++) {
+            var seatY = -2.5 + row * 1.9;
+            var board = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.18, 2.0), shelfM); board.position.y = seatY - 0.09; bc.add(board);
+            for (var bk = 0; bk < 9; bk++) {
+              var bh = 1.1 + ((bk * 7 + row * 3) % 4) * 0.09, spine = new THREE.Mesh(new THREE.BoxGeometry(0.62, bh, 0.7), mat(spineCols[(bk + row + k) % 6], spineCols[(bk + row) % 6], 0.12, 0.7, 0.05));
+              spine.position.set(-2.9 + bk * 0.72, seatY + bh / 2, 0.55); bc.add(spine);
+              var back = spine.clone(); back.position.z = -0.55; bc.add(back);
+            }
           }
           var halo = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.08, 6, 36), mat(accent, accent, 0.5, 0.3, 0.2, true, 0.6)); halo.rotation.x = Math.PI / 2; halo.position.y = -3.6; bc.add(halo);
           anim.push({ mesh: bc, axis: 'y', speed: 0.12 + k * 0.03 * (k % 2 ? -1 : 1) });
@@ -2361,7 +3297,7 @@
         buildNameLabel(group, 'ZEROX', accent);
       },
 
-      /* ── BAZAAR — agora market hall ── */
+      /* ── MARKETPLACE — agora market hall ── */
       bazaarHall: function (group, accent) {
         group.userData.animObjs = [];
 
@@ -2492,7 +3428,7 @@
         /* TOOLS — the Agora's marketplace actions (front of hall) */
         buildToolRow(group, accent, ['BROWSE', 'BID', 'LIST', 'TRADE'], 30, 0);
 
-        buildNameLabel(group, 'THE BAZAAR', accent);
+        buildNameLabel(group, 'THE MARKETPLACE', accent);
       },
 
       genericRoom: function (group, accent) {
@@ -2633,6 +3569,7 @@
 
       var _k0 = group.children.length;
       buildShell(group, theme.accent, theme.floor);
+      polishAgentRoom(group, uc, theme);
       var _k1 = group.children.length;
       buildExitFrame(group, theme.accent);
 
@@ -2653,18 +3590,6 @@
       rimLight.position.set(-ROOM_W * 0.35, ROOM_H * 0.55, -ROOM_D * 0.10);
       group.add(rimLight);
 
-      /* BLACK-VOID FIX (2026-11-16, diagnosis in INTERIORS_RECEIPT.md): the 3 point
-         lights above are the room's ONLY lights in 6 of 7 council rooms, and under
-         three r180's physical decay-2 falloff across an 80 m room they deliver
-         ~0.018 irradiance at spawn / ~0.003 at centre — every lit surface renders
-         black. The museum room (TURTLE) never had the bug: its builder adds this
-         same distance-independent ambient+hemisphere lift (values verbatim from
-         the gallery rig in propBuilders.museum). Room-local: both lights are
-         children of the room group and dispose with it. No global/scene ambient
-         is touched, so the outdoor world is unchanged. */
-      group.add(new THREE.AmbientLight(0xdfeee9, 0.30));
-      group.add(new THREE.HemisphereLight(0xfff4e0, 0x0a1614, 0.35));
-
       /* themed props */
       var fn = propBuilders[theme.propFn] || propBuilders.genericRoom;
       var _p0 = group.children.length;
@@ -2681,7 +3606,7 @@
           k.traverse(function (n) { if (!n.isMesh || !n.material) return; var nm = n.material.name || '';
             if (/^hall_glass/.test(nm)) n.material = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2, depthWrite: false });
             else if (/^hall_holo/.test(nm)) n.material = new THREE.MeshBasicMaterial({ color: n.material.emissive || 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); });
-          group.add(k); _hide.forEach(function (o) { var keep = false; o.traverse(function (n) { if (n === global.__listeningRing) keep = true; }); if (!keep) o.visible = false; });   // TURTLE: the Listening Room ring stays
+          group.add(k); _hide.forEach(function (o) { var keep = false; o.traverse(function (n) { if (n === global.__listeningRing) keep = true; }); var idl = group.userData.observatoryIdentity; if (idl && idl.indexOf(o) >= 0) keep = true; if (!keep) o.visible = false; });   // TURTLE ring + ORACLE observatory identity stay
         }, undefined, function () { _warnOnce('k34:' + uc, 'K34 hall missing for ' + uc + ', code hall kept'); });
       }
 
@@ -2692,6 +3617,10 @@
       /* framed FLUX wall-art (left wall, eye height) — one themed piece per room.
          Added AFTER props so its glow material joins this room's glowEntries splice. */
       hangArt(group, uc, theme.accent);
+
+      /* clarity layer (2026-11-28): built after the K34 hide slices above were captured, so
+         the council rooms keep their readable identity with or without the hall GLB. */
+      clarityAgentRoom(group, uc, theme);
 
       /* NOTE: the 2nd-level in-room elevator/skyPad was removed — elevators now
          live OUTSIDE next to each building (world-elevators.js). Interiors are
@@ -3516,24 +4445,51 @@
       });
     }
 
-    function nearestDoor(x, z) {
+    function nearestDoor(x, z, y) {
       /* PERF: O(doors), zero allocations, squared-distance compares.
          Only one Math.sqrt at the very end (when a door is actually in range),
          and the returned {code,dist} object is only allocated on a hit —
-         identical to the previous public contract. */
+         identical to the previous public contract. `y` is optional: omitted →
+         the live playerPos.y (every existing 2-arg call site keeps working);
+         only the Y-gated sky-temple door reads it. */
       var bestCode = null, bestDistSq = Infinity;
       if (!isFinite(x) || !isFinite(z)) return null;   // a NaN position made every comparison false → first door "in range" (ghost ENTER CASTLE)
+      var py = (typeof y === 'number' && isFinite(y)) ? y
+             : ((playerPos && typeof playerPos.y === 'number' && isFinite(playerPos.y)) ? playerPos.y : 0);
+      var pyKnown = (typeof y === 'number' && isFinite(y)) || !!(playerPos && typeof playerPos.y === 'number' && isFinite(playerPos.y));
       for (var i = 0; i < doors.length; i++) {
         var d      = doors[i];
+        /* sky-temple anchor: snap once to the authoritative SHADDAI_SKY temple spot
+           (elevators build after interiors; the baked fallback already matches it). */
+        if (d.sky && !d.skySnapped) {
+          var _sk = global.SHADDAI_SKY;
+          if (_sk && isFinite(_sk.templeX) && isFinite(_sk.templeZ)) {
+            d.sx = _sk.templeX; d.sz = _sk.templeZ;
+            var _sdx = WORLD_CX - d.sx, _sdz = WORLD_CZ - d.sz;
+            var _slen = Math.sqrt(_sdx * _sdx + _sdz * _sdz);
+            if (_slen < 1e-3) { d.fx = 0; d.fz = -1; } else { d.fx = _sdx / _slen; d.fz = _sdz / _slen; }
+            d.skySnapped = true;
+          }
+        }
+        if (d.minY != null && !(py > d.minY)) continue;   /* deck-altitude gate (mirrors SHADDAI dialogue) */
+        /* ground-door floor band: bake the door's floor height once terrain is
+           ready, then only fire near that floor (no floor-2 / flying / cavern ghosts) */
+        if (!d.sky && d.floorY == null && typeof global.WORLD_HEIGHT_AT === 'function') {
+          var _gy = global.WORLD_HEIGHT_AT(d.faceX, d.faceZ);
+          if (typeof _gy === 'number' && isFinite(_gy)) d.floorY = _gy;
+        }
+        if (d.floorY != null && pyKnown && (py < d.floorY - DOOR_FLOOR_BELOW || py > d.floorY + DOOR_FLOOR_ABOVE)) continue;
         var dx     = x - d.sx;
         var dz     = z - d.sz;
         var distSq = dx * dx + dz * dz;
         if (distSq > d.thrSq || distSq >= bestDistSq) continue;
         /* FRONT-ONLY gate: player must be on the door side (facing world-centre).
            dot = (player-building)·frontDir. dot>0 → front half-space; then
-           dot*dot >= COS_FRONT2*distSq → inside the cone. All squared, zero allocs. */
+           dot*dot >= COS_FRONT2*distSq → inside the cone. All squared, zero allocs.
+           Within 2u of the centre counts as inside (the open sky temple has no collider
+           keeping the player off its centre, where dot is exactly 0). */
         var dot = dx * d.fx + dz * d.fz;
-        if (dot <= 0) continue;
+        if (dot <= 0 && distSq > 4) continue;
         if (dot * dot < COS_FRONT2 * distSq) continue;
         bestDistSq = distSq; bestCode = d.code;
       }
@@ -3548,6 +4504,17 @@
      */
     function update(dt, t) {
       var i, g, wave;
+
+      /* FINITE CLOCK SEAM (2026-12-04 buildings slice): the host caps dt, but
+         Math.min(0.05, NaN) is NaN, and the raw clock fed every prop seam —
+         NaN/Infinity dt permanently NaNed accumulated rotations, negative dt
+         rewound them, NaN/Infinity t NaNed glow/bob/custom prop updates, and
+         motes advanced even on the devkit frozen frame. Bad dt now reads as
+         the frozen frame; bad t reuses the last finite time. Valid positive
+         dt and finite t are bit-identical. */
+      dt = (typeof dt === 'number' && isFinite(dt) && dt > 0) ? dt : 0;
+      if (typeof t === 'number' && isFinite(t)) _lastT = t;
+      t = _lastT;
 
       /* OUTDOOR DOORS — built lazily on first update (after the world/scene is
          fully live), then animated open/closed by player proximity. Runs whether
@@ -3602,7 +4569,8 @@
       if (ao) {
         for (i = 0; i < ao.length; i++) {
           var aoi = ao[i];
-          aoi.mesh.rotation[aoi.axis] += aoi.speed * dt;
+          if (aoi.update) aoi.update(t, dt);
+          if (aoi.axis) aoi.mesh.rotation[aoi.axis] += aoi.speed * dt;
           /* optional float: {bobAmp, bobSpeed, baseY} → gentle Y hover */
           if (aoi.bobAmp) {
             aoi.mesh.position.y = aoi.baseY + aoi.bobAmp * Math.sin(t * aoi.bobSpeed);
@@ -3610,9 +4578,9 @@
         }
       }
 
-      /* particle motes */
+      /* particle motes — frame-stepped, so a frozen/bad dt must not advance them */
       var m = r.motes;
-      if (m) {
+      if (m && dt > 0) {
         var pa = m.pts.geometry.attributes.position.array;
         var hs = m.hs;
         for (i = 0; i < m.count; i++) {
@@ -3637,6 +4605,7 @@
 
     return { enter: enter, exit: exit, isInside: isInside, update: update,
              code: function () { return currentCode; },
+             origin: function () { return currentCode ? roomOrigin(currentCode) : null; },   /* room-island origin of the active room (world-sit derives v2 room seats from it) */
              nearestDoor: nearestDoor, openDoor: openDoor, roomReady: function () { return global.__wiRoomReady !== false; } };
   };
 

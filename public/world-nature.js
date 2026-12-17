@@ -32,7 +32,7 @@ window.buildWorldNature = function (opts) {
     var cs = L.realmColliders || [];
     for (var c = 0; c < cs.length; c++) if (Math.hypot(x - cs[c].x, z - cs[c].z) < cs[c].r + 8 + pad) return false;
     if (_coN && Math.hypot(x - _coN.pos[0], z - _coN.pos[1]) < (_coN.footprint || 46) + 30) return false;   // colosseum plaza
-    var h = heightAt(x, z); if (!isFinite(h) || h < 0.3 || h > 25) return false;   // no water, no ridge tops
+    var hm = heightAt(x, z) / PM; if (!isFinite(hm) || hm < 2.5 || hm > 260) return false;   // no water, no summits — heightAt is world units, gate in metres (2026-11-28: the old 0.3–25 unit gate rejected nearly all v4 terrain)
     return true;
   }
   function scatter(cx, cz, rMax, rMin, n, pad) {
@@ -53,24 +53,24 @@ window.buildWorldNature = function (opts) {
   var PLAN = [];
   function add(models, hM, pts) { pts.forEach(function (p, i) { PLAN.push([models[i % models.length], hM * (0.8 + rnd() * 0.4), p]); }); }
   if (F) {
-    add(['mapletree-1', 'mapletree-2', 'mapletree-3', 'mapletree-4', 'mapletree-5'], 11, scatter(F.center[0], F.center[1], F.radius * 0.95, 0, 70, 7));
-    add(['birchtree-1', 'birchtree-2', 'birchtree-3'], 12, scatter(F.center[0], F.center[1], F.radius * 0.95, 0, 25, 6));
-    add(['bush', 'bush-flowers', 'bush-large'], 1.6, scatter(F.center[0], F.center[1], F.radius, 0, 60, 3));
-    add(['flower-1-clump', 'flower-2-clump', 'flower-3-clump'], 0.5, scatter(F.center[0], F.center[1], F.radius, 0, 60, 2));
+    add(['mapletree-1', 'mapletree-2', 'mapletree-3', 'mapletree-4', 'mapletree-5'], 11, scatter(F.center[0], F.center[1], F.radius * 0.95, 0, 130, 7));
+    add(['birchtree-1', 'birchtree-2', 'birchtree-3'], 12, scatter(F.center[0], F.center[1], F.radius * 0.95, 0, 45, 6));
+    add(['bush', 'bush-flowers', 'bush-large'], 1.6, scatter(F.center[0], F.center[1], F.radius, 0, 110, 3));
+    add(['flower-1-clump', 'flower-2-clump', 'flower-3-clump'], 0.5, scatter(F.center[0], F.center[1], F.radius, 0, 110, 2));
   }
   if (M) {
-    add(['grass-large', 'grass-small', 'grass-large-extruded'], 0.7, scatter(M.center[0], M.center[1], M.radius, 0, 220, 2.5));
-    add(['flower-4-clump', 'flower-5-clump', 'flower-1-clump'], 0.5, scatter(M.center[0], M.center[1], M.radius, 0, 90, 2));
-    add(['bush-small-flowers', 'bush-large-flowers'], 1.4, scatter(M.center[0], M.center[1], M.radius, 0, 30, 4));
-    add(['birchtree-4', 'birchtree-5'], 12, scatter(M.center[0], M.center[1], M.radius, M.radius * 0.6, 10, 8));
+    add(['grass-large', 'grass-small', 'grass-large-extruded'], 0.7, scatter(M.center[0], M.center[1], M.radius, 0, 420, 2.5));
+    add(['flower-4-clump', 'flower-5-clump', 'flower-1-clump'], 0.5, scatter(M.center[0], M.center[1], M.radius, 0, 160, 2));
+    add(['bush-small-flowers', 'bush-large-flowers'], 1.4, scatter(M.center[0], M.center[1], M.radius, 0, 55, 4));
+    add(['birchtree-4', 'birchtree-5'], 12, scatter(M.center[0], M.center[1], M.radius, M.radius * 0.6, 26, 8));
   }
-  if (D) add(['deadtree-1', 'deadtree-2', 'deadtree-3', 'deadtree-4', 'deadtree-5', 'deadtree-6', 'deadtree-7', 'deadtree-8', 'deadtree-9', 'deadtree-10'], 9, scatter(D.center[0], D.center[1], D.radius, 45, 70, 6));
-  add(['grass-large', 'grass-small', 'bush-small'], 0.8, scatter(0, 0, 368, 250, 140, 3));   // outer city belt verges
+  if (D) add(['deadtree-1', 'deadtree-2', 'deadtree-3', 'deadtree-4', 'deadtree-5', 'deadtree-6', 'deadtree-7', 'deadtree-8', 'deadtree-9', 'deadtree-10'], 9, scatter(D.center[0], D.center[1], D.radius, 45, 120, 6));
+  add(['grass-large', 'grass-small', 'bush-small'], 0.8, scatter(0, 0, 368, 250, 220, 3));   // outer city belt verges
 
   // ── build one InstancedMesh per model part ──
   var byModel = {}; PLAN.forEach(function (e) { (byModel[e[0]] = byModel[e[0]] || []).push(e); });
   var made = 0, instances = 0, failed = 0;
-  var _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  var _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _tc = new THREE.Color();
   Object.keys(byModel).forEach(function (name) {
     var list = byModel[name];
     (window.__queueLoad || function (l, u, a, b) { l.load(u, a, undefined, b); })(loader, '/assets/models/nature/' + name + '.glb', function (g) {
@@ -82,12 +82,19 @@ window.buildWorldNature = function (opts) {
         im.castShadow = /tree/.test(name); im.receiveShadow = true; im.name = 'nature-' + name;   // only trees cast shadows (perf)
         list.forEach(function (e, i) {
           var k = (e[1] * PM) / (sz.y || 1), x = e[2][0], z = e[2][1];
+          var th = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;   // deterministic per-instance variety (2026-11-30)
+          var th2 = Math.abs(Math.sin(x * 26.651 + z * 41.317) * 28001.8384) % 1;
+          var kx = k * (0.92 + th2 * 0.16), ky = k * (0.95 + th * 0.12), kz = k * (0.92 + th * 0.16);   // canopy shape variety without moving placement
           _q.setFromAxisAngle(_up, (x * 12.9898 + z * 78.233) % (Math.PI * 2));
-          _s.set(k, k, k); _p.set(x, heightAt(x, z) - box.min.y * k, z);
+          _s.set(kx, ky, kz); _p.set(x, heightAt(x, z) - box.min.y * ky, z);
           _m.compose(_p, _q, _s).multiply(part.matrixWorld);
           im.setMatrixAt(i, _m);
+          if (/deadtree/.test(name)) _tc.setRGB(0.8 + th * 0.1, 0.83 + th * 0.09, 0.9 + th2 * 0.1);          // darkforest reads cooler/deader
+          else if (/birch/.test(name)) _tc.setRGB(0.94 + th * 0.1, 0.98 + th * 0.08, 0.9 + th2 * 0.12);     // birch stays pale-bright
+          else _tc.setRGB(0.87 + th * 0.19, 0.91 + th * 0.15, 0.84 + th2 * 0.18);                            // warm/cool canopy depth
+          im.setColorAt(i, _tc);
         });
-        im.instanceMatrix.needsUpdate = true;
+        im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.computeBoundingSphere();   // bounds over ALL instances, so off-screen batches are culled
         group.add(im); made++;
       });

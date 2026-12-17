@@ -1,13 +1,13 @@
-/* world-mount-ride.js — ride your rigged MOUNTS (bull, mammoth, gorilla, hawk) in the SHADDAI world (2026-09-29).
+/* world-mount-ride.js — ride rigged MOUNTS (bull, mammoth, gorilla, hawk) (2026-09-29).
  *
- * Classic script. Same shape the host already drives for the dragon ride, so the chase cam + seated rider (world-riders.js) just work:
+ * Classic script. Same shape as the dragon ride, so the chase cam + seated rider just work:
  *   const ride = window.buildMountRide({ THREE, scene, loader, heightAt, playerPos, mounts: WorldMounts, spend, toast })
  *   ride.update(dt, {fwd,back,left,right,climb,dive})   every frame (also spawns/animates the parked mount)
  *   ride.isRiding() / saddle() {x,y,z,yaw,pitch,bank} / camera() {x,y,z,lx,ly,lz,fov} / tune.fovBase / boosting() / stamina()
  *   ride.summon(id)  put an OWNED mount beside you · ride.stow() · ride.mount() (nearest, E) · ride.dismount()
  *   ride.panel()     toggles the Mount Store DOM panel (key M): buy (Sparks, flying costs more), summon, stow
- * Ground mounts: W/S throttle, A/D turn, Shift = run. Flying mount (hawk): W thrust, Space climb, Shift dive/boost, min 2 m over ground.
- * Dismount (E/F): ground mount anywhere; flyer only within 4 m of the ground. Nothing here allocates per frame after the first spawn.
+ * Ground mounts: W/S throttle, A/D turn, Shift = run. Hawk: W thrust, Space climb, Shift dive/boost.
+ * Dismount (E/F): ground mount anywhere; flyer only within 4 m of the ground.
  */
 (function (root) {
   'use strict';
@@ -71,8 +71,8 @@
       var g = new THREE.Group(), hull = new THREE.MeshStandardMaterial({ color: 0x141a22, metalness: 0.85, roughness: 0.3, emissive: 0x0a2a30, emissiveIntensity: 0.6 }),
         gold = new THREE.MeshStandardMaterial({ color: 0xe8c45c, metalness: 0.9, roughness: 0.25 }), neon = new THREE.MeshBasicMaterial({ color: 0x27e0ff });
       var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 2.0, 6, 14), hull); body.rotation.x = Math.PI / 2; body.scale.set(1, 1, 0.55); body.position.y = 0.55; g.add(body);
-      var can = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), new THREE.MeshStandardMaterial({ color: 0x27e0ff, transparent: true, opacity: 0.55, metalness: 0.2, roughness: 0.05, emissive: 0x0a5a66 })); can.scale.set(1, 0.7, 1.6); can.position.set(0, 0.95, 0.15); g.add(can);
-      var seat = new THREE.Object3D(); seat.name = 'saddle'; seat.position.set(0, 1.0, -0.15); g.add(seat);
+      var can = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: 0x27e0ff, transparent: true, opacity: 0.55, metalness: 0.2, roughness: 0.05, emissive: 0x0a5a66 })); can.scale.set(1, 1.1, 1.7); can.position.set(0, 1.02, 0.1); g.add(can);   /* canopy top 1.68 m: clears a seated head (~1.64 m) */
+      var seat = new THREE.Object3D(); seat.name = 'saddle'; seat.position.set(0, 0.74, -0.05); g.add(seat);   /* IN the hull (2026-11-28): feet ~0.32 m at the hull floor, head under the canopy - was y 1.0, rider perched on top */
       [-1, 1].forEach(function (sx) {
         var w = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.8), gold); w.position.set(sx * 0.85, 0.5, -0.5); w.rotation.z = -sx * 0.12; g.add(w);
         var th = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.5, 14), hull); th.rotation.x = Math.PI / 2; th.position.set(sx * 0.9, 0.5, -1.05); g.add(th);
@@ -159,7 +159,8 @@
         mixer.update(dt);
       }
       holder.updateMatrixWorld(true);
-      if (saddleNode) { saddleNode.getWorldPosition(tmp); SAD.x = tmp.x; SAD.y = tmp.y; SAD.z = tmp.z; }
+      if (saddleNode) { saddleNode.getWorldPosition(tmp); SAD.x = tmp.x; SAD.y = tmp.y; SAD.z = tmp.z;
+        var _mp = Mo && Mo.mountPoint && Mo.mountPoint(cur); if (_mp && _mp.seatLift != null) SAD.y -= _mp.seatLift * U;   /* seatLift (world-mounts MOUNT_POINTS, measured 2026-11-28): mammoth/gorilla saddle nodes sit 0.31/0.25 m BELOW the back surface, so lift the rider onto the surface; bull +0.003 / hawk +0.034 are near-honest */ }
       else { SAD.x = M.x; SAD.y = M.y + f.tall * U * 0.7; SAD.z = M.z; }
       SAD.yaw = M.yaw; SAD.pitch = -M.pitch; SAD.bank = -M.bank;   /* world-riders dragonVehicle applies pitchSign/bankSign -1 (the dragon ride's convention), so hand it negated angles: the rider tilts WITH the vehicle */
       if (ride) {
@@ -247,6 +248,7 @@
       placeAt: function (x, z, yaw, keepSpeed) { M.x = x; M.z = z; M.yaw = yaw; if (!keepSpeed) M.sp = 0; M.y = gY(x, z) + ((M.def && M.def.hover) || 0) * U; },
       update: update, isRiding: function () { return st.riding; }, mount: mount, dismount: dismount, summon: summon, summonKart: summonKart, stow: stow, panel: panel, near: near,
       seatKind: function () { return /^(car-|kart-)|^skiff$/.test(String(cur || '')) ? 'seat' : 'saddle'; },   /* cars, karts and the skiff are SAT IN; beasts are straddled */
+      mountPoint: function () { return Mo && Mo.mountPoint ? Mo.mountPoint(cur) : null; },   /* registry record for the current mount */
       saddle: function () { return SAD; }, camera: function () { return CAM; }, tune: TUNE, boosting: function () { return st.boosting; }, stamina: function () { return 1; },
       speedMS: function () { return Math.abs(M.sp) / U; },
       state: function () { return { riding: st.riding, id: cur, x: M.x, y: M.y, z: M.z, yaw: M.yaw, sp: M.sp / U, flying: M.fl, visible: holder.visible }; },
@@ -255,3 +257,4 @@
   };
   root.buildMountRide.hoverTilt = hoverTilt;
 })(typeof window !== 'undefined' ? window : globalThis);
+                        

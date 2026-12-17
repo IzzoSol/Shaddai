@@ -20,11 +20,11 @@
   // PLAY (map, modes, jobs) · OWN (items + mounts, shop, homes, wallet, sparks) · AGENTS + LEARN (agents, academy) · SOCIAL (chat, news, radio).
   // ZEROX signals are off the ring for now (owner: later); M.signals stays in the code.
   var MODULES = [
-    { id: 'map', label: 'MAP', ic: '🗺' }, { id: 'modes', label: 'MODES', ic: '🎮' }, { id: 'jobs', label: 'JOBS', ic: '💼' },
-    { id: 'inv', label: 'ITEMS', ic: '🎒' }, { id: 'market', label: 'SHOP', ic: '🛒' }, { id: 'plots', label: 'HOMES', ic: '⬡' },
-    { id: 'wallet', label: 'WALLET', ic: '👛' }, { id: 'sparks', label: 'SPARKS', ic: '✦' },
-    { id: 'bots', label: 'AGENTS', ic: '🤖' }, { id: 'academy', label: 'ACADEMY', ic: '🎓' },
-    { id: 'chat', label: 'CHAT', ic: '💬' }, { id: 'markets', label: 'MARKETS', ic: '📈' }, { id: 'news', label: 'NEWS', ic: '📰' }, { id: 'radio', label: 'RADIO', ic: '📡' }, { id: 'settings', label: 'SETTINGS', ic: '⚙' }
+    { id: 'map', label: 'MAP' }, { id: 'modes', label: 'MODES' }, { id: 'jobs', label: 'JOBS' },
+    { id: 'inv', label: 'ITEMS' }, { id: 'market', label: 'SHOP' }, { id: 'plots', label: 'HOMES' },
+    { id: 'wallet', label: 'WALLET' }, { id: 'sparks', label: 'SPARKS' },
+    { id: 'bots', label: 'AGENTS' }, { id: 'academy', label: 'ACADEMY' },
+    { id: 'chat', label: 'CHAT' }, { id: 'markets', label: 'MARKETS' }, { id: 'news', label: 'NEWS' }, { id: 'radio', label: 'RADIO' }, { id: 'settings', label: 'SETTINGS' }
   ];
   var SLOTS = ['Dashboard', 'SkinForge', 'AutoPost', 'Aura', 'Terminal'];
   // Line icons (2026-10-15, owner Navi refs): one stroke style for every module, replaces the emoji.
@@ -116,11 +116,11 @@
     '#navi .modal{position:absolute;inset:0;background:rgba(2,6,16,.7);display:flex;align-items:center;justify-content:center;z-index:5}#navi .modal>div{width:min(90vw,420px);padding:18px;border:1px solid ' + THEME.gold + ';background:rgba(6,14,34,.96)}' +
     '#navi .bar{height:7px;background:rgba(255,255,255,.1);margin:3px 0 8px}#navi .bar i{display:block;height:100%;background:linear-gradient(90deg,' + THEME.blue + ',' + THEME.cyan + ')}' +
     '#navi .radar{width:100%;aspect-ratio:1;border-radius:50%;border:1px solid ' + THEME.cyan + ';background:radial-gradient(circle,transparent 30%,rgba(0,212,255,.15) 31%,transparent 32%,transparent 60%,rgba(0,212,255,.15) 61%,transparent 62%),repeating-linear-gradient(0deg,rgba(0,212,255,.07) 0 1px,transparent 1px 22px),repeating-linear-gradient(90deg,rgba(0,212,255,.07) 0 1px,transparent 1px 22px);position:relative;overflow:hidden}' +
-    '#navi .radar u{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:' + THEME.gold + ';box-shadow:0 0 8px ' + THEME.gold + ';text-decoration:none}#navi .radar u.me{background:' + THEME.cyan + ';box-shadow:0 0 10px ' + THEME.cyan + '}' +
+    '#navi .radar u{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:' + THEME.gold + ';box-shadow:0 0 8px ' + THEME.gold + ';text-decoration:none}#navi .radar u.me{background:' + THEME.cyan + ';box-shadow:0 0 10px ' + THEME.cyan + '}#navi .radar:before{content:"N";position:absolute;left:50%;top:2px;transform:translateX(-50%);font-size:10px;font-weight:700;color:' + THEME.gold + ';z-index:1}' +
     '#naviBtn{position:fixed;right:14px;top:96px;z-index:8000;padding:9px 13px;font:700 12px "Chakra Petch",sans-serif;letter-spacing:.16em;color:' + THEME.cyan + ';background:rgba(5,14,34,.85);border:1px solid ' + THEME.cyan + ';cursor:pointer;box-shadow:0 0 14px rgba(0,212,255,.35)}' +
     '#naviWp{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:7999;display:none;padding:5px 14px;font:700 13px "Chakra Petch",sans-serif;letter-spacing:.12em;color:' + THEME.gold + ';background:rgba(5,14,34,.8);border:1px solid ' + THEME.gold + '}' +
     '#naviToasts{position:fixed;left:14px;bottom:70px;z-index:7998;display:flex;flex-direction:column;gap:4px;pointer-events:none}#naviToasts div{background:rgba(5,14,34,.85);border-left:3px solid ' + THEME.cyan + ';padding:5px 10px;font:14px "Chakra Petch",sans-serif;color:' + THEME.white + '}' +
-    '@media(max-width:820px){#navi .plate{width:46vw;top:6%;bottom:36%;font-size:12px}#navi .orbwrap{display:none}#navi .hx{width:46px;height:52px;font-size:14px}#navi .hx.c{width:64px;height:72px}#navi .hx.n2{display:none}#navi .kpi{min-width:82px;padding:5px 8px}#navi .kpi span{font-size:15px}#navi .slots{display:none}}';
+    '@media(max-width:820px){#navi .plate{left:2%;right:2%;width:auto;font-size:12px}#navi .pl{top:6%;bottom:57%}#navi .pr{top:45%;bottom:25%}#navi .orbwrap{display:none}#navi .swivel{gap:6px;bottom:12%}#navi .hx{width:52px;height:58px;font-size:14px}#navi .hx small{font-size:7.5px;letter-spacing:.02em}#navi .hx.c{width:64px;height:72px}#navi .hx.n2{display:none}#navi .kpi{min-width:82px;padding:5px 8px}#navi .kpi b{font-size:9px;letter-spacing:.12em;white-space:nowrap}#navi .kpi span{font-size:15px}#navi .radar{width:min(60vw,225px);margin:0 auto}#navi .slots{display:none}}';
   css += '#navi .ic{width:22px;height:22px;display:block;margin-bottom:2px}#navi .node .ic{width:calc(var(--nd) * .34);height:calc(var(--nd) * .34)}#navi .node small{font-size:clamp(7px,calc(var(--nd) * .14),9px)}#navi .hx .ic{width:24px;height:24px}#navi .hx.c .ic{width:34px;height:34px}#navi .node{color:' + THEME.cyan + '}#navi .node.act,#navi .node:hover{color:' + THEME.gold + '}' +
     '#navi .node:focus-visible,#navi .hx:focus-visible,#navi button.b:focus-visible,#navi .row:focus-visible{outline:2px solid ' + THEME.gold + ';outline-offset:3px}#navi .hx{color:' + THEME.white + '}';
   css += '' +
@@ -193,6 +193,88 @@
     '#navi[data-style=wrist] .node{--nd:clamp(30px,calc(min(30vh,26vw) * .17),46px)}#navi[data-style=wrist] .core b{font-size:10px}' +
     '#navi[data-style=wrist] .plate{top:auto;bottom:4%;height:42vh;width:min(24vw,300px)}#navi[data-style=wrist] .bg{background:radial-gradient(ellipse at 50% 100%,rgba(5,8,20,.7),rgba(5,8,20,.15) 70%)}' +
     '#navi[data-style=wrist] .swivel{bottom:auto;top:3%}#navi[data-style=wrist] .kpis{top:13%;bottom:auto}#navi[data-style=wrist] .bg:after{display:none}';
+  /* NAVI THEMES (2026-11-28, owner: theme changer): colour themes on data-theme, saved in localStorage 'shd_navi_theme'.
+   * Each theme only re-tints accents/glows via CSS vars; layout styles above stay independent. */
+  var THEMES = [['cyan', 'HOLO CYAN', 'the classic cyan + gold terminal'], ['emerald', 'EMERALD', 'emerald glass, gold accents'],
+    ['gold', 'ROYAL GOLD', 'gold-forward, cyan accents'], ['violet', 'VOID VIOLET', 'violet + gold'], ['crimson', 'CRIMSON', 'crimson + gold']];
+  css += '#navi{--nvA:#00D4FF;--nvB:#1B6CFF;--nvG:#F5A623}' +
+    '#navi[data-theme=emerald]{--nvA:#00E5A0;--nvB:#0B8F6A;--nvG:#F5A623}' +
+    '#navi[data-theme=gold]{--nvA:#F5A623;--nvB:#B8860B;--nvG:#00D4FF}' +
+    '#navi[data-theme=violet]{--nvA:#9B59F5;--nvB:#5B2EE5;--nvG:#F5A623}' +
+    '#navi[data-theme=crimson]{--nvA:#FF5A6E;--nvB:#B01030;--nvG:#F5A623}' +
+    '#navi .plate{border-color:var(--nvA)}#navi .plate h3{color:var(--nvG);border-bottom-color:var(--nvG)}' +
+    '#navi .node{border-color:var(--nvA);color:var(--nvA)}#navi .node small{color:var(--nvA)}' +
+    '#navi .core{border-color:var(--nvA)}#navi .core b{text-shadow:0 0 10px var(--nvA)}#navi .core i{color:var(--nvG)}' +
+    '#navi .ring{border-color:var(--nvA)}#navi .r3{border-color:var(--nvG)}' +
+    '#navi .row{border-left-color:var(--nvA)}#navi .row em{color:var(--nvA)}#navi .row:hover,#navi .row.sel{border-left-color:var(--nvG)}' +
+    '#navi button.b{border-color:var(--nvA)}#navi button.b.g{border-color:var(--nvG);color:var(--nvG)}' +
+    '#navi .kpi{border-color:var(--nvA)}#navi .kpi b{color:var(--nvA)}#navi .kpi.gd span{color:var(--nvG)}' +
+    '#navi .radar{border-color:var(--nvA)}#navi .x{color:var(--nvA);border-color:var(--nvA)}' +
+    '#navi .hx.c{filter:drop-shadow(0 8px 12px rgba(0,0,0,.6)) drop-shadow(0 0 20px var(--nvG))}' +
+    /* DEEPER BUTTONS (2026-11-28, owner: deepen the buttons): thick key edge, layered shadow, real press travel. */
+    '#navi button.b{border-bottom-width:4px;box-shadow:0 8px 14px rgba(0,0,0,.55),0 2px 0 rgba(255,255,255,.12) inset,0 -6px 10px rgba(0,0,0,.35) inset}' +
+    '#navi button.b:active{transform:translateY(3px);border-bottom-width:1px;box-shadow:0 2px 4px rgba(0,0,0,.6),0 0 18px var(--nvA)}' +
+    '#navi .node{box-shadow:0 14px 20px rgba(0,0,0,.65),0 0 18px var(--nvA),inset 0 -12px 16px rgba(0,0,0,.6),inset 0 4px 8px rgba(255,255,255,.35)}' +
+    '#navi .node:active{transform:scale(.94);box-shadow:0 4px 8px rgba(0,0,0,.7),0 0 26px var(--nvG)}' +
+    '#navi .hx{box-shadow:0 10px 16px rgba(0,0,0,.55)}#navi .hx:active{transform:translateY(3px) scale(.96)}' +
+    '#navi .row:active{transform:translateX(1px) scale(.99)}#navi .x:active{transform:translateY(2px)}' +
+    /* RADAR/MAP SCREEN (2026-11-28, owner correction): the radar IS the map — one right-side screen,
+     * a RADAR/MAP button switch flips between radar view and the clickable realm map on that same screen. */
+    '#navi .nvswitch{display:flex;gap:8px;margin:0 0 8px}#navi .nvswitch button.b{flex:1;margin:0}' +
+    '#navi .rmap{width:100%;aspect-ratio:1;display:block;border:1px solid var(--nvA);background:rgba(2,6,16,.9);cursor:pointer;box-shadow:inset 0 0 30px rgba(0,0,0,.6),0 6px 14px rgba(0,0,0,.5)}' +
+    '#navi .rmap:active{box-shadow:inset 0 0 30px rgba(0,0,0,.6),0 0 16px var(--nvA)}' +
+    /* HORIZONTAL SWIVEL (2026-11-28, owner ref BD87B36C5...015): the deck swings forward/backward on a horizontal
+     * yaw instead of the classic vertical tilt. data-swv=horizontal is the default look; the CLASSIC button
+     * (top-left) switches back to the classic vertical-tilt swivel exactly as before. Scoped to the HOLO ARC
+     * style so HEX DECK / CLEAN keep their flat poses. */
+    '#navi .swvbtn{left:2.2%;right:auto}' +
+    '#navi[data-swv=horizontal][data-style=holo] .orbwrap{transform:translate(-50%,-50%) rotateX(4deg) rotateY(var(--nvSw,0deg))}' +
+    '#navi[data-swv=horizontal][data-style=holo] .plate.pl{transform:rotateY(calc(16deg + var(--nvSw,0deg))) translateZ(-20px)}' +
+    '#navi[data-swv=horizontal][data-style=holo] .plate.pr{transform:rotateY(calc(-16deg + var(--nvSw,0deg))) translateZ(-20px)}' +
+    '#navi[data-swv=horizontal][data-style=holo] .swivel{transform:translateX(-50%) rotateY(calc(var(--nvSw,0deg) * .5));transition:transform .35s cubic-bezier(.2,.9,.3,1)}';
+  /* MARKETS TERMINAL (2026-12-04, Izzo: "horrible and not organized or clean"): Markets becomes ONE solid
+   * terminal panel — no orb, no tilted split plates, no KPI/swivel clutter, no debug HUDs over the Navi.
+   * Left rail = header + one status line + Trade/Signals/News tabs + prices. Right = the active tab. */
+  css += 'body.navi-open #harvest-live-hud,body.navi-open #practiceChip,body.navi-open #practicePanel,body.navi-open .nd-open{display:none!important}' +
+    '#navi .rowhead{margin:14px 0 6px;color:var(--nvG);font-size:12px;font-weight:700;letter-spacing:.16em}' +
+    '#navi .substatus{font-size:14px;line-height:1.45;color:#BFEFE2;background:rgba(0,229,160,.08);border:1px solid rgba(0,229,160,.28);border-radius:12px;padding:10px 12px;margin:0 0 14px}' +
+    '#navi[data-module=markets]{--mkW:min(1020px,94vw);--mkL:292px;--mkTop:max(54px,5vh);--mkBot:max(14px,3vh)}' +
+    '#navi[data-module=markets] .bg{background:linear-gradient(180deg,rgba(2,8,14,.96),rgba(2,6,12,.98))}' +
+    '#navi[data-module=markets] .bg:before,#navi[data-module=markets] .bg:after,#navi[data-module=markets] .scan,#navi[data-module=markets] .orbwrap,#navi[data-module=markets] .swivel,#navi[data-module=markets] .kpis,#navi[data-module=markets] .slots,#navi[data-module=markets] .swvbtn{display:none!important}' +
+    '#navi[data-module=markets] .stage{perspective:none}' +
+    '#navi[data-module=markets] .plate{box-sizing:border-box;top:var(--mkTop);bottom:var(--mkBot);padding:20px;background:linear-gradient(160deg,rgba(8,30,34,.98),rgba(3,12,20,.99));border:2px solid rgba(0,229,160,.72);border-radius:18px;clip-path:none;box-shadow:0 24px 70px rgba(0,0,0,.62),0 0 34px rgba(0,229,160,.16),inset 0 1px 0 rgba(255,255,255,.14);overflow:auto;scrollbar-width:thin}' +
+    '#navi[data-module=markets] .plate:before{display:none}' +
+    '#navi[data-module=markets] .plate.pl{left:calc(50% - var(--mkW)/2);width:var(--mkL);border-right:0;border-radius:18px 0 0 18px;transform:none!important;animation:none!important}' +
+    '#navi[data-module=markets] .plate.pr{left:calc(50% - var(--mkW)/2 + var(--mkL));right:auto;width:calc(var(--mkW) - var(--mkL));border-left:1px solid rgba(245,166,35,.55);border-radius:0 18px 18px 0;transform:none!important;animation:none!important}' +
+    '#navi[data-module=markets] .plate h3{font-size:22px;letter-spacing:.14em;color:#E8FFF6;border-bottom:1px solid rgba(245,166,35,.65);padding-bottom:10px;margin-bottom:12px;text-shadow:none}' +
+    '#navi[data-module=markets] .row{min-height:56px;align-items:center;padding:12px 14px;margin:8px 0;border:1px solid rgba(0,229,160,.24);border-left:4px solid rgba(0,229,160,.45);border-radius:12px;background:rgba(255,255,255,.045);font-size:16px;line-height:1.25;box-shadow:none}' +
+    '#navi[data-module=markets] .row:hover,#navi[data-module=markets] .row.sel{transform:none;background:rgba(0,229,160,.13);border-color:rgba(0,229,160,.72);border-left-color:#F5A623}' +
+    '#navi[data-module=markets] .row span{min-width:0}#navi[data-module=markets] .row em{font-size:13px;color:#A9D8CE}' +
+    '#navi[data-module=markets] .row>em:last-child{flex:0 0 auto;border:1px solid rgba(245,166,35,.55);border-radius:999px;padding:4px 8px;color:#FFD76A;font-size:11px;font-weight:700;letter-spacing:.08em}' +
+    '#navi[data-module=markets] .row[data-kind=price],#navi[data-module=markets] .row[data-kind=trend]{min-height:48px;padding:10px 12px;font-size:15px}' +
+    '#navi[data-module=markets] .rowhead{margin:18px 0 8px;color:#FFD76A}' +
+    '#navi[data-module=markets] .mk-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}' +
+    '#navi[data-module=markets] .mk-head h3{margin:0!important;border:0!important;padding:0!important}' +
+    '#navi[data-module=markets] .mk-pill{flex:0 0 auto;border:1px solid rgba(245,166,35,.65);border-radius:999px;padding:5px 10px;color:#FFD76A;font-size:11px;font-weight:700;letter-spacing:.1em}' +
+    '#navi[data-module=markets] .mk-card{border:1px solid rgba(0,229,160,.28);background:rgba(255,255,255,.045);border-radius:14px;padding:14px;margin:12px 0}' +
+    '#navi[data-module=markets] .mk-card h4{margin:0 0 8px;font-size:13px;letter-spacing:.14em;color:#FFD76A}' +
+    '#navi[data-module=markets] .mk-line{font-size:16px;line-height:1.45;color:#E8FFF6;margin:4px 0}' +
+    '#navi[data-module=markets] .mk-note{font-size:14px;line-height:1.5;color:#BFEFE2;margin:8px 0}' +
+    '#navi[data-module=markets] .mk-big{font-size:24px;font-weight:700;color:#fff}' +
+    '#navi[data-module=markets] .mk-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}' +
+    '#navi[data-module=markets] .mk-actions button.b{flex:1 1 160px;margin:0}' +
+    '#navi[data-module=markets] button.b{min-height:48px;padding:12px 16px;border-radius:12px;font-size:14px;margin:8px 8px 0 0}' +
+    '#navi[data-module=markets] .empty{padding:12px;border:1px dashed rgba(0,229,160,.3);border-radius:12px;color:#BFEFE2;font-size:15px;line-height:1.5}' +
+    '#navi[data-module=markets] .modal>div{width:min(92vw,480px);border-radius:18px;border:2px solid rgba(0,229,160,.72);background:rgba(3,12,20,.99);padding:20px}' +
+    '#navi[data-module=markets] input{min-height:48px;font-size:16px;border-radius:10px}' +
+    '#navi[data-module=markets] .x{top:12px;right:12px;min-height:40px;border-radius:10px;background:rgba(3,12,20,.92)}' +
+    '@media(max-width:820px){#navi[data-module=markets] .plate{padding:16px}#navi[data-module=markets] .plate.pl{left:12px;right:auto;width:calc(100vw - 24px);top:54px;bottom:auto;height:40vh;border-right:2px solid rgba(0,229,160,.72);border-bottom:0;border-radius:18px 18px 0 0}#navi[data-module=markets] .plate.pr{left:12px;right:auto;width:calc(100vw - 24px);top:calc(54px + 40vh);bottom:12px;border-left:2px solid rgba(0,229,160,.72);border-top:1px solid rgba(245,166,35,.55);border-radius:0 0 18px 18px}#navi[data-module=markets] .plate h3{font-size:19px}#navi[data-module=markets] .row{min-height:52px;font-size:15px}#navi[data-module=markets] .mk-actions button.b{flex-basis:140px}}';
+  function getTheme() { var v = null; try { v = localStorage.getItem('shd_navi_theme'); } catch (e) { } return THEMES.some(function (s) { return s[0] === v; }) ? v : 'cyan'; }
+  function setTheme(v) {
+    if (!THEMES.some(function (s) { return s[0] === v; })) return false;
+    try { localStorage.setItem('shd_navi_theme', v); } catch (e) { }
+    if (root) root.setAttribute('data-theme', v); emit('theme'); return true;
+  }
   function getStyle() { var v = null; try { v = localStorage.getItem('shd_navi_style'); } catch (e) { } return STYLES.some(function (s) { return s[0] === v; }) ? v : 'holo'; }
   function setStyle(v) {
     if (!STYLES.some(function (s) { return s[0] === v; })) return false;
@@ -204,24 +286,50 @@
     try { localStorage.setItem('shd_navi_swivel', on ? '1' : '0'); } catch (e) { }
     if (!on && root) { root.style.removeProperty('--nvSw'); root.style.removeProperty('--nvTilt'); }   // back to the static HOLO ARC pose
   }
+  /* SWIVEL MODE (2026-11-28, owner): 'horizontal' (default) = forward/backward yaw swing, motion on unless
+   * turned off in Settings; 'classic' = the previous vertical-tilt swivel, motion only when Settings enables it. */
+  function getSwvMode() { try { return localStorage.getItem('shd_navi_swivel_mode') === 'classic' ? 'classic' : 'horizontal'; } catch (e) { return 'horizontal'; } }
+  function swivelOn() {
+    if (getSwvMode() === 'horizontal') { try { return localStorage.getItem('shd_navi_swivel') !== '0'; } catch (e) { return true; } }
+    return getSwivel();
+  }
+  function swvBtnLabel() {
+    var b = root && root.querySelector('#nvSwvBtn'); if (!b) return;
+    var m = getSwvMode();
+    b.textContent = m === 'horizontal' ? 'CLASSIC' : 'HORIZONTAL';
+    b.title = m === 'horizontal' ? 'Switch to the classic Navi swivel' : 'Switch to the horizontal Navi swivel';
+  }
+  function setSwvMode(v) {
+    v = v === 'classic' ? 'classic' : 'horizontal';
+    try { localStorage.setItem('shd_navi_swivel_mode', v); } catch (e) { }
+    if (root) {
+      root.setAttribute('data-swv', v);
+      if (!swivelOn()) { root.style.removeProperty('--nvSw'); root.style.removeProperty('--nvTilt'); }
+    }
+    swvBtnLabel(); emit('swivelmode'); return true;
+  }
   var root, elL, elR, elSw, elKp, elNodes, elCore, modalEl;
   function build() {
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-    root = document.createElement('div'); root.id = 'navi'; root.setAttribute('data-style', getStyle());
+    root = document.createElement('div'); root.id = 'navi'; root.setAttribute('data-style', getStyle()); root.setAttribute('data-theme', getTheme()); root.setAttribute('data-swv', getSwvMode());
     root.innerHTML = '<div class="bg"></div><div class="scan"></div><div class="stage">' +
       '<div class="orbwrap"><div class="ring"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core">' +
       '<svg viewBox="0 0 64 64" fill="none" stroke="' + THEME.cyan + '" stroke-width="3"><path d="M10 8l18 6 4 42-14-10zM54 8L36 14l-4 42 14-10z"/></svg><b>SHADDAI NAVI</b><i id="nvAgent"></i></div><div id="nvNodes"></div></div>' +
       '<div class="plate pl" id="nvL"></div><div class="plate pr" id="nvR"></div>' +
-      '<div class="swivel" id="nvSw"></div><div class="kpis" id="nvKp"></div><div class="slots" id="nvSlots"></div><div class="x" id="nvX">ESC · CLOSE</div></div>';
+      '<div class="swivel" id="nvSw"></div><div class="kpis" id="nvKp"></div><div class="slots" id="nvSlots"></div><button type="button" class="x swvbtn" id="nvSwvBtn" aria-label="Switch Navi swivel style">CLASSIC</button><button type="button" class="x" id="nvX" aria-label="Close Navi">ESC · CLOSE</button></div>';
     document.body.appendChild(root);
-    root.addEventListener('mousemove', function (e) {   // HOLO ARC swivel: pointer parallax (cheap: two CSS vars, no layout). OFF by default (owner 2026-11-07), Settings > Navi swivel
-      if (!getSwivel()) return;
-      var sw = ((e.clientX / innerWidth) - 0.5) * 18, tl = 14 - ((e.clientY / innerHeight) - 0.5) * 12;
+    root.addEventListener('mousemove', function (e) {   // swivel: pointer parallax (cheap: two CSS vars, no layout). Horizontal mode (2026-11-28): pointer X drives the forward/backward yaw, tilt stays near-flat. Classic mode: the previous vertical-tilt mapping, only when Settings enables it.
+      if (!swivelOn()) return;
+      var sw, tl;
+      if (getSwvMode() === 'horizontal') { sw = ((e.clientX / innerWidth) - 0.5) * 26; tl = 4 - ((e.clientY / innerHeight) - 0.5) * 4; }
+      else { sw = ((e.clientX / innerWidth) - 0.5) * 18; tl = 14 - ((e.clientY / innerHeight) - 0.5) * 12; }
       root.style.setProperty('--nvSw', sw.toFixed(1) + 'deg'); root.style.setProperty('--nvTilt', tl.toFixed(1) + 'deg');
     });
     elL = root.querySelector('#nvL'); elR = root.querySelector('#nvR'); elSw = root.querySelector('#nvSw'); elKp = root.querySelector('#nvKp');
     elNodes = root.querySelector('#nvNodes'); elCore = root.querySelector('#nvAgent');
     root.querySelector('#nvX').onclick = close;
+    root.querySelector('#nvSwvBtn').onclick = function () { setSwvMode(getSwvMode() === 'horizontal' ? 'classic' : 'horizontal'); };
+    swvBtnLabel();
     root.querySelector('.bg').onclick = function () { if (!modalEl) close(); };
     MODULES.forEach(function (m, i) {
       var a = (i / MODULES.length) * Math.PI * 2 - Math.PI / 2, n = document.createElement('div');
@@ -233,7 +341,7 @@
       var e = document.createElement('span'); e.textContent = s.toUpperCase(); e.style.display = 'none'; e.dataset.s = s;
       e.onclick = function () { var f = S.flags.slots[s]; if (f) f(); }; sl.appendChild(e);
     });
-    var btn = document.createElement('div'); btn.id = 'naviBtn'; btn.textContent = 'NAVI [Y]'; btn.onclick = toggle; document.body.appendChild(btn);
+    var btn = document.createElement('button'); btn.type = 'button'; btn.id = 'naviBtn'; btn.textContent = 'NAVI [Y]'; btn.setAttribute('aria-label', 'Open Navi terminal'); btn.onclick = toggle; document.body.appendChild(btn);
     var wp = document.createElement('div'); wp.id = 'naviWp'; document.body.appendChild(wp);
     var ts = document.createElement('div'); ts.id = 'naviToasts'; document.body.appendChild(ts);
     // WAVE2 (issue #4): one physical scroll gesture fires dozens of wheel events; each used to run a full
@@ -252,6 +360,8 @@
 
   /* ---------------- module renderers: each returns {title, list:[{id,t,s,tag}], empty, detail(item)->html, bind(item,el)} ---------------- */
   var selected = null;
+  var mapView = 'radar'; try { if (localStorage.getItem('shd_navi_mapview') === 'map') mapView = 'map'; } catch (e) { }   // right-screen RADAR/MAP switch state
+  function setMapView(v) { mapView = v === 'map' ? 'map' : 'radar'; try { localStorage.setItem('shd_navi_mapview', mapView); } catch (e) { } return mapView; }
   var M = {};
 
   /* REAL INVENTORY (owner 2026-10-01 Navi upgrade): built live from the game systems — operatives you own (skins), mounts/boards you own, and the shared item bag (crops, perk kits). No demo data. */
@@ -305,27 +415,113 @@
     out.unshift({ id: 'academy', t: 'The Athenaeum (Academy)', kind: 'Academy', x: 3958.8, z: -3117.6 });
     return out;
   }
+  /* Wayfinding units: the world runs ~7 units per 1.8 m body height, so distances read in metres everywhere
+   * (map list, radar detail and the waypoint banner must agree). North is -Z. */
+  var M_PER_UNIT = 1.8 / 7;
+  function fmtDist(units) { var m = units * M_PER_UNIT; return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'; }
+  function bearing(dx, dz) { var a = Math.atan2(dx, -dz); var dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']; return dirs[Math.round(((a * 180 / Math.PI) + 360) % 360 / 45) % 8]; }
   function knownPins() {
     var pins = S.pins.concat(harvestPins());
     try { var c = window.__w3dDebug && window.__w3dDebug.cityActions; if (c && c.markers) c.markers.slice(0, 40).forEach(function (m) { if (m && m.x != null) pins.push({ id: 'm' + m.name, t: m.name, kind: 'Marker', x: m.x, z: m.z }); }); } catch (e) { }
-    return pins;
+    var seen = {}, out = [];   // one row per place: registered pins and harvested pins can name the same spot twice
+    pins.forEach(function (p) { if (!p || p.x == null || seen[p.id]) return; seen[p.id] = 1; out.push(p); });
+    return out;
+  }
+  /* REALM MAP (2026-11-28): the actual realm layout on the right screen's MAP view — biomes, transit ring, sectors,
+   * landmarks, stations and pins with icons. Click a spot to set the waypoint there. */
+  function hexCss(c) { return '#' + ('000000' + (c >>> 0).toString(16)).slice(-6); }
+  function realmSpots() {
+    var L = window.WORLD_LAYOUT, out = [];
+    if (L) {
+      (L.sectors || []).forEach(function (q) { out.push({ id: 'sec-' + q.code, t: q.name, kind: 'Sector', x: q.pos[0], z: q.pos[1], color: hexCss(q.color || 0x00D4FF), glyph: q.code.slice(0, 1) }); });
+      (L.landmarks || []).forEach(function (q) { out.push({ id: 'lm-' + q.id, t: q.name, kind: q.id === 'colosseum' ? 'Colosseum' : 'Landmark', x: q.pos[0], z: q.pos[1], color: hexCss(q.color || 0xF5A623), glyph: q.id === 'colosseum' ? 'C' : 'B' }); });
+      (L.stations || []).forEach(function (q) { out.push({ id: 'stn-' + q.id, t: q.name, kind: 'Train', x: q.pos[0], z: q.pos[1], color: '#E8F6FF', glyph: 'T' }); });
+      if (L.spawn) out.push({ id: 'spawn', t: 'Spawn', kind: 'Spawn', x: L.spawn[0], z: L.spawn[2], color: '#F5A623', glyph: 'S' });
+    }
+    knownPins().forEach(function (q) { out.push({ id: q.id, t: q.t, kind: q.kind, x: q.x, z: q.z, color: '#F5A623', glyph: (q.kind || '?').slice(0, 1) }); });
+    return out;
+  }
+  /* SUB-BIOME LABELS (2026-12-01): the 18 labels world-sub-biomes publishes (window.__subBiomeLabels)
+   * drawn on this same right screen — villages + sub-biomes get readable names on the MAP canvas and
+   * dots on the RADAR view; station anchors already carry their 'T' glyphs, so no duplicate text. */
+  function subBiomeSpots() {
+    var ls = window.__subBiomeLabels;
+    if (!ls && window.WorldSubBiomes && window.WORLD_LAYOUT) { try { ls = window.WorldSubBiomes.labels(window.WORLD_LAYOUT); } catch (e) { } }
+    if (!ls) return [];
+    var radii = {}, accents = {};
+    if (window.WorldSubBiomes) (window.WorldSubBiomes.SUB_BIOMES || []).forEach(function (sb) { radii[sb.id] = sb.radius; accents[sb.id] = hexCss(sb.accent); });
+    return ls.filter(function (l) { return l.kind === 'sub-biome' || l.kind === 'village'; }).map(function (l) {
+      return { id: 'sb-' + l.id, t: l.name, kind: l.kind === 'village' ? 'Village' : 'Sub-biome', x: l.x, z: l.z, village: l.kind === 'village', radius: radii[l.id] || 0, color: accents[l.id] || '#54E0FF' };
+    });
+  }
+  function drawRealmMap(cv) {
+    if (!cv || !cv.getContext) return;
+    var L = window.WORLD_LAYOUT, W = cv.width, H = cv.height, g = cv.getContext('2d');
+    var ext = (L && L.half) || 2600, sc = (W / 2 - 14) / ext, cx = W / 2, cy = H / 2;
+    var X = function (x) { return cx + x * sc; }, Y = function (z) { return cy + z * sc; };
+    g.clearRect(0, 0, W, H); g.fillStyle = '#020610'; g.fillRect(0, 0, W, H);
+    if (L) (L.biomes || []).forEach(function (b) { g.beginPath(); g.arc(X(b.center[0]), Y(b.center[1]), Math.max(6, b.radius * sc), 0, 7); g.fillStyle = hexCss(b.color || 0x1B6CFF); g.globalAlpha = .22; g.fill(); g.globalAlpha = 1; g.strokeStyle = hexCss(b.color || 0x1B6CFF); g.globalAlpha = .5; g.stroke(); g.globalAlpha = 1; });
+    if (L && L.transit) { g.beginPath(); g.arc(cx, cy, L.transit.radius * sc, 0, 7); g.strokeStyle = '#F5A623'; g.globalAlpha = .55; g.stroke(); g.globalAlpha = 1; }
+    if (L && L.city) { g.beginPath(); g.arc(cx, cy, L.city.radius * sc, 0, 7); g.strokeStyle = '#00D4FF'; g.globalAlpha = .5; g.stroke(); g.globalAlpha = 1; }
+    if (L) (L.roads || []).forEach(function (r) { var a = L.sector(r[0]), b = L.sector(r[1]); if (!a || !b) return; g.beginPath(); g.moveTo(X(a.pos[0]), Y(a.pos[1])); g.lineTo(X(b.pos[0]), Y(b.pos[1])); g.strokeStyle = 'rgba(232,246,255,.25)'; g.stroke(); });
+    realmSpots().forEach(function (q) {
+      var x = X(q.x), y = Y(q.z); if (x < 4 || y < 4 || x > W - 4 || y > H - 4) return;
+      g.beginPath(); g.arc(x, y, 14, 0, 7); g.fillStyle = 'rgba(2,6,16,.92)'; g.fill(); g.strokeStyle = q.color; g.lineWidth = 3; g.stroke();
+      g.fillStyle = q.color; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(q.glyph, x, y + 1);
+      if (q.kind === 'Colosseum' || q.id === 'spawn' || q.id === 'lm-marketplace') { g.font = 'bold 15px sans-serif'; g.fillStyle = '#E8F6FF'; g.fillText(q.t.replace('Southern ', ''), x, y - 24); }
+    });
+    // sub-biome labels: accent-tinted area ring + name (villages gold, placed first); greedy
+    // declutter shifts a colliding name down a line instead of stacking text (no clutter rule).
+    var sbSpots = subBiomeSpots().sort(function (a, b) { return (b.village ? 1 : 0) - (a.village ? 1 : 0); }), placed = [];
+    sbSpots.forEach(function (q) {
+      var x = X(q.x), y = Y(q.z); if (x < 4 || y < 4 || x > W - 4 || y > H - 4) return;
+      if (!q.village && q.radius) { g.beginPath(); g.arc(x, y, Math.max(8, q.radius * sc), 0, 7); g.strokeStyle = q.color; g.globalAlpha = .4; g.lineWidth = 1.5; g.stroke(); g.globalAlpha = .07; g.fillStyle = q.color; g.fill(); g.globalAlpha = 1; }
+      g.beginPath(); g.arc(x, y, q.village ? 4 : 3, 0, 7); g.fillStyle = q.village ? '#FFD45E' : q.color; g.fill();
+      g.font = (q.village ? 'bold 16px' : '600 15px') + ' sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      var w = g.measureText(q.t).width, ly = y + (q.village ? 15 : -14);
+      for (var s = 0; s < 3; s++) { var hit = placed.some(function (b) { return Math.abs(b.x - x) < (b.w + w) / 2 + 4 && Math.abs(b.y - ly) < 17; }); if (!hit) break; ly += 17; }
+      placed.push({ x: x, y: ly, w: w });
+      g.strokeStyle = 'rgba(2,6,16,.9)'; g.lineWidth = 4; g.strokeText(q.t, x, ly);
+      g.fillStyle = q.village ? '#FFD45E' : '#DFF4FF'; g.fillText(q.t, x, ly);
+    });
+    var pp = window.__w3dDebug && window.__w3dDebug.playerPos;
+    if (pp) { g.beginPath(); g.arc(X(pp.x), Y(pp.z), 6, 0, 7); g.fillStyle = '#00D4FF'; g.fill(); g.strokeStyle = '#E8F6FF'; g.stroke(); }
+    if (S.waypoint) { g.beginPath(); g.arc(X(S.waypoint.x), Y(S.waypoint.z), 13, 0, 7); g.strokeStyle = '#F5A623'; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = '#F5A623'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('N', cx, 12);
+    cv._ext = ext;
+  }
+  function realmMapClick(cv, e) {
+    var r = cv.getBoundingClientRect(), ext = cv._ext || 2600;
+    var wx = ((e.clientX - r.left) / r.width - .5) * 2 * ext, wz = ((e.clientY - r.top) / r.height - .5) * 2 * ext;
+    var best = null, bd = ext * .07;
+    realmSpots().concat(subBiomeSpots()).forEach(function (q) { var d = Math.hypot(q.x - wx, q.z - wz); if (d < bd) { bd = d; best = q; } });
+    if (best) { selected = best.id; setWaypoint({ x: best.x, z: best.z, label: best.t, kind: best.kind }); }
+    else setWaypoint({ x: Math.round(wx), z: Math.round(wz), label: 'Map point', kind: 'Point' });
+    render();
   }
   M.map = function () {
-    var pins = knownPins();
+    var pins = knownPins(), pp0 = window.__w3dDebug && window.__w3dDebug.playerPos;
+    if (pp0) pins = pins.slice().sort(function (a, b) { return Math.hypot(a.x - pp0.x, a.z - pp0.z) - Math.hypot(b.x - pp0.x, b.z - pp0.z); });   // nearest first
     return {
-      title: 'MAP', list: pins.map(function (p) { return { id: p.id, t: p.t, s: p.kind, tag: '' }; }),
+      title: 'MAP', list: pins.map(function (p) { var d = pp0 ? Math.hypot(p.x - pp0.x, p.z - pp0.z) : null; return { id: p.id, t: p.t, s: p.kind + (d != null ? ' · ' + fmtDist(d) + ' ' + bearing(p.x - pp0.x, p.z - pp0.z) : ''), tag: (S.waypoint && S.waypoint.x === p.x && S.waypoint.z === p.z) ? 'TARGET' : '' }; }),
       empty: 'No pins yet. The world registers places here as you discover them.',
       detail: function (id) {
         var pp = window.__w3dDebug && window.__w3dDebug.playerPos, dots = '<u class="me" style="left:50%;top:50%"></u>';
         var p = pins.filter(function (x) { return x.id === id; })[0];
         // radar auto-zooms: fit the selected pin (or every pin) instead of a fixed ~100 m window that showed nothing
         var R = 400; if (pp) { var far = 0; (p ? [p] : pins).forEach(function (q) { far = Math.max(far, Math.abs(q.x - pp.x), Math.abs(q.z - pp.z)); }); R = Math.max(400, far * 2.3); }
-        pins.forEach(function (q) { if (!pp) return; var dx = (q.x - pp.x) / R, dz = (q.z - pp.z) / R; if (Math.abs(dx) < .5 && Math.abs(dz) < .5) dots += '<u style="left:' + (50 + dx * 100) + '%;top:' + (50 + dz * 100) + '%' + (q === p ? ';background:#e8c45c;width:10px;height:10px' : '') + '"></u>'; });
-        var dist = (p && pp) ? Math.round(Math.hypot(p.x - pp.x, p.z - pp.z) / (7 / 1.8)) : null;
-        return '<h3>' + (p ? esc(p.t) : 'RADAR') + '</h3><div class="radar">' + dots + '</div>' + (p ? '<div style="margin-top:8px">' + esc(p.kind) + (dist != null ? ' · ' + dist + ' m away' : '') + (p.when ? ' · ' + esc(p.when) : '') + '</div>' +
+        pins.forEach(function (q) { if (!pp) return; var dx = (q.x - pp.x) / R, dz = (q.z - pp.z) / R; if (Math.abs(dx) < .5 && Math.abs(dz) < .5) dots += '<u title="' + esc(q.t) + '" style="left:' + (50 + dx * 100) + '%;top:' + (50 + dz * 100) + '%' + (q === p ? ';background:#e8c45c;width:10px;height:10px' : '') + '"></u>'; });
+        subBiomeSpots().forEach(function (q) { if (!pp) return; var dx = (q.x - pp.x) / R, dz = (q.z - pp.z) / R; if (Math.abs(dx) < .5 && Math.abs(dz) < .5) dots += '<u title="' + esc(q.t) + '" style="left:' + (50 + dx * 100) + '%;top:' + (50 + dz * 100) + '%;background:' + (q.village ? '#FFD45E' : q.color) + ';box-shadow:0 0 8px ' + (q.village ? '#FFD45E' : q.color) + ';width:6px;height:6px;margin:-3px"></u>'; });
+        var dist = (p && pp) ? Math.hypot(p.x - pp.x, p.z - pp.z) : null;
+        var sw = '<div class="nvswitch"><button class="b' + (mapView === 'radar' ? ' g' : '') + '" data-a="view:radar">RADAR</button><button class="b' + (mapView === 'map' ? ' g' : '') + '" data-a="view:map">MAP</button></div>';
+        var screen = mapView === 'map'
+          ? '<canvas class="rmap" id="nvRealmMap" width="640" height="640" title="Realm map — click a spot to set your waypoint"></canvas><div style="font-size:11px;color:#7fa8c8;margin-top:4px">Click a spot to set your waypoint · cyan = you · gold ring = target</div>'
+          : '<div class="radar">' + dots + '</div><div style="font-size:11px;color:#7fa8c8;margin-top:4px">cyan = you · gold = selected · N up</div>';
+        return '<h3>' + (p ? esc(p.t) : (mapView === 'map' ? 'REALM MAP' : 'RADAR')) + '</h3>' + sw + screen + (p ? '<div style="margin-top:8px">' + esc(p.kind) + (dist != null ? ' · ' + fmtDist(dist) + ' away · ' + bearing(p.x - pp.x, p.z - pp.z) : '') + (p.when ? ' · ' + esc(p.when) : '') + '</div>' +
           '<button class="b g" data-a="go">TRAVEL</button><button class="b" data-a="wp">SET WAYPOINT</button>' : '') + '<button class="b" data-a="clr">CLEAR</button>';
       },
       act: function (id, a) {
+        if (/^view:/.test(a || '')) return setMapView(a.slice(5));   // RADAR/MAP switch on the same right screen
         if (a === 'clr') return clearWaypoint();
         var p = pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
         if (a === 'go') {   // TRAVEL: fast-travel next to the place (height comes from the terrain each frame); also leaves a waypoint
@@ -409,21 +605,26 @@
   var NEWS = [{ id: 'n1', t: 'Colosseum bracket opens', s: 'Tournament' }, { id: 'n2', t: 'Arctic realm trailer drops', s: 'World' }, { id: 'n3', t: 'Train line 2 online', s: 'World' }];
   /* SIGNALS (owner 2026-10-01: Navi subscriptions): ZEROX call feed. The SERVER decides what you may see (free = delayed 3-call preview, paid = live feed with entry/stop/target);
    * this module only renders what the server returned. Auth: the session token (localStorage shd_token) if any. Never fakes data: offline = says so. */
-  var SIG = { state: 'idle', data: null, at: 0 };
+  var SIG = { state: 'idle', data: null, at: 0, stale: false };
   function sigLoad() {
-    if (SIG.state === 'loading' || (SIG.state === 'ready' && Date.now() - SIG.at < 30000)) return; SIG.state = 'loading';
+    if (SIG.state === 'loading' || (SIG.state === 'ready' && Date.now() - SIG.at < 30000)) return;
+    if (SIG.state === 'error' && Date.now() - SIG.at < 15000) return; // pace retries; a failed refresh is not retried on every render
+    SIG.state = 'loading';
     var h = {}; try { var tk = localStorage.getItem('shd_token'); if (tk) h.Authorization = 'Bearer ' + tk; } catch (e) { }
     var base = (window.SHADDAI_API_BASE || '').replace(/\/$/, '');
-    fetch(base + '/api/navi/signals', { headers: h, cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { SIG.data = j && j.ok ? j : null; SIG.state = j && j.ok ? 'ready' : 'error'; SIG.at = Date.now(); invalidateView(); render(); }).catch(function () { SIG.state = 'error'; SIG.at = Date.now(); invalidateView(); render(); });
+    // A server ok:false answer is authoritative (visibility revoked) and clears; a transport failure keeps
+    // the last good read on screen, flagged stale so it never reads as a live call.
+    fetch(base + '/api/navi/signals', { headers: h, cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { SIG.data = j && j.ok ? sigClean(j) : null; SIG.state = j && j.ok ? 'ready' : 'error'; SIG.stale = false; SIG.at = Date.now(); invalidateView(); render(); }).catch(function () { SIG.state = 'error'; SIG.stale = !!SIG.data; SIG.at = Date.now(); invalidateView(); render(); });
   }
   M.signals = function () {
     sigLoad(); var d = SIG.data, list = [];
-    if (d && d.calls) d.calls.forEach(function (c, i) { list.push({ id: 'sg' + i, t: (c.symbol || c.name || '?') + (c.chain ? ' · ' + c.chain : ''), s: d.live ? (c.peakMult != null ? 'peak x' + (Math.round(c.peakMult * 10) / 10) : 'live') : (c.ageMin + ' min ago'), tag: d.live ? 'LIVE' : 'DELAYED' }); });
-    return { title: 'SIGNALS · ' + (d ? (d.live ? 'LIVE' : 'FREE PREVIEW') : (SIG.state === 'loading' ? 'LOADING' : 'OFFLINE')), list: list, empty: SIG.state === 'error' ? 'Signals are offline right now.' : (SIG.state === 'loading' || SIG.state === 'idle' ? 'Loading ZEROX signals…' : 'No calls yet.'),
+    sigCalls(d).forEach(function (c, i) { list.push({ id: 'sg' + i, t: (c.symbol || c.name || '?') + (c.chain ? ' · ' + c.chain : ''), s: d.live ? (sigPeak(c) || 'live') : sigAge(c), tag: SIG.stale ? 'STALE' : d.live ? 'LIVE' : 'DELAYED' }); });
+    return { title: 'SIGNALS · ' + (d ? sigWord(d, SIG.stale) : (SIG.state === 'loading' ? 'LOADING' : 'OFFLINE')), list: list, empty: SIG.state === 'error' ? 'Signals are offline right now.' : (SIG.state === 'loading' || SIG.state === 'idle' ? 'Loading ZEROX signals…' : 'No calls yet.'),
       detail: function (id) {
-        var c = d && d.calls ? d.calls[+String(id).slice(2)] : null; if (!c) return '<div class="empty">' + (d && d.locked ? esc(d.upgrade.msg) : 'Select a call.') + '</div>';
-        if (!d.live) return '<h3>' + esc(c.symbol || '?') + '</h3><div>' + esc(c.chain || '') + ' · called ' + c.ageMin + ' min ago' + (c.peakMult != null ? ' · peak x' + c.peakMult : '') + '</div><div class="empty" style="margin-top:10px">' + esc(d.upgrade.msg) + '</div><a class="b g" style="display:inline-block;text-decoration:none" href="' + esc(d.upgrade.path) + '" target="_blank">SEE PLANS</a>';
-        var rows = [['Entry', c.entry], ['Stop', c.stop], ['Target', c.target], ['Peak', c.peakMult != null ? 'x' + c.peakMult : null], ['Source', c.source]].filter(function (r) { return r[1] != null && r[1] !== ''; }).map(function (r) { return '<div>' + r[0] + ': <b>' + esc(String(r[1])) + '</b></div>'; }).join('');
+        var c = sigCalls(d)[+String(id).slice(2)] || null, up = d && isRow(d.upgrade) ? d.upgrade : {}, upMsg = typeof up.msg === 'string' && up.msg ? up.msg : 'Live ZEROX signals are part of the paid Navi plans.', upPath = typeof up.path === 'string' && up.path ? up.path : '/pricing';
+        if (!c) return '<div class="empty">' + (d && d.locked ? esc(upMsg) : 'Select a call.') + '</div>';
+        if (!d.live) return '<h3>' + esc(c.symbol || '?') + '</h3><div>' + esc(c.chain || '') + ' · called ' + sigAge(c) + (sigPeak(c) ? ' · ' + sigPeak(c) : '') + '</div><div class="empty" style="margin-top:10px">' + esc(upMsg) + '</div><a class="b g" style="display:inline-block;text-decoration:none" href="' + esc(upPath) + '" target="_blank">SEE PLANS</a>';
+        var rows = [['Entry', c.entry], ['Stop', c.stop], ['Target', c.target], ['Peak', sigPeak(c) ? sigPeak(c).slice(5) : null], ['Source', c.source]].filter(function (r) { return r[1] != null && r[1] !== ''; }).map(function (r) { return '<div>' + r[0] + ': <b>' + esc(String(r[1])) + '</b></div>'; }).join('');
         return '<h3>' + esc(c.symbol || c.name || '?') + '</h3><div>' + esc(c.chain || '') + '</div><div style="margin:8px 0">' + rows + '</div><div class="empty">Signals are information, not advice. You confirm every trade yourself.</div>';
       },
       act: function () { } };
@@ -432,49 +633,199 @@
    * Offline = says so; nothing is invented. Information only, not advice. */
   function feed(k) { var F = window.WorldFeeds; return F ? F.get(k) : { state: 'offline', data: null }; }
   if (window.WorldFeeds) window.WorldFeeds.on(function () { if (typeof render === 'function') try { invalidateView(); render(); } catch (e) { } });
-  function fmt(n) { return n == null ? '-' : (n >= 1000 ? '$' + Math.round(n).toLocaleString() : '$' + (+n).toPrecision(4)); }
+  /* MARKETS numbers fail closed (2026-12-04): a bad feed/state number reads unknown, never $NaN,
+   * never an UP/DOWN claim, never sourced sentiment without a value. Valid numbers render as before. */
+  /* Coercive and huge finite values fail closed too (2026-12-06): +coercion turned null/''/[]/true
+   * into $0.00/$1.00 and "+% 24h" UP claims, and 1e308 overflowed the peak rounding to xInfinity
+   * and expanded prices into 300-digit strings. One strict seam — real numbers only (the FNG
+   * string value is the one real string caller), capped above every real caller: tickers are
+   * 8 majors (price far under $1e9, 24h change >= -100%), paper cash starts at $10,000, peak
+   * multiples in the call data top out at 63x, signal ages are minutes since a recent call. */
+  function mkNum(x) { return (typeof x === 'number' && isFinite(x)) ? x : null; }
+  function fmt(n) { var v = mkNum(n); return (v == null || v < 0 || v > 1e9) ? '-' : (v >= 1000 ? '$' + Math.round(v).toLocaleString() : '$' + v.toPrecision(4)); }
+  function fmtChange(ch) { var v = mkNum(ch); if (v == null || v < -100 || v > 1e6) return { s: '24h change unknown', tag: '—' }; return { s: (v >= 0 ? '+' : '') + v + '% 24h', tag: v >= 0 ? 'UP' : 'DOWN' }; }
+  function mkMoney(n) { var v = mkNum(n); return (v == null || v > 1e12 || v < -1e12) ? 'unknown' : '$' + v.toFixed(2); }
+  function fngValue(G) { var d = G && G.data; if (!d || d.value == null || (typeof d.value === 'string' && d.value.trim() === '')) return null; var v = (typeof d.value === 'number' || typeof d.value === 'string') ? +d.value : NaN; return (isFinite(v) && v >= 0 && v <= 100) ? String(v) : null; }
+  function sigAge(c) { var v = c ? mkNum(c.ageMin) : null; return (v != null && v >= 0 && v <= 525600) ? v + ' min ago' : 'age unknown'; }
+  function sigPeak(c) { var v = c ? mkNum(c.peakMult) : null; return (v != null && v >= 0 && v <= 1e6) ? 'peak x' + (Math.round(v * 10) / 10) : null; }
+  /* Payload rows fail closed (2026-12-05): render() has no guard, so one null/string entry in
+   * an ok feed or signals payload would throw mid-render and brick the Navi surface. Lists
+   * read through these seams — object rows only; valid rows render exactly as before. */
+  function isRow(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function feedList(F) { return F && Array.isArray(F.data) ? F.data.filter(isRow) : []; }
+  function sigCalls(d) { return d && Array.isArray(d.calls) ? d.calls.filter(isRow) : []; }
+  function sigClean(j) { var out = {}; for (var k in j) out[k] = j[k]; out.calls = sigCalls(j); return out; }
+  /* Staleness reads as staleness (2026-12-04): last-good data kept after a failed refresh is labelled
+   * stale everywhere it shows — never "Feed live", never LIVE CALLS. Fresh reads render as before. */
+  function feedWordOf(F) { if (!F) return 'Feed loading'; return F.state === 'ready' ? (F.stale ? 'Feed stale' : 'Feed live') : F.state === 'offline' ? 'Feed offline' : 'Feed loading'; }
+  function sigWord(d, stale) { if (!d) return null; return stale ? 'STALE' : d.live ? 'LIVE' : 'FREE PREVIEW'; }
   /* SETTINGS (2026-10-23): clean-screen toggles + camera feel + the full controls list (world-hud-clean.js owns the prefs). */
   M.settings = function () {
     var H = window.WorldHudPrefs, p = H ? H.get() : {}, list = [];
     var cs = getStyle(), cst = STYLES.filter(function (s) { return s[0] === cs; })[0];
     list.push({ id: 'st-navistyle', t: 'Navi style', s: cst[1] + ' · ' + cst[2], tag: 'STYLE' });
-    list.push({ id: 'st-swivel', t: 'Navi swivel', s: getSwivel() ? 'panels follow the pointer' : 'panels stay still', tag: getSwivel() ? 'ON' : 'OFF' });
+    var cth = THEMES.filter(function (s) { return s[0] === getTheme(); })[0];
+    list.push({ id: 'st-navitheme', t: 'Navi theme', s: cth[1] + ' · ' + cth[2], tag: 'THEME' });
+    list.push({ id: 'st-swivel', t: 'Navi swivel', s: (getSwvMode() === 'horizontal' ? 'horizontal swing' : 'classic tilt') + (swivelOn() ? ' · panels follow the pointer' : ' · panels stay still'), tag: swivelOn() ? 'ON' : 'OFF' });
     list.push({ id: 'st-controls-list', t: 'Controls', s: 'every key, in one place (F1 flashes them in game)', tag: 'VIEW' });
     list.push({ id: 'st-cam', t: 'Camera', s: 'look speed x' + (p.lookSens || 1).toFixed(1) + (p.invertY ? ' · inverted' : ''), tag: 'TUNE' });
     if (H) Object.keys(H.LABELS).forEach(function (k) { list.push({ id: 'st-' + k, t: H.LABELS[k], s: p[k] ? 'shown' : 'hidden', tag: p[k] ? 'ON' : 'OFF' }); });
     return { title: 'SETTINGS', list: list, empty: 'Settings are loading.',
       detail: function (id) {
         if (id === 'st-navistyle') return '<h3>NAVI STYLE</h3>' + STYLES.map(function (s) { return '<div style="margin:8px 0"><button class="b' + (s[0] === getStyle() ? ' g' : '') + '" data-a="style:' + s[0] + '">' + s[1] + (s[0] === getStyle() ? ' ✓' : '') + '</button><div style="font-size:12px;opacity:.8">' + s[2] + '</div></div>'; }).join('');
-        if (id === 'st-swivel') return '<h3>NAVI SWIVEL</h3><div>' + (getSwivel() ? 'The panels tilt to follow the pointer.' : 'The panels stay still.') + '</div><button class="b g" data-a="swivel">' + (getSwivel() ? 'TURN OFF' : 'TURN ON') + '</button>';
+        if (id === 'st-navitheme') return '<h3>NAVI THEME</h3>' + THEMES.map(function (s) { return '<div style="margin:8px 0"><button class="b' + (s[0] === getTheme() ? ' g' : '') + '" data-a="theme:' + s[0] + '">' + s[1] + (s[0] === getTheme() ? ' \u2713' : '') + '</button><div style="font-size:12px;opacity:.8">' + s[2] + '</div></div>'; }).join('');
+        if (id === 'st-swivel') return '<h3>NAVI SWIVEL</h3><div>' + (getSwvMode() === 'horizontal' ? 'Horizontal swing: the panels swing forward and backward with the pointer.' : 'Classic tilt: the panels tilt to follow the pointer.') + (swivelOn() ? '' : ' Motion is off.') + '</div><button class="b g" data-a="swvmode">' + (getSwvMode() === 'horizontal' ? 'USE CLASSIC' : 'USE HORIZONTAL') + '</button><button class="b" data-a="swivel">' + (swivelOn() ? 'TURN MOTION OFF' : 'TURN MOTION ON') + '</button>';
         if (id === 'st-controls-list') return '<h3>CONTROLS</h3><div style="line-height:1.9">' + [['W A S D', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['Mouse', 'look'], ['E', 'interact / doors / lifts'], ['V', 'camera (1st / 3rd person)'], ['O', 'hoverboard'], ['I', 'mounts & travel'], ['U', 'maglev'], ['Y', 'NAVI'], ['H', 'map'], ['Tab', 'cursor'], ['B', 'venue board (Colosseum / Garage)'], ['L', 'Listening Room (on the ring)'], ['F1', 'flash these controls'], ['Esc', 'menu']].map(function (r) { return '<b>' + r[0] + '</b> &nbsp;' + r[1]; }).join('<br>') + '</div>';
         if (id === 'st-cam') return '<h3>CAMERA</h3><div>Look speed: x' + (p.lookSens || 1).toFixed(1) + '</div><button class="b" data-a="slow">SLOWER</button> <button class="b" data-a="fast">FASTER</button><div style="margin-top:8px">Invert Y: ' + (p.invertY ? 'on' : 'off') + '</div><button class="b" data-a="inv">TOGGLE INVERT</button>';
         var k = String(id).slice(3); return H && H.LABELS[k] ? '<h3>' + esc(H.LABELS[k]) + '</h3><div>' + (p[k] ? 'Shown on screen.' : 'Hidden for a clean screen.') + '</div><button class="b g" data-a="tog">' + (p[k] ? 'HIDE' : 'SHOW') + '</button>' : '';
       },
       act: function (id, a) {
+        if (/^theme:/.test(a)) { setTheme(a.slice(6)); render(); return; }
         if (/^style:/.test(a)) { setStyle(a.slice(6)); render(); return; }
-        if (a === 'swivel') { setSwivel(!getSwivel()); render(); return; }
+        if (a === 'swvmode') { setSwvMode(getSwvMode() === 'horizontal' ? 'classic' : 'horizontal'); render(); return; }
+        if (a === 'swivel') { setSwivel(!swivelOn()); render(); return; }
         if (!H) return; var q = H.get();
         if (id === 'st-cam') { if (a === 'slow') H.set('lookSens', Math.max(0.3, Math.round((q.lookSens - 0.1) * 10) / 10)); if (a === 'fast') H.set('lookSens', Math.min(3, Math.round((q.lookSens + 0.1) * 10) / 10)); if (a === 'inv') H.set('invertY', !q.invertY); }
         else if (a === 'tog') { var k = String(id).slice(3); H.set(k, !q[k]); }
         render();
       } };
   };
+  /* PAYBOX TRADING in the real Navi (2026-12-03 correction): the paper path
+   * (propose → mandate → PayBox approval → receipt) lives in this MARKETS
+   * module, on the same shared Agent Markets state the dashboard reads.
+   * Connect is address-only; live stays gated with named blockers. */
+  var PB_LIVE_BLOCKERS = ['Venue eligibility not verified for your region', 'Verified write path pending', 'Mandate must be set and approved', 'Live lock is off'];
+  function pbValidAddress(a) { a = String(a || '').trim(); return /^0x[0-9a-fA-F]{40}$/.test(a) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a); }
+  function pbConnection() {
+    var raw = null; try { raw = JSON.parse(localStorage.getItem('shd.paybox.connection.v1') || 'null'); } catch (e) { raw = null; }
+    var a = raw && pbValidAddress(raw.address) ? String(raw.address).trim() : '';
+    if (!a && window.shaddaiPayBox && pbValidAddress(window.shaddaiPayBox.address)) a = String(window.shaddaiPayBox.address).trim();
+    return { connected: !!a, address: a, short: a.length > 12 ? a.slice(0, 6) + '…' + a.slice(-4) : a };
+  }
+  function pbPaper() {
+    var AM = window.shdAgentMarkets;
+    if (!AM || typeof AM.state !== 'function' || typeof AM.proposeSwap !== 'function') return null;
+    var s = null; try { s = AM.state(); } catch (e) { s = null; } if (!s) return null;
+    return { AM: AM, s: s, cash: +s.cash, feedOk: !!(AM.feed && AM.feed.ok),
+      pending: (Array.isArray(s.proposals) ? s.proposals : []).filter(function (p) { return p.status === 'pending-paybox'; }),
+      receipts: (Array.isArray(s.receipts) ? s.receipts : []).slice(0, 3) };
+  }
+  function pbDetail() {
+    var paper = pbPaper(), conn = pbConnection();
+    var h = '<div class="mk-head"><h3>Trade</h3><span class="mk-pill">PAPER</span></div>';
+    h += '<div class="mk-card"><h4>ACCOUNT</h4>' +
+      (paper ? '<div class="mk-line">Paper cash <span class="mk-big">' + mkMoney(paper.cash) + '</span></div><div class="mk-note">Feed ' + (paper.feedOk ? 'proven' : 'unknown') + ' · Mandates enforced</div>'
+        : '<div class="mk-line">Paper trading is not connected in this view.</div>') + '</div>';
+    h += '<div class="mk-card"><h4>YOUR PAYBOX</h4>';
+    if (conn.connected) h += '<div class="mk-line">Connected · ' + esc(conn.short) + '</div><div class="mk-note">Approval stays in PayBox. Shaddai never holds your funds.</div><div class="mk-actions"><button class="b" data-a="pb-disconnect">DISCONNECT</button></div>';
+    else h += '<div class="mk-note">Address only — keys never enter Shaddai. Approval stays in PayBox.</div><div class="mk-actions"><button class="b g" data-a="pb-connect">CONNECT PAYBOX</button></div>';
+    h += '</div>';
+    if (paper) {
+      h += '<div class="mk-card"><h4>PAPER TRADE</h4><div class="mk-note">Mandate check first, then PayBox approval. Unknown quote = refused with receipt.</div><div class="mk-actions"><button class="b g" data-a="pb-propose">PROPOSE (PAPER)</button></div></div>';
+      paper.pending.forEach(function (p) {
+        h += '<div class="mk-card"><h4>PAYBOX APPROVAL NEEDED</h4><div class="mk-line">' + esc(String(p.agent || 'agent').toUpperCase()) + ' · ' + esc(String(p.venue || '').toUpperCase()) + ' buy ' + esc(p.pair || '') + '</div>' +
+          '<div class="mk-big">' + mkMoney(p.usd) + ' @ ' + mkMoney(p.price) + '</div><div class="mk-note">' + esc(p.source || 'live read') + ' · Mandate check passed. Your tap is the approval.</div>' +
+          '<div class="mk-actions"><button class="b g" data-a="pb-approve:' + esc(p.id) + '">APPROVE (PAPER)</button><button class="b" data-a="pb-reject:' + esc(p.id) + '">REJECT</button></div></div>';
+      });
+      if (paper.receipts.length) h += '<div class="mk-card"><h4>RECEIPTS</h4>' + paper.receipts.map(function (r) { return '<div class="mk-line">' + esc(r.id || '') + ' · ' + esc(r.kind || '') + '</div><div class="mk-note">' + esc(r.detail || '') + '</div>'; }).join('') + '</div>';
+    }
+    h += '<div class="mk-card"><h4>LIVE TRADING · GATED</h4><div class="mk-note">Paper is the working default. Live opens only when every blocker clears:</div>' +
+      PB_LIVE_BLOCKERS.map(function (b) { return '<div class="mk-line">· ' + esc(b) + '</div>'; }).join('') + '<div class="mk-actions"><button class="b" disabled>LIVE UNAVAILABLE</button></div></div>';
+    return h;
+  }
+  /* SIGNALS + NEWS in Navi MARKETS (Izzo, 2026-12-03 20:03 EST): read-only
+   * signal context and symbol-tied headlines reflecting the dashboard
+   * feeds — sourced or unknown, honest empty states, no win-rate/PnL. */
+  function sigDetail() {
+    sigLoad(); var d = SIG.data, G = feed('fng');
+    var h = '<div class="mk-head"><h3>Signals</h3><span class="mk-pill">READ-ONLY</span></div>';
+    h += '<div class="mk-card"><h4>SENTIMENT</h4><div class="mk-line">' + (fngValue(G) ? 'Fear & Greed ' + esc(fngValue(G)) + ' · ' + esc(G.data.value_classification || '') : 'Unknown') + '</div><div class="mk-note">' + (fngValue(G) ? 'Source: alternative.me' + (G.stale ? ' · stale (last good read)' : '') : 'No sourced sentiment right now.') + '</div></div>';
+    if (!d) return h + '<div class="mk-card"><div class="mk-line">' + (SIG.state === 'error' ? 'Signals are offline right now.' : 'Loading ZEROX signals…') + '</div></div>';
+    h += '<div class="mk-card"><h4>' + (SIG.stale ? 'STALE — LAST GOOD READ' : d.live ? 'LIVE CALLS' : 'FREE PREVIEW') + '</h4><div class="mk-note">' + (SIG.stale ? 'Refresh failed — showing the last good read, not live calls. ' : '') + 'Information, not advice. You confirm every trade yourself.</div>';
+    sigCalls(d).slice(0, 6).forEach(function (c) {
+      h += '<div class="mk-line"><b>' + esc(c.symbol || c.name || '?') + '</b>' + (c.chain ? ' · ' + esc(c.chain) : '') + '</div><div class="mk-note">' + (SIG.stale ? 'stale read' : d.live ? 'live call' : esc(sigAge(c))) + (c.source ? ' · ' + esc(c.source) : '') + '</div>';
+    });
+    if (!sigCalls(d).length) h += '<div class="mk-line">No calls yet.</div>';
+    return h + '</div>';
+  }
+  /* News dates fail closed (2026-12-06): the feed pick checks `title` only, so a non-string
+   * `date` reached the renderers — (n.date||'').slice threw inside M.news() and bricked the
+   * NEWS module (render() has no guard), Date.parse(123) read year 123 and printed a bogus
+   * "~695397 d ago" age, and esc() printed "[object Object]" for object dates. One string-only
+   * seam; valid string dates render exactly as before (Cointelegraph RSS dates are all >= 2013,
+   * so a pre-2000 parse is not a real read either). */
+  function newsDate(ds) { return typeof ds === 'string' ? ds : ''; }
+  function newsAge(ds) {
+    if (typeof ds !== 'string') return 'age unknown';
+    var t = Date.parse(ds || ''); if (!isFinite(t) || t < 946684800000) return 'age unknown';
+    var ageMs = Date.now() - t;
+    if (ageMs < -300000) return 'age unknown'; // future-dated beyond clock skew: no honest age to claim
+    var m = Math.max(0, Math.round(ageMs / 60000));
+    return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
+  }
+  /* Symbol-tied headlines match on words, not substrings (2026-12-05): the ticker
+   * (cashtag allowed) or the coin's name as a whole word — SOL never matches
+   * "consolidation", ADA never matches "Canada", BTC finds "Bitcoin" headlines. */
+  var NEWS_ALIASES = { BTC: ['BITCOIN'], ETH: ['ETHEREUM', 'ETHER'], SOL: ['SOLANA'], BNB: ['BINANCE COIN'], XRP: ['RIPPLE'], DOGE: ['DOGECOIN'], ADA: ['CARDANO'], AVAX: ['AVALANCHE'], LINK: ['CHAINLINK'] };
+  function newsMatch(title, sym) {
+    if (!title || !sym) return false;
+    var s = String(sym).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!s) return false;
+    var words = [s].concat(Object.prototype.hasOwnProperty.call(NEWS_ALIASES, s) ? NEWS_ALIASES[s] : []);
+    var re = new RegExp('(^|[^A-Z0-9])\\$?(' + words.join('|') + ')(?=$|[^A-Z0-9])');
+    return re.test(String(title).toUpperCase());
+  }
+  function newsWord(N) { if (!N) return 'LOADING'; return N.state === 'ready' ? (N.stale ? 'STALE' : 'LIVE') : N.state === 'offline' ? 'WORLD ONLY (feed offline)' : 'LOADING'; }
+  function newsDetail(sym) {
+    var N = feed('news'), items = feedList(N);
+    var h = '<div class="mk-head"><h3>News' + (sym ? ' · ' + esc(sym) : '') + '</h3><span class="mk-pill">READ-ONLY</span></div>';
+    var rows = sym ? items.filter(function (n) { return newsMatch(n.title, sym); }) : items;
+    if (N.state === 'offline') return h + '<div class="mk-card"><div class="mk-line">News feed is offline right now.</div></div>';
+    var staleNote = N.stale ? '<div class="mk-card"><h4>STALE — LAST GOOD READ</h4><div class="mk-note">Refresh failed — showing the last good headlines, not live news.</div></div>' : '';
+    if (!rows.length) return h + staleNote + '<div class="mk-card"><div class="mk-line">' + (sym ? 'No headlines for ' + esc(sym) + ' right now.' : 'Quiet on the wires.') + '</div></div>';
+    return h + staleNote + rows.slice(0, 6).map(function (n) { return '<div class="mk-card"><div class="mk-line">' + esc(n.title || '') + '</div><div class="mk-note">Cointelegraph · ' + esc(newsAge(n.date)) + '</div></div>'; }).join('');
+  }
   M.markets = function () {
-    var T = feed('tickers'), G = feed('fng'), R = feed('trending'), list = [];
-    if (G.data) list.push({ id: 'mk-fng', t: 'Fear & Greed: ' + G.data.value, s: G.data.value_classification, tag: 'MOOD' });
-    (T.data || []).forEach(function (c, i) { list.push({ id: 'mk' + i, t: c.symbol + '  ' + fmt(c.price), s: (c.change24h >= 0 ? '+' : '') + c.change24h + '% 24h', tag: c.change24h >= 0 ? 'UP' : 'DOWN' }); });
-    (R.data || []).forEach(function (c, i) { list.push({ id: 'tr' + i, t: 'Trending: ' + c.symbol, s: c.name + (c.rank ? ' · rank ' + c.rank : ''), tag: 'HOT' }); });
-    return { title: 'MARKETS · ' + (T.state === 'ready' ? 'LIVE' : T.state === 'offline' ? 'OFFLINE' : 'LOADING'), list: list,
-      empty: T.state === 'offline' ? 'Markets are offline right now (server not reachable).' : 'Loading live markets…',
-      detail: function (id) { var it = list.filter(function (x) { return x.id === id; })[0]; return it ? '<h3>' + esc(it.t) + '</h3><div>' + esc(it.s) + '</div><div class="empty" style="margin-top:10px">Live data: CoinGecko · alternative.me. Information, not advice.</div>' : '<div class="empty">Select a market.</div>'; },
-      act: function () { } };
+    var T = feed('tickers'), G = feed('fng'), R = feed('trending'), N = feed('news'), list = [], paper = pbPaper();
+    var feedWord = feedWordOf(T);
+    var status = (paper ? 'Paper cash ' + mkMoney(paper.cash) : 'Paper not connected') + ' · ' + feedWord + ' · Live gated';
+    list.push({ id: 'mk-paybox', kind: 'tab', t: 'Trade', s: paper ? 'Paper cash ' + mkMoney(paper.cash) + (paper.pending.length ? ' · ' + paper.pending.length + ' waiting' : '') : 'Paper not connected', tag: 'PAPER' });
+    list.push({ id: 'mk-signals', kind: 'tab', t: 'Signals', s: fngValue(G) ? 'Fear & Greed ' + fngValue(G) + ' · sourced' + (G.stale ? ' · stale' : '') : 'Sourced or unknown', tag: 'READ' });
+    list.push({ id: 'mk-news', kind: 'tab', t: 'News', s: N.state === 'ready' ? feedList(N).length + ' headlines · source + age' + (N.stale ? ' · stale' : '') : N.state === 'offline' ? 'Feed offline' : 'Loading headlines', tag: 'READ' });
+    var priceRows = feedList(T).filter(function (c) { return typeof c.symbol === 'string' && !!c.symbol; });
+    if (priceRows.length) {
+      list.push({ head: 'PRICES · COINGECKO' + (T.stale ? ' · STALE' : '') });
+      priceRows.slice(0, 8).forEach(function (c, i) { var chg = fmtChange(c.change24h); list.push({ id: 'mk' + i, kind: 'price', t: c.symbol + '  ' + fmt(c.price), s: chg.s, tag: chg.tag }); });
+    }
+    var trendRows = feedList(R).filter(function (c) { return typeof c.symbol === 'string' && !!c.symbol; });
+    if (trendRows.length) {
+      list.push({ head: 'TRENDING' + (R.stale ? ' · STALE' : '') });
+      trendRows.slice(0, 3).forEach(function (c, i) { var rk = mkNum(c.rank); list.push({ id: 'tr' + i, kind: 'trend', t: c.symbol, s: (typeof c.name === 'string' ? c.name : '') + (rk != null && rk >= 1 && rk <= 1e6 && Math.round(rk) === rk ? ' · rank ' + rk : ''), tag: 'HOT' }); });
+    }
+    return { title: 'MARKETS', status: status, list: list, selId: 'mk-paybox',
+      empty: 'Markets are loading.',
+      detail: function (id) {
+        if (!id || id === 'mk-paybox') return pbDetail();
+        if (id === 'mk-signals') return sigDetail();
+        if (id === 'mk-news') return newsDetail(null);
+        var it = list.filter(function (x) { return x.id === id; })[0];
+        if (it && /^mk\d+$/.test(id)) { var sym = (it.t || '').split(/\s+/)[0]; return '<div class="mk-head"><h3>' + esc(sym) + '</h3><span class="mk-pill">PRICE</span></div><div class="mk-card"><div class="mk-line">' + esc(it.t) + '</div><div class="mk-note">' + esc(it.s) + ' · CoinGecko. Information, not advice.</div></div>' + newsDetail(sym); }
+        return it ? '<div class="mk-head"><h3>' + esc(it.t) + '</h3><span class="mk-pill">READ</span></div><div class="mk-card"><div class="mk-line">' + esc(it.s) + '</div><div class="mk-note">Live data: CoinGecko · alternative.me. Information, not advice.</div></div>' : pbDetail();
+      },
+      act: function (id, a) {
+        if (a === 'pb-connect') { openForm('Connect your PayBox', [{ key: 'address', label: 'PayBox wallet address (0x… or Solana)', ph: '0x…' }], function (v) { if (!pbValidAddress(v.address)) return { ok: false, why: 'That address is not valid.' }; try { localStorage.setItem('shd.paybox.connection.v1', JSON.stringify({ address: String(v.address).trim() })); } catch (e) { } toast('PayBox connected'); return { ok: true }; }); return; }
+        if (a === 'pb-disconnect') { try { localStorage.removeItem('shd.paybox.connection.v1'); } catch (e) { } toast('PayBox disconnected'); return; }
+        var paper2 = pbPaper(); if (!paper2) { toast('Paper trading is not connected in this view'); return; }
+        if (a === 'pb-propose') { openForm('Propose paper trade', [{ key: 'agent', label: 'Agent', ph: 'ZEROX' }, { key: 'venue', label: 'Venue', ph: 'Solana' }, { key: 'pair', label: 'Pair', ph: 'SOL' }, { key: 'usd', label: 'Paper USD', ph: '100', num: true }], function (v) { var usd = parseFloat(v.usd) || 0; if (!isFinite(usd) || !(usd > 0)) return { ok: false, why: 'Enter a paper USD amount.' }; paper2.AM.proposeSwap(paper2.AM.state(), v.agent || 'ZEROX', v.venue || 'solana', v.pair || 'SOL', usd).then(function (res) { toast(res && res.refused ? ('REFUSED — ' + res.refused) : 'Proposal waiting in PayBox'); invalidateView(); render(); }); return { ok: true }; }); return; }
+        if (/^pb-approve:/.test(a || '')) { var r1 = paper2.AM.decideProposal(paper2.AM.state(), a.slice(11), true); toast(r1 && r1.refused ? ('REFUSED — ' + r1.refused) : 'Filled (PAPER) · receipt ' + (r1.receipt ? r1.receipt.id : '')); return; }
+        if (/^pb-reject:/.test(a || '')) { var r2 = paper2.AM.decideProposal(paper2.AM.state(), a.slice(10), false); toast('Rejected in PayBox · receipt ' + (r2 && r2.receipt ? r2.receipt.id : '')); return; }
+      } };
   };
   M.news = function () {
-    var N = feed('news'), items = N.data || [];
-    var list = items.length ? items.map(function (n, i) { return { id: 'nw' + i, t: n.title, s: (n.date || '').slice(0, 16) + ' · Cointelegraph' }; }) : NEWS.map(function (n) { return { id: n.id, t: n.t, s: n.s + ' · world' }; });
-    return { title: 'NEWS · ' + (N.state === 'ready' ? 'LIVE' : N.state === 'offline' ? 'WORLD ONLY (feed offline)' : 'LOADING'), list: list, empty: 'Quiet on the wires.',
+    var N = feed('news'), items = feedList(N);
+    var list = items.length ? items.map(function (n, i) { return { id: 'nw' + i, t: n.title, s: newsDate(n.date).slice(0, 16) + ' · Cointelegraph' }; }) : NEWS.map(function (n) { return { id: n.id, t: n.t, s: n.s + ' · world' }; });
+    return { title: 'NEWS · ' + newsWord(N), list: list, empty: 'Quiet on the wires.',
       detail: function (id) {
-        if (/^nw/.test(id)) { var n = items[+id.slice(2)]; return n ? '<h3>' + esc(n.title) + '</h3><div>' + esc(n.date || '') + '</div><div class="empty" style="margin-top:10px">Source: Cointelegraph' + (n.link ? ' — ' + esc(n.link) : '') + '</div>' : ''; }
+        if (/^nw/.test(id)) { var n = items[+id.slice(2)]; return n ? '<h3>' + esc(n.title) + '</h3><div>' + esc(newsDate(n.date)) + '</div><div class="empty" style="margin-top:10px">Source: Cointelegraph' + (N.stale ? ' · stale (last good read)' : '') + (n.link ? ' — ' + esc(n.link) : '') + '</div>' : ''; }
         var w = NEWS.filter(function (x) { return x.id === id; })[0]; return w ? '<h3>' + esc(w.t) + '</h3><div>' + esc(w.s) + ' (world bulletin)</div>' : '';
       }, act: function () { } };
   };
@@ -646,11 +997,11 @@
     return {
       title: 'PLOTS · HOMES · RESPAWN',
       list: sp.map(function (x) { return { id: x.id, t: x.name, s: x.kind, tag: act && act.id === x.id ? (auto ? 'AUTO' : 'ACTIVE') : '' }; }),
-      empty: 'No home yet — claim a plot. Until then you respawn at the Bazaar.',
+      empty: 'No home yet — claim a plot. Until then you respawn at the Marketplace.',
       detail: function (id) {
         if (!WS) return '<div class="empty">Survival module not loaded.</div>';
         var x = sp.filter(function (q) { return q.id === id; })[0], near = WS.nearRest(), st = WS.state;
-        var head = '<h3>RESPAWN</h3><div>You wake at: <b style="color:' + THEME.gold + '">' + esc(act ? act.name : '—') + '</b>' + (auto ? ' (auto: home &gt; plot &gt; office &gt; realm bed &gt; Bazaar)' : ' (pinned)') + '</div>' +
+        var head = '<h3>RESPAWN</h3><div>You wake at: <b style="color:' + THEME.gold + '">' + esc(act ? act.name : '—') + '</b>' + (auto ? ' (auto: home &gt; plot &gt; office &gt; realm bed &gt; Marketplace)' : ' (pinned)') + '</div>' +
           '<div style="margin:6px 0">Breath ' + Math.round(st.breath * 100) + '% · HP ' + Math.round(window.__playerHP == null ? 100 : window.__playerHP) + '</div>';
         var btns = '<button class="b g" data-a="save"' + (near ? '' : ' disabled') + '>SAVE SPOT HERE</button>' + '<button class="b" data-a="auto"' + (auto ? ' disabled' : '') + '>AUTO</button>';
         if (!near) btns += '<div class="empty">Stand at a bed-pod, home, plot or office to save a spot.</div>'; else btns += '<div class="empty">Rest point in range: ' + esc(near.name) + '</div>';
@@ -733,9 +1084,12 @@
   function render() {
     if (!root) return;
     var mod = view(), sel = selected && mod.list.some(function (i) { return i.id === selected; }) ? selected : (mod.selId || null);
-    elL.innerHTML = '<h3>' + mod.title + '</h3>' + (mod.list.length ? mod.list.map(function (i) { return i.head ? '<div style="margin:8px 0 2px;color:' + THEME.gold + ';font-size:12px;letter-spacing:.14em">' + esc(i.head) + '</div>' : '<div class="row' + (i.id === sel ? ' sel' : '') + '" data-id="' + esc(i.id) + '"><span>' + esc(i.t) + '<br><em>' + esc(i.s || '') + '</em></span><em>' + esc(i.tag || '') + '</em></div>'; }).join('') : '<div class="empty">' + esc(mod.empty) + '</div>');
+    root.setAttribute('data-module', S.module);
+    elL.innerHTML = '<h3>' + mod.title + '</h3>' + (mod.status ? '<div class="substatus">' + esc(mod.status) + '</div>' : '') + (mod.list.length ? mod.list.map(function (i) { return i.head ? '<div class="rowhead">' + esc(i.head) + '</div>' : '<div class="row' + (i.id === sel ? ' sel' : '') + '" data-id="' + esc(i.id) + '" data-kind="' + esc(i.kind || '') + '" tabindex="0" role="button" aria-pressed="' + (i.id === sel) + '" title="' + esc(i.t) + '"><span>' + esc(i.t) + '<br><em>' + esc(i.s || '') + '</em></span><em>' + esc(i.tag || '') + '</em></div>'; }).join('') : '<div class="empty">' + esc(mod.empty) + '</div>');
     elR.innerHTML = mod.detail(sel);
+    if (S.module === 'map') { var rmc = elR.querySelector('#nvRealmMap'); if (rmc) { drawRealmMap(rmc); rmc.onclick = function (e) { realmMapClick(rmc, e); }; } }
     elL.onclick = function (e) { var r = e.target.closest('.row'); if (!r) return; selected = r.dataset.id; if (mod.act && S.module === 'chat') mod.act(selected); render(); };
+    elL.onkeydown = function (e) { if (e.key !== 'Enter' && e.key !== ' ') return; var r = e.target.closest && e.target.closest('.row'); if (!r) return; e.preventDefault(); selected = r.dataset.id; if (mod.act && S.module === 'chat') mod.act(selected); render(); };
     elR.onclick = function (e) { var b = e.target.closest('button[data-a]'); if (!b || b.disabled) return; if (mod.act) mod.act(sel, b.dataset.a); persist(); invalidateView(); render(); };
     // swivel
     var i = idx(), h = '';
@@ -794,10 +1148,12 @@
     var el = document.getElementById('naviWp'); if (!el) return;
     var d = window.__w3dDebug, pp = d && d.playerPos, cam = d && d.camera;
     if (!S.waypoint || !pp || !cam) { el.style.display = 'none'; return; }
-    var dx = S.waypoint.x - pp.x, dz = S.waypoint.z - pp.z, dist = Math.round(Math.hypot(dx, dz)), m = cam.matrixWorld.elements;
-    var fx = -m[8], fz = -m[10], ang = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz), arrow = Math.abs(ang) < .35 ? '▲' : (ang > 0 ? '▶' : '◀');
-    el.style.display = 'block'; el.textContent = arrow + ' ' + S.waypoint.label.toUpperCase() + ' · ' + (dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : dist + ' m');
-    if (dist < 6) { toast('Arrived: ' + S.waypoint.label); clearWaypoint(); }
+    var dx = S.waypoint.x - pp.x, dz = S.waypoint.z - pp.z, dist = Math.hypot(dx, dz), m = cam.matrixWorld.elements;
+    var fx = -m[8], fz = -m[10], ang = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+    var arrow = Math.abs(ang) < .35 ? '▲' : (Math.abs(ang) > 2.8 ? '▼' : (ang > 0 ? '▶' : '◀'));   // ▼ = behind you (was mislabelled as left/right)
+    var txt = arrow + ' ' + S.waypoint.label.toUpperCase() + ' · ' + fmtDist(dist) + ' · ' + bearing(dx, dz) + (Math.abs(ang) > 2.8 ? ' (behind)' : '');
+    el.style.display = 'block'; if (el.textContent !== txt) el.textContent = txt;   // no DOM write when nothing changed
+    if (dist * M_PER_UNIT < 6) { toast('Arrived: ' + S.waypoint.label); clearWaypoint(); }
   }, 250);
 
   function chatRerender(ch) {   // keep what the player is typing (and focus) across a re-render
@@ -810,16 +1166,22 @@
   window.Navi = {
     open: open, close: close, toggle: toggle, setModule: setModule, setWaypoint: setWaypoint, clearWaypoint: clearWaypoint,
     registerPin: function (p) { S.pins = S.pins.filter(function (x) { return x.id !== p.id; }); S.pins.push(p); },
-    STYLES: STYLES.map(function (x) { return x[0]; }), style: getStyle, setStyle: setStyle,
+    STYLES: STYLES.map(function (x) { return x[0]; }), style: getStyle, setStyle: setStyle, THEMES: THEMES.map(function (x) { return x[0]; }), theme: getTheme, setTheme: setTheme, drawRealmMap: drawRealmMap, realmSpots: realmSpots, mapView: function () { return mapView; }, setMapView: setMapView, swivelMode: getSwvMode, setSwivelMode: setSwvMode,
     unregisterPin: function (id) { S.pins = S.pins.filter(function (x) { return x.id !== id; }); },
     pins: function () { return knownPins(); },
-    toast: function (m) { var c = document.getElementById('naviToasts'); if (!c) return; var d = document.createElement('div'); d.textContent = m; c.appendChild(d); while (c.children.length > 3) c.firstChild.remove(); setTimeout(function () { d.remove(); }, 4000); },
+    /* P1-12 (2026-11-20): opts.tag replaces any live toast on the same channel (a zone toast replaces the
+       previous zone's toast instead of stacking); opts.life overrides the 4 s default (zone toasts use ~2 s).
+       Untagged callers are unchanged. */
+    toast: function (m, opts) { var c = document.getElementById('naviToasts'); if (!c) return; opts = opts || {}; var life = opts.life || 4000;
+      if (opts.tag) { var old = c.querySelector('[data-toast-tag="' + opts.tag + '"]'); if (old) old.remove(); }
+      var d = document.createElement('div'); if (opts.tag) d.setAttribute('data-toast-tag', opts.tag); d.textContent = m; c.appendChild(d); while (c.children.length > 3) c.firstChild.remove(); setTimeout(function () { d.remove(); }, life); },
     on: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
     enableSlot: function (name, fn) { S.flags.slots[name] = fn || function () { }; if (root) render(); },
     /* chat bridge: replace a channel's log with server messages [{u,t,me,at}] and re-render if CHAT is showing */
     chatSet: function (ch, msgs) { if (!S.chat.log[ch]) return; S.chat.log[ch] = msgs.slice(-80); chatRerender(ch); },
     chatPush: function (ch, m) { if (!S.chat.log[ch]) return; S.chat.log[ch].push(m); chatRerender(ch); },
-    chatName: myName
+    chatName: myName,
+    mkFmt: { fmt: fmt, change: fmtChange, money: mkMoney, fng: fngValue, age: sigAge, peak: sigPeak, feed: feedWordOf, sigWord: sigWord, newsAge: newsAge, newsDate: newsDate, newsMatch: newsMatch, newsWord: newsWord, list: feedList, calls: sigCalls }
   };
   toast = function (m) { window.Navi.toast(m); };
   (function hookLink(n) { var L = window.WorldLink; if (L) L.on(function () { if (S.open && (S.module === 'bots' || S.module === 'academy')) { invalidateView(); render(); } }); else if (n < 40) setTimeout(function () { hookLink(n + 1); }, 500); })(0);
