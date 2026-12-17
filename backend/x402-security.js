@@ -20,15 +20,18 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const STATE_PATH = path.join(__dirname, 'data', 'x402-security.json');
+const DEFAULT_STATE_PATH = path.join(__dirname, 'data', 'x402-security.json');
+// The state file is env-overridable (X402_SECURITY_STATE_FILE) so tests can
+// point at a scratch state; production default is unchanged.
+const statePath = () => process.env.X402_SECURITY_STATE_FILE || DEFAULT_STATE_PATH;
 const ENVELOPE_TTL_MS = 5 * 60 * 1000;   // 5-min clock-skew / replay window
 const DEFAULT_DAILY_LIMIT = 5000;         // SHAD-Credits per user per day (tune later; -1 = unlimited)
 
 // Tiered platform take-rates (config for routes; economics unchanged until wired).
 const TAKE_RATES = { firstParty: 1.0, agentHire: 0.12, marketplace: 0.07, portalToll: 0.03 };
 
-function readState() { try { return JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')); } catch (e) { return { paused: false, dailyLimits: {}, spend: {} }; } }
-function writeState(s) { try { fs.writeFileSync(STATE_PATH, JSON.stringify(s, null, 2)); } catch (e) {} }
+function readState() { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch (e) { return { paused: false, dailyLimits: {}, spend: {} }; } }
+function writeState(s) { try { fs.writeFileSync(statePath(), JSON.stringify(s, null, 2)); } catch (e) {} }
 function todayKey() { return new Date().toISOString().slice(0, 10); }
 
 // ── admin kill-switch ────────────────────────────────────────────────────

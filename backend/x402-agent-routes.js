@@ -10,9 +10,11 @@
  *   GET  /            → x402 discovery doc, filtered to agent endpoints.
  *   POST /:name/hire  → pay (x402 'agent.hire'), then run agent `:name`.
  *
- * SAFETY: dev-permissive. When X402_ENABLED!=='true', requirePayment is a
- * no-op so the agent runs FREE locally (good for dev). When enabled, callers
- * must supply a valid X-PAYMENT header (402 otherwise).
+ * SAFETY: dev-permissive outside production only. When X402_ENABLED!=='true',
+ * requirePayment is a no-op locally so the agent runs FREE in dev; in
+ * production it refuses with 503, so an unauthenticated caller can never run
+ * an agent (and its tools) free. When enabled, callers must supply an
+ * X-PAYMENT header that verifies with the facilitator (402 otherwise).
  */
 const express = require('express');
 const x402 = require('./lib/x402');

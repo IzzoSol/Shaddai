@@ -78,9 +78,16 @@ function parseRss(xml, sourceName) {
                     clean(pick(/<published>([\s\S]*?)<\/published>/i)) ||
                     clean(pick(/<dc:date>([\s\S]*?)<\/dc:date>/i));
     const body = clean(pick(/<description>([\s\S]*?)<\/description>/i)).slice(0, 300);
+    // Source's own image only (never invented): media:content / media:thumbnail /
+    // enclosure / first <img> in the raw description.
+    let image = (chunk.match(/<media:content[^>]*\burl="([^"]+)"/i) || [])[1] ||
+                (chunk.match(/<media:thumbnail[^>]*\burl="([^"]+)"/i) || [])[1] ||
+                (chunk.match(/<enclosure[^>]*\burl="([^"]+)"[^>]*type="image/i) || [])[1] ||
+                (chunk.match(/<img[^>]*\bsrc="([^"]+)"/i) || [])[1] || '';
+    if (image && !/^https?:\/\//i.test(image)) image = '';
     let publishedAt = '';
     if (pubDate) { const d = new Date(pubDate); if (!isNaN(d.getTime())) publishedAt = d.toISOString(); }
-    if (title && url) out.push({ title, url, source: sourceName, publishedAt, body, categories: '' });
+    if (title && url) out.push({ title, url, source: sourceName, publishedAt, body, categories: '', image });
   }
   return out;
 }
@@ -93,7 +100,8 @@ function normalizeNewsApi(a) {
     source: a.source && a.source.name ? a.source.name : '',
     publishedAt: a.publishedAt || '',
     body: a.description ? String(a.description).slice(0, 300) : '',
-    categories: ''
+    categories: '',
+    image: /^https?:\/\//i.test(a.urlToImage || '') ? a.urlToImage : ''
   };
 }
 
@@ -110,7 +118,8 @@ function normalizeCryptoCompare(a) {
     source: (a && a.source_info && a.source_info.name) || (a && a.source) || 'CryptoCompare',
     publishedAt,
     body: clean(a && a.body).slice(0, 300),
-    categories: clean(a && a.categories)
+    categories: clean(a && a.categories),
+    image: /^https?:\/\//i.test((a && a.imageurl) || '') ? a.imageurl : ''
   };
 }
 
@@ -339,7 +348,8 @@ const TOOLS_NEWS = {
           url: a.url,
           source: a.source,
           publishedAt: a.publishedAt,
-          summary: a.body || ''
+          summary: a.body || '',
+          image: a.image || ''
         }));
 
         return JSON.stringify({
@@ -384,7 +394,8 @@ const TOOLS_NEWS = {
           url: a.url,
           source: a.source,
           publishedAt: a.publishedAt,
-          summary: a.body || ''
+          summary: a.body || '',
+          image: a.image || ''
         }));
 
         return JSON.stringify({
