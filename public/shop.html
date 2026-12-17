@@ -3,17 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>SHADDAI Shop · Skill Bazaar</title>
-<meta name="description" content="The SHADDAI Shop — browse the Skill Bazaar, run a skill on x402, and pull your paybox receipts." />
+<title>SHADDAI Shop · Skill Marketplace</title>
+<meta name="description" content="The SHADDAI Shop — browse the Skill Marketplace, run a skill on x402, and pull your paybox receipts." />
 <meta name="theme-color" content="#06080b" />
-<meta property="og:title" content="SHADDAI Shop · Skill Bazaar" />
-<meta property="og:description" content="Browse, run, and settle skills on the SHADDAI Skill Bazaar." />
+<meta property="og:title" content="SHADDAI Shop · Skill Marketplace" />
+<meta property="og:description" content="Browse, run, and settle skills on the SHADDAI Skill Marketplace." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* ═══════════════════════════════════════════════════════════════════════
-   SHADDAI SHOP · Skill Bazaar — obsidian ground, emerald/gold/cyan accents.
+   SHADDAI SHOP · Skill Marketplace — obsidian ground, emerald/gold/cyan accents.
    Tokens match the rest of the empire (enter.html / home.html family).
    ═══════════════════════════════════════════════════════════════════════ */
 :root {
@@ -109,6 +109,22 @@ main{ position:relative; z-index:10; flex:1; padding:clamp(8px,1.4vw,18px) clamp
 .btn.gold{ color:var(--ink); border-color:rgba(232,196,92,.5); }
 .btn.gold:hover{ border-color:var(--gold); box-shadow:0 0 18px -6px var(--gold); }
 .btn:disabled{ opacity:.45; cursor:not-allowed; }
+
+/* easy path + publish */
+.easy-path{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:0 0 18px; }
+.easy-step{ display:flex; gap:10px; align-items:center; padding:12px; border:1px solid var(--edge); border-radius:8px; background:rgba(14,20,27,.72); font-size:14px; line-height:1.35; }
+.easy-step span{ display:flex; align-items:center; justify-content:center; width:28px; height:28px; flex:0 0 auto; border-radius:50%; border:1px solid rgba(0,255,156,.55); color:var(--emerald); font-weight:700; }
+.plain-box{ border:1px solid rgba(0,255,156,.28); border-radius:8px; background:rgba(0,255,156,.05); padding:14px; margin-bottom:18px; font-size:15px; line-height:1.6; }
+.plain-box b{ color:var(--gold); }
+.publish-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; margin-top:12px; }
+.publish-grid label{ display:grid; gap:6px; font-family:var(--f-mono); font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-faint); }
+.publish-grid input,.publish-grid textarea{ width:100%; }
+.plain-row{ font-size:14px; line-height:1.55; color:var(--ink); }
+.plain-row b{ color:var(--gold); }
+.details-box{ border-top:1px solid var(--edge); padding-top:8px; font-size:12px; color:var(--ink-soft); line-height:1.6; }
+.details-box summary{ cursor:pointer; color:var(--emerald); font-weight:700; min-height:32px; }
+.confirm-actions{ display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+@media(max-width:760px){ .easy-path{ grid-template-columns:1fr; } .card .desc{ font-size:14px; } }
 
 /* receipts strip */
 .receipt-strip{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:22px; }
@@ -234,10 +250,9 @@ footer b{ color:var(--ink-soft); font-weight:400; }
 <header>
   <div class="brand">
     <span class="sh">SHADDAI</span>
-    <span class="sub">Shop · Skill Bazaar</span>
+    <span class="sub">Shop · Skill Marketplace</span>
   </div>
-  <button class="btn" id="btnBack" type="button" onclick="if(history.length>1){history.back()}else{location.href='/dashboard'}">← Back</button>
-  <button class="btn" id="btnTopup" type="button">⟲ Top up demo balance</button>
+  <button class="btn" id="btnTopup" type="button">Top up demo balance</button>
 </header>
 
 <main>
@@ -254,8 +269,8 @@ footer b{ color:var(--ink-soft); font-weight:400; }
 
   <!-- receipts -->
   <section class="receipt-strip" aria-label="Receipts">
-    <button class="btn gold" id="btnReceipts" type="button">🧾 My receipts</button>
-    <span class="receipts-note" id="receiptNote">view your paybox proofs of task</span>
+    <button class="btn gold" id="btnReceipts" type="button">My receipts</button>
+    <span class="receipts-note" id="receiptNote">see what you bought and what it cost</span>
   </section>
 
   <div class="panel" id="receiptsPanel" hidden>
@@ -267,10 +282,41 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     <ul class="rlist" id="receiptList"></ul>
   </div>
 
+  <section class="easy-path" aria-label="How Marketplace works">
+    <div class="easy-step"><span>1</span><b>Find a skill</b></div>
+    <div class="easy-step"><span>2</span><b>See the exact price</b></div>
+    <div class="easy-step"><span>3</span><b>Buy or run it</b></div>
+    <div class="easy-step"><span>4</span><b>Get the receipt</b></div>
+  </section>
+  <section class="plain-box" aria-label="Marketplace plain rules">
+    <div><b>You get:</b> a skill result or skill access.</div>
+    <div><b>Where it lives:</b> your receipt and agent skill record.</div>
+    <div><b>Cost:</b> shown before charge. If a paid run fails, it refunds to net 0.</div>
+    <div><b>Selling:</b> creator keeps 95%. Platform keeps 5%.</div>
+  </section>
+
+  <section class="panel" aria-label="Sell a skill">
+    <div class="phead"><h4>Sell a skill</h4><span class="cnt">PIKADON checks it first</span></div>
+    <div style="padding:16px">
+      <div class="plain-row"><b>Plain path:</b> add the exact skill ID, set your price, publish. PIKADON must pass it before it goes live.</div>
+      <div class="publish-grid">
+        <label>Skill ID<input id="pubSkillId" type="text" placeholder="tool-protocol" autocomplete="off" /></label>
+        <label>Listing name<input id="pubName" type="text" placeholder="Tool Protocol" autocomplete="off" /></label>
+        <label>Price in SH-Credits<input id="pubPrice" type="number" min="0" step="1" placeholder="Exact price" /></label>
+        <label>Short description<input id="pubDesc" type="text" placeholder="What the buyer gets" autocomplete="off" /></label>
+      </div>
+      <div class="confirm-actions">
+        <button class="btn primary" id="btnPublishSkill" type="button">Publish skill</button>
+        <span class="receipts-note" id="publishNote">You keep 95% of each sale. Platform keeps 5%.</span>
+      </div>
+      <details class="details-box"><summary>Details</summary><div>PIKADON binds the exact skill ID into the listing. If the skill ID is missing or the listing changes after audit, publish or buy stops before charge.</div></details>
+    </div>
+  </section>
+
   <!-- filters -->
   <div class="sec-head">
-    <h2>Skill Bazaar</h2>
-    <span class="meta" id="catMeta">catalog · /api/skills/market</span>
+    <h2>Skill Marketplace</h2>
+    <span class="meta" id="catMeta">skills with exact prices only</span>
   </div>
   <section class="filters" aria-label="Catalog filters">
     <span class="lbl">Search</span>
@@ -285,7 +331,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
       <option value="rare">rare</option>
       <option value="legendary">legendary</option>
     </select>
-    <button class="btn" id="btnRefresh" type="button">⟳</button>
+    <button class="btn" id="btnRefresh" type="button">Refresh</button>
   </section>
 
   <div class="grid" id="grid" aria-live="polite"></div>
@@ -381,6 +427,16 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     return row;
   }
 
+  /* P1-11 (2026-11-21): bounded fetch — a hung endpoint must settle as an honest error, never a
+     permanent skeleton/modal. Loads (catalog) get 5 s so the first error is visible inside the
+     <5 s bar; actions (run/top-up/receipts/balance/categories) get 12 s. Old browsers without
+     AbortSignal.timeout fall back to the previous untimed behaviour, never worse. */
+  function fetchTO(url, opts, ms) {
+    var o = opts || {};
+    try { o.signal = AbortSignal.timeout(ms || 5000); } catch (e) { /* no timeout support */ }
+    return fetch(url, o);
+  }
+
   /* ── catalog ─────────────────────────────────────────────── */
   async function fetchCatalog() {
     var category = catSelect.value || 'all';
@@ -399,7 +455,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
 
     var data;
     try {
-      var r = await fetch(url);
+      var r = await fetchTO(url, null, 5000);
       data = await r.json();
     } catch (e) {
       if (mine === loadToken) { grid.innerHTML = ''; grid.appendChild(el('div', 'empty', 'catalog unreachable')); }
@@ -418,7 +474,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
       return;
     }
     skills.forEach(function (s) {
-      var rar = (s.rarity || 'common').toLowerCase();
+      var rar = (s.rarity || s.tier || 'unrated').toLowerCase();
       var cfg = RARITIES[rar] || RARITIES.common;
       var card = el('div', 'card');
       card.style.setProperty('--ac', cfg.ac);
@@ -431,30 +487,46 @@ footer b{ color:var(--ink-soft); font-weight:400; }
       card.appendChild(top);
 
       card.appendChild(el('div', 'desc', s.description || 'No description.'));
-
-      var spec = el('div', 'spec');
-      var ag = el('span', 'ag', '✦ ' + (s.seller_agent || 'SHADDAI'));
-      ag.title = 'seller agent';
-      spec.appendChild(ag);
-      var runs = el('span', 'runs', '\u2694 ' + (s.run_count != null ? s.run_count : 0) + ' runs');
-      spec.appendChild(runs);
-      var cat = el('span', '', s.category || 'skill');
-      spec.appendChild(cat);
-      card.appendChild(spec);
+      var plain = el('div', '');
+      plain.innerHTML =
+        '<div class="plain-row"><b>You get:</b> this skill runs once.</div>' +
+        '<div class="plain-row"><b>Cost:</b> ' + (s.sellable && s.price_credits != null ? esc(s.price_credits) + ' SH-Credits, shown before charge' : 'no exact run price yet') + '</div>' +
+        '<div class="plain-row"><b>Result:</b> output plus receipt. Failed paid runs refund to net 0.</div>';
+      card.appendChild(plain);
 
       var foot = el('div', 'foot');
-      var price = el('span', 'price', (s.price_credits != null ? s.price_credits : '—') + ' <small>SH-CR</small>');
-      price.innerHTML = esc(s.price_credits != null ? s.price_credits : '—') + ' <small>SH-CR</small>';
+      var price = el('span', 'price', '');
+      price.innerHTML = s.sellable && s.price_credits != null
+        ? esc(s.price_credits) + ' <small>SH-Credits</small>'
+        : 'Learn first';
       foot.appendChild(price);
 
-      var run = el('button', 'btn primary run', 'Run');
+      var run = el('button', 'btn primary run', s.sellable ? 'Buy / run' : 'Learn first');
       run.type = 'button';
-      run.addEventListener('click', function () { runSkill(s); });
+      run.addEventListener('click', function () {
+        if (s.sellable) confirmRun(s);
+        else showToast('No exact run price yet. Learn it in Atheneum or buy an audited Marketplace listing.', 'error');
+      });
       foot.appendChild(run);
       card.appendChild(foot);
+      var det = el('details', 'details-box');
+      det.innerHTML = '<summary>Details</summary><div>Seller agent: ' + esc(s.seller_agent || 'not shown') + '<br>Receipt runs: ' + esc(s.run_count != null ? s.run_count : 0) + '<br>Category: ' + esc(s.category || 'skill') + '<br>Skill ID: ' + esc(s.id) + '</div>';
+      card.appendChild(det);
 
       grid.appendChild(card);
     });
+  }
+
+  function confirmRun(s) {
+    var body =
+      '<div class="plain-row"><b>You get:</b> ' + esc(s.name || s.id) + ' runs once.</div>' +
+      '<div class="plain-row"><b>Cost:</b> ' + esc(s.price_credits) + ' SH-Credits. This is the exact price before charge.</div>' +
+      '<div class="plain-row"><b>Result:</b> output plus receipt. If the paid run fails, it refunds to net 0.</div>' +
+      '<details class="details-box"><summary>Details</summary><div>Seller agent: ' + esc(s.seller_agent || 'not shown') + '<br>Skill ID: ' + esc(s.id) + '<br>Receipt runs: ' + esc(s.run_count != null ? s.run_count : 0) + '</div></details>' +
+      '<div class="confirm-actions"><button class="btn primary" id="btnConfirmRun" type="button">Confirm run</button><button class="btn" id="btnCancelRun" type="button">Cancel</button></div>';
+    openModal('Check before charge', 'Nothing is charged until you confirm.', body);
+    $('btnConfirmRun').addEventListener('click', function () { runSkill(s); });
+    $('btnCancelRun').addEventListener('click', closeModal);
   }
 
   /* ── run a skill ─────────────────────────────────────────── */
@@ -462,14 +534,14 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     var user = currentUser();
     var url = '/api/skills/market/' + encodeURIComponent(s.id) + '/run';
     var hint = s.name + ' · ' + s.price_credits + ' SH-Credits';
-    openModal('Running Skill', hint, '<div class="hint">Settling x402…</div>');
+    openModal('Running skill', hint, '<div class="hint">Charging the exact price you confirmed.</div>');
     var res;
     try {
-      var r = await fetch(url, {
+      var r = await fetchTO(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: user, input: {} })
-      });
+        body: JSON.stringify({ input: {}, expectedPriceCredits: s.price_credits })
+      }, 12000);
       res = await r.json();
     } catch (e) {
       closeModal();
@@ -504,17 +576,58 @@ footer b{ color:var(--ink-soft); font-weight:400; }
       : '';
 
     var body =
-      cardRow('txId', res.txId || '—', 'mono') +
-      cardRow('price', (res.price != null ? res.price : '—') + ' SH-CR', 'amt') +
+      '<div class="plain-row"><b>Done:</b> ' + esc(s.name || s.id) + ' ran.</div>' +
+      '<div class="plain-row"><b>Cost:</b> ' + esc(res.price != null ? res.price : 'not shown') + ' SH-Credits.</div>' +
       outBox +
-      '<div class="mrow" style="flex-direction:column;align-items:stretch"><span class="k">receipt / proof of task</span>' +
-      '<span class="receipt-id" title="click to select / copy">' + (receipt ? esc(receipt) : '—') + '</span></div>';
+      '<div class="mrow" style="flex-direction:column;align-items:stretch"><span class="k">receipt</span>' +
+      '<span class="receipt-id" title="click to select / copy">' + (receipt ? esc(receipt) : 'not shown') + '</span></div>' +
+      '<details class="details-box"><summary>Details</summary><div>Transaction: ' + esc(res.txId || 'not shown') + '</div></details>';
 
     $('modalBody').innerHTML = body;
-    $('modalHint').textContent = 'Settled · ' + s.name;
+    $('modalHint').textContent = 'Receipt ready · ' + s.name;
     refreshBalance();
     showToast('Skill ran · ' + res.txId, 'ok');
   }
+
+  async function publishSkill() {
+    var skillId = $('pubSkillId').value.trim();
+    var name = $('pubName').value.trim();
+    var price = Number($('pubPrice').value);
+    var desc = $('pubDesc').value.trim();
+    var note = $('publishNote');
+    if (!skillId) { note.textContent = 'Add the exact skill ID first. PIKADON needs it.'; showToast('Add the exact skill ID first', 'error'); return; }
+    if (!name) { note.textContent = 'Add a listing name.'; showToast('Add a listing name', 'error'); return; }
+    if (!Number.isFinite(price) || price < 0) { note.textContent = 'Set an exact price in SH-Credits.'; showToast('Set an exact price', 'error'); return; }
+    var btn = $('btnPublishSkill');
+    btn.disabled = true;
+    note.textContent = 'PIKADON is checking the listing.';
+    try {
+      var headers = { 'Content-Type': 'application/json' };
+      try { var tk = localStorage.getItem('shd_token'); if (tk) headers.Authorization = 'Bearer ' + tk; } catch (e) {}
+      var r = await fetchTO('/api/bazaar/list-item', {
+        method: 'POST', headers: headers,
+        body: JSON.stringify({ name: name, kind: 'skill', skillId: skillId, price: price, desc: desc })
+      }, 12000);
+      var data = await r.json().catch(function () { return {}; });
+      if (data && data.ok) {
+        note.textContent = 'Published. PIKADON passed it. You keep 95% of each sale.';
+        showToast('Skill published', 'ok');
+      } else if (r.status === 401 || r.status === 403) {
+        note.textContent = 'Sign in first. Publishing uses your signed-in account.';
+        showToast('Sign in to publish', 'error');
+      } else {
+        var blockers = data && data.pikadon && data.pikadon.blockers ? data.pikadon.blockers.join(', ') : '';
+        note.textContent = 'PIKADON stopped this listing' + (blockers ? ': ' + blockers : '.');
+        showToast('PIKADON stopped this listing', 'error');
+      }
+    } catch (e) {
+      note.textContent = 'Publish request failed. Nothing was listed.';
+      showToast('Publish request failed', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $('btnPublishSkill').addEventListener('click', publishSkill);
 
   /* ── top up ──────────────────────────────────────────────── */
   async function topUp() {
@@ -522,11 +635,13 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     var btn = $('btnTopup2');
     btn.disabled = true;
     try {
-      var r = await fetch('/api/shop/demo-credit', {
+      var _h = { 'Content-Type': 'application/json' };
+      try { var _tk = localStorage.getItem('shd_token'); if (_tk) _h.Authorization = 'Bearer ' + _tk; } catch (e) {}
+      var r = await fetchTO('/api/shop/demo-credit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: user })
-      });
+        headers: _h,
+        body: JSON.stringify({})
+      }, 12000);
       var data = await r.json();
       if (data && data.ok) {
         setBalance(data.balance);
@@ -551,7 +666,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
   async function refreshBalance() {
     var user = currentUser();
     try {
-      var r = await fetch('/api/x402/balance?user=' + encodeURIComponent(user));
+      var r = await fetchTO('/api/x402/balance?user=' + encodeURIComponent(user), null, 12000);
       var data = await r.json();
       if (data && data.balance != null) setBalance(data.balance);
     } catch (e) { /* non-fatal */ }
@@ -566,7 +681,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     list.innerHTML = '';
     var r;
     try {
-      r = await fetch('/api/shop/receipts?user=' + encodeURIComponent(user));
+      r = await fetchTO('/api/shop/receipts?user=' + encodeURIComponent(user), null, 12000);
     } catch (e) {
       showToast('Could not load receipts', 'error');
       return;
@@ -575,7 +690,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     var receipts = (data && data.receipts) || [];
     panel.hidden = false;
     $('receiptCount').textContent = receipts.length + ' receipt' + (receipts.length === 1 ? '' : 's');
-    $('receiptNote').textContent = user + ' · paybox proofs of task';
+    $('receiptNote').textContent = user + ' · receipts for buys and runs';
 
     if (!receipts.length) {
       list.appendChild(el('li', 'rrow', 'No receipts yet for ' + user + '.'));
@@ -584,7 +699,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
     receipts.forEach(function (rec) {
       var li = el('li', 'rrow');
       li.appendChild(el('span', 'rid', rec.id || '—'));
-      li.appendChild(el('span', 'item', (rec.itemId ? ('◈ ' + rec.itemId) : (rec.reason || ''))));
+      li.appendChild(el('span', 'item', (rec.itemId ? rec.itemId : (rec.reason || ''))));
       var amts = el('span', 'amts');
       amts.appendChild(el('span', 'amt', (rec.amount != null ? rec.amount : '—') + ' SH-CR'));
       amts.appendChild(document.createElement('br'));
@@ -609,7 +724,7 @@ footer b{ color:var(--ink-soft); font-weight:400; }
   /* categories belong to the market; keep the local select in sync */
   (async function primeCategories() {
     try {
-      var r = await fetch('/api/shop');
+      var r = await fetchTO('/api/shop', null, 12000);
       var d = await r.json();
       if (d && d.categories && d.categories.length) {
         catSelect.innerHTML = '';

@@ -170,14 +170,12 @@
     W.name = LS.get('shd_name') || LS.get('shd_displayName') || ''; W.focus = LS.get('shd_focus') || 'Everything'; W.lead = LS.get('shd_lead_agent') || 'SHADDAI';
     W.look = currentLook() === 'holo' || !LS.get('shaddai_skin') ? 'holo' : 'classic'; W.skin = CLASSIC.some(function (c) { return c[0] === LS.get('shaddai_skin'); }) ? LS.get('shaddai_skin') : 'glitch'; W.hue = LS.get('shd_holo_hue') || '160';
     var steps = [
-      { glyph: 'user', hue: 160, rail: 'You', kicker: 'STEP 01 / 04', title: 'Who’s commanding?', sub: 'Tell us who you are and what you’re here for.',
+      { glyph: 'user', hue: 160, rail: 'You', kicker: 'STEP 01 / 03', title: 'Who’s commanding?', sub: 'Tell us who you are and what you’re here for.',
         html: '<label class="wf"><span>Your name or alias</span><input id="wzName" type="text" maxlength="40" placeholder="e.g. Izzo" autocomplete="off"></label><div class="wf"><span>Main focus</span><div class="wz-tiles">' + FOCUS.map(function (f) { return '<button type="button" class="wz-tile" data-focus="' + f[0] + '"><b>' + f[0] + '</b><small>' + f[1] + '</small></button>'; }).join('') + '</div></div>' },
-      { glyph: 'chip', hue: 265, rail: 'Engine', kicker: 'STEP 02 / 04', title: 'Power your agents', sub: 'Connect a free AI key — or run fully private on Ollama. You can skip and do it later.',
+      { glyph: 'chip', hue: 265, rail: 'Engine', kicker: 'STEP 02 / 03', title: 'Power your agents', sub: 'Connect a free AI key — or run fully private on Ollama. You can skip and do it later.',
         html: PROVIDERS.map(function (p) { return '<div class="wz-prov" data-prov="' + p.id + '"><div class="hd"><b>' + p.name + '</b><small>' + p.blurb.replace(/<[^>]+>/g, '').slice(0, 56) + '…</small><span class="tag">' + p.tag + '</span></div><div class="bd"><div>' + p.blurb + ' <a href="' + p.link + '" target="_blank" rel="noopener noreferrer">' + (p.ph ? 'Get a free key ↗' : 'Download ↗') + '</a></div>' + (p.ph ? '<div class="kr"><input type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(p.ph) + '" data-key="' + p.id + '"><button type="button" class="wbtn pri" style="padding:8px 16px;font-size:12px" data-save="' + p.id + '">Save</button></div>' : '') + '<div class="msg" data-msg="' + p.id + '"></div></div></div>'; }).join('') + '<div class="wz-status" id="wzStatus">Checking your setup…</div>' },
-      { glyph: 'look', hue: 195, rail: 'Look', kicker: 'STEP 03 / 04', title: 'Pick your look', sub: 'Classic is the original dashboard. Holo is the new glass-and-glow style. Change it any time in Settings.',
-        html: '<div class="wz-look"><button type="button" class="wz-tile" data-look="classic"><b>Classic</b><small>The original skins</small></button><button type="button" class="wz-tile" data-look="holo"><b>Holo</b><small>Sleek, vibrant, glowing</small></button></div><div class="wz-sw" id="wzSw"></div><div class="wz-swl" id="wzSwl"></div>' },
-      { glyph: 'crown', hue: 42, rail: 'Lead', kicker: 'STEP 04 / 04', title: 'Choose your lead', sub: 'Your lead takes requests by default. Then pick where to start.',
-        html: '<div class="wz-agents">' + COUNCIL.map(function (a) { return '<button type="button" class="wz-agent" data-lead="' + a[0] + '" style="--c:' + a[1] + '" aria-label="' + a[0] + '"><span class="ini">' + a[0][0] + '</span><img alt="" loading="lazy" src="' + artUrl(a[0]) + '" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=\'/assets/agents/' + a[0] + '-portrait.png\'}else{this.remove()}"><b>' + a[0] + '</b></button>'; }).join('') + '</div><div class="wz-lead"><b id="wzLeadName"></b> — <span id="wzLeadRole"></span></div><div class="wz-dest"><button type="button" class="wbtn pri" data-go="dash">Open the dashboard</button><button type="button" class="wbtn" data-go="forge">Forge my first agent</button><button type="button" class="wbtn" data-go="worlds">Explore the Worlds</button></div>', hideNext: true }
+      { glyph: 'look', hue: 195, rail: 'Look', kicker: 'STEP 03 / 03', title: 'Pick your look', sub: 'Classic is the original dashboard. Holo is the new glass-and-glow style. Change it any time in Settings. All seven council agents are yours — no need to pick one.',
+        html: '<div class="wz-look"><button type="button" class="wz-tile" data-look="classic"><b>Classic</b><small>The original skins</small></button><button type="button" class="wz-tile" data-look="holo"><b>Holo</b><small>Sleek, vibrant, glowing</small></button></div><div class="wz-sw" id="wzSw"></div><div class="wz-swl" id="wzSwl"></div><div class="wz-dest"><button type="button" class="wbtn pri" data-go="dash">Enter SHADDAI</button></div><p class="wz-note">Import your bot or forge an agent in the Forge, whenever you are ready.</p>', hideNext: true }
     ];
     var ctl = wizCtl = mount({ id: 'shdWiz', label: 'SHADDAI setup', steps: steps, onSkip: function (c) { markDone(); c.close(); }, leave: function () { grab(); } });
     var el = ctl.el;
@@ -185,7 +183,6 @@
     function grab() { if (q('#wzName')) { W.name = q('#wzName').value.trim(); } }
     q('#wzName').value = W.name;
     function syncFocus() { el.querySelectorAll('[data-focus]').forEach(function (b) { b.classList.toggle('on', b.dataset.focus === W.focus); }); }
-    function syncLead() { el.querySelectorAll('[data-lead]').forEach(function (b) { b.classList.toggle('on', b.dataset.lead === W.lead); }); var a = COUNCIL.filter(function (c) { return c[0] === W.lead; })[0]; q('#wzLeadName').textContent = a ? a[0] : ''; q('#wzLeadRole').textContent = a ? a[2] : ''; }
     function syncLook() {
       el.querySelectorAll('[data-look]').forEach(function (b) { b.classList.toggle('on', b.dataset.look === W.look); });
       var sw = q('#wzSw'), list = W.look === 'holo' ? HOLO : CLASSIC;
@@ -200,8 +197,7 @@
       }).catch(function () { q('#wzStatus').textContent = 'Pick an option above — or skip for now.'; });
     }
     steps[1].enter = status;
-    steps[3].enter = syncLead;
-    syncFocus(); syncLook(); syncLead();
+    syncFocus(); syncLook();
     el.addEventListener('click', function (e) {
       var b = e.target.closest('button'), hd = e.target.closest('.wz-prov .hd');
       if (hd) { var p = hd.parentNode, was = p.classList.contains('open'); el.querySelectorAll('.wz-prov').forEach(function (x) { x.classList.remove('open'); }); if (!was) p.classList.add('open'); return; }
@@ -209,7 +205,6 @@
       if (b.dataset.focus) { W.focus = b.dataset.focus; syncFocus(); ctl.burst(b); }
       else if (b.dataset.look) { W.look = b.dataset.look; syncLook(); preview(); ctl.burst(b); }
       else if (b.dataset.sw) { if (W.look === 'holo') W.hue = b.dataset.sw; else W.skin = b.dataset.sw; syncLook(); preview(); }
-      else if (b.dataset.lead) { W.lead = b.dataset.lead; syncLead(); ctl.burst(b); }
       else if (b.dataset.save) { saveKey(b.dataset.save); }
       else if (b.dataset.go) { grab(); finish(b.dataset.go, b); }
     });

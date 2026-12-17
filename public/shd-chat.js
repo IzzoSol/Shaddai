@@ -40,6 +40,65 @@
   function toast(m) { try { if (typeof window.notify === 'function') window.notify(m); } catch (e) { /* ignore */ } }
   function key(t) { return t.type + ':' + t.id; }
 
+  /* ── agent icons: sleek glyph set + your own upload, stored in this browser ── */
+  var ACCENT = { SHADDAI: '#00e5a0', NEXUS: '#5fe0ff', ZEROX: '#e8c45c', ORACLE: '#b06aff', TURTLE: '#7ee787', QUILL: '#ff8fb2', PIKADON: '#ff5a6a' };
+  var GLYPHS = {
+    orb: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.6"/>',
+    bolt: '<path d="M13 2 4 14h6l-1 8 9-12h-6z"/>',
+    eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    leaf: '<path d="M5 19C5 10 12 4 20 4c0 8-6 15-15 15z"/><path d="M5 19c3-6 7-9 11-11"/>',
+    feather: '<path d="M20 4c-6 0-12 6-13 13l-2 3 3-2C15 17 20 11 20 4z"/><path d="M7 17 17 7"/>',
+    shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    moon: '<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+    flame: '<path d="M12 3c1 4-4 6-4 10a4.5 4.5 0 0 0 9 0c0-2-1-3.5-2-5 0 2-1 3-2 3 .5-3 0-6-1-8z"/>',
+    wave: '<path d="M2 9c3-3 6-3 9 0s6 3 9 0M2 15c3-3 6-3 9 0s6 3 9 0"/>',
+    gem: '<path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18M12 21L8.5 9 12 3l3.5 6"/>',
+    key: '<circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5 20 3M16 7l3 3"/>',
+    crown: '<path d="M3 18h18M4 18 3 8l6 4 3-7 3 7 6-4-1 10z"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/>',
+    spark: '<path d="M12 2v6M12 16v6M2 12h6M16 12h6M5 5l4 4M15 15l4 4M19 5l-4 4M9 15l-4 4"/>'
+  };
+  function iconStore() { try { return JSON.parse(localStorage.getItem('shd_agent_icons') || '{}'); } catch (e) { return {}; } }
+  function iconFor(t) { return iconStore()[key(t)] || null; }
+  function accentFor(t) { return ACCENT[(t.type === 'council' ? t.id : t.model || '')] || '#00e5a0'; }
+  function glyphSvg(name, color) {
+    var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', color || 'currentColor'); s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = GLYPHS[name] || GLYPHS.orb; return s;
+  }
+  function setIcon(t, choice) {
+    var s = iconStore(); if (choice) s[key(t)] = choice; else delete s[key(t)];
+    try { localStorage.setItem('shd_agent_icons', JSON.stringify(s)); } catch (e) { toast('That image is too large to keep here.'); return; }
+    rail(); if (cur && key(cur) === key(t)) select(cur);
+    try { document.querySelectorAll('.agent-3d-card[data-agent="' + t.name + '"] .agent-3d-avatar').forEach(function (el) { el.textContent = ''; el.appendChild(avatar(t)); }); } catch (e) { /* cards not on screen */ }
+  }
+  function iconPicker(t) {
+    var old = document.getElementById('cxPick'); if (old) { old.remove(); return; }
+    var panel = h('div', { id: 'cxPick', class: 'cx-pick', role: 'dialog', 'aria-label': 'Choose an icon for ' + t.name });
+    panel.appendChild(h('div', { class: 'cx-pick-h' }, [h('b', { text: t.name + ' icon' }), h('button', { type: 'button', class: 'cx-pick-x', text: '✕', 'aria-label': 'Close', onclick: function () { panel.remove(); } })]));
+    panel.appendChild(h('button', { type: 'button', class: 'cx-pick-portrait', text: 'Use portrait', onclick: function () { setIcon(t, null); panel.remove(); } }));
+    var grid = h('div', { class: 'cx-pick-grid' });
+    Object.keys(GLYPHS).forEach(function (g) {
+      var b = h('button', { type: 'button', class: 'cx-pick-glyph', 'aria-label': g + ' icon', style: 'color:' + accentFor(t), onclick: function () { setIcon(t, { kind: 'glyph', value: g }); panel.remove(); } });
+      b.appendChild(glyphSvg(g)); grid.appendChild(b);
+    });
+    panel.appendChild(grid);
+    var file = h('input', { type: 'file', accept: 'image/*', class: 'cx-pick-file', 'aria-label': 'Upload your own icon image' });
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      var img = new Image(); img.onload = function () {
+        var c = document.createElement('canvas'); c.width = c.height = 128; var x = c.getContext('2d');
+        var s = Math.min(img.width, img.height); x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
+        setIcon(t, { kind: 'upload', value: c.toDataURL('image/png') }); panel.remove();
+      }; img.src = URL.createObjectURL(f);
+    });
+    panel.appendChild(h('label', { class: 'cx-pick-up' }, ['Upload your own', file]));
+    headEl.parentNode.insertBefore(panel, headEl.nextSibling);
+  }
+  window.shdAgentIcon = { get: function (name) { return iconStore()['council:' + String(name).toUpperCase()] || null; }, glyphs: Object.keys(GLYPHS) };
+
   /* ── safe markdown-lite (no innerHTML): code fences, inline code, bold, links ── */
   function inline(parent, text) {
     var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>)]+)/g, last = 0, m;
@@ -79,7 +138,8 @@
     if (m.role !== 'sys') b.appendChild(h('div', { class: 'cx-who' }, [h('b', { text: who(m) }), m.at ? h('span', { text: new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : null]));
     b.appendChild(m.role === 'user' ? h('div', { class: 'cx-rich' }, [h('p', { text: m.text })]) : rich(m.text));
     if (m.sources && m.sources.length) b.appendChild(h('div', { class: 'cx-src' }, m.sources.slice(0, 4).map(function (s) { return h('i', { text: s }); })));
-    msgsEl.appendChild(b);
+    if (m.role === 'assistant') { var t = targetByName(m.name || (cur && cur.name)); var row = h('div', { class: 'cx-rowmsg' }, [t ? avatar(t) : null, b]); msgsEl.appendChild(row); }
+    else msgsEl.appendChild(b);
   }
   function sys(text) { push({ role: 'sys', text: text }); }
   function typing(on) { var t = document.getElementById('cxTyping'); if (t) t.remove(); if (on) { msgsEl.appendChild(h('div', { id: 'cxTyping', class: 'cx-msg ai typing' }, [h('span'), h('span'), h('span')])); scroll(); } }
@@ -143,6 +203,20 @@
     }
     busy = true; sendEl.disabled = true; typing(true);
     var hist = convo.filter(function (m) { return m.role === 'user' || m.role === 'assistant'; }).slice(-7, -1).map(function (m) { return { role: m.role, text: m.text }; });
+    // Broadcast ALL: ask every council agent the same question.
+    if (window.S && S._broadcastMode && cur.type !== 'bot') {
+      var names = COUNCIL.map(function (c) { return c[0]; });
+      var done = 0;
+      names.forEach(function (nm) {
+        api('POST', '/api/bridge/ask', { agent: nm, question: text, history: hist }).then(function (d) {
+          if (d.ok) push({ role: 'assistant', name: nm, text: d.answer || '(no answer)', sources: d.sources, at: Date.now() });
+          else sys(nm + ': ' + (d._s === 401 ? 'Sign in to chat.' : d._s === 429 ? 'hourly chat limit reached.' : (d.error || 'could not answer right now.')));
+        }).catch(function () { sys(nm + ': could not reach the server.'); }).then(function () {
+          done++; if (done === names.length) { typing(false); busy = false; sendEl.disabled = false; inputEl.focus(); }
+        });
+      });
+      return;
+    }
     var body = { agent: cur.type === 'forged' ? (cur.model || 'SHADDAI') : cur.id, question: text, history: hist }; if (cur.type === 'forged') body.as = cur.id;
     api('POST', '/api/bridge/ask', body).then(function (d) {
       typing(false); busy = false; sendEl.disabled = false;
@@ -163,9 +237,13 @@
 
   /* ── targets + rail ── */
   function avatar(t) {
-    if (t.type === 'council' || (t.type === 'forged' && t.model)) return h('img', { class: 'cx-av', alt: '', src: '/assets/agents/' + (t.type === 'council' ? t.id : t.model) + '-portrait.png', onerror: function (e) { e.target.style.visibility = 'hidden'; } });
+    var ic = iconFor(t);
+    if (ic && ic.kind === 'upload') return h('img', { class: 'cx-av', alt: '', src: ic.value });
+    if (ic && ic.kind === 'glyph') { var g = h('span', { class: 'cx-av glyph', style: 'color:' + accentFor(t) }); g.appendChild(glyphSvg(ic.value)); return g; }
+    if (t.type === 'council' || (t.type === 'forged' && t.model)) return h('img', { class: 'cx-av', alt: '', src: '/assets/agents/' + (t.type === 'council' ? t.id : t.model) + '-portrait.png', onerror: function (e) { var g2 = h('span', { class: 'cx-av glyph', style: 'color:' + accentFor(t) }); g2.appendChild(glyphSvg('orb')); e.target.replaceWith(g2); } });
     return h('span', { class: 'cx-av bot', text: (t.name || '?').charAt(0).toUpperCase() });
   }
+  function targetByName(name) { return targets.filter(function (t) { return t.name === name; })[0] || cur; }
   function rail() {
     railEl.textContent = '';
     function sec(title, items, extra) {
@@ -197,6 +275,7 @@
   function select(t) {
     cur = t; stopPoll(); rail(); busy = false; sendEl.disabled = false; msgsEl.textContent = ''; botSeq = 0;
     headEl.textContent = ''; headEl.appendChild(avatar(t)); headEl.appendChild(h('div', { class: 'cx-hn' }, [h('b', { text: t.name }), h('span', { text: t.type === 'bot' ? 'outside bot · two-way channel' : t.type === 'forged' ? 'your agent · thinks with ' + t.model : 'council · ' + t.sub })]));
+    headEl.appendChild(h('button', { type: 'button', class: 'cx-btn ghost cx-iconbtn', text: 'Icon', 'aria-label': 'Choose an icon for ' + t.name, onclick: function () { iconPicker(t); } }));
     if (t.type !== 'bot' && window.shdAgentViewer) headEl.appendChild(h('button', { type: 'button', class: 'cx-btn ghost', text: 'View body', onclick: function () { window.shdAgentViewer.open({ name: t.name, model: t.model || t.id, forged: t.type === 'forged' }); } }));
     headEl.appendChild(h('button', { type: 'button', class: 'cx-btn ghost', text: 'Export', onclick: exportMd }));
     inputEl.placeholder = t.type === 'bot' ? 'Message ' + t.name + '…' : 'Ask ' + t.name + ', or type / for commands…';

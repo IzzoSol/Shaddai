@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SH-UI Backgrounds — demo</title>
+<link rel="stylesheet" href="../sh-ui.css">
+<style>
+  body{margin:0;background:#06080d;color:var(--shui-ink);font-family:var(--shui-font)}
+  .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:22px;letter-spacing:.12em;text-transform:uppercase;color:var(--shui-accent);margin:0 0 6px}
+  p.sub{color:var(--shui-muted);margin:0 0 26px;font-size:14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media (max-width:720px){.grid{grid-template-columns:1fr}}
+  .tile{position:relative;height:300px;border:1px solid var(--shui-line);border-radius:14px;overflow:hidden;background:#050807}
+  .tile .cap{position:absolute;left:14px;bottom:12px;z-index:2;background:rgba(4,10,8,.72);border:1px solid var(--shui-line-strong);
+    border-radius:8px;padding:6px 10px;font:600 11px var(--shui-mono);letter-spacing:.08em;color:var(--shui-ink)}
+  .tile .cap b{color:var(--shui-accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Shader backgrounds</h1>
+  <p class="sub">Four GPU background pieces. Each is one self-contained script: put a
+  <span style="font-family:var(--shui-mono)">data-shui-bg</span> attribute on any block and include the piece's script.</p>
+  <div class="grid">
+    <div class="tile" data-shui-bg="gradient-mesh"><span class="cap"><b>gradient-mesh</b> · flowing gradient field</span></div>
+    <div class="tile" data-shui-bg="aurora-veil"><span class="cap"><b>aurora-veil</b> · aurora curtains</span></div>
+    <div class="tile" data-shui-bg="liquid-metal"><span class="cap"><b>liquid-metal</b> · warped metallic flow</span></div>
+    <div class="tile" data-shui-bg="ember-drift"><span class="cap"><b>ember-drift</b> · rising embers</span></div>
+  </div>
+</div>
+<script src="gradient-mesh/gradient-mesh.js"></script>
+<script src="aurora-veil/aurora-veil.js"></script>
+<script src="liquid-metal/liquid-metal.js"></script>
+<script src="ember-drift/ember-drift.js"></script>
+</body>
+</html>

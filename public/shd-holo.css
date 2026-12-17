@@ -235,7 +235,7 @@ html[data-theme-skin="holo"] ::-webkit-scrollbar-thumb{background:hsl(var(--hh) 
 .hb-item b{font:800 12px 'Orbitron',sans-serif;letter-spacing:.06em;color:var(--accent,#00e5a0)}.hb-item small{font-size:11px;opacity:.7}
 .hb-item:hover{border-color:var(--accent,#00e5a0);background:color-mix(in srgb,var(--accent,#00e5a0) 10%,transparent)}
 .hb-hide{margin-top:12px;background:none;border:0;color:var(--text-muted,#7f93bd);font-size:11px;text-decoration:underline;cursor:pointer;min-height:32px}
-.hb-tab{position:fixed;right:0;bottom:24px;z-index:9997;width:30px;height:44px;border-radius:12px 0 0 12px;border:1px solid var(--accent,#00e5a0);border-right:0;background:rgba(4,12,20,.92);color:var(--accent,#00e5a0);cursor:pointer;box-shadow:0 0 18px color-mix(in srgb,var(--accent,#00e5a0) 35%,transparent)}
+.hb-tab{position:fixed;right:0;bottom:24px;z-index:9997;width:34px;height:44px;font-size:15px;border-radius:12px 0 0 12px;border:1px solid var(--accent,#00e5a0);border-right:0;background:rgba(4,12,20,.92);color:var(--accent,#00e5a0);cursor:pointer;box-shadow:0 0 18px color-mix(in srgb,var(--accent,#00e5a0) 35%,transparent)}
 .hb-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .hb-tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:14px;min-height:96px;border-radius:14px;border:1px solid var(--accent,#00e5a0);background:linear-gradient(150deg,color-mix(in srgb,var(--accent,#00e5a0) 14%,transparent),rgba(255,255,255,.02));color:#fff;cursor:pointer;text-align:left;transition:transform .15s,box-shadow .15s}
 .hb-tile:hover{transform:translateY(-3px);box-shadow:0 10px 30px color-mix(in srgb,var(--accent,#00e5a0) 30%,transparent)}
@@ -279,6 +279,13 @@ html[data-theme-skin="holo"] ::-webkit-scrollbar-thumb{background:hsl(var(--hh) 
 .pbw-note{font-size:11px;min-height:15px;color:var(--text-secondary,#b8c9e6)}.pbw-empty{padding:18px;color:var(--text-secondary,#b8c9e6);font-size:13px}
 
 .pbw-chips .pbw-btn{border-color:var(--accent,#00e5a0);color:var(--accent,#00e5a0);min-height:34px}
+.pbw-loop{margin-top:16px;padding:16px;border-radius:14px;border:1px solid rgba(255,206,99,.35);background:linear-gradient(160deg,rgba(255,206,99,.06),rgba(255,255,255,.015))}
+.pbw-loop-head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.pbw-loop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.pbw-field{display:flex;flex-direction:column;gap:5px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted,#7f93bd)}
+.pbw-wide{width:100%;box-sizing:border-box}
+.pbw-loop-state{margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.22);color:var(--text-secondary,#b8c9e6);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.pbw-perms{margin-top:8px;display:flex;flex-direction:column;gap:4px}
 
 /* ── WINDOW DEPTH (2026-11-07): one shared treatment so every panel reads as a window with layers, not a flat box.
    Cards that set their own border/background inline keep their own colours; they only gain the shadow stack. ───────────── */
@@ -331,9 +338,9 @@ html.shd-calm *,html.shd-calm *::before,html.shd-calm *::after{animation-duratio
 #apiCarouselStage.ao-stage{max-width:980px!important;height:290px!important;outline:none}
 #apiCarouselStage.ao-stage:focus-visible{box-shadow:0 0 0 2px var(--accent,#00e5a0);border-radius:18px}
 .ao-card{position:absolute;left:50%;top:50%;width:196px;height:252px;margin:-126px 0 0 -98px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:16px 12px 12px;border-radius:20px;overflow:hidden;cursor:pointer;user-select:none;touch-action:pan-y;
-  background:radial-gradient(120% 70% at 50% 0%,color-mix(in srgb,var(--c) 22%,transparent),transparent 70%),linear-gradient(165deg,rgba(14,24,42,.97),rgba(4,8,18,.98));
+  background:radial-gradient(120% 70% at 50% 0%,color-mix(in srgb,var(--c) 22%,#0a1626),#0a1626 70%),linear-gradient(165deg,#0e1c33,#040a16);
   border:1px solid color-mix(in srgb,var(--c) 38%,transparent);box-shadow:0 14px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.1);
-  transition:transform .6s cubic-bezier(.22,1,.36,1),opacity .5s ease,box-shadow .4s ease,border-color .4s ease;-webkit-box-reflect:below 6px linear-gradient(transparent 62%,rgba(255,255,255,.10))}
+  transition:transform .6s cubic-bezier(.22,1,.36,1),filter .5s ease,box-shadow .4s ease,border-color .4s ease;-webkit-box-reflect:below 6px linear-gradient(transparent 62%,rgba(255,255,255,.10))}
 .ao-card.on{border-color:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 60%,transparent),0 0 46px color-mix(in srgb,var(--c) 45%,transparent),0 24px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.18)}
 .ao-sheen{position:absolute;inset:-40% -60%;background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.12) 50%,transparent 58%);transform:translateX(-60%);pointer-events:none}
 .ao-card.on .ao-sheen{animation:aoSheen 3.8s ease-in-out infinite}
@@ -486,7 +493,7 @@ html.shd-calm *,html.shd-calm *::before,html.shd-calm *::after{animation-duratio
 #pipelineSentiment[data-mk-tab=overview] [data-mk-mod=overview],#pipelineSentiment[data-mk-tab=signals] [data-mk-mod=signals],#pipelineSentiment[data-mk-tab=council] [data-mk-mod=council],#pipelineSentiment[data-mk-tab=whales] [data-mk-mod=whales],#pipelineSentiment[data-mk-tab=news] [data-mk-mod=news],#pipelineSentiment[data-mk-tab=chart] [data-mk-mod=chart]{display:block!important}
 #pipelineSentiment[data-mk-tab] [data-mk-grid]{grid-template-columns:1fr!important;gap:16px!important}
 #pipelineSentiment[data-mk-tab=overview] [data-mk-grid]{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))!important}
-#pipelineSentiment[data-mk-tab] [data-mk-grid]:not(:has([data-mk-mod]:not([style*="display:none"]))){display:none}
+#pipelineSentiment[data-mk-tab] [data-mk-grid][data-mk-empty="1"]{display:none}
 #pipelineSentiment[data-mk-tab] [data-mk-mod]{min-height:220px;padding:18px!important}
 #pipelineSentiment[data-mk-tab=chart] [data-mk-mod=chart],#pipelineSentiment[data-mk-tab=news] [data-mk-mod=news],#pipelineSentiment[data-mk-tab=council] [data-mk-mod=council],#pipelineSentiment[data-mk-tab=whales] [data-mk-mod=whales]{min-height:340px}
 .shd-tile-ic{display:grid;place-items:center;width:100%;height:100%;color:var(--acc,var(--accent,#00e5a0));filter:drop-shadow(0 0 10px var(--acc,#00e5a0))}

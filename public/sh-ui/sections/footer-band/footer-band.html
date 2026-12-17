@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>footer-band — section demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="footer-band.css">
+<style>body{margin:0;background:#06080d}</style>
+</head>
+<body>
+
+<div style="max-width:1060px;margin:0 auto;padding:70px 24px 46px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>Page content sits above. The band below is the whole piece — brand column,
+  nav columns, a dispatch signup, and a status row that closes the page.</p>
+</div>
+
+<footer class="sfb shui-footer-band">
+  <div class="sfb-bg" data-shui-bg="gradient-mesh"></div>
+  <div class="sfb-veil"></div>
+  <div class="sfb-inner">
+    <div class="sfb-top">
+      <div class="sfb-brand">
+        <div class="sfb-markrow"><div class="mark"></div><b>SHADDAI</b></div>
+        <p>Bring your bot. Give it an office. The world, the tools and the
+        toolbox — built to live down the road.</p>
+        <span class="sfb-status"><i class="dot run"></i>All systems live</span>
+      </div>
+
+      <nav class="sfb-col" aria-label="Product">
+        <span class="sfb-lbl">Product</span>
+        <a href="#">The Forge</a>
+        <a href="#">Agents</a>
+        <a href="#">Worlds</a>
+        <a href="#">Signals</a>
+      </nav>
+      <nav class="sfb-col" aria-label="Resources">
+        <span class="sfb-lbl">Resources</span>
+        <a href="#">Library</a>
+        <a href="#">Skills</a>
+        <a href="#">Workflows</a>
+        <a href="#">Automations</a>
+      </nav>
+
+      <div class="sfb-dispatch">
+        <span class="sfb-lbl">The dispatch</span>
+        <p>One email when something real ships. No drip, no noise.</p>
+        <form class="sfb-form" onsubmit="return false">
+          <input class="shui-field" type="email" placeholder="you@example.com" aria-label="Email address">
+          <button class="shui-btn" type="submit">Join</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="sfb-bottom">
+      <span>© <span data-sfb-year>2026</span> SHADDAI — built in the open, proven by receipts.</span>
+      <span class="grow"></span>
+      <a href="#">Terms</a>
+      <a href="#">Privacy</a>
+      <button type="button" class="sfb-top-btn" data-sfb-top>Back to top ↑</button>
+    </div>
+  </div>
+</footer>
+
+<script src="../../backgrounds/gradient-mesh/gradient-mesh.js"></script>
+<script src="footer-band.js"></script>
+</body>
+</html>

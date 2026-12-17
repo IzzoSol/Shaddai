@@ -8,12 +8,15 @@
  *   biomes.update(elapsedSeconds);   // call each frame
  *   biomes.dispose();                // cleanup
  *
- * Per-biome additions
- *   forest  — instanced mushrooms, instanced ferns (X-cross), animated fireflies
- *   arctic  — instanced ice spires, instanced snow drifts, dual aurora shimmer planes
- *   desert  — instanced cacti (body+arms), instanced bleached bones, blowing sand motes
- *   void    — instanced floating debris, portal rift rings, towers now instanced
- *   grid    — pylons now instanced, instanced holo-panels, instanced data nodes
+ * Per-biome additions (list re-grounded 2026-12-01 V04R198 against the eight biome builders below)
+ *   forest  — 3 instanced tree species, mushrooms, ferns (X-cross), understory, hanging moss, glow shards, fireflies, mist, god-rays
+ *   arctic  — instanced ice shards/spires + emissive tips, snow drifts, frost tufts, dual aurora + ice reflection, animated water, falling snow
+ *   desert  — instanced dunes, bleached bones, wind-carved fins, blowing sand motes (cacti removed 2026-07-05)
+ *   void    — instanced towers + grounded shard debris, portal rift rings + cores (floating shards disabled)
+ *   grid    — instanced pylons + light columns, holo-panels, data nodes, ground glyphs, street strips, data streams
+ *   meadow  — instanced bloom field, pollen Points, stepping-stone path accents
+ *   darkforest — teal-pulsing crystal scatter, dead-tree silhouettes, low mist Points
+ *   suburb  — instanced street lamps, holo signs, hedge boxes + garden blooms
  */
 window.buildWorldBiomes = function (THREE, scene, layout) {
   var _t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -44,6 +47,8 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
   const voidFloaters  = [];  // { m, y0, ph, sp }
   const forestFireflies = []; // { attr, base, offsets }
   const desertSandMotes = []; // { attr, base }
+  const arcticSnow = []; // { attr, base, speeds, cx, cz, r2 } — falling snow Points (2026-11-30 V04R11)
+  const gridDataStreams = []; // { attr, base, speeds, cx, cz, r2 } — rising data Points (2026-11-30 V04R12)
   // ── AMBIENT LIFE FX (2026-07-05) — cheap, characterless motion over the map ──
   const ambientMotes  = [];  // { attr, base, offsets, cx, cz, r2 } — plaza drift Points
   const godRays       = [];  // { mat, base, amp, speed, phase, x, z, r2 } — light-shaft opacity
@@ -92,8 +97,8 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     ? window.WORLD_HEIGHT_AT
     : function () { return 0; };
 
-  // ── shared FLUX-baked ROCK albedo (grey granite) — loaded ONCE, shared by ──
-  // every rock prop (desert spikes + the scattered boulder field). RepeatWrapping
+  // ── FLUX-baked ROCK albedo (grey granite) — loaded ONCE for the scattered ──
+  // boulder field (its only consumer). RepeatWrapping
   // so it tiles over larger boulders. SRGB colour space, anisotropic. On failure
   // the texture stays null and the props keep their flat base colour.
   const _rockTex = track(new THREE.TextureLoader().load('/assets/textures/rock.jpg'));
@@ -107,7 +112,6 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
   const _pos  = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
   const _euler= new THREE.Euler();
-  const _up   = new THREE.Vector3(0, 1, 0);
   const _scl  = new THREE.Vector3();
 
   // helper: write one instance matrix and advance counter
@@ -342,7 +346,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     group.add(mStems, mCaps);
 
     // ── FERNS (instanced X-cross planes as ground cover) ─────────────
-    const FERN = 65;
+    const FERN = 92;   // 2026-11-30 V04R12: understory density up (chunk-seam cover)
     const fGeoA = track(new THREE.PlaneGeometry(2.8, 2.2));
     fGeoA.translate(0, 1.1, 0);
     const fGeoB = track(new THREE.PlaneGeometry(2.8, 2.2));
@@ -368,11 +372,56 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     fernsA.instanceMatrix.needsUpdate = fernsB.instanceMatrix.needsUpdate = true;
     group.add(fernsA, fernsB);
 
+    // ── UNDERSTORY BUSHES (2026-11-30 V04R12: low canopy blobs fill chunk seams) ──
+    const BUSH = 40;
+    const buGeo = track(new THREE.IcosahedronGeometry(1, 0));
+    const buMat = track(new THREE.MeshStandardMaterial({
+      color: 0x1e4d2a, emissive: 0x1a5c34, emissiveIntensity: 0.10,
+      roughness: 1, flatShading: true,
+    }));
+    const bushes = new THREE.InstancedMesh(buGeo, buMat, BUSH);
+    let buc = 0;
+    for (let tries = 0; buc < BUSH && tries < BUSH * 20; tries++) {
+      const p = scatter(b, 5); if (!p) continue;
+      if (Math.hypot(p[0], p[1]) < PLAZA_R) continue;
+      const s = rrange(1.2, 2.6);
+      setInst(bushes, buc, p[0], heightAt(p[0], p[1]) + s * 0.45, p[1],
+              0, rand() * Math.PI * 2, 0, s, s * rrange(0.5, 0.8), s);
+      buc++;
+    }
+    bushes.count = buc;
+    bushes.instanceMatrix.needsUpdate = true;
+    group.add(bushes);
+
+    // ── HANGING MOSS (2026-11-30 V04R12: strands under placed canopies — swamp readability) ──
+    // Thin instanced strands hung at canopy height from real tree placements,
+    // offset from the trunk so they read as moss curtains, not poles.
+    const MOSS = 72;
+    const moGeo = track(new THREE.BoxGeometry(0.22, 3.2, 0.22));
+    moGeo.translate(0, -1.6, 0);
+    const moMat = track(new THREE.MeshStandardMaterial({
+      color: 0x4a6b3a, emissive: 0x2a4a20, emissiveIntensity: 0.12,
+      roughness: 1, flatShading: true, transparent: true, opacity: 0.9,
+    }));
+    const moss = new THREE.InstancedMesh(moGeo, moMat, MOSS);
+    let moc = 0;
+    for (let i = 0; moc < MOSS && i < MOSS * 4 && placed.length; i++) {
+      const t = placed[(rand() * placed.length) | 0];
+      const x = t[0] + rrange(-2.6, 2.6), z = t[1] + rrange(-2.6, 2.6);
+      const s = rrange(0.7, 1.6);
+      setInst(moss, moc, x, heightAt(x, z) + rrange(7.5, 11), z,
+              rrange(-0.12, 0.12), rand() * Math.PI * 2, rrange(-0.12, 0.12), s, s, s);
+      moc++;
+    }
+    moss.count = moc;
+    moss.instanceMatrix.needsUpdate = true;
+    group.add(moss);
+
     // ── GLOW SHARDS (instanced small emerald crystals, ground-seated) ─
     // Characteristic forest detail: low bioluminescent quartz clusters that
     // catch the eye between trees. One InstancedMesh, faceted octahedra, tilt
     // + scale jitter so no two read the same. Natural clustering: each seed
-    // scatters 1-3 satellites nearby. Static → zero per-frame cost. Emissive
+    // places a main shard plus 0-2 satellites (1-3 total). Static. Emissive
     // pulses with the shared forest pulser (respects the emissive cap).
     const GSHARD = 54;
     const gsGeo = track(new THREE.OctahedronGeometry(0.5, 0));
@@ -405,7 +454,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     group.add(gshards);
 
     // ── FIREFLIES (Points, animated each frame) ───────────────────────
-    const FF = 80;
+    const FF = 140;   // 2026-11-30 V04R12: phone-readable density up (was 80)
     const ffBase    = new Float32Array(FF * 3);
     const ffOffsets = new Float32Array(FF * 3);
     for (let i = 0; i < FF; i++) {
@@ -422,12 +471,12 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     const ffGeo  = track(new THREE.BufferGeometry());
     const ffAttr = new THREE.BufferAttribute(ffArr, 3);
     ffGeo.setAttribute('position', ffAttr);
-    const ffMat  = track(_pm(THREE, { color: 0xaaffcc, size: 1.5, opacity: 0.72, additive: true }, {
-      color: 0xaaffcc, size: 1.5, transparent: true, opacity: 0.72,
+    const ffMat  = track(_pm(THREE, { color: 0xaaffcc, size: 1.9, opacity: 0.72, additive: true }, {
+      color: 0xaaffcc, size: 1.9, transparent: true, opacity: 0.72,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     group.add(new THREE.Points(ffGeo, ffMat));
-    forestFireflies.push({ attr: ffAttr, base: ffBase, offsets: ffOffsets });
+    forestFireflies.push({ attr: ffAttr, base: ffBase, offsets: ffOffsets, cx: cx, cz: cz, r2: (b.radius + 260) * (b.radius + 260) });   // FPS 2026-11-28: distance gate (see update) — positions are a pure function of t, so skipping far updates is invisible
 
     // ── static spore mist ─────────────────────────────────────────────
     const N = 100, spPos = new Float32Array(N * 3);
@@ -443,6 +492,42 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       color: 0x9bffce, size: 1.3, transparent: true, opacity: 0.45, depthWrite: false,
     }));
     group.add(new THREE.Points(spGeo, spMat));
+
+    // ── SWAMP MIST LAYER (2026-11-30 V04R12: broad low mist, larger softer points) ──
+    const SW = 140, swPos = new Float32Array(SW * 3);
+    for (let i = 0; i < SW; i++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * b.radius;
+      swPos[i * 3]     = cx + Math.cos(a) * d;
+      swPos[i * 3 + 1] = rrange(0.4, 3.2);
+      swPos[i * 3 + 2] = cz + Math.sin(a) * d;
+    }
+    const swGeo = track(new THREE.BufferGeometry());
+    swGeo.setAttribute('position', new THREE.BufferAttribute(swPos, 3));
+    const swMat = track(_pm(THREE, { color: 0xbfe8d8, size: 3.4, opacity: 0.20, additive: false }, {
+      color: 0xbfe8d8, size: 3.4, transparent: true, opacity: 0.20, depthWrite: false,
+    }));
+    group.add(new THREE.Points(swGeo, swMat));
+
+    // ── FOREST GOD-RAY ACCENTS (2026-11-30 V04R12: shafts over tree clusters) ──
+    // Reuses the godRays opacity bucket; gated to the forest centre in update.
+    const grGeo = track(new THREE.ConeGeometry(7, 46, 10, 1, true));
+    const grMat = track(new THREE.MeshBasicMaterial({
+      color: 0xd8ffd8, transparent: true, opacity: 0.05, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    const grIm = new THREE.InstancedMesh(grGeo, grMat, 3);
+    let grc = 0;
+    for (let i = 0; grc < 3 && i < 30 && placed.length; i++) {
+      const t = placed[(rand() * placed.length) | 0];
+      setInst(grIm, grc, t[0], heightAt(t[0], t[1]) + 26, t[1],
+              0, rand() * Math.PI, 0, 1, 1, 1);
+      grc++;
+    }
+    grIm.count = grc;
+    grIm.instanceMatrix.needsUpdate = true;
+    grIm.frustumCulled = false;
+    group.add(grIm);
+    godRays.push({ mat: grMat, base: 0.05, amp: 0.03, speed: 0.4, phase: 1.2, x: cx, z: cz, r2: (b.radius + 260) * (b.radius + 260) });
 
     addBiomeLight(b, 1.1, 320);
   })();
@@ -484,19 +569,38 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       roughness: 0.15, metalness: 0.35, transparent: true, opacity: 0.68, flatShading: true,
     }));
     const spires = new THREE.InstancedMesh(spireGeo, spireMat, SPIRE);
+    const spireTips = [];   // 2026-11-30 V04R12: recorded for emissive tip caps below
     let spc = 0;
     for (let i = 0; spc < SPIRE && i < SPIRE * 8; i++) {
       const p = scatter(b, 8); if (!p) continue;
       const s = rrange(0.5, 1.7);
+      const gy = heightAt(p[0], p[1]);
       setInst(spires, spc,
-        p[0], heightAt(p[0], p[1]), p[1],
+        p[0], gy, p[1],
         0, rand() * Math.PI * 2, 0,
         s * rrange(0.4, 1.0), s, s * rrange(0.4, 1.0));
+      spireTips.push([p[0], gy + 18 * s, p[1], s]);   // cone geo is 18u tall, translated +9
       spc++;
     }
     spires.count = spc;
     spires.instanceMatrix.needsUpdate = true;
     group.add(spires);
+
+    // ── SPIRE EMISSIVE TIPS (2026-11-30 V04R12: glowing caps read at phone size) ──
+    const tipGeo = track(new THREE.OctahedronGeometry(0.55, 0));
+    const tipMat = track(new THREE.MeshStandardMaterial({
+      color: 0xd8f4ff, emissive: 0x66ccff, emissiveIntensity: 0.55,
+      roughness: 0.2, flatShading: true, transparent: true, opacity: 0.92,
+    }));
+    pulsers.push({ mat: tipMat, base: 0.55, amp: 0.22, speed: 1.2 });
+    const tips = new THREE.InstancedMesh(tipGeo, tipMat, Math.max(1, spireTips.length));
+    for (let i = 0; i < spireTips.length; i++) {
+      const t = spireTips[i];
+      setInst(tips, i, t[0], t[1], t[2], 0, rand() * Math.PI * 2, 0, t[3], t[3] * 1.5, t[3]);
+    }
+    tips.count = spireTips.length;
+    tips.instanceMatrix.needsUpdate = true;
+    group.add(tips);
 
     // ── SNOW DRIFTS (instanced flat oblate spheroids) ─────────────────
     const DRIFT = 38;
@@ -568,6 +672,28 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     auroraPlanes.push({ mat: aMat1, base: 0.08, amp: 0.05, speed: 0.35, phase: 0.0 });
     auroraPlanes.push({ mat: aMat2, base: 0.05, amp: 0.04, speed: 0.27, phase: 1.9 });
 
+    // ── AURORA ICE REFLECTION (2026-11-30 V04R12: low additive sheen on the ice) ──
+    // Flat planes just above the water/ice surface echo the sky aurora colours;
+    // same opacity bucket, lower amplitude so the ice reads lit, not glowing.
+    const rGeo = track(new THREE.PlaneGeometry(b.radius * 1.7, b.radius * 0.9));
+    rGeo.rotateX(-Math.PI / 2);
+    const rMat1 = track(new THREE.MeshBasicMaterial({
+      color: 0x00ffb0, transparent: true, opacity: 0.05,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    }));
+    const rMat2 = track(new THREE.MeshBasicMaterial({
+      color: 0x5500ff, transparent: true, opacity: 0.035,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    }));
+    const rM1 = new THREE.Mesh(rGeo, rMat1);
+    const rM2 = new THREE.Mesh(rGeo, rMat2);
+    rM1.position.set(b.center[0], 0.55, b.center[1]);
+    rM2.position.set(b.center[0], 0.7, b.center[1]);
+    rM2.rotation.y = 0.45;
+    group.add(rM1, rM2);
+    auroraPlanes.push({ mat: rMat1, base: 0.05, amp: 0.03, speed: 0.35, phase: 0.0 });
+    auroraPlanes.push({ mat: rMat2, base: 0.035, amp: 0.02, speed: 0.27, phase: 1.9 });
+
     // ── ANIMATED WATER PLANE ──────────────────────────────────────────
     // PERF: SEG 64→48→40. The wave field is low-frequency (shortest wavelength
     // ≈ 2π/0.19 ≈ 33u; at 40 segs a cell is 220/40 = 5.5u — still ~6 samples
@@ -599,7 +725,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
 
     // PERF: per-vertex edge damping depends only on the (static) rest x/z, so it
     // is identical every frame. Precompute it once here instead of recomputing
-    // abs/max/div/branch for ~2400 verts on every update() call. Bit-identical to
+    // abs/max/div/branch for 1,681 verts on every update() call. Bit-identical to
     // the old inline formula.
     const wdamp = new Float32Array(vN);
     for (let i = 0; i < vN; i++) {
@@ -641,6 +767,29 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       },
     };
 
+    // ── FALLING SNOW (Points, 2026-11-30 V04R11: arctic had no particle life) ──
+    // Pure f(t) fall with wrap (see update) so the distance gate causes no jump.
+    const SN = 220;
+    const snBase = new Float32Array(SN * 3);
+    const snSpeeds = new Float32Array(SN);
+    for (let i = 0; i < SN; i++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * (b.radius - 4);
+      snBase[i * 3]     = b.center[0] + Math.cos(a) * d;
+      snBase[i * 3 + 1] = rrange(0, 34);
+      snBase[i * 3 + 2] = b.center[1] + Math.sin(a) * d;
+      snSpeeds[i] = rrange(1.6, 3.4);
+    }
+    const snArr = new Float32Array(SN * 3);
+    snArr.set(snBase);
+    const snGeo = track(new THREE.BufferGeometry());
+    const snAttr = new THREE.BufferAttribute(snArr, 3);
+    snGeo.setAttribute('position', snAttr);
+    const snMat = track(_pm(THREE, { color: 0xeaf6ff, size: 1.1, opacity: 0.80, additive: false }, {
+      color: 0xeaf6ff, size: 1.1, transparent: true, opacity: 0.80, depthWrite: false,
+    }));
+    group.add(new THREE.Points(snGeo, snMat));
+    arcticSnow.push({ attr: snAttr, base: snBase, speeds: snSpeeds, cx: b.center[0], cz: b.center[1], r2: (b.radius + 260) * (b.radius + 260) });
+
     addBiomeLight(b, 1.0, 320);
   })();
 
@@ -658,7 +807,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     // are REMOVED entirely; the dunes are kept but toned WAY down: fewer, much
     // smaller, and a muted sand tone (not the loud yellow) so they sit quietly
     // as low ground swells instead of dominating as "big yellow rocks".
-    const DUNE = 10;
+    const DUNE = 20;   // 2026-11-30 V04R11: density up, same small muted swells (owner size/colour ruling kept)
     const duneGeo = track(new THREE.SphereGeometry(1, 10, 6));
     const duneMat = track(new THREE.MeshStandardMaterial({
       color: 0xc79a5c, roughness: 1, flatShading: true,   // muted sand (was loud 0xe8a445)
@@ -683,7 +832,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     // desert. Bleached bones + drifting sand motes below still carry the biome.
 
     // ── BLEACHED BONES / ROCKS (instanced small pale shapes) ──────────
-    const BONE = 30;
+    const BONE = 46;   // 2026-11-30 V04R11: density up
     const bGeo = track(new THREE.SphereGeometry(1, 5, 4));
     const bMat = track(new THREE.MeshStandardMaterial({
       color: 0xe8e0cc, roughness: 1, flatShading: true,
@@ -702,8 +851,35 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     bones.instanceMatrix.needsUpdate = true;
     group.add(bones);
 
+    // ── WIND-CARVED FINS (2026-11-30 V04R12: flattened cones aligned to one wind) ──
+    // Procedural in the biome layer (suburb-lamp precedent): thin rock fins
+    // share a wind yaw so the field reads carved by one prevailing wind.
+    // Muted rock tone, low profile — owner's 2026-07-05 "no big yellow rocks"
+    // ruling kept (no loud colour, no tall spikes).
+    const FIN = 18;
+    const finGeo = track(new THREE.ConeGeometry(1, 6, 5));
+    finGeo.translate(0, 3, 0);
+    const finMat = track(new THREE.MeshStandardMaterial({
+      color: 0xa8835c, roughness: 1, flatShading: true,
+    }));
+    const fins = new THREE.InstancedMesh(finGeo, finMat, FIN);
+    const windYaw = 0.6;
+    let fnc = 0;
+    for (let i = 0; fnc < FIN && i < FIN * 8; i++) {
+      const p = scatter(b, 6); if (!p) continue;
+      const s = rrange(0.7, 1.6);
+      setInst(fins, fnc,
+        p[0], heightAt(p[0], p[1]) - 0.3, p[1],
+        rrange(-0.06, 0.06), windYaw + rrange(-0.15, 0.15), rrange(-0.06, 0.06),
+        s * 2.2, s, s * 0.35);   // wide + thin = fin blade
+      fnc++;
+    }
+    fins.count = fnc;
+    fins.instanceMatrix.needsUpdate = true;
+    group.add(fins);
+
     // ── SAND MOTES (Points, drift with animated wind each frame) ──────
-    const SM = 160;
+    const SM = 220;   // 2026-11-30 V04R11: mote density up (phone-readable)
     const smBase = new Float32Array(SM * 3);
     for (let i = 0; i < SM; i++) {
       const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * (b.radius - 4);
@@ -721,7 +897,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     group.add(new THREE.Points(smGeo, smMat));
-    desertSandMotes.push({ attr: smAttr, base: smBase });
+    desertSandMotes.push({ attr: smAttr, base: smBase, cx: b.center[0], cz: b.center[1], r2: (b.radius + 260) * (b.radius + 260) });   // FPS 2026-11-28: distance gate (see update)
 
     addBiomeLight(b, 1.0, 320);
   })();
@@ -760,26 +936,18 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     twM.instanceMatrix.needsUpdate = twC.instanceMatrix.needsUpdate = true;
     group.add(twM, twC);
 
-    // ── FLOATING SHARDS (per-mesh for individual animation) ───────────
-    const shGeo = track(new THREE.OctahedronGeometry(1.6, 0));
-    const shMat = track(new THREE.MeshStandardMaterial({
-      color: 0x3a1a5a, emissive: 0x9b59f5, emissiveIntensity: 0.40, flatShading: true,
-    }));
-    pulsers.push({ mat: shMat, base: 0.40, amp: 0.18, speed: 0.9 });
-    for (let i = 0; i < 0; i++) {   // owner: floating sky clutter → disabled (read as glitch boxes)
-      const p = scatter(b, 4); if (!p) continue;
-      const m = new THREE.Mesh(shGeo, shMat);
-      m.scale.setScalar(rrange(0.8, 2.2));
-      const y0 = rrange(8, 30);
-      m.position.set(p[0], y0, p[1]);
-      group.add(m);
-      voidFloaters.push({ m, y0, ph: rand() * Math.PI * 2, sp: rrange(0.4, 0.9) });
-    }
+    // FLOATING SHARDS removed 2026-12-01 V04R203: owner disabled the layer
+    // (floating sky clutter read as glitch boxes) via a zero-bound loop, so
+    // its geometry/material/pulser were unreachable dead code — removed with
+    // zero scene change; the grounded shard debris below is the replacement.
 
-    // ── FLOATING DEBRIS (instanced small boxes at mid-air) ────────────
-    // Owner: these read as "floating glitch square boxes in the air" → disabled.
-    const DEBRIS = 0;
-    const dbGeo  = track(new THREE.BoxGeometry(1, 1, 1));
+    // ── GROUNDED SHARD DEBRIS (instanced octahedra at ground level) ────
+    // Owner: the old mid-air boxes read as "floating glitch square boxes in
+    // the air" → disabled. 2026-11-30 V04R11 restore: same layer, reworked
+    // as grounded obsidian shards (octahedron, half-buried) so the void
+    // floor reads dressed without sky clutter.
+    const DEBRIS = 40;
+    const dbGeo  = track(new THREE.OctahedronGeometry(1, 0));
     const dbMat  = track(new THREE.MeshStandardMaterial({
       color: 0x1a0a2a, emissive: 0x6a10c8, emissiveIntensity: 0.28,
       roughness: 0.7, flatShading: true,
@@ -789,11 +957,11 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     let dbc = 0;
     for (let i = 0; dbc < DEBRIS && i < DEBRIS * 8; i++) {
       const p = scatter(b, 4); if (!p) continue;
-      const s = rrange(0.4, 2.5);
+      const s = rrange(0.5, 1.8);
       setInst(debris, dbc,
-        p[0], rrange(12, 46), p[1],
-        rand() * Math.PI, rand() * Math.PI * 2, rand() * Math.PI,
-        s, s * rrange(0.4, 2.0), s * rrange(0.4, 2.0));
+        p[0], heightAt(p[0], p[1]) + s * 0.35, p[1],
+        rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5,
+        s, s * rrange(0.8, 1.6), s);
       dbc++;
     }
     debris.count = dbc;
@@ -810,6 +978,13 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       roughness: 0.4, side: THREE.DoubleSide,
     }));
     pulsers.push({ mat: rfMat, base: 0.50, amp: 0.28, speed: 1.5 });
+    // RIFT CORES (2026-11-30 V04R12: additive disc inside each ring so the
+    // rift glow reads at phone size, not as a thin outline only)
+    const rcGeo = track(new THREE.CircleGeometry(4.6, 20));
+    const rcMat = track(new THREE.MeshBasicMaterial({
+      color: 0xcc22ff, transparent: true, opacity: 0.22,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    }));
     for (let i = 0; i < RIFT; i++) {
       const p = scatter(b, 5); if (!p) continue;
       const m = new THREE.Mesh(rfGeo, rfMat);
@@ -817,9 +992,16 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       m.position.set(p[0], y0, p[1]);
       m.rotation.set(rrange(-0.4, 0.4), rand() * Math.PI * 2, rrange(-0.3, 0.3));
       m.scale.setScalar(rrange(0.6, 1.5));
+      const core = new THREE.Mesh(rcGeo, rcMat);
+      core.position.copy(m.position);
+      core.rotation.copy(m.rotation);
+      core.scale.copy(m.scale);
+      group.add(core);
       group.add(m);
-      // rifts also gently drift vertically
-      voidFloaters.push({ m, y0, ph: rand() * Math.PI * 2, sp: rrange(0.15, 0.45) });
+      // rifts also gently drift vertically — ring + core share ph/sp so they never separate
+      const rph = rand() * Math.PI * 2, rsp = rrange(0.15, 0.45);
+      voidFloaters.push({ m: core, y0, ph: rph, sp: rsp });
+      voidFloaters.push({ m, y0, ph: rph, sp: rsp });
     }
 
     addBiomeLight(b, 1.2, 300);
@@ -841,6 +1023,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     pulsers.push({ mat: pyMat, base: 0.45, amp: 0.28, speed: 1.6 });
     const pylons = new THREE.InstancedMesh(pyGeo, pyMat, PYLON);
     const ring   = b.radius * 0.86;
+    const pylonPts = [];   // 2026-11-30 V04R12: recorded for light columns below
     let pyc = 0;
     for (let i = 0; i < PYLON; i++) {
       const a = (i / PYLON) * Math.PI * 2 + 0.15;
@@ -848,15 +1031,43 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       const z = b.center[1] + Math.sin(a) * ring;
       if (blocked(x, z)) continue;
       setInst(pylons, pyc, x, heightAt(x, z) + 11, z, 0, 0, 0, 1, 1, 1);
+      pylonPts.push([x, heightAt(x, z), z]);
       pyc++;
     }
     pylons.count = pyc;
     pylons.instanceMatrix.needsUpdate = true;
     group.add(pylons);
 
-    // ── HOLO-PANELS (instanced thin boxes, transparent glow) ──────────
-    // owner: these floating box panels read as "glitch square boxes in the air" → disabled.
-    const PANEL = 0;
+    // ── PYLON LIGHT COLUMNS (2026-11-30 V04R12: beam + tip orb on each pylon) ──
+    const beamGeo = track(new THREE.CylinderGeometry(0.35, 0.6, 16, 6, 1, true));
+    beamGeo.translate(0, 8, 0);
+    const beamMat = track(new THREE.MeshBasicMaterial({
+      color: 0x27e0ff, transparent: true, opacity: 0.20,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    }));
+    const beams = new THREE.InstancedMesh(beamGeo, beamMat, Math.max(1, pylonPts.length));
+    const tipOrbGeo = track(new THREE.SphereGeometry(0.8, 8, 6));
+    const tipOrbMat = track(new THREE.MeshStandardMaterial({
+      color: 0xbffcff, emissive: 0x27e0ff, emissiveIntensity: 0.60,
+      roughness: 0.2, flatShading: true,
+    }));
+    pulsers.push({ mat: tipOrbMat, base: 0.60, amp: 0.25, speed: 1.6 });
+    const tipOrbs = new THREE.InstancedMesh(tipOrbGeo, tipOrbMat, Math.max(1, pylonPts.length));
+    for (let i = 0; i < pylonPts.length; i++) {
+      const p = pylonPts[i];
+      setInst(beams, i, p[0], p[1] + 22, p[2], 0, 0, 0, 1, 1, 1);
+      setInst(tipOrbs, i, p[0], p[1] + 22.5, p[2], 0, 0, 0, 1, 1, 1);
+    }
+    beams.count = tipOrbs.count = pylonPts.length;
+    beams.instanceMatrix.needsUpdate = tipOrbs.instanceMatrix.needsUpdate = true;
+    beams.frustumCulled = false;
+    group.add(beams, tipOrbs);
+
+    // ── HOLO-PANELS (instanced thin panels, transparent glow) ──────────
+    // owner: the old high floating panels read as "glitch square boxes in
+    // the air" → disabled. 2026-11-30 V04R11 restore: lowered to street
+    // signage height (2.2–5.5u) so they read as city signs, not sky clutter.
+    const PANEL = 26;
     const panGeo = track(new THREE.BoxGeometry(6, 4, 0.12));
     const panMat = track(new THREE.MeshStandardMaterial({
       color: 0x0d1f30, emissive: 0x00d4ff, emissiveIntensity: 0.32,
@@ -868,11 +1079,11 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     let pc = 0;
     for (let i = 0; pc < PANEL && i < PANEL * 8; i++) {
       const p = scatter(b, 10); if (!p) continue;
-      const h = rrange(5, 18);
+      const h = rrange(2.2, 5.5);
       setInst(panels, pc,
         p[0], heightAt(p[0], p[1]) + h, p[1],
         0, rand() * Math.PI * 2, rrange(-0.08, 0.08),
-        rrange(0.6, 1.8), rrange(0.5, 1.5), 1);
+        rrange(0.5, 1.1), rrange(0.4, 0.9), 1);
       pc++;
     }
     panels.count = pc;
@@ -925,13 +1136,288 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     glyphs.instanceMatrix.needsUpdate = true;
     group.add(glyphs);
 
+    // ── STREET STRIPS (2026-11-30 V04R12: flat emissive road lines, walk-over) ──
+    const STRIP = 24;
+    const stGeo = track(new THREE.BoxGeometry(14, 0.08, 0.7));
+    const stMat = track(new THREE.MeshBasicMaterial({
+      color: 0x00e6ff, transparent: true, opacity: 0.30,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    const strips = new THREE.InstancedMesh(stGeo, stMat, STRIP);
+    let stc = 0;
+    for (let i = 0; stc < STRIP && i < STRIP * 8; i++) {
+      const p = scatter(b, 8); if (!p) continue;
+      setInst(strips, stc, p[0], heightAt(p[0], p[1]) + 0.10, p[1],
+              0, (rand() * 4 | 0) * Math.PI / 2 + rrange(-0.05, 0.05), 0,
+              rrange(0.7, 1.6), 1, 1);   // cardinal-aligned = street grid read
+      stc++;
+    }
+    strips.count = stc;
+    strips.instanceMatrix.needsUpdate = true;
+    group.add(strips);
+
+    // ── DATA-STREAM PARTICLES (2026-11-30 V04R12: rising Points, pure f(t)) ──
+    const DS = 180;
+    const dsBase = new Float32Array(DS * 3);
+    const dsSpeeds = new Float32Array(DS);
+    for (let i = 0; i < DS; i++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * (b.radius - 6);
+      dsBase[i * 3]     = b.center[0] + Math.cos(a) * d;
+      dsBase[i * 3 + 1] = rrange(0, 26);
+      dsBase[i * 3 + 2] = b.center[1] + Math.sin(a) * d;
+      dsSpeeds[i] = rrange(2.0, 5.0);
+    }
+    const dsArr = new Float32Array(DS * 3);
+    dsArr.set(dsBase);
+    const dsGeo = track(new THREE.BufferGeometry());
+    const dsAttr = new THREE.BufferAttribute(dsArr, 3);
+    dsGeo.setAttribute('position', dsAttr);
+    const dsMat = track(_pm(THREE, { color: 0x66f6ff, size: 1.2, opacity: 0.65, additive: true }, {
+      color: 0x66f6ff, size: 1.2, transparent: true, opacity: 0.65,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    group.add(new THREE.Points(dsGeo, dsMat));
+    gridDataStreams.push({ attr: dsAttr, base: dsBase, speeds: dsSpeeds, cx: b.center[0], cz: b.center[1], r2: (b.radius + 260) * (b.radius + 260) });
+
     addBiomeLight(b, 0.9, 340);
+  })();
+
+  // ══════════════════════════════════════════════════════════════════
+  //  MEADOW (2026-11-30 V04R11: meadow had no biome builder — kit prop only)
+  // ══════════════════════════════════════════════════════════════════
+  (function buildMeadow() {
+    const b = biome('meadow'); if (!b) return;
+
+    // ── BLOOM FIELD (instanced small emissive spheres on stems of colour) ──
+    const BLOOM = 110;
+    const blGeo = track(new THREE.SphereGeometry(0.38, 6, 5));
+    const blMat = track(new THREE.MeshStandardMaterial({
+      color: 0xffd76a, emissive: 0xffb84a, emissiveIntensity: 0.35,
+      roughness: 0.6, flatShading: true,
+    }));
+    pulsers.push({ mat: blMat, base: 0.35, amp: 0.12, speed: 1.1 });
+    const blooms = new THREE.InstancedMesh(blGeo, blMat, BLOOM);
+    let blc = 0;
+    for (let i = 0; blc < BLOOM && i < BLOOM * 8; i++) {
+      const p = scatter(b, 4); if (!p) continue;
+      const s = rrange(0.7, 1.6);
+      setInst(blooms, blc,
+        p[0], heightAt(p[0], p[1]) + rrange(0.5, 1.1), p[1],
+        0, rand() * Math.PI * 2, 0, s, s, s);
+      blc++;
+    }
+    blooms.count = blc;
+    blooms.instanceMatrix.needsUpdate = true;
+    group.add(blooms);
+
+    // ── POLLEN LIFE (static Points, spore-mist pattern) ──
+    const PN = 120, pnPos = new Float32Array(PN * 3);
+    for (let i = 0; i < PN; i++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * b.radius;
+      pnPos[i * 3]     = b.center[0] + Math.cos(a) * d;
+      pnPos[i * 3 + 1] = rrange(1.0, 9);
+      pnPos[i * 3 + 2] = b.center[1] + Math.sin(a) * d;
+    }
+    const pnGeo = track(new THREE.BufferGeometry());
+    pnGeo.setAttribute('position', new THREE.BufferAttribute(pnPos, 3));
+    const pnMat = track(_pm(THREE, { color: 0xffe9a8, size: 1.2, opacity: 0.50, additive: true }, {
+      color: 0xffe9a8, size: 1.2, transparent: true, opacity: 0.50,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    group.add(new THREE.Points(pnGeo, pnMat));
+
+    // ── PATH ACCENTS (2026-11-30 V04R12: stepping-stone discs between pods) ──
+    const STEP = 44;
+    const stepGeo = track(new THREE.CylinderGeometry(1, 1.15, 0.22, 7));
+    const stepMat = track(new THREE.MeshStandardMaterial({
+      color: 0xd8cfb8, roughness: 0.95, flatShading: true,
+    }));
+    const steps = new THREE.InstancedMesh(stepGeo, stepMat, STEP);
+    let stpc = 0;
+    for (let i = 0; stpc < STEP && i < STEP * 8; i++) {
+      const p = scatter(b, 5); if (!p) continue;
+      const s = rrange(0.8, 1.7);
+      setInst(steps, stpc, p[0], heightAt(p[0], p[1]) + 0.08, p[1],
+              0, rand() * Math.PI * 2, 0, s, 1, s);
+      stpc++;
+    }
+    steps.count = stpc;
+    steps.instanceMatrix.needsUpdate = true;
+    group.add(steps);
+
+    addBiomeLight(b, 0.9, 300);
+  })();
+
+  // ══════════════════════════════════════════════════════════════════
+  //  DARKFOREST (2026-11-30 V04R11: no biome builder — keep + rune stones only)
+  // ══════════════════════════════════════════════════════════════════
+  (function buildDarkforest() {
+    const b = biome('darkforest'); if (!b) return;
+
+    // ── CRYSTAL SCATTER beyond the keep (instanced octahedra, teal pulse) ──
+    const CRYSTAL = 36;
+    const crGeo = track(new THREE.OctahedronGeometry(1, 0));
+    const crMat = track(new THREE.MeshStandardMaterial({
+      color: 0x0a2a26, emissive: 0x2affd0, emissiveIntensity: 0.38,
+      roughness: 0.35, flatShading: true,
+    }));
+    pulsers.push({ mat: crMat, base: 0.38, amp: 0.18, speed: 0.8 });
+    const crystals = new THREE.InstancedMesh(crGeo, crMat, CRYSTAL);
+    let crc = 0;
+    for (let i = 0; crc < CRYSTAL && i < CRYSTAL * 8; i++) {
+      const p = scatter(b, 5); if (!p) continue;
+      const s = rrange(0.6, 2.0);
+      setInst(crystals, crc,
+        p[0], heightAt(p[0], p[1]) + s * 0.5, p[1],
+        rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4,
+        s, s * rrange(1.2, 2.2), s);
+      crc++;
+    }
+    crystals.count = crc;
+    crystals.instanceMatrix.needsUpdate = true;
+    group.add(crystals);
+
+    // ── DEAD-TREE SILHOUETTES (2026-11-30 V04R12: merged bare branches, one draw) ──
+    const deadGeo = track(mergeGeos([
+      new THREE.CylinderGeometry(0.22, 0.55, 9, 5).translate(0, 4.5, 0),
+      new THREE.CylinderGeometry(0.10, 0.22, 4.6, 4).rotateZ(0.7).translate(-1.6, 7.6, 0),
+      new THREE.CylinderGeometry(0.09, 0.20, 4.0, 4).rotateZ(-0.8).translate(1.7, 8.2, 0.3),
+      new THREE.CylinderGeometry(0.08, 0.16, 3.4, 4).rotateX(0.7).translate(0.2, 8.6, -1.4),
+      new THREE.CylinderGeometry(0.07, 0.13, 2.6, 4).rotateZ(1.1).translate(-2.4, 9.4, 0.2),
+    ]));
+    const DEAD = 22;
+    const deadMat = track(new THREE.MeshStandardMaterial({
+      color: 0x14181c, roughness: 1, flatShading: true,
+    }));
+    const deadTrees = new THREE.InstancedMesh(deadGeo, deadMat, DEAD);
+    let dtc = 0;
+    for (let i = 0; dtc < DEAD && i < DEAD * 8; i++) {
+      const p = scatter(b, 6); if (!p) continue;
+      const s = rrange(0.8, 1.7);
+      setInst(deadTrees, dtc, p[0], heightAt(p[0], p[1]) - 0.15, p[1],
+              rrange(-0.07, 0.07), rand() * Math.PI * 2, rrange(-0.07, 0.07), s, s, s);
+      dtc++;
+    }
+    deadTrees.count = dtc;
+    deadTrees.instanceMatrix.needsUpdate = true;
+    group.add(deadTrees);
+
+    // ── MIST ACCENT (static Points, low) ──
+    const MN = 90, mnPos = new Float32Array(MN * 3);
+    for (let i = 0; i < MN; i++) {
+      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * b.radius;
+      mnPos[i * 3]     = b.center[0] + Math.cos(a) * d;
+      mnPos[i * 3 + 1] = rrange(0.6, 5);
+      mnPos[i * 3 + 2] = b.center[1] + Math.sin(a) * d;
+    }
+    const mnGeo = track(new THREE.BufferGeometry());
+    mnGeo.setAttribute('position', new THREE.BufferAttribute(mnPos, 3));
+    const mnMat = track(_pm(THREE, { color: 0x9fd8cc, size: 2.2, opacity: 0.28, additive: false }, {
+      color: 0x9fd8cc, size: 2.2, transparent: true, opacity: 0.28, depthWrite: false,
+    }));
+    group.add(new THREE.Points(mnGeo, mnMat));
+
+    addBiomeLight(b, 1.0, 300);
+  })();
+
+  // ══════════════════════════════════════════════════════════════════
+  //  SUBURB (2026-11-30 V04R11: no biome builder, no kit props — bare grid)
+  // ══════════════════════════════════════════════════════════════════
+  (function buildSuburb() {
+    const b = biome('suburb'); if (!b) return;
+
+    // ── STREET LAMPS (instanced posts + emissive orbs, two draw calls) ──
+    const LAMP = 26;
+    const postGeo = track(new THREE.CylinderGeometry(0.12, 0.16, 5.2, 5));
+    const postMat = track(new THREE.MeshStandardMaterial({
+      color: 0x2a2f36, roughness: 0.6, flatShading: true,
+    }));
+    const orbGeo = track(new THREE.SphereGeometry(0.42, 8, 6));
+    const orbMat = track(new THREE.MeshStandardMaterial({
+      color: 0xffe6b0, emissive: 0xffc46a, emissiveIntensity: 0.55,
+      roughness: 0.3, flatShading: true,
+    }));
+    pulsers.push({ mat: orbMat, base: 0.55, amp: 0.10, speed: 1.3 });
+    const posts = new THREE.InstancedMesh(postGeo, postMat, LAMP);
+    const orbs  = new THREE.InstancedMesh(orbGeo, orbMat, LAMP);
+    let lc = 0;
+    for (let i = 0; lc < LAMP && i < LAMP * 8; i++) {
+      const p = scatter(b, 6); if (!p) continue;
+      const gy = heightAt(p[0], p[1]);
+      setInst(posts, lc, p[0], gy + 2.6, p[1], 0, 0, 0, 1, 1, 1);
+      setInst(orbs,  lc, p[0], gy + 5.3, p[1], 0, 0, 0, 1, 1, 1);
+      lc++;
+    }
+    posts.count = orbs.count = lc;
+    posts.instanceMatrix.needsUpdate = orbs.instanceMatrix.needsUpdate = true;
+    group.add(posts, orbs);
+
+    // ── HOLO SIGNS (2026-11-30 V04R12: warm street signage at lamp height) ──
+    const SIGN = 16;
+    const signGeo = track(new THREE.BoxGeometry(3.2, 1.6, 0.1));
+    const signMat = track(new THREE.MeshStandardMaterial({
+      color: 0x2a2118, emissive: 0xffc46a, emissiveIntensity: 0.30,
+      transparent: true, opacity: 0.55, roughness: 0.3,
+      depthWrite: false, side: THREE.DoubleSide,
+    }));
+    pulsers.push({ mat: signMat, base: 0.30, amp: 0.12, speed: 1.7 });
+    const signs = new THREE.InstancedMesh(signGeo, signMat, SIGN);
+    let sgc = 0;
+    for (let i = 0; sgc < SIGN && i < SIGN * 8; i++) {
+      const p = scatter(b, 8); if (!p) continue;
+      setInst(signs, sgc, p[0], heightAt(p[0], p[1]) + rrange(2.6, 4.2), p[1],
+              0, rand() * Math.PI * 2, 0, rrange(0.7, 1.2), 1, 1);
+      sgc++;
+    }
+    signs.count = sgc;
+    signs.instanceMatrix.needsUpdate = true;
+    group.add(signs);
+
+    // ── GARDEN ACCENTS (2026-11-30 V04R12: hedge boxes + garden blooms) ──
+    const HEDGE = 24;
+    const hedgeGeo = track(new THREE.BoxGeometry(2.6, 1.1, 1.1));
+    const hedgeMat = track(new THREE.MeshStandardMaterial({
+      color: 0x2a5230, roughness: 1, flatShading: true,
+    }));
+    const hedges = new THREE.InstancedMesh(hedgeGeo, hedgeMat, HEDGE);
+    let hgc = 0;
+    for (let i = 0; hgc < HEDGE && i < HEDGE * 8; i++) {
+      const p = scatter(b, 6); if (!p) continue;
+      setInst(hedges, hgc, p[0], heightAt(p[0], p[1]) + 0.5, p[1],
+              0, (rand() * 4 | 0) * Math.PI / 2, 0, rrange(0.8, 1.5), 1, 1);
+      hgc++;
+    }
+    hedges.count = hgc;
+    hedges.instanceMatrix.needsUpdate = true;
+    group.add(hedges);
+
+    const GBLOOM = 30;
+    const gbGeo = track(new THREE.SphereGeometry(0.3, 6, 5));
+    const gbMat = track(new THREE.MeshStandardMaterial({
+      color: 0xff9ec4, emissive: 0xff6aa8, emissiveIntensity: 0.28,
+      roughness: 0.6, flatShading: true,
+    }));
+    pulsers.push({ mat: gbMat, base: 0.28, amp: 0.10, speed: 1.0 });
+    const gblooms = new THREE.InstancedMesh(gbGeo, gbMat, GBLOOM);
+    let gbc = 0;
+    for (let i = 0; gbc < GBLOOM && i < GBLOOM * 8; i++) {
+      const p = scatter(b, 5); if (!p) continue;
+      const s = rrange(0.7, 1.4);
+      setInst(gblooms, gbc, p[0], heightAt(p[0], p[1]) + rrange(0.4, 0.9), p[1],
+              0, rand() * Math.PI * 2, 0, s, s, s);
+      gbc++;
+    }
+    gblooms.count = gbc;
+    gblooms.instanceMatrix.needsUpdate = true;
+    group.add(gblooms);
+
+    addBiomeLight(b, 0.9, 320);
   })();
 
   // ══════════════════════════════════════════════════════════════════
   //  BOULDERS (scattered granite rock field across natural biomes)
   //  ONE InstancedMesh (single draw call), faceted rock geometry, the shared
-  //  FLUX rock.png albedo. Seated on the terrain via heightAt with varied
+  //  FLUX rock.jpg albedo. Seated on the terrain via heightAt with varied
   //  scale/rotation so no two boulders read the same. Static → zero update cost.
   // ══════════════════════════════════════════════════════════════════
   (function buildBoulders() {
@@ -1078,6 +1564,9 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
   // ══════════════════════════════════════════════════════════════════
   //  UPDATE (allocation-free; only mutates pre-allocated arrays)
   // ══════════════════════════════════════════════════════════════════
+  // player-distance gate shared by every gated update below (hoisted 2026-12-01 V04R201: update()
+  // previously rebuilt this identical closure twice per call, contradicting the allocation-free banner)
+  function _gateNear(pp, x, z, r2) { return !pp || ((pp.x - x) * (pp.x - x) + (pp.z - z) * (pp.z - z) < r2); }
   function update(t) {
     // arctic water ripples
     if (water) water.update(t);
@@ -1095,9 +1584,14 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       f.m.rotation.y  = t * f.sp * 0.5;
     }
 
-    // forest fireflies: gentle drift on pre-allocated buffer
+    // FPS 2026-11-28: player-position gate shared by the ambient particle updates below (was defined
+    // further down for motes/drones only, leaving fireflies + sand motes uploading every frame map-wide).
+    const _ppG = (typeof window !== 'undefined') ? window._playerPos : null;
+
+    // forest fireflies: gentle drift on pre-allocated buffer (distance-gated: positions are f(t), no jump on return)
     for (let fi = 0; fi < forestFireflies.length; fi++) {
       const ff  = forestFireflies[fi];
+      if (!_gateNear(_ppG, ff.cx, ff.cz, ff.r2)) continue;
       const arr = ff.attr.array;
       const ba  = ff.base;
       const ofs = ff.offsets;
@@ -1111,9 +1605,10 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       ff.attr.needsUpdate = true;
     }
 
-    // desert sand motes: slow wind drift, low to the ground
+    // desert sand motes: slow wind drift, low to the ground (distance-gated, same f(t) argument)
     for (let si = 0; si < desertSandMotes.length; si++) {
       const sm  = desertSandMotes[si];
+      if (!_gateNear(_ppG, sm.cx, sm.cz, sm.r2)) continue;
       const arr = sm.attr.array;
       const ba  = sm.base;
       const wx  = Math.sin(t * 0.22) * 4.0;
@@ -1129,20 +1624,51 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       sm.attr.needsUpdate = true;
     }
 
+    // arctic falling snow: y wraps over a 34u column (pure f(t), distance-gated like the motes)
+    for (let wi = 0; wi < arcticSnow.length; wi++) {
+      const sn  = arcticSnow[wi];
+      if (!_gateNear(_ppG, sn.cx, sn.cz, sn.r2)) continue;
+      const arr = sn.attr.array;
+      const ba  = sn.base;
+      const n   = arr.length / 3;
+      for (let i = 0; i < n; i++) {
+        const i3 = i * 3;
+        const fall = (ba[i3 + 1] - t * sn.speeds[i]) % 34;
+        arr[i3]     = ba[i3]     + Math.sin(t * 0.5 + i * 0.37) * 1.6;
+        arr[i3 + 1] = fall < 0 ? fall + 34 : fall;
+        arr[i3 + 2] = ba[i3 + 2] + Math.cos(t * 0.4 + i * 0.29) * 1.6;
+      }
+      sn.attr.needsUpdate = true;
+    }
+
+    // grid data streams: y rises and wraps over a 26u column (pure f(t), distance-gated)
+    for (let di = 0; di < gridDataStreams.length; di++) {
+      const ds  = gridDataStreams[di];
+      if (!_gateNear(_ppG, ds.cx, ds.cz, ds.r2)) continue;
+      const arr = ds.attr.array;
+      const ba  = ds.base;
+      const n   = arr.length / 3;
+      for (let i = 0; i < n; i++) {
+        const i3 = i * 3;
+        arr[i3]     = ba[i3]     + Math.sin(t * 0.6 + i * 0.41) * 0.8;
+        arr[i3 + 1] = (ba[i3 + 1] + t * ds.speeds[i]) % 26;
+        arr[i3 + 2] = ba[i3 + 2] + Math.cos(t * 0.5 + i * 0.33) * 0.8;
+      }
+      ds.attr.needsUpdate = true;
+    }
+
     // aurora opacity shimmer
     for (let ai = 0; ai < auroraPlanes.length; ai++) {
       const a = auroraPlanes[ai];
       a.mat.opacity = Math.max(0.01, a.base + Math.sin(t * a.speed + a.phase) * a.amp);
     }
 
-    // ── AMBIENT LIFE FX (distance-gated: skip while the player is far away) ──
-    const pp = (typeof window !== 'undefined') ? window._playerPos : null;
-    const near = (x, z, r2) => !pp || ((pp.x - x) * (pp.x - x) + (pp.z - z) * (pp.z - z) < r2);
+    // ── AMBIENT LIFE FX (distance-gated: skip while the player is far away; same _ppG/_gateNear as above) ──
 
     // plaza drift motes: gentle 3-axis wander on a pre-allocated buffer
     for (let mi = 0; mi < ambientMotes.length; mi++) {
       const m = ambientMotes[mi];
-      if (!near(m.cx, m.cz, m.r2)) continue;
+      if (!_gateNear(_ppG, m.cx, m.cz, m.r2)) continue;
       const arr = m.attr.array, ba = m.base, of = m.offsets, n = arr.length / 3;
       for (let i = 0; i < n; i++) {
         const i3 = i * 3;
@@ -1159,7 +1685,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
       let dirty = false;
       for (let i = 0; i < bs.length; i++) {
         const b = bs[i];
-        if (!near(b.x, b.z, 260 * 260)) continue;
+        if (!_gateNear(_ppG, b.x, b.z, 260 * 260)) continue;
         o.position.set(b.x, b.y0 + Math.sin(t * b.sp + b.ph) * 3.0, b.z);
         o.rotation.set(0, t * b.sp * 0.4, 0);
         o.scale.set(b.s, b.s, b.s);
@@ -1172,7 +1698,7 @@ window.buildWorldBiomes = function (THREE, scene, layout) {
     // god-ray shafts: slow additive opacity breathing (near-gated to the plaza)
     for (let gi = 0; gi < godRays.length; gi++) {
       const g = godRays[gi];
-      if (!near(g.x, g.z, g.r2)) continue;
+      if (!_gateNear(_ppG, g.x, g.z, g.r2)) continue;
       g.mat.opacity = Math.max(0.01, g.base + Math.sin(t * g.speed + g.phase) * g.amp);
     }
   }

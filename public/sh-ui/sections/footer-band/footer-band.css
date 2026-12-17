@@ -1,0 +1,41 @@
+/* footer-band — page-closing band: brand column, nav columns, dispatch
+   signup, status row. An optional sh-ui background piece can sit in .sfb-bg
+   under a veil; without one the band is a flat deep field. */
+.sfb{position:relative;overflow:hidden;isolation:isolate;background:#04070a;color:var(--shui-ink);
+  border-top:1px solid var(--shui-line)}
+.sfb-bg{position:absolute;inset:0;z-index:0;opacity:.5}
+.sfb-veil{position:absolute;inset:0;z-index:1;background:
+  linear-gradient(180deg, rgba(4,7,10,.55) 0%, rgba(4,7,10,.82) 58%, rgba(4,7,10,.94) 100%)}
+.sfb-inner{position:relative;z-index:2;max-width:1060px;margin:0 auto;padding:56px 24px 0}
+.sfb-top{display:grid;grid-template-columns:1.5fr .7fr .7fr 1.2fr;gap:28px}
+.sfb-markrow{display:flex;align-items:center;gap:10px}
+.sfb-markrow .mark{width:30px;height:30px;border-radius:9px;flex:0 0 auto;
+  background:radial-gradient(circle at 32% 30%, #7dffd9, var(--shui-accent) 55%, #047857);
+  box-shadow:0 0 16px color-mix(in srgb, var(--shui-accent) 55%, transparent)}
+.sfb-markrow b{font:700 15px var(--shui-font);letter-spacing:.14em}
+.sfb-brand p{margin:14px 0 0;max-width:34ch;font-size:13.5px;line-height:1.6;color:var(--shui-muted)}
+.sfb-status{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:4px 11px;
+  border:1px solid var(--shui-line-strong);border-radius:999px;background:rgba(4,10,8,.55);
+  font:600 10px var(--shui-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--shui-muted)}
+.sfb-status .dot{width:7px;height:7px;border-radius:50%;background:var(--shui-line-strong)}
+.sfb-status .dot.run{background:var(--shui-accent);box-shadow:0 0 8px var(--shui-accent)}
+.sfb-lbl{display:block;font:600 10px var(--shui-mono);letter-spacing:.22em;color:var(--shui-muted);
+  text-transform:uppercase;margin-bottom:12px}
+.sfb-col{display:flex;flex-direction:column;gap:9px}
+.sfb-col a{color:var(--shui-ink);text-decoration:none;font-size:13.5px;opacity:.82}
+.sfb-col a:hover{opacity:1;color:var(--shui-accent)}
+.sfb-dispatch p{margin:0 0 12px;font-size:13.5px;line-height:1.6;color:var(--shui-muted)}
+.sfb-form{display:flex;gap:8px}
+.sfb-form .shui-field{flex:1;min-width:0}
+.sfb-bottom{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:44px;
+  padding:16px 0 20px;border-top:1px solid var(--shui-line);
+  color:var(--shui-muted);font-size:12.5px}
+.sfb-bottom .grow{flex:1}
+.sfb-bottom a{color:var(--shui-muted);text-decoration:none}
+.sfb-bottom a:hover{color:var(--shui-ink)}
+.sfb-top-btn{border:0;background:transparent;color:var(--shui-accent);cursor:pointer;padding:4px 2px;
+  font:600 11px var(--shui-mono);letter-spacing:.1em;text-transform:uppercase}
+.sfb-top-btn:hover{color:var(--shui-ink)}
+.sfb-top-btn:focus-visible{outline:0;box-shadow:var(--shui-focus)}
+@media (max-width:900px){ .sfb-top{grid-template-columns:1fr 1fr} }
+@media (max-width:560px){ .sfb-top{grid-template-columns:1fr} .sfb-form{flex-direction:column} }

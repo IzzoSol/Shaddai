@@ -46,6 +46,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   const markers   = [];
   const landmarks = [];
   const trimRings = [];
+  const windowGlassMats = [];   // recessed-window glass materials — lit by the shared day clock in update()
+  let _lastUpdateT = 0;         // last finite update() time (finite seam 2026-12-04)
 
   // ── NEXUS LOUNGE LIVE SCREENS (charts + news) ──────────────────────────────
   // A wall of 3D "screens" (canvas-textured planes) in the NEXUS lounge showing
@@ -79,34 +81,106 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   };
   try { window.__nexusScreens = screenState; } catch (e) {}   // legacy diagnostics alias
 
+  // P1-11 follow-up (2026-11-21): every live-screen fetch is bounded at 5 s
+  // (loads budget), no retry. Guarded AbortSignal.timeout pattern (same as
+  // shop-client.js safeTimeout): old browsers fall back to untimed behaviour,
+  // never worse. A timeout aborts the fetch, so the CAT_FETCH .catch() sets
+  // the pre-existing *Err flag and the *Err → "— offline —" path fires.
+  function _liveSig(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
+  const _LIVE_MS = 5000;
+
   // POST /api/tools/run helper (shared by fear/trending/wiki/cve categories).
   function _toolRun(tool, args) {
     return fetch('/api/tools/run', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: _liveSig(_LIVE_MS),
       body: JSON.stringify(args ? { tool, args } : { tool }),
     }).then(r => r.json());
+  }
+
+  /* payload seam (2026-12-06 buildings slice): feed payloads are external
+     data — malformed rows must fail closed at ingestion AND at draw time.
+     Before this, a null news/trending/CVE row threw inside _drawScreen,
+     which _screenTick calls from update() (world-main calls it unguarded,
+     so one bad row aborted the rest of the frame), a non-numeric Fear &
+     Greed score painted a fake 0 gauge (9999 clamped to a fake 100), and
+     bad chart candles/price/symbol threw or painted NaN geometry. Cleaners
+     keep only rows/values the screens can honestly draw; a payload with
+     nothing drawable sets the *Err flag and keeps the last good data.
+     Valid payloads clean to bit-identical draws. */
+  const _scrNum = (v) => typeof v === 'number' && isFinite(v);
+  function _cleanCoinFeed(j) {
+    if (!j || !Array.isArray(j.candles)) return null;
+    const candles = [];
+    for (const k of j.candles) if (k && _scrNum(k.c) && k.c > 0 && k.c <= 1e9) candles.push({ c: k.c });
+    if (candles.length < 2) return null;
+    const price = (_scrNum(j.price) && j.price > 0 && j.price <= 1e9) ? j.price : candles[candles.length - 1].c;
+    const change24h = (_scrNum(j.change24h) && j.change24h >= -100 && j.change24h <= 1e6) ? j.change24h : null;
+    return { symbol: (typeof j.symbol === 'string' && j.symbol) ? j.symbol : null, price, change24h, candles };
+  }
+  function _cleanNewsRows(rows) {
+    const out = [];
+    if (Array.isArray(rows)) for (const r of rows) if (r && typeof r.title === 'string' && r.title.trim() !== '') out.push({ title: r.title });
+    return out;
+  }
+  function _cleanFear(r) {
+    const today = r && r.today;
+    if (!today || typeof today !== 'object') return null;
+    const raw = today.score;
+    const numeric = _scrNum(raw) || (typeof raw === 'string' && raw.trim() !== '' && isFinite(Number(raw)));
+    if (!numeric) return null;
+    const score = parseInt(raw, 10);
+    if (!(score >= 0 && score <= 100)) return null;
+    return { today: { score, label: typeof today.label === 'string' ? today.label : '' } };
+  }
+  function _cleanTrending(rows) {
+    const out = [];
+    if (Array.isArray(rows)) for (const r of rows) {
+      if (!r || typeof r !== 'object') continue;
+      const name = typeof r.name === 'string' ? r.name : '';
+      const symbol = typeof r.symbol === 'string' ? r.symbol : '';
+      if (name || symbol) out.push({ name, symbol });
+    }
+    return out;
+  }
+  function _cleanCve(r) {
+    if (!r || !Array.isArray(r.cves)) return null;
+    const cves = [];
+    for (const it of r.cves) {
+      if (!it || typeof it !== 'object' || typeof it.cve !== 'string' || it.cve === '') continue;
+      cves.push({
+        cve: it.cve,
+        cvss: (_scrNum(it.cvss) || (typeof it.cvss === 'string' && it.cvss !== '')) ? it.cvss : '?',
+        severity: typeof it.severity === 'string' ? it.severity : '',
+      });
+    }
+    if (!cves.length) return null;
+    return { query: typeof r.query === 'string' ? r.query : '', count: (_scrNum(r.count) && r.count > 0) ? r.count : cves.length, cves };
   }
 
   // One fetcher per data CATEGORY. Each resolves AFTER caching (data or *Err flag).
   const CAT_FETCH = {
     coins: () => Promise.all(SCREEN_COINS.map(id =>
-      fetch('/api/markets/ohlc?symbol=' + id).then(r => r.json()).then(j => {
-        if (j && j.ok && Array.isArray(j.candles) && j.candles.length) {
-          screenState.data.coins[id] = j; screenState.data.coinErr[id] = false;
+      fetch('/api/markets/ohlc?symbol=' + id, { signal: _liveSig(_LIVE_MS) }).then(r => r.json()).then(j => {
+        const clean = (j && j.ok) ? _cleanCoinFeed(j) : null;
+        if (clean) {
+          screenState.data.coins[id] = clean; screenState.data.coinErr[id] = false;
         } else { screenState.data.coinErr[id] = true; }
       }).catch(() => { screenState.data.coinErr[id] = true; }))),
-    news: () => fetch('/api/news/crypto').then(r => r.json()).then(j => {
-      if (j && j.ok && Array.isArray(j.news) && j.news.length) {
-        screenState.data.news = j.news; screenState.data.newsSource = j.source || 'CRYPTO'; screenState.data.newsErr = false;
+    news: () => fetch('/api/news/crypto', { signal: _liveSig(_LIVE_MS) }).then(r => r.json()).then(j => {
+      const rows = (j && j.ok) ? _cleanNewsRows(j.news) : [];
+      if (rows.length) {
+        screenState.data.news = rows; screenState.data.newsSource = (typeof j.source === 'string' && j.source) ? j.source : 'CRYPTO'; screenState.data.newsErr = false;
       } else { screenState.data.newsErr = true; }
     }).catch(() => { screenState.data.newsErr = true; }),
     fear: () => _toolRun('get_fear_greed').then(j => {
-      const r = j && j.ok && j.result;
-      if (r && r.today && r.today.score != null) { screenState.data.fear = r; screenState.data.fearErr = false; }
+      const clean = (j && j.ok) ? _cleanFear(j.result) : null;
+      if (clean) { screenState.data.fear = clean; screenState.data.fearErr = false; }
       else { screenState.data.fearErr = true; }
     }).catch(() => { screenState.data.fearErr = true; }),
     trending: () => _toolRun('get_trending').then(j => {
-      if (j && j.ok && Array.isArray(j.result) && j.result.length) { screenState.data.trending = j.result; screenState.data.trendErr = false; }
+      const rows = (j && j.ok) ? _cleanTrending(j.result) : [];
+      if (rows.length) { screenState.data.trending = rows; screenState.data.trendErr = false; }
       else { screenState.data.trendErr = true; }
     }).catch(() => { screenState.data.trendErr = true; }),
     wiki: () => _toolRun('get_wikipedia_summary', { topic: 'Bitcoin' }).then(j => {
@@ -116,7 +190,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     cve: () => _toolRun('cve_lookup', { keyword: 'openssl' }).then(j => {
       let r = j && j.ok && j.result;
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }
-      if (r && Array.isArray(r.cves) && r.cves.length) { screenState.data.cve = r; screenState.data.cveErr = false; }
+      const clean = _cleanCve(r);
+      if (clean) { screenState.data.cve = clean; screenState.data.cveErr = false; }
       else { screenState.data.cveErr = true; }
     }).catch(() => { screenState.data.cveErr = true; }),
   };
@@ -127,35 +202,68 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Fetch ONE category (throttled to 60s, de-duped across all lounges), then
   // repaint just that category's screens when fresh data lands.
   function _screenFetchCat(cat, t) {
-    if (!cat) return;
+    /* finite seam (2026-12-04 buildings slice): a non-finite t poisoned the
+       category clock — Infinity set st.last=Infinity so the category never
+       refetched, NaN made (t-last)<60 false so the throttle never held.
+       Bad time fires nothing; the next valid tick retries normally. */
+    if (!Object.prototype.hasOwnProperty.call(CAT_FETCH, cat) || !isFinite(t)) return;
     const st = screenState.cat[cat] || (screenState.cat[cat] = { last: -1e9, busy: false });
+    /* bounded seam (2026-12-06): a huge finite t set st.last=huge, so every
+       later valid tick read (t-last)<60 and the category never refetched.
+       A backwards clock re-arms the throttle; monotonic t is unchanged. */
+    if (t < st.last) st.last = t - 60;
     if (st.busy || (t - st.last) < 60 || typeof fetch !== 'function') return;
     st.busy = true; st.last = t;
-    CAT_FETCH[cat]().then(() => { st.busy = false; _screenRedrawCat(cat); });
+    // Release the lock on BOTH outcomes. Before this fix only .then() cleared
+    // busy — a hung fetch never settled, so busy stayed true forever, the
+    // 60 s throttle never re-fired, and the screen sat on "loading…" with the
+    // *Err → "— offline —" path unreachable. A timeout/abort now rejects
+    // into the CAT_FETCH .catch() (sets *Err), and .finally() releases busy
+    // so the category can be retried on the next near-gate tick.
+    CAT_FETCH[cat]().then(() => { _screenRedrawCat(cat); }).finally(() => { st.busy = false; });
   }
 
-  // Draw an "offline / loading" placeholder (never fake data).
+  // Draw an "offline / loading" placeholder (never fake data). The frame keeps
+  // the agent/kind identity and feed state readable at eye level, so a dark
+  // screen still reads as a finished terminal rather than a blank panel.
   function _screenPlaceholder(s, msg) {
     const c = s.ctx, W = s.canvas.width, H = s.canvas.height;
+    const accent = s.accent || '#38e1ff';
+    const code = String(s.code || 'SHADDAI').toUpperCase();
+    const kind = String(s.kind || 'feed').replace(/[-_]/g, ' ').toUpperCase();
     c.fillStyle = '#060a14'; c.fillRect(0, 0, W, H);
-    c.strokeStyle = s.accent || '#38e1ff'; c.lineWidth = 6; c.strokeRect(3, 3, W - 6, H - 6);
-    c.fillStyle = '#5a6b82'; c.font = 'bold 26px "Share Tech Mono", monospace';
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(msg, W / 2, H / 2);
+    c.strokeStyle = 'rgba(120,150,190,0.16)'; c.lineWidth = 1;
+    for (let gy = 58; gy < H - 44; gy += 28) { c.beginPath(); c.moveTo(18, gy); c.lineTo(W - 18, gy); c.stroke(); }
+    c.strokeStyle = accent; c.lineWidth = 6; c.strokeRect(3, 3, W - 6, H - 6);
+    c.fillStyle = 'rgba(10,18,32,0.92)'; c.fillRect(10, 10, W - 20, 42);
+    c.fillStyle = accent; c.font = 'bold 24px Orbitron, monospace';
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.fillText(code, 22, 32);
+    c.fillStyle = '#9fb3c8'; c.font = 'bold 18px "Share Tech Mono", monospace'; c.textAlign = 'right';
+    c.fillText(kind, W - 22, 32);
+    c.fillStyle = '#d7e6f5'; c.font = 'bold 34px "Share Tech Mono", monospace';
+    c.textAlign = 'center';
+    c.fillText(msg, W / 2, H / 2 + 4);
+    c.fillStyle = '#5a6b82'; c.font = '16px "Share Tech Mono", monospace';
+    c.fillText('live feed only · no fake data', W / 2, H - 24);
     s.tex.needsUpdate = true;
   }
 
   // Draw a live price chart (area+line of candle closes) onto the screen canvas.
   function _drawChart(s) {
     const feed = screenState.data.coins[s.coin];
-    if (!feed) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
+    if (!feed || !Array.isArray(feed.candles)) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
     const c = s.ctx, W = s.canvas.width, H = s.canvas.height;
-    const closes = feed.candles.map(k => k.c);
+    const closes = [];
+    for (const k of feed.candles) if (k && _scrNum(k.c) && k.c > 0 && k.c <= 1e9) closes.push(k.c);
+    if (closes.length < 2) { _screenPlaceholder(s, screenState.data.coinErr[s.coin] ? '— offline —' : 'loading…'); return; }
     let lo = Infinity, hi = -Infinity;
     for (const v of closes) { if (v < lo) lo = v; if (v > hi) hi = v; }
     if (!(hi > lo)) hi = lo + 1;
-    const up = (feed.change24h || 0) >= 0;
-    const line = up ? '#39ff9e' : '#ff5d6c';
+    const chg = (_scrNum(feed.change24h) && feed.change24h >= -100 && feed.change24h <= 1e6) ? feed.change24h : null;
+    const price = (_scrNum(feed.price) && feed.price > 0 && feed.price <= 1e9) ? feed.price : closes[closes.length - 1];
+    const up = chg != null && chg >= 0;
+    const line = chg == null ? '#9fb3c8' : up ? '#39ff9e' : '#ff5d6c';
     const padT = 84, padB = 30, padX = 18;
     const plotW = W - padX * 2, plotH = H - padT - padB;
     const X = i => padX + (i / (closes.length - 1)) * plotW;
@@ -173,17 +281,17 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
                                : '$' + n.toFixed(4);
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     c.fillStyle = s.accent; c.font = 'bold 34px Orbitron, monospace';
-    c.fillText((feed.symbol || s.coin).toUpperCase(), 22, 46);
+    c.fillText(((typeof feed.symbol === 'string' && feed.symbol) ? feed.symbol : s.coin).toUpperCase(), 22, 46);
     c.fillStyle = '#eaf3ff'; c.font = 'bold 30px "Share Tech Mono", monospace';
-    c.fillText(fmt(feed.price), 22, 74);
+    c.fillText(fmt(price), 22, 74);
     c.fillStyle = line; c.font = 'bold 24px "Share Tech Mono", monospace'; c.textAlign = 'right';
-    c.fillText((up ? '▲ +' : '▼ ') + (feed.change24h || 0).toFixed(2) + '%', W - 22, 60);
+    c.fillText(chg == null ? '24h —' : (up ? '▲ +' : '▼ ') + chg.toFixed(2) + '%', W - 22, 60);
     // area fill
     c.beginPath(); c.moveTo(X(0), Y(closes[0]));
     for (let i = 1; i < closes.length; i++) c.lineTo(X(i), Y(closes[i]));
     c.lineTo(X(closes.length - 1), padT + plotH); c.lineTo(X(0), padT + plotH); c.closePath();
     const grad = c.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, up ? 'rgba(57,255,158,0.34)' : 'rgba(255,93,108,0.34)');
+    grad.addColorStop(0, chg == null ? 'rgba(159,179,200,0.34)' : up ? 'rgba(57,255,158,0.34)' : 'rgba(255,93,108,0.34)');
     grad.addColorStop(1, 'rgba(6,10,20,0.02)');
     c.fillStyle = grad; c.fill();
     // line
@@ -210,8 +318,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('◈ ' + (screenState.data.newsSource || 'CRYPTO') + ' NEWS', 22, 34);
 
-    const news = screenState.data.news;
-    if (!news) { _screenPlaceholder(s, screenState.data.newsErr ? '— offline —' : 'loading…'); return; }
+    const news = _cleanNewsRows(screenState.data.news);
+    if (!news.length) { _screenPlaceholder(s, screenState.data.newsErr ? '— offline —' : 'loading…'); return; }
 
     const top = 72, bottom = H - 10, viewH = bottom - top;
     const rowH = 74;                                   // headline block height (2 lines)
@@ -262,10 +370,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 30px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     c.fillText('◈ FEAR & GREED', 22, 44);
-    const d = screenState.data.fear;
+    const d = _cleanFear(screenState.data.fear);
     if (!d) { _screenPlaceholder(s, screenState.data.fearErr ? '— offline —' : 'loading…'); return; }
-    const score = Math.max(0, Math.min(100, parseInt(d.today.score, 10) || 0));
-    const label = d.today.label || '';
+    const score = d.today.score;
+    const label = d.today.label;
     const col = score < 25 ? '#ff5d6c' : score < 45 ? '#ff9f43' : score < 55 ? '#ffd24a' : score < 75 ? '#7ed957' : '#39ff9e';
     const cx = W / 2, cy = H - 68, R = 148;
     c.lineWidth = 22; c.lineCap = 'round';
@@ -291,8 +399,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 28px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('◈ TRENDING NOW', 22, 34);
-    const list = screenState.data.trending;
-    if (!list) { _screenPlaceholder(s, screenState.data.trendErr ? '— offline —' : 'loading…'); return; }
+    const list = _cleanTrending(screenState.data.trending);
+    if (!list.length) { _screenPlaceholder(s, screenState.data.trendErr ? '— offline —' : 'loading…'); return; }
     c.textBaseline = 'alphabetic';
     const rows = Math.min(7, list.length), top = 90, rowH = 32;
     for (let i = 0; i < rows; i++) {
@@ -337,10 +445,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     c.fillStyle = s.accent; c.font = 'bold 26px Orbitron, monospace';
     c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillText('⚠ THREAT MONITOR', 22, 34);
-    const d = screenState.data.cve;
+    const d = _cleanCve(screenState.data.cve);
     if (!d) { _screenPlaceholder(s, screenState.data.cveErr ? '— offline —' : 'loading…'); return; }
     const cves = d.cves;
-    const sevCol = sv => /crit/i.test(sv) ? '#ff3b3b' : /import|high/i.test(sv) ? '#ff8c3b' : /mod|medium/i.test(sv) ? '#ffd24a' : '#7ed957';
+    const sevCol = sv => /crit/i.test(String(sv || '')) ? '#ff3b3b' : /import|high/i.test(String(sv || '')) ? '#ff8c3b' : /mod|medium/i.test(String(sv || '')) ? '#ffd24a' : '#7ed957';
     c.textBaseline = 'alphabetic';
     if (s.mode === 'scroll') {
       const top = 72, bottom = H - 28, viewH = bottom - top, rowH = 64, total = Math.max(1, cves.length * rowH);
@@ -389,6 +497,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
   function _galleryTick(s, t) {
     if (s.gPrev === null) { s.gPrev = t; _galleryLoad(s); return; }   // load first frame
+    if (t < s.gPrev) s.gPrev = t;   // bounded seam (2026-12-06): backwards clock re-arms the 4 s cycle
     if (t - s.gPrev > 4.0) { s.gPrev = t; s.gIdx = (s.gIdx + 1) % GALLERY_ART.length; s.gImg = null; _galleryLoad(s); }
     else if (!s.gImg && !s.gLoading && !s.gErr) _galleryLoad(s);
   }
@@ -441,8 +550,18 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // cheap animation of the moving screens only (news/cve scroll, gallery cycle).
   const SCREEN_NEAR2 = 210 * 210;
   function _screenTick(t) {
+    /* finite seam (2026-12-04 buildings slice): Infinity t set
+       lastDraw=Infinity, so anim stayed false forever — ticker scroll and
+       the gallery cycle died for the session. A bad frame does no screen
+       work; valid ticks resume exactly as before. */
+    if (!isFinite(t)) return;
     if (!screenState.lounges.length) return;
     const p = (typeof window !== 'undefined') ? window._playerPos : null;
+    /* bounded seam (2026-12-06): a huge finite t set lastDraw=huge, so every
+       later valid tick read anim=false and ticker/gallery died for the
+       session. A backwards clock re-arms the draw gate; monotonic t is
+       unchanged. */
+    if (t < screenState.lastDraw) screenState.lastDraw = t - 1;
     const anim = (t - screenState.lastDraw > 0.1);
     if (anim) screenState.lastDraw = t;
     for (const lg of screenState.lounges) {
@@ -545,7 +664,39 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
       screen.position.set(px, yC, pz); screen.rotation.y = rotY; screen.renderOrder = 3; scene.add(screen);
 
-      const s = { kind: spec.kind, coin: spec.coin, mode: spec.mode, canvas, ctx, tex, scroll: 0, accent };
+      // Finished terminal hardware: corner screws, a lower control strip with a
+      // status LED, and a braced stand. All pieces sit inside the existing bezel
+      // envelope, so the pillar-clearance solve above is unchanged.
+      const tx = -oz, tz = ox;
+      const screwMat = new THREE.MeshStandardMaterial({ color: 0x2a3444, roughness: 0.35, metalness: 0.75 });
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const screw = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.07), screwMat);
+        screw.position.set(px + tx * sx * sw * 0.56 + ox * 0.05, yC + sy * sh * 0.58, pz + tz * sx * sw * 0.56 + oz * 0.05);
+        screw.rotation.y = rotY; scene.add(screw);
+      }
+      const control = new THREE.Mesh(new THREE.BoxGeometry(sw * 0.72, 0.20, 0.08), bezelMat);
+      control.position.set(px + ox * 0.04, yC - sh * 0.58, pz + oz * 0.04); control.rotation.y = rotY; scene.add(control);
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: pal.trim.clone(), toneMapped: false }));
+      led.position.set(px + tx * sw * 0.29 + ox * 0.01, yC - sh * 0.58, pz + tz * sw * 0.29 + oz * 0.01); scene.add(led);
+
+      // floor stand so the screen reads mounted, not floating (2026-12-05 buildings audit):
+      // pole from the lounge floor to the bezel bottom + a weighted base disc.
+      const bezelBottom = yC - sh * 0.66;
+      const poleH = Math.max(0.5, bezelBottom - groundY);
+      const standMat = new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.55, metalness: 0.6 });
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, poleH, 10), standMat);
+      pole.position.set(px + ox * 0.14, groundY + poleH / 2, pz + oz * 0.14); scene.add(pole);
+      const standBase = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.7, sw * 0.16), Math.max(0.9, sw * 0.2), 0.22, 18), standMat);
+      standBase.position.set(px + ox * 0.14, groundY + 0.11, pz + oz * 0.14); scene.add(standBase);
+      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(sw * 0.58, 0.14, 0.14), standMat);
+      crossbar.position.set(px + ox * 0.14, groundY + poleH * 0.42, pz + oz * 0.14); crossbar.rotation.y = rotY; scene.add(crossbar);
+      for (const sx of [-1, 1]) {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(sw * 0.22, 0.10, 0.34), standMat);
+        pad.position.set(px + tx * sx * sw * 0.24 + ox * 0.14, groundY + 0.05, pz + tz * sx * sw * 0.24 + oz * 0.14);
+        pad.rotation.y = rotY; scene.add(pad);
+      }
+
+      const s = { code, kind: spec.kind, coin: spec.coin, mode: spec.mode, canvas, ctx, tex, scroll: 0, accent };
       if (spec.kind === 'gallery') _galleryInit(s, spec.start);
       _screenPlaceholder(s, 'loading…');
       lounge.screens.push(s);
@@ -587,8 +738,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const secondary  = primary.clone();
     { const h = {}; secondary.getHSL(h);
       secondary.setHSL((h.h + 0.10) % 1.0, Math.max(0.15, h.s * 0.68), Math.min(0.75, h.l * 1.15)); }
-    const structural = new THREE.Color(0x030507).lerp(primary, 0.10);
-    const body       = new THREE.Color(0x06090f).lerp(primary, 0.18);
+    const structural = new THREE.Color(0x232c3a).lerp(primary, 0.12);
+    const body       = new THREE.Color(0x4a5568).lerp(primary, 0.25);
     const trim       = primary.clone().lerp(new THREE.Color(0xffffff), 0.32);
     return { primary, secondary, structural, body, trim };
   }
@@ -771,12 +922,14 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     return baseY + r;
   }
   function _band(x, z, y, r, tube, pal) {
+    // Solid trim band (2026-12-04 solid-finish): a real cornice ring seated on
+    // the wall, not a floating additive halo line.
     const m = new THREE.Mesh(
       new THREE.TorusGeometry(r, tube, 8, 64),
-      new THREE.MeshBasicMaterial({
-        color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.18),
-        transparent: true, opacity: 0.52,
-        blending: THREE.AdditiveBlending, depthWrite: false,
+      new THREE.MeshStandardMaterial({
+        color: pal.trim.clone().lerp(pal.structural, 0.25),
+        emissive: pal.primary.clone(), emissiveIntensity: 0.30,
+        roughness: 0.38, metalness: 0.42,
       })
     );
     m.rotation.x = -Math.PI / 2;
@@ -801,7 +954,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       d.position.set(x + Math.cos(a) * r, baseY + H * 0.5, z + Math.sin(a) * r);
-      d.rotation.set(0, a, 0); d.updateMatrix();
+      d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0); d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
@@ -829,12 +982,12 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   function _beltCourses(x, z, baseY, topY, r, tube, step, pal) {
     const H     = topY - baseY;
     const count = Math.max(1, Math.floor(H / step));
-    const mat   = new THREE.MeshBasicMaterial({
-      color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.10),
-      transparent: true, opacity: 0.38,
-      blending: THREE.AdditiveBlending, depthWrite: false,
+    const mat   = new THREE.MeshStandardMaterial({
+      color: pal.trim.clone().lerp(pal.structural, 0.30),
+      emissive: pal.primary.clone(), emissiveIntensity: 0.28,
+      roughness: 0.40, metalness: 0.40,
     });
-    const im = new THREE.InstancedMesh(new THREE.TorusGeometry(r, tube, 6, 48), mat, count);
+    const im = new THREE.InstancedMesh(new THREE.TorusGeometry(r, tube * 2.2, 6, 48), mat, count);
     const d  = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
       const y = baseY + step * (i + 1);
@@ -849,7 +1002,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // ── MULLION STRIPS — vertical panel-joint extrusions on facades ─────────────
   // Real-geometry grid of vertical dividers. 1 IM = 1 draw call.
   // Adds tangible shadow-casting depth to what would otherwise be a flat wall.
-  function _mullionStrips(x, z, baseY, topY, faceR, sides, cols, pal) {
+  function _mullionStrips(x, z, baseY, topY, faceR, sides, cols, pal, frontDir, isCylinder) {
     if (cols < 1) return;
     const H     = Math.max(1, topY - baseY);
     const thick = Math.max(0.20, faceR * 0.013);
@@ -864,20 +1017,28 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const d  = new THREE.Object3D();
     let idx  = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       const faceW   = faceR * (Math.PI * 2 / sides) * 0.78;
       const spacing = faceW / Math.max(1, cols + 1);
       for (let c = 0; c < cols; c++) {
         const xOff = (c - (cols - 1) * 0.5) * spacing;
-        d.position.set(
-          x + cosF * (faceR + depth * 0.5) + cosP * xOff,
-          baseY + H * 0.5,
-          z + sinF * (faceR + depth * 0.5) + sinP * xOff
-        );
-        d.rotation.set(0, fa, 0); d.updateMatrix();
+        if (isCylinder) {
+          const a = fa + xOff / faceR;
+          d.position.set(x + Math.cos(a) * (faceR + depth * 0.5), baseY + H * 0.5, z + Math.sin(a) * (faceR + depth * 0.5));
+          d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0);
+        } else {
+          d.position.set(
+            x + cosF * (faceR + depth * 0.5) + cosP * xOff,
+            baseY + H * 0.5,
+            z + sinF * (faceR + depth * 0.5) + sinP * xOff
+          );
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0);
+        }
+        d.updateMatrix();
         im.setMatrixAt(idx++, d.matrix);
       }
     }
@@ -956,7 +1117,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
   // ── CONDUIT RUNS — horizontal pipe runs across each facade ──────────────────
   // 1 IM. Pipes as thin cylinders, each running parallel to the face.
-  function _conduitRun(x, z, y, faceR, sides, fp, pal) {
+  function _conduitRun(x, z, y, faceR, sides, fp, pal, frontDir) {
     const r   = Math.max(0.16, fp * 0.005);
     const len = faceR * 0.70;
     const mat = new THREE.MeshStandardMaterial({
@@ -966,10 +1127,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     });
     const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(r, r, len, 6), mat, sides);
     const d  = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa = baseAng + (s / sides) * Math.PI * 2;
       d.position.set(x + Math.cos(fa) * faceR, y, z + Math.sin(fa) * faceR);
-      d.rotation.set(0, fa + Math.PI / 2, Math.PI / 2); d.updateMatrix();
+      d.rotation.set(0, Math.atan2(Math.cos(fa), Math.sin(fa)), Math.PI / 2); d.updateMatrix();
       im.setMatrixAt(s, d.matrix);
     }
     im.instanceMatrix.needsUpdate = true; scene.add(im);
@@ -1046,6 +1208,52 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     orb.instanceMatrix.needsUpdate = true; scene.add(orb);
   }
 
+  // ── ROOFTOP CROWN (2026-11-28, owner: "add rooftops for each") ─────────────
+  // A finished roof edge for every agent tower, seated on the builder's own roof
+  // shoulder: a low parapet, a gold trim line, the agent's identity glow band, and
+  // corner lights. Round towers get a ring; box towers a square frame. Visual only —
+  // no new floors, no colliders; the lift shafts stand beside the buildings (lounge
+  // side), so the crown never covers a shaft.
+  function _roofCrown(x, z, shoulderY, half, pal, code, round, rotY) {
+    const parMat = new THREE.MeshStandardMaterial({
+      color: pal.structural.clone(), emissive: pal.primary.clone(), emissiveIntensity: 0.05,
+      roughness: 0.62, metalness: 0.22,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: pal.trim.clone(), emissive: pal.primary.clone(), emissiveIntensity: 0.12,
+      roughness: 0.34, metalness: 0.46,
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: pal.trim.clone().lerp(pal.structural, 0.15),
+      emissive: pal.primary.clone(), emissiveIntensity: 0.55,
+      roughness: 0.32, metalness: 0.40,
+    });
+    const g = new THREE.Group(); g.name = 'rooftop-crown-' + code; g.position.set(x, shoulderY, z); g.rotation.y = rotY || 0; scene.add(g);
+    if (round) {
+      const par = new THREE.Mesh(new THREE.CylinderGeometry(half * 1.01, half * 1.03, 2.4, 48, 1, true), parMat);
+      par.position.y = 1.2; par.name = 'rooftop-parapet-' + code; g.add(par);
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(half * 1.02, Math.max(0.3, half * 0.012), 6, 64), trimMat);
+      trim.rotation.x = Math.PI / 2; trim.position.y = 2.45; trim.name = 'rooftop-trim-' + code; g.add(trim);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(half * 1.015, Math.max(0.18, half * 0.008), 6, 64), glowMat);
+      band.rotation.x = Math.PI / 2; band.position.y = 0.7; band.renderOrder = 3; band.name = 'rooftop-identity-band-' + code; g.add(band);
+    } else {
+      const side = half * 2.02, t = Math.max(0.8, half * 0.03);
+      [[0, -half, side, t], [0, half, side, t], [-half, 0, t, side], [half, 0, t, side]].forEach(function (e) {
+        const par = new THREE.Mesh(new THREE.BoxGeometry(e[2], 2.4, e[3]), parMat);
+        par.position.set(e[0], 1.2, e[1]); par.name = 'rooftop-parapet-' + code; g.add(par);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(e[2], 0.35, e[3] * 1.15), trimMat);
+        trim.position.set(e[0], 2.5, e[1]); trim.name = 'rooftop-trim-' + code; g.add(trim);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(e[2], 0.3, e[3] * 1.1), glowMat);
+        band.position.set(e[0], 0.7, e[1]); band.renderOrder = 3; band.name = 'rooftop-identity-band-' + code; g.add(band);
+      });
+    }
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.5, half * 0.02), 10, 8), glowMat);
+      const lr = round ? half * 0.72 : half;
+      lamp.position.set(c[0] * lr, 2.9, c[1] * lr); lamp.renderOrder = 3; lamp.name = 'rooftop-corner-light-' + code; g.add(lamp);
+    });
+  }
+
   // Greeble panel quads on building facades — shallow recessed look, 1 draw call.
   // faceR = distance from center to facade. rows/cols of panels per face. sides = face count.
   function _greeblePanels(x, z, baseY, topY, faceR, sides, rows, cols, panW, panH, pal) {
@@ -1075,7 +1283,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
             yPos,
             z + sinF * faceR + sinP * xOff
           );
-          d.rotation.set(0, fa, 0); d.updateMatrix();
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0); d.updateMatrix();
           im.setMatrixAt(idx++, d.matrix);
         }
       }
@@ -1378,6 +1586,33 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         d.updateMatrix(); im.setMatrixAt(i, d.matrix);
       }
       im.instanceMatrix.needsUpdate = true; scene.add(im);
+      // Step cheeks + tread nosings (2026-12-05 building-detail pass): solid side
+      // cheeks seat the flight into the plinth front, and a bright nosing strip on
+      // each tread edge catches the light so the threshold reads finished at eye
+      // level. Same collision envelope (cheeks inside plinthR, buried bottoms).
+      const cheekIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), capMat, 5);
+      cheekIM.castShadow = true; cheekIM.receiveShadow = true;
+      const px2 = -frontDir.z, pz2 = frontDir.x;   // tangent along the front face
+      let ci = 0;
+      [-1, 1].forEach(function (sg) {
+        const rMid = plinthR - stepD * 1.5;
+        d.rotation.set(0, faceAng, 0);
+        d.scale.set(Math.max(0.7, fp * 0.016), RISE + 1.1, stepD * 3.0);
+        d.position.set(
+          x + frontDir.x * rMid + px2 * sg * (stepW * 0.5 + Math.max(0.35, fp * 0.008)),
+          baseY + (RISE + 0.35) * 0.5 - 0.55,
+          z + frontDir.z * rMid + pz2 * sg * (stepW * 0.5 + Math.max(0.35, fp * 0.008)));
+        d.updateMatrix(); cheekIM.setMatrixAt(ci++, d.matrix);
+      });
+      for (let i = 0; i < stepN; i++) {
+        const topY = baseY + RISE * ((i + 1) / stepN);
+        const radial = plinthR - stepD * i - Math.max(0.18, fp * 0.004);
+        d.rotation.set(0, faceAng, 0);
+        d.scale.set(stepW * 0.98, Math.max(0.14, fp * 0.004), Math.max(0.3, fp * 0.007));
+        d.position.set(x + frontDir.x * radial, topY - Math.max(0.07, fp * 0.002), z + frontDir.z * radial);
+        d.updateMatrix(); cheekIM.setMatrixAt(ci++, d.matrix);
+      }
+      cheekIM.instanceMatrix.needsUpdate = true; scene.add(cheekIM);
     }
 
     // 9) GROUND RING — a faint engraved ring flush to the pad, tying the podium footprint
@@ -1962,11 +2197,14 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
 
   // ── SHARED RIBS (InstancedMesh) ───────────────────────────────────────────
-  function addRibs(x, z, palette, baseY, roofY, footprint) {
+  function addRibs(x, z, palette, baseY, roofY, footprint, faceR, frontDir, isCylinder) {
     const H    = Math.max(1, roofY - baseY);
-    const r    = footprint * 0.48;
-    const ribW = Math.max(0.7, footprint * 0.030);
-    const N    = 8;
+    const ribW = Math.max(1.2, footprint * 0.048);
+    // Ribs seat ON the wall: round towers at the body radius, box towers at the
+    // four corners (the old fp*0.48 ring floated off every wall).
+    const N    = isCylinder ? 8 : 4;
+    const r    = isCylinder ? (faceR + ribW * 0.18) : (faceR * Math.SQRT2 - ribW * 0.35);
+    const baseAng = (frontDir ? Math.atan2(frontDir.z, frontDir.x) : 0) + (isCylinder ? 0 : Math.PI / 4);
     const ribIM = new THREE.InstancedMesh(
       new THREE.BoxGeometry(ribW, H, ribW),
       new THREE.MeshStandardMaterial({
@@ -1979,9 +2217,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     ribIM.castShadow = true;
     const dummy = new THREE.Object3D();
     for (let i = 0; i < N; i++) {
-      const angle = (i / N) * Math.PI * 2;
+      const angle = baseAng + (i / N) * Math.PI * 2;
       dummy.position.set(x + Math.cos(angle) * r, baseY + H * 0.5, z + Math.sin(angle) * r);
-      dummy.rotation.set(0, angle, 0); dummy.updateMatrix();
+      dummy.rotation.set(0, Math.atan2(Math.cos(angle), Math.sin(angle)), 0); dummy.updateMatrix();
       ribIM.setMatrixAt(i, dummy.matrix);
     }
     ribIM.instanceMatrix.needsUpdate = true; scene.add(ribIM);
@@ -1998,7 +2236,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     );
     capIM.renderOrder = 3;
     for (let i = 0; i < N; i++) {
-      const angle = (i / N) * Math.PI * 2;
+      const angle = baseAng + (i / N) * Math.PI * 2;
       dummy.position.set(x + Math.cos(angle) * r, roofY + ribW * 0.28, z + Math.sin(angle) * r);
       dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
       capIM.setMatrixAt(i, dummy.matrix);
@@ -2010,7 +2248,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Each window = frame surround (solid geometry) + near-black recess box + additive glass.
   // The recess box is physically punched into the facade depth → real shadow, real depth.
   // faceR: actual face distance from building center (per-building, fixes position accuracy).
-  function addWindowsRecessed(x, z, palette, baseY, roofY, footprint, faceR, sides, rows, cols) {
+  function addWindowsRecessed(x, z, palette, baseY, roofY, footprint, faceR, sides, rows, cols, frontDir, isCylinder) {
     const H      = Math.max(1, roofY - baseY);
     const fp     = footprint;
     const actual_r  = (faceR !== undefined ? faceR : fp * 0.49);
@@ -2048,37 +2286,49 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       transparent: true, opacity: 0.26,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
+    windowGlassMats.push(glassMat);
     const glassIM = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(winW * 0.78, winH * 0.78), glassMat, count);
     glassIM.renderOrder = 3;
 
     const dummy = new THREE.Object3D();
     let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       for (let row = 0; row < rows; row++) {
         const yPos = baseY + H * (0.16 + (row / Math.max(1, rows - 1)) * 0.66);
         for (let col = 0; col < cols; col++) {
           const xOff = (col - (cols - 1) * 0.5) * colSpacing;
-          // Point on the facade surface
-          const fx = x + cosF * actual_r + cosP * xOff;
-          const fz = z + sinF * actual_r + sinP * xOff;
+          // Point on the facade surface (round towers: on the curved wall)
+          let fx, fz, nfx, nfz, rot;
+          if (isCylinder) {
+            const a = fa + xOff / actual_r;
+            nfx = Math.cos(a); nfz = Math.sin(a);
+            fx = x + nfx * actual_r; fz = z + nfz * actual_r;
+            rot = Math.atan2(nfx, nfz);
+          } else {
+            nfx = cosF; nfz = sinF;
+            fx = x + cosF * actual_r + cosP * xOff;
+            fz = z + sinF * actual_r + sinP * xOff;
+            rot = Math.atan2(cosF, sinF);
+          }
 
           // Frame: just proud of facade surface along the outward normal
-          dummy.position.set(fx + cosF * (frameT * 0.80), yPos, fz + sinF * (frameT * 0.80));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx + nfx * (frameT * 0.80), yPos, fz + nfz * (frameT * 0.80));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           frameIM.setMatrixAt(idx, dummy.matrix);
 
           // Recess box: center is depth/2 behind the facade surface
-          dummy.position.set(fx - cosF * (depth * 0.5 - 0.12), yPos, fz - sinF * (depth * 0.5 - 0.12));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx - nfx * (depth * 0.5 - 0.12), yPos, fz - nfz * (depth * 0.5 - 0.12));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           recessIM.setMatrixAt(idx, dummy.matrix);
 
           // Glass: at the very back of the recess
-          dummy.position.set(fx - cosF * (depth - 0.22), yPos, fz - sinF * (depth - 0.22));
-          dummy.rotation.set(0, fa, 0); dummy.updateMatrix();
+          dummy.position.set(fx - nfx * (depth - 0.22), yPos, fz - nfz * (depth - 0.22));
+          dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
           glassIM.setMatrixAt(idx, dummy.matrix);
 
           idx++;
@@ -2093,7 +2343,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // ── CARVED RELIEF: ENGAGED PILASTERS (corner piers, base + shaft + capital) ─
   // A slender engaged pier at every facade corner/edge, giving vertical relief and
   // reading as quoined corner stones. 3 InstancedMesh (base / shaft / capital).
-  function _pilasters(x, z, baseY, topY, faceR, sides, pal, fp) {
+  function _pilasters(x, z, baseY, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const H      = Math.max(2, topY - baseY);
     const shaftH = H * 0.86;
     const pw     = Math.max(0.9, faceR * 0.10);
@@ -2112,26 +2362,45 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const baseIM  = new THREE.InstancedMesh(new THREE.BoxGeometry(pw * 1.5, H * 0.06, pd * 1.5), capMat, sides);
     const capIM   = new THREE.InstancedMesh(new THREE.BoxGeometry(pw * 1.7, H * 0.05, pd * 1.7), capMat, sides);
     shaftIM.castShadow = baseIM.castShadow = capIM.castShadow = true;
+    // Quoin stack (2026-12-05 building-detail pass): alternating long/short corner
+    // stones wrapping the lower third of each pier, seated on the shaft (never
+    // loose podium boxes) so the corner reads as dressed masonry at eye level.
+    const quoinN = 4;
+    const quoinIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), capMat, sides * quoinN);
+    quoinIM.castShadow = true;
     const d = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : 0;
+    const pilR = isCylinder ? (faceR + pd * 0.5) : (faceR * Math.SQRT2 - pd * 0.5);
     for (let s = 0; s < sides; s++) {
-      const ea  = (s / sides) * Math.PI * 2;                 // corner / edge angle
+      const ea  = baseAng + Math.PI / sides + (s / sides) * Math.PI * 2;   // corner / edge angle
       const rot = Math.atan2(Math.cos(ea), Math.sin(ea));    // local +Z → radial outward
-      const cx  = x + Math.cos(ea) * (faceR + pd * 0.5);
-      const cz  = z + Math.sin(ea) * (faceR + pd * 0.5);
+      const cx  = x + Math.cos(ea) * pilR;
+      const cz  = z + Math.sin(ea) * pilR;
       d.rotation.set(0, rot, 0);
+      d.scale.set(1, 1, 1);
       d.position.set(cx, baseY + H * 0.06 + shaftH * 0.5, cz); d.updateMatrix(); shaftIM.setMatrixAt(s, d.matrix);
       d.position.set(cx, baseY + H * 0.03, cz);                d.updateMatrix(); baseIM.setMatrixAt(s, d.matrix);
       d.position.set(cx, baseY + H * 0.06 + shaftH, cz);       d.updateMatrix(); capIM.setMatrixAt(s, d.matrix);
+      for (let qi = 0; qi < quoinN; qi++) {
+        const longQ = qi % 2 === 0;
+        const qy = baseY + H * (0.085 + qi * 0.058);
+        const qr = pilR + pd * (longQ ? 0.30 : 0.16);
+        d.scale.set(pw * (longQ ? 1.42 : 1.12), H * 0.05, pd * (longQ ? 1.5 : 1.25));
+        d.position.set(x + Math.cos(ea) * qr, qy, z + Math.sin(ea) * qr);
+        d.updateMatrix(); quoinIM.setMatrixAt(s * quoinN + qi, d.matrix);
+      }
+      d.scale.set(1, 1, 1);
     }
     shaftIM.instanceMatrix.needsUpdate = true; scene.add(shaftIM);
     baseIM.instanceMatrix.needsUpdate  = true; scene.add(baseIM);
     capIM.instanceMatrix.needsUpdate   = true; scene.add(capIM);
+    quoinIM.instanceMatrix.needsUpdate = true; scene.add(quoinIM);
   }
 
   // ── CARVED RELIEF: STRING COURSES — projecting horizontal moldings ──────────
   // Solid, shadow-casting horizontal bands wrapping each face at two heights → the
   // wall reads as banded stone, not a flat slab. 1 IM (per-face segments × heights).
-  function _stringCourses(x, z, baseY, topY, faceR, sides, pal, fp) {
+  function _stringCourses(x, z, baseY, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const H       = Math.max(2, topY - baseY);
     const heights = [0.30, 0.62];
     const count   = sides * heights.length;
@@ -2146,10 +2415,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(faceW, sh, sd), mat, count);
     im.castShadow = true;
     const d = new THREE.Object3D(); let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let h = 0; h < heights.length; h++) {
       const y = baseY + H * heights[h];
       for (let s = 0; s < sides; s++) {
-        const fa = (s / sides) * Math.PI * 2 + Math.PI / sides;   // face center
+        const fa = baseAng + (s / sides) * Math.PI * 2;   // face center
         d.rotation.set(0, Math.atan2(Math.cos(fa), Math.sin(fa)), 0);
         d.position.set(x + Math.cos(fa) * (faceR + sd * 0.5), y, z + Math.sin(fa) * (faceR + sd * 0.5));
         d.updateMatrix(); im.setMatrixAt(idx++, d.matrix);
@@ -2158,9 +2428,96 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.instanceMatrix.needsUpdate = true; scene.add(im);
   }
 
+  // ── LOWER WALL DETAIL (2026-12-05 building-detail pass) ─────────────────────
+  // The wall foot above the podium read plain at eye level: two rusticated base
+  // courses with staggered joints, then a rhythm of framed wall panels (dark
+  // inset + stone rails/stiles) under the first window row. Front face keeps
+  // the door corridor clear (flank panels only, base joints skip the portal).
+  // 3 unit-box InstancedMeshes with per-instance scale; backs embedded in the
+  // wall so nothing floats on flat or curved faces.
+  function _lowerWallDetail(x, z, baseY, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
+    const H = Math.max(2, topY - baseY);
+    const sd = Math.max(0.5, faceR * 0.04);
+    const faceW = faceR * (Math.PI * 2 / sides) * 0.98;
+    const courseMat = new THREE.MeshStandardMaterial({
+      color: pal.secondary.clone().lerp(pal.structural, 0.30),
+      emissive: pal.trim.clone(), emissiveIntensity: 0.035,
+      roughness: 0.70, metalness: 0.14,
+    });
+    const insetMat = new THREE.MeshStandardMaterial({
+      color: pal.structural.clone().lerp(new THREE.Color(0x000000), 0.22),
+      emissive: pal.trim.clone(), emissiveIntensity: 0.012,
+      roughness: 0.88, metalness: 0.06,
+    });
+    const railMat = new THREE.MeshStandardMaterial({
+      color: pal.secondary.clone().lerp(pal.structural, 0.22),
+      emissive: pal.trim.clone(), emissiveIntensity: 0.05,
+      roughness: 0.62, metalness: 0.18,
+    });
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
+    const doorClear = faceR * 0.48;   // portal + jambs + entrance columns stay clear
+    // Collect placements first so each IM is sized exactly.
+    const courses = [], insets = [], rails = [];
+    const segN = 5, segW = faceW / segN;
+    const courseYs = [0.020, 0.046], courseH = Math.max(0.5, H * 0.020);
+    const panelY = baseY + H * 0.098, panelH = H * 0.068;
+    const railH = Math.max(0.35, H * 0.009), stileW = Math.max(0.4, faceR * 0.022);
+    for (let s = 0; s < sides; s++) {
+      const fa = baseAng + (s / sides) * Math.PI * 2;
+      const cosF = Math.cos(fa), sinF = Math.sin(fa);
+      const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
+      const front = s === 0;
+      const place = function (o, r) {
+        if (isCylinder) {
+          const a = fa + o / faceR;
+          return { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r, rot: Math.atan2(Math.cos(a), Math.sin(a)) };
+        }
+        return { x: x + cosF * r + cosP * o, z: z + sinF * r + sinP * o, rot: Math.atan2(cosF, sinF) };
+      };
+      // rusticated base courses: segmented, upper course joints staggered half a segment
+      for (let c = 0; c < courseYs.length; c++) {
+        const off = c === 0 ? 0 : segW * 0.5;
+        for (let i = 0; i < segN; i++) {
+          const o = (i - (segN - 1) / 2) * segW + off;
+          if (Math.abs(o) > faceW * 0.5 - segW * 0.3) continue;
+          if (front && Math.abs(o) < doorClear + segW * 0.4) continue;
+          const p = place(o, faceR + sd * (c === 0 ? 0.55 : 0.42));
+          courses.push({ x: p.x, y: baseY + H * courseYs[c], z: p.z, rot: p.rot, w: segW * 0.90, h: courseH, d: sd * (c === 0 ? 1.5 : 1.25) });
+        }
+      }
+      // framed wall panels: 3 per face, front face flank pair only
+      const panelOffs = front ? [-0.40, 0.40] : [-0.33, 0, 0.33];
+      const panelW = faceW * (front ? 0.20 : 0.24);
+      panelOffs.forEach(function (pf) {
+        const o = pf * faceW;
+        const pi = place(o, faceR + sd * 0.20);
+        insets.push({ x: pi.x, y: panelY, z: pi.z, rot: pi.rot, w: panelW, h: panelH, d: sd * 1.2 });
+        const pr = place(o, faceR + sd * 0.30);
+        rails.push({ x: pr.x, y: panelY + panelH * 0.5 + railH * 0.5, z: pr.z, rot: pr.rot, w: panelW + stileW * 2, h: railH, d: sd * 1.4 });
+        rails.push({ x: pr.x, y: panelY - panelH * 0.5 - railH * 0.5, z: pr.z, rot: pr.rot, w: panelW + stileW * 2, h: railH, d: sd * 1.4 });
+        [-1, 1].forEach(function (sg) {
+          const ps = place(o + sg * (panelW * 0.5 + stileW * 0.5), faceR + sd * 0.30);
+          rails.push({ x: ps.x, y: panelY, z: ps.z, rot: ps.rot, w: stileW, h: panelH + railH * 2, d: sd * 1.4 });
+        });
+      });
+    }
+    const fill = function (list, mat) {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, list.length);
+      im.castShadow = true; im.receiveShadow = true;
+      const d = new THREE.Object3D();
+      list.forEach(function (b, i) {
+        d.rotation.set(0, b.rot, 0); d.scale.set(b.w, b.h, b.d); d.position.set(b.x, b.y, b.z);
+        d.updateMatrix(); im.setMatrixAt(i, d.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true; scene.add(im);
+    };
+    fill(courses, courseMat); fill(insets, insetMat); fill(rails, railMat);
+  }
+
   // ── CARVED RELIEF: FRIEZE BAND — row of carved blocks under the cornice ─────
   // A metope/dentil-style carved frieze near the top of the facade. 1 IM.
-  function _friezeBand(x, z, y, faceR, sides, pal, fp) {
+  function _friezeBand(x, z, y, faceR, sides, pal, fp, frontDir, isCylinder) {
     const per   = 5;
     const count = sides * per;
     const bw = Math.max(0.7, faceR * 0.05);
@@ -2178,17 +2535,23 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const faceW = faceR * (Math.PI * 2 / sides) * 0.82;
     const d = new THREE.Object3D(); let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
-      const rot  = Math.atan2(Math.cos(fa), Math.sin(fa));
       for (let i = 0; i < per; i++) {
         const o = (i - (per - 1) / 2) * (faceW / per);
-        d.rotation.set(0, rot, 0);
-        d.position.set(
-          x + cosF * (faceR + bd * 0.5) + cosP * o, y,
-          z + sinF * (faceR + bd * 0.5) + sinP * o);
+        if (isCylinder) {
+          const a = fa + o / faceR;
+          d.rotation.set(0, Math.atan2(Math.cos(a), Math.sin(a)), 0);
+          d.position.set(x + Math.cos(a) * (faceR + bd * 0.5), y, z + Math.sin(a) * (faceR + bd * 0.5));
+        } else {
+          d.rotation.set(0, Math.atan2(cosF, sinF), 0);
+          d.position.set(
+            x + cosF * (faceR + bd * 0.5) + cosP * o, y,
+            z + sinF * (faceR + bd * 0.5) + sinP * o);
+        }
         d.updateMatrix(); im.setMatrixAt(idx++, d.matrix);
       }
     }
@@ -2203,7 +2566,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // hugs the wall radius on flat AND cylinder buildings. Overhang is small (bd only)
   // → stays inside the building silhouette, never reaches the ground lounge.
   // 2 IM = 2 draw calls: main fascia band + a thinner brighter drip edge just under it.
-  function _corniceCap(x, z, topY, faceR, sides, pal, fp) {
+  function _corniceCap(x, z, topY, faceR, sides, pal, fp, frontDir, isCylinder) {
     const faceW = faceR * (Math.PI * 2 / sides) * 0.995;   // full face width, tiny seam gap
     const bh    = Math.max(1.0, faceR * 0.055);            // fascia height
     const bd    = Math.max(0.6, faceR * 0.05);             // projection (overhang) depth
@@ -2224,8 +2587,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(faceW * 0.96, lipH, bd * 1.14), lipMat, sides);
     capIM.castShadow = true;
     const d = new THREE.Object3D();
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;   // face center
+      const fa   = baseAng + (s / sides) * Math.PI * 2;   // face center
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const rot  = Math.atan2(Math.cos(fa), Math.sin(fa));
       // Fascia: top edge flush with topY, projecting outward by bd*0.5 beyond the wall.
@@ -2246,7 +2610,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // each window grounds the opening (classic architectural read). Placement math is a
   // 1:1 mirror of addWindowsRecessed() so every sill lands exactly under its window.
   // 1 IM = 1 draw call. Overhang tiny; windows are at facade height, far above lounge.
-  function _windowSills(x, z, baseY, roofY, footprint, faceR, sides, rows, cols, pal) {
+  function _windowSills(x, z, baseY, roofY, footprint, faceR, sides, rows, cols, pal, frontDir, isCylinder) {
     const H     = Math.max(1, roofY - baseY);
     const fp    = footprint;
     const winW  = Math.max(1.4, fp * 0.044);
@@ -2267,22 +2631,33 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     im.castShadow = true;
     const d = new THREE.Object3D();
     let idx = 0;
+    const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / sides;
     for (let s = 0; s < sides; s++) {
-      const fa   = (s / sides) * Math.PI * 2 + Math.PI / sides;
+      const fa   = baseAng + (s / sides) * Math.PI * 2;
       const cosF = Math.cos(fa), sinF = Math.sin(fa);
       const cosP = Math.cos(fa + Math.PI / 2), sinP = Math.sin(fa + Math.PI / 2);
       for (let row = 0; row < rows; row++) {
         const yPos = baseY + H * (0.16 + (row / Math.max(1, rows - 1)) * 0.66);
         for (let col = 0; col < cols; col++) {
           const xOff = (col - (cols - 1) * 0.5) * colSpacing;
-          const fx = x + cosF * faceR + cosP * xOff;
-          const fz = z + sinF * faceR + sinP * xOff;
+          let fx, fz, nfx, nfz, rot;
+          if (isCylinder) {
+            const a = fa + xOff / faceR;
+            nfx = Math.cos(a); nfz = Math.sin(a);
+            fx = x + nfx * faceR; fz = z + nfz * faceR;
+            rot = Math.atan2(nfx, nfz);
+          } else {
+            nfx = cosF; nfz = sinF;
+            fx = x + cosF * faceR + cosP * xOff;
+            fz = z + sinF * faceR + sinP * xOff;
+            rot = Math.atan2(cosF, sinF);
+          }
           // Sill sits at the window's bottom edge, projecting proud of the facade.
           d.position.set(
-            fx + cosF * (sillD * 0.4),
+            fx + nfx * (sillD * 0.4),
             yPos - winH * 0.5 - sillH * 0.4,
-            fz + sinF * (sillD * 0.4));
-          d.rotation.set(0, fa, 0); d.updateMatrix();
+            fz + nfz * (sillD * 0.4));
+          d.rotation.set(0, rot, 0); d.updateMatrix();
           im.setMatrixAt(idx++, d.matrix);
         }
       }
@@ -2312,7 +2687,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   };
   const _bannerTexCache = {};       // code → THREE.Texture (shared if a code repeats)
 
-  function hangBanner(code, x, z, frontDir, faceR, baseY, topY, pal) {
+  function hangBanner(code, x, z, frontDir, faceR, baseY, topY, pal, buildingCode) {
     if (!code) return;
     // Vertical span of the elevated mass; seat the banner across the upper third so
     // it flies high and clear of the doorway/relief lower down.
@@ -2320,11 +2695,20 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const bannerH = Math.min(26, Math.max(16, H * 0.40));      // ~16–26u tall
     const bannerW = Math.min(16, Math.max(10, faceR * 0.34));  // ~10–16u wide
     // Centre height ≈ upper third of the facade (clearly visible from a distance).
-    const cy      = baseY + H * 0.70;
+    // Library exception: its pediment occupies the 0.70H band and hid the banner
+    // behind the triangle, and the colonnade opening above the shield is too
+    // shallow for a 26u banner (both verified 2026-11-28 harness) — hang the
+    // Quill banner centred ON the pediment face instead.
+    const cy      = baseY + H * (buildingCode === 'library' ? 0.55 : 0.70);
     // Stand the banner CLEARLY proud of the wall — 0.9 clipped into the facade relief
     // (mullions/conduits/greebles + the new cornices), which read as the banner being
     // "stuck in the building". 3.2 lets it hang free in front of all facade detail.
-    const standoff = 3.2;
+    // Portico towers (library/museum/oracle) project their colonnade ~22–26u past
+    // faceR, which buried a faceR+3.2 banner behind the columns/pediment (verified
+    // 2026-11-28 banner/shield harness) — hang those banners just proud of the
+    // column fronts, same seat as the shield plaque below.
+    const standoff = (buildingCode === 'library') ? 36
+      : (buildingCode === 'museum' || buildingCode === 'oracle-spire') ? 28 : 3.2;
     const fr      = faceR + standoff;
     const cx      = x + frontDir.x * fr;
     const cz      = z + frontDir.z * fr;
@@ -2376,6 +2760,35 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     bar(cy - bannerH * 0.5 - 0.20, 0.30);                      // bottom weighted hem
   }
 
+  // ── PIKADON SHIELD PLAQUE (2026-11-28, Israel: shield on the inner seven) ──
+  // The shared shield-&-lock security crest mounted on the FRONT facade below
+  // each tower's banner, facing world-centre. Visual only (no collider), built
+  // once at build time (freeze-safe), same additive crest treatment as the
+  // Aegis gate crest. The Aegis keeps its own gate crest, so decorate() skips
+  // it here (no double crest); the SHADDAI sky temple carries its plaque from
+  // world-elevators.js (temple build).
+  function hangShield(x, z, frontDir, faceR, baseY, topY, pal, buildingCode) {
+    const H    = Math.max(1, topY - baseY);
+    const size = Math.min(20, Math.max(12, faceR * 0.26));   // ~12–20u plaque
+    const cy   = baseY + H * 0.30;                           // below the banner (centre 0.70H), above the entrance; 0.30H clears the portico entablatures (library/museum/oracle) that hid a 0.44H plaque
+    // Portico towers (library/museum/oracle) project their colonnade ~22–26u
+    // past faceR, which buried a faceR+3.3 plaque behind the columns — seat
+    // those plaques just proud of the column fronts, in the colonnade opening.
+    const fr   = faceR + ((buildingCode === 'library' || buildingCode === 'museum' || buildingCode === 'oracle-spire') ? 28 : 3.3);
+    const shield = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshBasicMaterial({
+        // Dark mounted plaque (normal blending): the additive crest treatment
+        // washed out on the library's light marble behind its portico.
+        map: _shieldTexture(), color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.35),
+        side: THREE.DoubleSide,
+      }));
+    shield.position.set(x + frontDir.x * fr, cy, z + frontDir.z * fr);
+    shield.rotation.y = Math.atan2(frontDir.x, frontDir.z);
+    shield.renderOrder = 5;
+    scene.add(shield);
+  }
+
   // ── FULL DECORATION SUITE ─────────────────────────────────────────────────
   // faceR = actual building face radius (from each builder).
   // buildingCode used to tune window sides/density.
@@ -2384,7 +2797,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // columns. The old _boldDoorway() glowing-plane + beacon was redundant with that portal
   // and clashed on the same frontDir wall, so it was removed for one cohesive doorway.
 
-  function decorate(x, z, color, displayName, footprint, topY, frontDir, faceR, buildingCode, liftBaseY) {
+  function decorate(x, z, color, displayName, footprint, topY, frontDir, faceR, buildingCode, liftBaseY, wallTop) {
     // liftBaseY: when the building mass is raised onto pillars (PILLAR PAVILION),
     // the podium / entrance / windows / relief must build at that SAME elevated
     // level — otherwise they'd stay at ground while the tower floats above them.
@@ -2403,42 +2816,92 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
     addEntrance(x, z, palette, landingY, fp, frontDir, faceR);   // columns framing the _doorRecess portal
     if (displayName) addGroundPlaque(x, z, color, displayName, landingY, fp, frontDir, faceR);
-    addRibs   (x, z, palette, landingY, topY, fp);
+    // Facade decoration spans the WALL only (wallTop = main shaft / cella top).
+    // Spanning the full topY put ribs, windows and relief in a floating cage
+    // around domes and setback drums above the wall (2026-12-04 city correction).
+    const decorTop = (wallTop != null && wallTop > landingY) ? wallTop : topY;
+    addRibs   (x, z, palette, landingY, decorTop, fp, faceR, frontDir, isCylinder);
+
+    // ── Lit gold-trim windows (2026-12-13 slice 3 detail): Nexus/Library/
+    //    Museum/Markets had recessed glass only; Pikadon + Oracle got warm
+    //    lit panes in slices 1-2. Same language here: gold frame + warm pane,
+    //    instanced 2 draw calls per building, seated proud of the facade.
+    if (buildingCode === 'nexus-hub' || buildingCode === 'library' ||
+        buildingCode === 'museum' || buildingCode === 'markets-exchange') {
+      const Hwin = Math.max(1, decorTop - landingY);
+      const winW = Math.max(2.2, fp * 0.030), winH = Math.max(3.2, fp * 0.048);
+      const litSides = isCylinder ? 6 : 4;
+      const cols = 3, rows = 2, count = litSides * cols * rows;
+      const frameIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW * 1.28, winH * 1.14),
+        new THREE.MeshStandardMaterial({ color: 0xc9a227, emissive: 0x8a6a10,
+          emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.6 }), count);
+      const paneIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW, winH),
+        new THREE.MeshBasicMaterial({ color: 0xffe6a8 }), count);
+      const d = new THREE.Object3D(); let k = 0;
+      const baseAng = frontDir ? Math.atan2(frontDir.z, frontDir.x) : Math.PI / litSides;
+      for (let si = 0; si < litSides; si++) {
+        const fa = baseAng + (si / litSides) * Math.PI * 2;
+        const nx = Math.cos(fa), nz = Math.sin(fa);
+        const tx = -nz, tz = nx;
+        for (let row = 0; row < rows; row++) {
+          const yPos = landingY + Hwin * (row === 0 ? 0.30 : 0.62);
+          for (let col = 0; col < cols; col++) {
+            const off = (col - 1) * fp * 0.11;
+            const px = x + nx * (faceR + 0.35) + tx * off;
+            const pz = z + nz * (faceR + 0.35) + tz * off;
+            d.rotation.set(0, Math.atan2(nx, nz), 0); d.scale.set(1, 1, 1);
+            d.position.set(px, yPos, pz); d.updateMatrix();
+            frameIM.setMatrixAt(k, d.matrix);
+            d.position.set(px + nx * 0.07, yPos, pz + nz * 0.07); d.updateMatrix();
+            paneIM.setMatrixAt(k, d.matrix); k++;
+          }
+        }
+      }
+      frameIM.instanceMatrix.needsUpdate = paneIM.instanceMatrix.needsUpdate = true;
+      scene.add(frameIM); scene.add(paneIM);
+    }
 
     // ── Recessed windows: 3 IM objects, real physical depth ──────────────────
     // Cylinder buildings get more sides; box buildings use 4.
     const winSides   = isCylinder ? 6 : 4;
     const winRows    = 5, winCols = 3;
-    addWindowsRecessed(x, z, palette, landingY, topY, fp, faceR, winSides, winRows, winCols);
+    addWindowsRecessed(x, z, palette, landingY, decorTop, fp, faceR, winSides, winRows, winCols, frontDir, isCylinder);
 
     // ── Window sills — projecting ledge under each window, grounds the opening ─
-    _windowSills(x, z, landingY, topY, fp, faceR, winSides, winRows, winCols, palette);
+    _windowSills(x, z, landingY, decorTop, fp, faceR, winSides, winRows, winCols, palette, frontDir, isCylinder);
 
     // ── Mullion strips — vertical panel seams, 1 IM ──────────────────────────
-    _mullionStrips(x, z, landingY, topY, faceR, winSides, winCols + 1, palette);
+    _mullionStrips(x, z, landingY, decorTop, faceR, winSides, winCols + 1, palette, frontDir, isCylinder);
 
     // ── Horizontal conduit runs at mechanical levels (1 IM each = 2 draw calls) ─
-    const h1 = landingY + (topY - landingY) * 0.32;
-    const h2 = landingY + (topY - landingY) * 0.64;
-    _conduitRun(x, z, h1, faceR, winSides, fp, palette);
-    _conduitRun(x, z, h2, faceR, winSides, fp, palette);
+    const h1 = landingY + (decorTop - landingY) * 0.32;
+    const h2 = landingY + (decorTop - landingY) * 0.64;
+    _conduitRun(x, z, h1, faceR, winSides, fp, palette, frontDir);
+    _conduitRun(x, z, h2, faceR, winSides, fp, palette, frontDir);
 
     // ── Carved architectural relief on every building: engaged pilasters (corner
     // piers / quoins), projecting horizontal string courses, and a cornice frieze
     // band. All instanced; kept within the same envelope as the window band. ────
-    const Hfull = topY - landingY;
-    _pilasters    (x, z, landingY, topY, faceR, winSides, palette, fp);
-    _stringCourses(x, z, landingY, topY, faceR, winSides, palette, fp);
-    _friezeBand   (x, z, landingY + Hfull * 0.86, faceR, winSides, palette, fp);
+    const Hfull = decorTop - landingY;
+    _pilasters    (x, z, landingY, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
+    _stringCourses(x, z, landingY, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
+    _lowerWallDetail(x, z, landingY, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
+    _friezeBand   (x, z, landingY + Hfull * 0.86, faceR, winSides, palette, fp, frontDir, isCylinder);
 
-    // ── Crowning cornice cap — projecting molding terminates the wall at topY, so
+    // ── Crowning cornice cap — projecting molding terminates the wall at wallTop, so
     // the roofline reads as a finished crown, not a cut-off slab edge. ──────────
-    _corniceCap   (x, z, topY, faceR, winSides, palette, fp);
+    _corniceCap   (x, z, decorTop, faceR, winSides, palette, fp, frontDir, isCylinder);
 
     // ── Heraldic FLUX banner flown on the FRONT facade (upper third), facing
     // world-centre. Visual only — no collider, seated on the elevated mass so the
     // walk-through lounge below stays completely clear. Built once (freeze-safe). ─
-    hangBanner(_BANNER_CODE[buildingCode], x, z, frontDir, faceR, landingY, topY, palette);
+    hangBanner(_BANNER_CODE[buildingCode], x, z, frontDir, faceR, landingY, topY, palette, buildingCode);
+
+    // ── Pikadon shield plaque under the banner (inner-seven security crest;
+    // the Aegis already carries the shield-lock crest over its gate). ──
+    if (buildingCode !== 'aegis') hangShield(x, z, frontDir, faceR, landingY, topY, palette, buildingCode);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2625,7 +3088,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // Exhaust stacks as ceremonial brazier chimneys around tier-2 platform
     _exhaustStacks(x, z, baseY + tiers[0].h + tiers[1].h, fp * 0.50, 5, pal);
 
-    return { topY: y, faceR: tiers[0].r };  // faceR = fp * 0.46
+    return { topY: y, faceR: tiers[0].r, wallTop: baseY + tiers[0].h };  // faceR = fp * 0.46
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2664,21 +3127,21 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const mainTop = baseY + H_main;
 
     // Horizontal data-ring string courses + a bold mid accent collar.
-    _beltCourses(x, z, baseY, mainTop, R * 1.02, R * 0.012, 7, pal);
+    _beltCourses(x, z, baseY, mainTop, R * 1.02, R * 0.012, 30, pal);
     _cyl(x, z, baseY + H_main * 0.5 - R * 0.05, R * 1.06, R * 1.06, R * 0.10, accentMat, 28);
 
     // ── 2) RIBBED BUTTRESS FINS — tall clustered piers up the full shaft. ─────
-    _fins(x, z, baseY, mainTop, R * 1.01, 20, fp * 0.011, fp * 0.055, pal);
+    _fins(x, z, baseY, mainTop, R * 1.01, 12, fp * 0.022, fp * 0.040, pal);
 
     // ── 3) GLOWING CONDUIT LINES — vertical emissive data runs between the fins.
     {
       const N = 20, H = H_main * 0.92;
-      const conduitMat = new THREE.MeshBasicMaterial({
-        color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.16),
-        transparent: true, opacity: 0.42,
-        blending: THREE.AdditiveBlending, depthWrite: false,
+      const conduitMat = new THREE.MeshStandardMaterial({
+        color: pal.trim.clone().lerp(pal.structural, 0.20),
+        emissive: pal.primary.clone(), emissiveIntensity: 0.85,
+        roughness: 0.35, metalness: 0.30,
       });
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(fp * 0.004, H, 0.3), conduitMat, N);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(fp * 0.010, H, 0.5), conduitMat, N);
       im.renderOrder = 3;
       const d = new THREE.Object3D();
       for (let i = 0; i < N; i++) {
@@ -2745,11 +3208,14 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     beacon.position.set(x, domeTop + antH, z); beacon.renderOrder = 5; scene.add(beacon);
 
     // ── 7) ROOFTOP TECH — sensor mast cluster + dish on the main shoulder. ────
+    // Crown ring seated on the drum cap rim (cap radius 0.97R at mainTop):
+    // ring bottom 1.03*0.94R = 0.968R lands on the cap, no annular float gap.
+    _roofCrown(x, z, mainTop, R * 0.94, pal, code, true);
     _antennaCluster(x, z, drum2Top, fp, 9, pal);
     _satelliteDish(x + R2 * 0.7, z, mainTop, fp * 0.05, pal);
     _ventBoxes(x, z, mainTop, R * 0.9, 5, pal);
 
-    return { topY: domeTop + antH, faceR: R };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: domeTop + antH, faceR: R, wallTop: mainTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── SACRED-GEOMETRY TEXTURE: SEED OF LIFE (procedural · offline · $0) ──────
@@ -2880,13 +3346,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const stoneTx = _stoneTexture().clone(); stoneTx.needsUpdate = true;
     stoneTx.wrapS = stoneTx.wrapT = THREE.RepeatWrapping; stoneTx.repeat.set(3, 3);
     const marble = new THREE.MeshStandardMaterial({
-      map: stoneTx, color: new THREE.Color(0xe9e3d5),
-      emissive: pal.primary.clone(), emissiveIntensity: 0.020,
+      map: stoneTx, color: new THREE.Color(0xf5efe2),
+      emissive: pal.primary.clone(), emissiveIntensity: 0.012,
       roughness: 0.76, metalness: 0.04,
     });
     regFacade(code, marble);
     const capMarble = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xf2ecdd), emissive: pal.trim.clone(), emissiveIntensity: 0.10,
+      color: new THREE.Color(0xf2ecdd), emissive: pal.trim.clone(), emissiveIntensity: 0.04,
       roughness: 0.56, metalness: 0.12,
     });
     const corniceMat = new THREE.MeshStandardMaterial({
@@ -2896,7 +3362,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const friezeTx = _friezeTexture().clone(); friezeTx.needsUpdate = true;
     friezeTx.wrapS = friezeTx.wrapT = THREE.RepeatWrapping; friezeTx.repeat.set(8, 1);
     const friezeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xd9cfba), emissive: pal.primary.clone(), emissiveIntensity: 0.55,
+      color: new THREE.Color(0xd9cfba), emissive: pal.primary.clone(), emissiveIntensity: 0.30,
       emissiveMap: friezeTx, roughness: 0.66, metalness: 0.08,
     });
     const roofMat = new THREE.MeshStandardMaterial({
@@ -3081,7 +3547,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finial = new THREE.Mesh(new THREE.CylinderGeometry(0, ocR * 0.4, lanternH * 0.9, 6), capMarble);
     finial.position.set(x, cupTop + lanternH * 0.45, z); finial.castShadow = true; scene.add(finial);
 
-    return { topY: cupTop + lanternH * 0.9, faceR: faceR };   // faceR = fp * 0.46 (CONTRACT)
+    _roofCrown(x, z, cellaTop, faceR, pal, code, false, faceAng);
+    return { topY: cupTop + lanternH * 0.9, faceR: faceR, wallTop: cellaTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── SHIELD-&-LOCK EMBLEM TEXTURE (procedural · offline · $0) ───────────────
@@ -3130,7 +3597,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
     const wallMat = new THREE.MeshStandardMaterial({
       color: pal.body.clone().lerp(pal.primary, 0.07),
-      emissive: pal.primary.clone(), emissiveIntensity: 0.024,
+      // 2026-12-13 inner-city improve-in-place: Pikadon red citadel reads at night
+      // like the owner's reference (same building/layout/elevator, detail only).
+      emissive: pal.primary.clone(), emissiveIntensity: 0.055,
       roughness: 0.88, metalness: 0.06,
     });
     regFacade(code, wallMat);
@@ -3383,6 +3852,38 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       landmarks.push({ mat: thr.material, baseOpacity: 0.6, phase: 1.1 });
     }
 
+    // ── 7b) LIT ARCHED WINDOWS (owner ref 2026-12-13: warm arched windows with
+    //      gold frames on the Pikadon facade). Instanced: 2 draw calls total.
+    {
+      const winW = Wh * 0.16, winH = H_wall * 0.34;
+      const frameIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW * 1.22, winH * 1.10),
+        new THREE.MeshStandardMaterial({ color: 0xc9a227, emissive: 0x8a6a10,
+          emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.6 }), 14);
+      const paneIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW, winH),
+        new THREE.MeshBasicMaterial({ color: 0xffe6a8 }), 14);
+      const d = new THREE.Object3D(); let k = 0;
+      const faces = [[f.x, f.z, tX, tZ], [tX, tZ, f.x, f.z], [-tX, -tZ, f.x, f.z]];
+      for (let fi = 0; fi < faces.length; fi++) {
+        const nx = faces[fi][0], nz = faces[fi][1], ax = faces[fi][2], az = faces[fi][3];
+        const offs = fi === 0 ? [-0.72, -0.48, 0.48, 0.72] : [-0.55, 0, 0.55];
+        for (const o of offs) for (const ry of [0.30, 0.68]) {
+          if (k >= 14) break;
+          const px = x + nx * (Wh + 0.18) + ax * o * Wh;
+          const pz = z + nz * (Wh + 0.18) + az * o * Wh;
+          d.rotation.set(0, Math.atan2(nx, nz), 0);
+          d.position.set(px, baseY + H_wall * ry, pz); d.updateMatrix();
+          frameIM.setMatrixAt(k, d.matrix);
+          d.position.set(px + nx * 0.06, baseY + H_wall * ry, pz + nz * 0.06);
+          d.updateMatrix(); paneIM.setMatrixAt(k, d.matrix); k++;
+        }
+      }
+      frameIM.count = paneIM.count = k;
+      frameIM.instanceMatrix.needsUpdate = paneIM.instanceMatrix.needsUpdate = true;
+      scene.add(frameIM); scene.add(paneIM);
+    }
+
     // ── 8) RAISED WATCH-KEEP — inner tower with parapet + signal brazier. ─────
     const kW = W / PHI, kH = H_wall * 0.5;
     boxAt(x, z, parY + Wh * 0.16, kW, kH, kW, wallMat);
@@ -3416,11 +3917,14 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     flame.position.set(x, braH + kW * 0.16, z); flame.renderOrder = 5; scene.add(flame);
 
     // ── 9) ROOFTOP DEFENCE — radar dish + munitions vents on the watch-keep. ──
+    // Crown seated on the keep trim slab: base at trim top (keepTop+Wh*0.08),
+    // walls on the trim face (kW*0.5+Wh*0.04); merlons rise through it as crenellation.
+    _roofCrown(x, z, keepTop + Wh * 0.08, kW * 0.5 + Wh * 0.04, pal, code, false, faceAng);
     _satelliteDish(x + kW * 0.5, z, keepTop, fp * 0.05, pal);
     _ventBoxes(x, z, keepTop, kW * 0.9, 5, pal);
     _antennaCluster(x, z, keepTop, fp, 7, pal);
 
-    return { topY: braH + kW * 0.3, faceR: Wh };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: braH + kW * 0.3, faceR: Wh, wallTop: wallTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -3564,8 +4068,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     }
     const glassMat = new THREE.MeshStandardMaterial({
       color: pal.secondary.clone().lerp(pal.trim, 0.42),
-      emissive: pal.trim.clone(), emissiveIntensity: 0.12,
-      roughness: 0.34, metalness: 0.26, transparent: true, opacity: 0.82,
+      emissive: pal.trim.clone(), emissiveIntensity: 0.30,
+      roughness: 0.30, metalness: 0.34,
     });
     const domeR = drumR * 1.06;
     const domeTop = _dome(x, z, domeBase, domeR, glassMat, 20);
@@ -3584,9 +4088,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     finial.position.set(x, domeTop + drumH * 0.3, z); finial.castShadow = true; scene.add(finial);
 
     // ── 6) ROOFTOP — discreet skylights + AC plant behind the parapet. ────────
+    _roofCrown(x, z, parY, Wh, pal, code, false, faceAng);
     _ventBoxes(x, z, parY, W * 0.55, 5, pal);
 
-    return { topY: domeTop + drumH * 0.8, faceR: Wh };   // faceR = fp * 0.46 (CONTRACT)
+    return { topY: domeTop + drumH * 0.8, faceR: Wh, wallTop: wallTop };   // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── CLOCK-FACE TEXTURE (procedural · offline · $0) ─────────────────────────
@@ -3763,10 +4268,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finTop = cupTop + ctW * 0.7;
 
     // ── 6) ROOFTOP — bell/broadcast antenna + mercantile vents. ───────────────
+    // Crown walls on the attic face (attic box is W*0.9 wide -> face Wh*0.9),
+    // base on the attic top; Wh would hover 0.14Wh above the cornice.
+    _roofCrown(x, z, atticTop, Wh * 0.9, pal, code, false, faceAng);
     _antennaCluster(x, z, ctTop, fp, 6, pal);
     _ventBoxes(x, z, atticTop, W * 0.5, 4, pal);
 
-    return { topY: finTop, faceR: Wh };            // faceR = fp * 0.46 (CONTRACT)
+    return { topY: finTop, faceR: Wh, wallTop: wallTop };            // faceR = fp * 0.46 (CONTRACT)
   }
 
   // ── STAR-MAP TEXTURE (procedural · offline · $0) ───────────────────────────
@@ -3822,7 +4330,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const H_main = R * PHI;
     _cyl(x, z, baseY, R * 0.97, R, H_main, bodyMat, 30);
     const mainTop = baseY + H_main;
-    _beltCourses(x, z, baseY, mainTop, R * 1.02, R * 0.012, 6, pal);
+    _beltCourses(x, z, baseY, mainTop, R * 1.02, R * 0.012, 30, pal);
 
     // ── 2) STAR-MAP FRIEZE — glowing celestial chart band girdling the drum. ──
     {
@@ -3877,16 +4385,21 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       roughness: 0.42, metalness: 0.28,
     });
     const domeTop = _dome(x, z, galTop, domeR, domeMat, 24);
-    // latitude coffer rings on the dome
-    for (let r = 1; r <= 2; r++) {
-      const lat = (r / 3) * Math.PI * 0.5, rr = domeR * Math.cos(lat) * 1.004, yy = galTop + domeR * Math.sin(lat);
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(rr, domeR * 0.014, 6, 40),
+    // latitude coffer rings on the dome — instanced (2026-12-13 slice 2: 2 meshes -> 1 draw call)
+    {
+      const latIM = new THREE.InstancedMesh(
+        new THREE.TorusGeometry(1, 0.014, 6, 40),
         new THREE.MeshBasicMaterial({
           color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.28),
           transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
-        }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(x, yy, z); ring.renderOrder = 3; scene.add(ring);
+        }), 2);
+      const d = new THREE.Object3D();
+      for (let r = 1; r <= 2; r++) {
+        const lat = (r / 3) * Math.PI * 0.5, rr = domeR * Math.cos(lat) * 1.004, yy = galTop + domeR * Math.sin(lat);
+        d.rotation.set(-Math.PI / 2, 0, 0); d.position.set(x, yy, z);
+        d.scale.set(rr, rr, domeR); d.updateMatrix(); latIM.setMatrixAt(r - 1, d.matrix);
+      }
+      latIM.instanceMatrix.needsUpdate = true; latIM.renderOrder = 3; scene.add(latIM);
     }
     // telescope aperture slot — a dark recessed band up one side of the dome (faces frontDir)
     {
@@ -3917,27 +4430,37 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       sky.rotation.x = -Math.PI / 2; sky.position.set(x, domeTop - 0.3, z); sky.renderOrder = 2; scene.add(sky);
     }
 
-    // ── 5) ORRERY — three tilted orbit-rings sweeping the crown. ──────────────
-    for (let i = 0; i < 3; i++) {
-      const rR  = domeR * (1.20 + i * 0.30);
-      const rng = new THREE.Mesh(
-        new THREE.TorusGeometry(rR, rR * 0.012, 8, 80),
-        new THREE.MeshBasicMaterial({
-          color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.36),
-          transparent: true, opacity: 0.56 - i * 0.08,
-          blending: THREE.AdditiveBlending, depthWrite: false,
-        }));
-      rng.position.set(x, domeTop - domeR * 0.1 + i * domeR * 0.16, z);
-      rng.rotation.x = (Math.PI / 2) * (0.30 + i * 0.10) * (i % 2 === 0 ? 1 : -1);
-      rng.rotation.z = (Math.PI / 5) * i;
-      rng.renderOrder = 4; scene.add(rng);
-      // orbiting planet bead on each ring
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(rR * 0.045, 8, 6),
-        new THREE.MeshBasicMaterial({
-          color: pal.trim.clone().lerp(new THREE.Color(0xffffff), 0.5),
-          transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-      bead.position.set(x + rR, domeTop - domeR * 0.1 + i * domeR * 0.16, z);
-      bead.renderOrder = 5; scene.add(bead);
+    // ── 5) ORRERY — three solid orbit-rings seated close on the crown. ───────
+    // Solid-finish (2026-12-04): tight solid metal rings, no wide additive
+    // ellipses reading as stray diagonal lines across the centre.
+    // Instanced (2026-12-13 slice 2: 3 rings + 3 beads = 6 meshes -> 2 draw calls)
+    {
+      const ringIM = new THREE.InstancedMesh(
+        new THREE.TorusGeometry(1, 0.02, 8, 80),
+        new THREE.MeshStandardMaterial({
+          color: pal.trim.clone().lerp(pal.structural, 0.20),
+          emissive: pal.primary.clone(), emissiveIntensity: 0.35,
+          roughness: 0.30, metalness: 0.55,
+        }), 3);
+      const beadIM = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(1, 8, 6),
+        new THREE.MeshStandardMaterial({
+          color: pal.trim.clone().lerp(pal.structural, 0.10),
+          emissive: pal.primary.clone(), emissiveIntensity: 0.60,
+          roughness: 0.30, metalness: 0.40 }), 3);
+      const d = new THREE.Object3D();
+      for (let i = 0; i < 3; i++) {
+        const rR = domeR * (1.08 + i * 0.14);
+        const yy = domeTop - domeR * 0.1 + i * domeR * 0.16;
+        d.position.set(x, yy, z);
+        d.rotation.set((Math.PI / 2) * (0.30 + i * 0.10) * (i % 2 === 0 ? 1 : -1), 0, (Math.PI / 5) * i);
+        d.scale.set(rR, rR, rR); d.updateMatrix(); ringIM.setMatrixAt(i, d.matrix);
+        d.rotation.set(0, 0, 0); d.position.set(x + rR, yy, z);
+        d.scale.setScalar(rR * 0.045); d.updateMatrix(); beadIM.setMatrixAt(i, d.matrix);
+      }
+      ringIM.instanceMatrix.needsUpdate = beadIM.instanceMatrix.needsUpdate = true;
+      ringIM.renderOrder = 4; beadIM.renderOrder = 5;
+      scene.add(ringIM); scene.add(beadIM);
     }
 
     // ── 6) SIGHTING TELESCOPE FINIAL — angled tube on a small mount at the apex. ─
@@ -3951,14 +4474,46 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const finTop = domeTop + R * 0.52;
 
     // ── 7) ROOFTOP INSTRUMENTS — weather sensors + dishes on the gallery. ─────
+    // Crown seated on the cornice ledge top (galBase, rim 1.10R): ring bottom
+    // 1.03*1.06R = 1.092R lands on the ledge; at mainTop it was buried in the ledge.
+    _roofCrown(x, z, galBase, R * 1.06, pal, code, true);
     _antennaCluster(x, z, galTop, fp, 10, pal);
     _satelliteDish(x - Rg * 0.7, z + Rg * 0.4, galBase, fp * 0.05, pal);
     _ventBoxes(x, z, mainTop, R * 0.9, 5, pal);
 
-    return { topY: finTop, faceR: R };           // faceR = fp * 0.46 (CONTRACT)
+    // ── 8) LIT WINDOWS on main drum (2026-12-13 slice 2 detail, gold frame +
+    //      warm pane, instanced 2 draw calls — matches Pikadon lit-window language)
+    {
+      const NW = 24, winW = R * 0.10, winH = H_main * 0.16;
+      const frameIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW * 1.25, winH * 1.12),
+        new THREE.MeshStandardMaterial({ color: 0xc9a227, emissive: 0x8a6a10,
+          emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.6 }), NW);
+      const paneIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(winW, winH),
+        new THREE.MeshBasicMaterial({ color: 0xffe6a8 }), NW);
+      const d = new THREE.Object3D(); let k = 0;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, nx = Math.cos(a), nz = Math.sin(a);
+        for (const ry of [0.34, 0.66]) {
+          const rr = R * (1 - 0.03 * ry) + 0.18;
+          d.rotation.set(0, Math.atan2(nx, nz), 0);
+          d.scale.set(1, 1, 1);
+          d.position.set(x + nx * rr, baseY + H_main * ry, z + nz * rr);
+          d.updateMatrix(); frameIM.setMatrixAt(k, d.matrix);
+          d.position.set(x + nx * (rr + 0.06), baseY + H_main * ry, z + nz * (rr + 0.06));
+          d.updateMatrix(); paneIM.setMatrixAt(k, d.matrix); k++;
+        }
+      }
+      frameIM.count = paneIM.count = k;
+      frameIM.instanceMatrix.needsUpdate = paneIM.instanceMatrix.needsUpdate = true;
+      scene.add(frameIM); scene.add(paneIM);
+    }
+
+    return { topY: finTop, faceR: R, wallTop: mainTop };           // faceR = fp * 0.46 (CONTRACT)
   }
 
-  // ── BAZAAR — dark multi-domed souk + colonnade arcade + 4 corner domes ────
+  // ── MARKETPLACE — dark multi-domed souk + colonnade arcade + 4 corner domes ────
   // faceR = baseW / 2 = fp * 0.43
   function _buildBazaar(x, z, baseY, pal, fp, code) {
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -4055,13 +4610,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     colIM.instanceMatrix.needsUpdate = true;
     colIM.castShadow = true; scene.add(colIM);
 
-    // ── Rooftop: wind catchers (tall exhaust stacks) + bazaar vents ──────────
+    // ── Rooftop: wind catchers (tall exhaust stacks) + marketplace vents ──────────
     _exhaustStacks(x, z, cDomeTop, fp * 0.60, 6, pal);
     _ventBoxes(x, z, baseY + baseH, fp * 0.65, 8, pal);
     // Minarets as tall antenna clusters
     _antennaCluster(x, z, cDomeTop, fp, 8, pal);
 
-    return { topY: cDomeTop, faceR: baseW * 0.5 };
+    return { topY: cDomeTop, faceR: baseW * 0.5, wallTop: baseY + baseH };
   }
 
   // Generic fallback
@@ -4073,11 +4628,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     });
     regFacade(code, mat);
     _box(x, z, baseY, fp * 0.52, H, fp * 0.52, mat);
-    return { topY: baseY + H, faceR: fp * 0.26 };
+    return { topY: baseY + H, faceR: fp * 0.26, wallTop: baseY + H };
   }
 
-  // ── CENTRAL BAZAAR / COMMUNITY MARKETPLACE ────────────────────────────────
-  // The heart of the world at [0,0]: a large CIRCULAR bazaar — "Aladdin meets
+  // ── CENTRAL MARKETPLACE / COMMUNITY MARKETPLACE ────────────────────────────────
+  // The heart of the world at [0,0]: a large CIRCULAR marketplace — "Aladdin meets
   // Tron-glitch". An outer ring of ornate rentable MARKET STALLS (pointed onion
   // arches, striped awnings, hanging lanterns) fused with neon Tron accents
   // (glowing edge strips, holographic FOR-RENT sign plates), a patterned mandala
@@ -4165,7 +4720,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       bg.fillStyle = 'rgba(6,10,20,0.0)'; bg.fillRect(0, 0, 256, 64);
       bg.strokeStyle = '#27e0ff'; bg.lineWidth = 3; bg.strokeRect(3, 3, 250, 58);
       bg.textAlign = 'center';
-      bg.fillStyle = '#ffd27a'; bg.font = 'bold 30px sans-serif'; bg.fillText('◈ SHADDAI BAZAAR ◈', 128, 30);
+      bg.fillStyle = '#ffd27a'; bg.font = 'bold 30px sans-serif'; bg.fillText('◈ SHADDAI MARKETPLACE ◈', 128, 30);
       bg.fillStyle = '#ff53c8'; bg.font = '16px sans-serif';      bg.fillText('RENT A STALL • TRADE • GATHER', 128, 52);
       const t = new THREE.CanvasTexture(bcv);
       t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
@@ -4174,7 +4729,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // ── SHARED MATERIALS (created once) ───────────────────────────────────────
     const paveMat = new THREE.MeshStandardMaterial({
       color: 0x2a2130, metalness: 0.20, roughness: 0.82,
-      map: floorTex, emissive: new THREE.Color(0xffffff), emissiveMap: floorTex, emissiveIntensity: 0.55,
+      map: floorTex, emissive: new THREE.Color(0xffffff), emissiveMap: floorTex, emissiveIntensity: 0.20,
     });
     const stallBody = new THREE.MeshStandardMaterial({
       color: 0x2c2016, metalness: 0.14, roughness: 0.82,
@@ -4284,18 +4839,25 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       setInst(crateIM, i * 2 + 1, sx, sz, cs, sn,  6.4, 0.7, -3.4, -0.5, 0.7, 0.7, 0.7);
 
       // holographic FOR-RENT sign plate (hanging under the arch; faces the plaza)
+      // Two FrontSide planes back-to-back (same fix as the 2026-10-01 lounge
+      // SIGN FIX): a single DoubleSide plane showed MIRRORED text from the
+      // approach side outside the stall ring (lane1 REFILL-16 frame 150).
       const signMat = new THREE.MeshStandardMaterial({
         map: makeSignTex(i + 1), emissive: new THREE.Color(0xffffff),
-        emissiveMap: null, emissiveIntensity: 0.9, side: THREE.DoubleSide,
+        emissiveMap: null, emissiveIntensity: 0.9, side: THREE.FrontSide,
         metalness: 0.0, roughness: 1.0, transparent: true,
       });
       signMat.emissiveMap = signMat.map;
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.6), signMat);
+      const signGeo = new THREE.PlaneGeometry(6, 3.6);
       const slx = 0, sly = 5.0, slz = -1.9;
-      sign.position.set(sx + slx * cs + slz * sn, baseY + sly, sz - slx * sn + slz * cs);
-      sign.rotation.y = theta + Math.PI;   // face inward toward plaza centre
-      sign.renderOrder = 4;
-      scene.add(sign);
+      const signX = sx + slx * cs + slz * sn, signZ = sz - slx * sn + slz * cs;
+      [0, Math.PI].forEach(function (flip) {
+        const sign = new THREE.Mesh(signGeo, signMat);
+        sign.position.set(signX, baseY + sly, signZ);
+        sign.rotation.y = theta + Math.PI + flip;   // face inward toward plaza centre (+ flipped twin)
+        sign.renderOrder = 4;
+        scene.add(sign);
+      });
 
       // SOLID collider for this stall (aisles between stalls stay open).
       hubColliders.push({ cx: sx, cz: sz, r: 6.2 });
@@ -4323,7 +4885,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     bannerIM.instanceMatrix.needsUpdate = true;   // 2026-10-23 owner: "de-clutter" - the pennants had no string and read as floating squares; built but not added
 
     // ── GRAND CENTRAL MONUMENT: tiered fountain + genie lamp + spinning holo ──
-    // 2026-11-05: the monument is one group so the Underground Bazaar can hide it when its capstone shrine takes the centre (window.__hubMonument).
+    // 2026-11-05: the monument is one group so the Underground Marketplace can hide it when its capstone shrine takes the centre (window.__hubMonument).
     const monument = new THREE.Group(); monument.name = 'hub-monument'; scene.add(monument);
     const tierR = [13, 8.5, 5.0], tierH = 2.0, tierBaseY = [1.0, 3.4, 5.8];
     for (let i = 0; i < tierR.length; i++) {
@@ -4398,7 +4960,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // Expose SOLID pieces for the app's collision resolver (aisles/floor excluded).
     window.__hubColliders = hubColliders;
 
-    markers.push({ code: 'BAZAAR', x: cx, z: cz });
+    markers.push({ code: 'MARKETPLACE', x: cx, z: cz });
   }
 
   // ── PROCEDURAL FACADE TEXTURE APPLICATION ─────────────────────────────────
@@ -4466,9 +5028,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         if (!mat.emissive || (mat.emissive.r + mat.emissive.g + mat.emissive.b) < 0.05) {
           mat.emissive = new THREE.Color(0xffffff);
         }
-        mat.emissiveIntensity = Math.max(mat.emissiveIntensity || 0, 0.55);
-        // Lift near-black body so the grayscale map isn't crushed, keep the accent tint.
-        mat.color.lerp(new THREE.Color(0x9a9a9a), 0.55);
+        mat.emissiveIntensity = Math.max(mat.emissiveIntensity || 0, 0.85);
+        // Solid-finish pass (2026-12-04): keep bodies deep and solid so towers
+        // read as lit structures, not pale cages; windows carry the light.
+        mat.color.lerp(new THREE.Color(0x9a9a9a), 0.10);
         if (cfg.kind === 'metal') { mat.metalness = Math.max(mat.metalness || 0, 0.55); mat.roughness = 0.45; }
         else                      { mat.roughness = Math.max(mat.roughness || 0.6, 0.80); }
         mat.needsUpdate = true;
@@ -4537,7 +5100,11 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     // fp*0.375 the outer feet/caps land ≈ fp*0.456, tucked just inside the floor & podium.
     const rP   = fp * 0.375;                              // ring radius — capitals/feet tuck inside fp*0.46
     const rS   = Math.max(3.4, fp * 0.052);               // fat shaft radius ("legs")
-    const angO = Math.PI / NP + faceAng;                  // offset off the entrance axis
+    // Offset off the entrance axis: faceAng is atan2(x,z) while pillar placement below
+    // uses cos/sin (atan2(z,x) convention), so a single π/NP offset lands pillars ON the
+    // front/back axes (QUILL's back pillar sat on its wing anchor). The second π/NP makes
+    // the six pillars straddle both axes, as the off-axis intent requires.
+    const angO = Math.PI / NP + faceAng + Math.PI / NP;
 
     // Per-agent carved MOTIF for the relief bands (keyed by layout code).
     const motif = ({
@@ -4573,6 +5140,10 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const abacIM  = new THREE.InstancedMesh(new THREE.BoxGeometry(rS * 3.0, 1.1, rS * 3.0), trimMat, NP);
     // Square plinth foot under the round base molding.
     const plinIM  = new THREE.InstancedMesh(new THREE.BoxGeometry(rS * 3.1, 1.6, rS * 3.1), ridgeMat, NP);
+    // Stepped cap + corner blocks deepen the foot without widening its silhouette:
+    // both stay inside the 3.1 plinth footprint used by the screen-clearance solve.
+    const plinCapIM = new THREE.InstancedMesh(new THREE.BoxGeometry(rS * 3.0, 0.34, rS * 3.0), trimMat, NP);
+    const plinCornerIM = new THREE.InstancedMesh(new THREE.BoxGeometry(rS * 0.42, 1.05, rS * 0.42), glyphMat, NP * 4);
     const bandIM  = new THREE.InstancedMesh(new THREE.TorusGeometry(rS * 1.14, rS * 0.12, 6, 20), glowMat, NP);
 
     // Vertical FLUTING — proud ridges running each shaft (NF per pillar).
@@ -4595,7 +5166,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const glyphIM = new THREE.InstancedMesh(glyphGeo, glyphMat, NP * bandHFrac.length * NG);
 
     shaftIM.castShadow = footIM.castShadow = echIM.castShadow = abacIM.castShadow =
-      plinIM.castShadow = fluteIM.castShadow = true;
+      plinIM.castShadow = plinCapIM.castShadow = plinCornerIM.castShadow = fluteIM.castShadow = true;
     bandIM.renderOrder = 3; courseIM.renderOrder = 3; glyphIM.renderOrder = 3;
     {
       const d = new THREE.Object3D();
@@ -4612,6 +5183,12 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         d.rotation.set(0, -a, 0);
         d.position.set(px, undersideY - 0.1, pz);    d.updateMatrix(); abacIM.setMatrixAt(i, d.matrix);
         d.position.set(px, groundY + 0.8, pz);       d.updateMatrix(); plinIM.setMatrixAt(i, d.matrix);
+        d.position.set(px, groundY + 1.72, pz);      d.updateMatrix(); plinCapIM.setMatrixAt(i, d.matrix);
+        for (let cxi = 0; cxi < 4; cxi++) {
+          const ca = a + Math.PI / 4 + cxi * Math.PI / 2;
+          d.position.set(px + Math.cos(ca) * rS * 1.72, groundY + 0.72, pz + Math.sin(ca) * rS * 1.72);
+          d.updateMatrix(); plinCornerIM.setMatrixAt(i * 4 + cxi, d.matrix);
+        }
         d.rotation.set(0, 0, 0);
         // Vertical fluting ridges around the shaft.
         for (let f = 0; f < NF; f++) {
@@ -4640,6 +5217,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
       echIM.instanceMatrix.needsUpdate   = true; scene.add(echIM);
       abacIM.instanceMatrix.needsUpdate  = true; scene.add(abacIM);
       plinIM.instanceMatrix.needsUpdate  = true; scene.add(plinIM);
+      plinCapIM.instanceMatrix.needsUpdate = true; scene.add(plinCapIM);
+      plinCornerIM.instanceMatrix.needsUpdate = true; scene.add(plinCornerIM);
       fluteIM.instanceMatrix.needsUpdate = true; scene.add(fluteIM);
       bandIM.instanceMatrix.needsUpdate  = true; scene.add(bandIM);
       courseIM.instanceMatrix.needsUpdate = true; scene.add(courseIM);
@@ -4737,6 +5316,31 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     });
     const floor = new THREE.Mesh(new THREE.CylinderGeometry(rL, rL, 0.5, 44), floorMat);
     floor.position.set(x, groundY + 0.05, z); floor.receiveShadow = true; scene.add(floor);
+    // Final bottoms finish: a darker skirting band wraps the slab edge so the
+    // lounge floor meets the ground as a finished plinth, not a thin disc.
+    const floorSkirt = new THREE.Mesh(new THREE.CylinderGeometry(rL * 1.004, rL * 1.018, 0.36, 44, 1, true),
+      new THREE.MeshStandardMaterial({ color: pal.structural.clone(), roughness: 0.88, metalness: 0.08, side: THREE.DoubleSide }));
+    floorSkirt.position.set(x, groundY + 0.02, z); floorSkirt.name = 'lounge-floor-skirt'; scene.add(floorSkirt);
+    // Entry apron (2026-12-05 buildings audit): the ground road stopped at its bollard
+    // ring with a dark gap before the lounge floor. A finished slab now runs from the
+    // floor edge out along the entrance axis to meet the road terminus, top flush with
+    // the lounge floor (groundY + 0.3).
+    const _apLen = fp * 0.78 - rL * 0.9;
+    const _apron = new THREE.Mesh(new THREE.BoxGeometry(fp * 0.2, 0.4, _apLen), floorMat);
+    _apron.position.set(x + frontDir.x * (rL * 0.9 + _apLen / 2), groundY + 0.1, z + frontDir.z * (rL * 0.9 + _apLen / 2));
+    _apron.rotation.y = Math.atan2(frontDir.x, frontDir.z);
+    _apron.receiveShadow = true; _apron.name = 'lounge-entry-apron'; scene.add(_apron);
+    const _apTrim = new THREE.Mesh(new THREE.BoxGeometry(fp * 0.22, 0.12, _apLen), trimMat);
+    _apTrim.position.set(x + frontDir.x * (rL * 0.9 + _apLen / 2), groundY + 0.32, z + frontDir.z * (rL * 0.9 + _apLen / 2));
+    _apTrim.rotation.y = Math.atan2(frontDir.x, frontDir.z); scene.add(_apTrim);
+    // Buried side cheeks ground the apron edges on sloped terrain.
+    const _apPerp = { x: -frontDir.z, z: frontDir.x };
+    [-1, 1].forEach(function (sg) {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.52, _apLen), ridgeMat);
+      cheek.position.set(x + frontDir.x * (rL * 0.9 + _apLen / 2) + _apPerp.x * sg * fp * 0.105,
+        groundY + 0.02, z + frontDir.z * (rL * 0.9 + _apLen / 2) + _apPerp.z * sg * fp * 0.105);
+      cheek.rotation.y = Math.atan2(frontDir.x, frontDir.z); cheek.name = 'lounge-apron-cheek'; scene.add(cheek);
+    });
     for (let k = 0; k < 2; k++) {
       const rr = new THREE.Mesh(
         new THREE.RingGeometry(rL * (0.30 + k * 0.28), rL * (0.36 + k * 0.28), 48),
@@ -4769,6 +5373,17 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
         d.rotation.set(0, a + Math.PI / 2, 0);
         d.position.set(x + Math.cos(a) * rB, groundY + 0.8, z + Math.sin(a) * rB);
         d.updateMatrix(); benchIM.setMatrixAt(i, d.matrix);
+        /* SIT WIRING: the benches were visual-only (WorldSit.register had no callers, so
+         * lounge sitting never fired). Register 2 seats per bench on the bench's long axis
+         * (local +x after rotY=a+PI/2 -> world (-sin a, -cos a)), facing the lounge centre. */
+        if (window.WorldSit && window.WorldSit.register) {
+          const bx = x + Math.cos(a) * rB, bz = z + Math.sin(a) * rB;
+          const lx = -Math.sin(a), lz = -Math.cos(a), off = fp * 0.11 / 4;
+          const yaw = Math.atan2(-Math.cos(a), -Math.sin(a));
+          [-off, off].forEach(function (o2, s2) {
+            window.WorldSit.register({ id: 'lounge-bench-' + code + '-' + i + '-' + s2, x: bx + lx * o2, z: bz + lz * o2, yaw: yaw, floorY: groundY, y: groundY + 1.6 });
+          });
+        }
       }
       benchIM.instanceMatrix.needsUpdate = true; scene.add(benchIM);
     }
@@ -4890,7 +5505,9 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     const tex = new THREE.CanvasTexture(cv); tex.needsUpdate = true;
     /* SIGN FIX (2026-10-01, eyes audit): the old DoubleSide plane showed MIRRORED text from behind and sat low where lounge props/pillars covered it.
      * Now: a front plane facing the plaza + a second plane facing the other way (text reads correctly from both sides), raised above the props. */
-    const geo = new THREE.PlaneGeometry(fp * 0.34, fp * 0.064), sr = fp * 0.40, sy = groundY + fp * 0.2;
+    // sr clears the pillar ring's outer plinth corner (rP fp*0.375 + rS*2.19 ≈ fp*0.489);
+    // at fp*0.40 the front pillar occluded the sign text (2026-12-05 buildings audit: "KADON").
+    const geo = new THREE.PlaneGeometry(fp * 0.34, fp * 0.064), sr = fp * 0.52, sy = groundY + fp * 0.2;
     [0, Math.PI].forEach(function (flip) {
       const sign = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.FrontSide, depthWrite: false }));
       const off = flip ? -0.08 : 0;
@@ -4922,13 +5539,13 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     };
     const builder       = BUILDERS[buildingCode] || _buildGenericTower;
     // frontDir passed through so builders can align entrances/colonnades to world-centre.
-    const { topY, faceR } = builder(x, z, baseY, pal, fp, buildingCode, frontDir);
+    const { topY, faceR, wallTop } = builder(x, z, baseY, pal, fp, buildingCode, frontDir);
 
     // Door recess + full decoration suite build at the ELEVATED baseY so the podium,
     // entrance, plaque, ribs, recessed windows, mullions and relief travel up with
     // the tower (liftBaseY = baseY) instead of staying stranded on the ground.
     _doorRecess(x, z, baseY + SOCLE_RISE, pal, fp, frontDir, faceR);
-    decorate(x, z, color, displayName, fp, topY, frontDir, faceR, buildingCode, baseY);
+    decorate(x, z, color, displayName, fp, topY, frontDir, faceR, buildingCode, baseY, wallTop);
 
     // Huge pillars down to the ground + an open walk-through themed lounge beneath.
     _buildPillarPavilion(x, z, groundY, baseY, fp, pal, frontDir, buildingCode, color, faceR);
@@ -5104,8 +5721,8 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
 
   // SHADDAI temple REMOVED from the ground centre — the Source now crowns the Sky
   // Observatory (built in world-elevators.js). The ground centre is now the grand
-  // CIRCULAR BAZAAR / community marketplace (the old standalone bazaar building at
-  // ~[0,130] is removed — the bazaar now lives ONLY here at world-centre).
+  // CIRCULAR MARKETPLACE / community marketplace (the old standalone marketplace building at
+  // ~[0,130] is removed — the marketplace now lives ONLY here at world-centre).
   // ── CHUNKED BUILD QUEUE ────────────────────────────────────────────────────
   // Each entry builds ONE structure. We drain the queue a small slice at a time,
   // yielding to requestAnimationFrame between slices so the intro warp animation
@@ -5114,7 +5731,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     function(){ _buildBazaarCenter(S.SHADDAI.pos[0], S.SHADDAI.pos[1]); },
     function(){ buildProceduralBuilding('nexus-hub',         140, S.NEXUS.pos[0],   S.NEXUS.pos[1],   0x34e5b0, 'NEXUS HUB'); },
     function(){ buildProceduralBuilding('library',           258, S.QUILL.pos[0],   S.QUILL.pos[1],   0xb98cff, 'LIBRARY'); },  // ← 1.5× bigger (was 172): a grand, fully-roofed domed library. faceR=258·0.46≈118 (collider bumped to match in SHADDAI-WORLD-3D.html)
-    function(){ buildProceduralBuilding('aegis',             145, S.PIKADON.pos[0], S.PIKADON.pos[1], 0xff5a6e, 'THE AEGIS'); },
+    function(){ buildProceduralBuilding('aegis',             145, S.PIKADON.pos[0], S.PIKADON.pos[1], 0xff5a6e, 'PIKADON'); },  // owner ref sign reads PIKADON (2026-12-13)
     function(){ buildProceduralBuilding('museum',            140, S.TURTLE.pos[0],  S.TURTLE.pos[1],  0x1fd6c4, 'THE MUSEUM'); },
     function(){ buildProceduralBuilding('markets-exchange',  145, S.ZEROX.pos[0],   S.ZEROX.pos[1],   0xff7a18, 'ZEROX MARKETS'); },
     function(){ buildProceduralBuilding('oracle-spire',      138, S.ORACLE.pos[0],  S.ORACLE.pos[1],  0xc084fc, 'ORACLE'); },
@@ -5130,7 +5747,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     },
   ];
 
-  // BAZAAR: the standalone bazaar building is REMOVED — the bazaar now lives only
+  // MARKETPLACE: the standalone marketplace building is REMOVED — the marketplace now lives only
   // in the world-centre as the circular marketplace built by _buildBazaarCenter().
 
   for (const c of Object.keys(S)) markers.push({ code: c, x: S[c].pos[0], z: S[c].pos[1] });
@@ -5140,13 +5757,23 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   // Drain the tower queue across frames (≤ ~12ms of build per frame), then run the one-time
   // post-build steps and signal completion.
   var _towersT0 = _now();
+  var _buildHealth = { total: _buildQueue.length, built: [], retried: [], failed: [] };   // queue order: marketplace, nexus-hub, library, aegis, museum, markets-exchange, oracle-spire, quill-study
   function _drainQueue(){
     var _sliceStart = _now();
     // Build at least one entry per frame; keep going only while we're under the frame budget so
     // a fast machine still builds several per frame but a slow one never blows the frame.
     while (_buildQueue.length) {
       var job = _buildQueue.shift();
-      try { job(); } catch (e) { console.warn('tower build failed:', e && e.message); }
+      var _ji = _buildHealth.total - _buildQueue.length - 1;
+      try { job(); _buildHealth.built.push(_ji); }
+      catch (e) {
+        /* A swallowed tower failure = a silently missing agent building. Retry once
+         * (transient texture/canvas faults recover), then record it in the health
+         * surface instead of only a console line. */
+        console.warn('tower build failed (retrying once):', e && e.message);
+        try { job(); _buildHealth.built.push(_ji); _buildHealth.retried.push(_ji); }
+        catch (e2) { console.warn('tower build failed twice:', e2 && e2.message); _buildHealth.failed.push(_ji); }
+      }
       if ((_now() - _sliceStart) >= 12) break;
     }
     if (_buildQueue.length) { _raf(_drainQueue); return; }
@@ -5155,6 +5782,7 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
   }
 
   function _postBuild(){
+    try { window.__buildingsHealth = _buildHealth; } catch (e) {}   // diagnostics: which tower jobs built / retried / failed
     // Apply PBR textures to all registered facade materials (async, lazy)
     _initFacadeTextures();
     var _boundsT0 = _now();
@@ -5195,9 +5823,29 @@ window.buildWorldBuildings = function (THREE, scene, layout, heightAt, loader, o
     },
 
     update(t) {
-      for (const s  of spinners)  s.o.rotation.y = t * s.ry;
-      for (const lm of landmarks) lm.mat.opacity = lm.baseOpacity * (0.72 + 0.28 * Math.sin(t * 1.6 + lm.phase));
-      for (const tr of trimRings) tr.ring.material.opacity = tr.baseOpacity * (0.75 + 0.25 * Math.sin(t * 1.8 + tr.phase));
+      /* finite seam (2026-12-04 buildings slice): NaN/Infinity t NaNed every
+         spinner rotation and landmark/trim opacity (sin(Infinity)=NaN).
+         Bad t reuses the last finite time; valid t is bit-identical. */
+      if (isFinite(t)) _lastUpdateT = t; t = _lastUpdateT;
+      /* bounded seam (2026-12-06 buildings slice): a huge finite t overflowed
+         t*1.6 / t*1.8 to Infinity, so sin() NaNed all 70 landmark/trim
+         opacities for that frame. Phase consumers read t wrapped at 200π
+         (every spinner/landmark/trim frequency is a multiple of 0.01, so
+         the wrap preserves every phase); t inside ±1e6 s is untouched, and
+         the monotonic screen tick below still receives the raw t. */
+      let pt = t;
+      if (pt > 1e6 || pt < -1e6) pt = pt % (200 * Math.PI);
+      for (const s  of spinners)  s.o.rotation.y = pt * s.ry;
+      for (const lm of landmarks) lm.mat.opacity = lm.baseOpacity * (0.72 + 0.28 * Math.sin(pt * 1.6 + lm.phase));
+      for (const tr of trimRings) tr.ring.material.opacity = tr.baseOpacity * (0.75 + 0.25 * Math.sin(pt * 1.8 + tr.phase));
+      // agent-building windows follow the shared day clock: faint glass by day, lit at dusk/night
+      if (windowGlassMats.length) {
+        let night = 0, golden = 0;
+        try { const c = (window.WorldDayClock && window.WorldDayClock.now) ? window.WorldDayClock.now() : null; if (c) { night = +c.night || 0; golden = +c.golden || 0; } } catch (e) {}
+        const glow = Math.max(0, Math.min(1, night * 0.85 + golden * 0.5));
+        const op = 0.10 + glow * 0.42;
+        for (const m of windowGlassMats) m.opacity = op;
+      }
       _screenTick(t);   // NEXUS lounge live screens: near-gated + throttled refresh
     },
   };

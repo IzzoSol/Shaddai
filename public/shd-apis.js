@@ -45,7 +45,9 @@
     built.forEach(function (el, i) {
       var off = ((i - c + n + Math.floor(n / 2)) % n) - Math.floor(n / 2), a = Math.abs(off), vis = a <= 3;
       el.style.transform = 'translateX(' + off * 208 + 'px) translateZ(' + (-a * 150) + 'px) rotateY(' + (-off * 32) + 'deg) scale(' + (1 - a * 0.07) + ')';
-      el.style.opacity = vis ? String(Math.max(0.18, 1 - a * 0.27)) : '0'; el.style.zIndex = String(10 - a); el.style.pointerEvents = vis ? 'auto' : 'none'; el.classList.toggle('on', off === 0); el.setAttribute('aria-selected', off === 0 ? 'true' : 'false');
+      /* Solid 3D swivel: visible cards stay fully opaque — depth reads
+         through translateZ + brightness, never see-through ghosting. */
+      el.style.opacity = vis ? '1' : '0'; el.style.filter = 'brightness(' + Math.max(0.5, 1 - a * 0.16) + ')'; el.style.visibility = vis ? 'visible' : 'hidden'; el.style.zIndex = String(10 - a); el.style.pointerEvents = vis ? 'auto' : 'none'; el.classList.toggle('on', off === 0); el.setAttribute('aria-selected', off === 0 ? 'true' : 'false');
       el.querySelectorAll('button').forEach(function (b) { b.tabIndex = off === 0 ? 0 : -1; });
     });
     var p = list()[c], glow = document.getElementById('apiCarouselGlow'); if (glow) { glow.style.background = p.color; glow.style.opacity = '0.32'; }

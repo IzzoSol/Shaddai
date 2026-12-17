@@ -22,7 +22,7 @@
 
   function create(o) {
     var THREE = o.THREE, rng = o.rng || (root.WorldRNG && root.WorldRNG.create(1)); if (!THREE || !rng) throw new Error('WorldBroadside needs THREE and rng');
-    var wh = o.waterHeightAt || function () { return 0; }, vfx = o.vfx || null, flashCb = o.flash || null, audio = o.audio || null, baseY = o.baseY || 0;
+    var wh = o.waterHeightAt || function () { return 0; }, vfx = o.vfx || null, flashCb = o.flash || null, audio = o.audio || null, baseY = isFinite(o.baseY) ? o.baseY : 0;
     var group = new THREE.Group(); group.name = 'broadside-fx'; if (o.scene) o.scene.add(group);
     var tex = radialTex(THREE), cd = [0, 0], shots = 0, impacts = 0, _p = { x: 0, y: 0, z: 0 };
 
@@ -51,6 +51,7 @@
     function freeC() { for (var k = 0; k < NC; k++) if (!calive[k]) return k; return -1; }
 
     function impact(x, y, z) {
+      if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return;
       impacts++;
       if (vfx && vfx.burst) { _p.x = x; _p.y = y; _p.z = z; vfx.burst('splash', _p); return; }
       var k = freeC(); if (k < 0) return; calive[k] = 1; cage[k] = 0; var m = cols[k]; m.position.set(x, y, z); m.scale.set(1, 1, 1); m.material.opacity = 0.85; m.visible = true;
@@ -58,8 +59,10 @@
 
     function fire(side, ship) {
       if (!ship) return false;
+      var y0 = ship.y != null ? ship.y : baseY;
+      if (!isFinite(ship.x) || !isFinite(ship.z) || !isFinite(ship.psi) || !isFinite(y0)) return false;
       var s = (side === 'port' || side === -1) ? -1 : 1, ci = s > 0 ? 0 : 1; if (cd[ci] > 0) return false; cd[ci] = COOLDOWN; shots++;
-      var sn = Math.sin(ship.psi), cs = Math.cos(ship.psi), y0 = ship.y != null ? ship.y : baseY, dx = s * cs, dz = -s * sn, sv = ship.v || 0;
+      var sn = Math.sin(ship.psi), cs = Math.cos(ship.psi), dx = s * cs, dz = -s * sn, sv = isFinite(ship.v) ? ship.v : 0;
       for (var m = 0; m < 4; m++) {
         var mu = MUZ[m], lx = mu.x * s, wx = ship.x + lx * cs + mu.z * sn, wz = ship.z - lx * sn + mu.z * cs, wy = y0 + mu.y;
         if (flashCb) flashCb(wx, wy, wz, FLASH_T); else { var f = freeF(); falive[f] = 1; fage[f] = 0; flashes[f].position.set(wx, wy, wz); flashes[f].scale.setScalar(3.2); flashes[f].material.opacity = 1; flashes[f].visible = true; }
@@ -75,13 +78,13 @@
     }
 
     function update(dt) {
-      if (dt > 0.1) dt = 0.1; var k;
+      if (!(dt >= 0)) return; if (dt > 0.1) dt = 0.1; var k;
       cd[0] = cd[0] > dt ? cd[0] - dt : 0; cd[1] = cd[1] > dt ? cd[1] - dt : 0;
       liveT = 0;
       for (k = 0; k < NT; k++) {
         if (!talive[k]) continue; tage[k] += dt; if (tage[k] >= TRACER_LIFE) { killT(k); continue; }
         vy[k] -= GRAV * dt; tx[k] += vx[k] * dt; ty[k] += vy[k] * dt; tz[k] += vz[k] * dt;
-        var w = wh(tx[k], tz[k]); if (ty[k] <= w) { impact(tx[k], w, tz[k]); killT(k); continue; }
+        var w = wh(tx[k], tz[k]); if (isFinite(w) && ty[k] <= w) { impact(tx[k], w, tz[k]); killT(k); continue; }
         var b = k * 6; pos[b] = tx[k]; pos[b + 1] = ty[k]; pos[b + 2] = tz[k]; pos[b + 3] = tx[k] - vx[k] * TAIL; pos[b + 4] = ty[k] - vy[k] * TAIL; pos[b + 5] = tz[k] - vz[k] * TAIL; liveT++;
       }
       if (liveT > 0 || lines.visible) { pa.needsUpdate = true; lines.visible = liveT > 0; }
@@ -101,7 +104,7 @@
     }
     function stats() { return { liveTracers: liveT, liveSmoke: liveS, oldestSmoke: oldestS, liveFlash: liveF, liveColumns: liveC, draws: (liveT > 0 ? 1 : 0) + liveS + liveF + liveC, impacts: impacts, shots: shots }; }
     function dispose() { if (group.parent) group.parent.remove(group); geo.dispose(); cgeo.dispose(); tex.dispose(); smoke.concat(flashes).concat(cols).forEach(function (m) { m.material.dispose(); }); lines.material.dispose(); }
-    return { fire: fire, update: update, stats: stats, dispose: dispose, group: group, _pool: { smoke: smoke, flashes: flashes, cols: cols, lines: lines }, MUZZLES: MUZ };
+    return { fire: fire, update: update, stats: stats, dispose: dispose, impact: impact, group: group, _pool: { smoke: smoke, flashes: flashes, cols: cols, lines: lines }, MUZZLES: MUZ };
   }
 
   function synthBoom(ac) {   // returns audio(kind, vol); synthesized: filtered noise burst + falling sine thump

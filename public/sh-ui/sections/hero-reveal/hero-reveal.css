@@ -1,0 +1,41 @@
+/* hero-reveal — scroll hero section: staggered line reveal, parallax glow,
+   scroll cue. Pairs with any sh-ui background piece mounted in .shr-bg.
+   Reduced motion: content is simply visible. */
+.shr{position:relative;overflow:hidden;isolation:isolate;background:#050807;color:var(--shui-ink)}
+.shr-bg{position:absolute;inset:0;z-index:0}
+.shr-veil{position:absolute;inset:0;z-index:1;background:
+  linear-gradient(180deg, rgba(5,8,7,.30) 0%, rgba(5,8,7,0) 30%, rgba(5,8,7,0) 62%, rgba(5,8,7,.78) 100%)}
+.shr-glow{position:absolute;z-index:1;width:56vmax;height:56vmax;left:50%;top:8%;transform:translateX(-50%);
+  background:radial-gradient(circle, color-mix(in srgb, var(--shui-accent) 20%, transparent) 0%, transparent 62%);
+  filter:blur(10px);pointer-events:none;will-change:transform}
+.shr-inner{position:relative;z-index:2;max-width:1060px;margin:0 auto;padding:17vh 24px 14vh;text-align:center}
+.shr-kicker{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--shui-line-strong);
+  border-radius:999px;background:rgba(4,10,8,.55);backdrop-filter:blur(6px);
+  font:600 11px var(--shui-mono);letter-spacing:.22em;text-transform:uppercase;color:var(--shui-accent)}
+.shr-kicker::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--shui-accent);
+  box-shadow:0 0 10px var(--shui-accent)}
+.shr h1{margin:26px 0 0;font:700 clamp(42px, 7.4vw, 88px)/1.04 var(--shui-font);letter-spacing:.01em;text-transform:uppercase}
+.shr h1 .gold{color:#ffce63}
+.shr-line{display:block;overflow:hidden;padding-bottom:.08em;margin-bottom:-.08em}
+.shr-line>span{display:block;transform:translateY(112%);transition:transform .95s cubic-bezier(.19,1,.22,1);
+  transition-delay:calc(var(--i, 0) * 110ms)}
+.shr.in .shr-line>span{transform:translateY(0)}
+.shr-sub{max-width:56ch;margin:24px auto 0;font-size:17px;line-height:1.6;color:#c6d4c9;
+  opacity:0;transform:translateY(14px);transition:opacity .8s ease .45s, transform .8s ease .45s}
+.shr.in .shr-sub{opacity:1;transform:none}
+.shr-cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:32px;
+  opacity:0;transform:translateY(14px);transition:opacity .8s ease .6s, transform .8s ease .6s}
+.shr.in .shr-cta{opacity:1;transform:none}
+.shr .shui-btn{min-height:46px;padding:0 24px;font-size:13px}
+.shr .shui-btn.gold{background:#ffce63;color:#191104}
+.shr-cue{position:absolute;z-index:2;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;
+  align-items:center;gap:7px;color:var(--shui-muted);font:600 10px var(--shui-mono);letter-spacing:.3em;text-transform:uppercase}
+.shr-cue::after{content:"";width:1px;height:44px;background:linear-gradient(180deg, var(--shui-accent), transparent);
+  animation:shr-drip 2.2s ease-in-out infinite}
+@keyframes shr-drip{0%{transform:scaleY(0);transform-origin:top}45%{transform:scaleY(1);transform-origin:top}
+  55%{transform:scaleY(1);transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+@media (prefers-reduced-motion: reduce){
+  .shr-line>span{transform:none;transition:none}
+  .shr-sub,.shr-cta{opacity:1;transform:none;transition:none}
+  .shr-cue::after{animation:none}
+}

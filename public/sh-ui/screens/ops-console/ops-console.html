@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ops-console — screen demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="ops-console.css">
+<style>body{margin:0}</style>
+</head>
+<body>
+<div class="scr">
+
+  <aside class="scr-rail">
+    <div class="scr-brand">
+      <div class="mark"></div>
+      <div><b>SHADDAI</b><small>Ops Console</small></div>
+    </div>
+    <nav class="scr-nav">
+      <div class="lbl">Office</div>
+      <a href="#" class="on"><span>Overview</span></a>
+      <a href="#"><span>Agents</span><i class="dot run"></i></a>
+      <a href="#"><span>Workflows</span></a>
+      <a href="#"><span>Library</span></a>
+      <div class="lbl">Council</div>
+      <a href="#"><span>SHADDAI</span><i class="dot run"></i></a>
+      <a href="#"><span>ZEROX</span><i class="dot idle"></i></a>
+      <a href="#"><span>NEXUS</span><i class="dot run"></i></a>
+      <a href="#"><span>QUILL</span><i class="dot"></i></a>
+      <a href="#"><span>TURTLE</span><i class="dot"></i></a>
+    </nav>
+    <div class="sp"></div>
+    <div class="scr-user">
+      <div class="av"></div>
+      <div><b>Operator</b><small>PRO PLAN</small></div>
+    </div>
+  </aside>
+
+  <main class="scr-main">
+    <div class="scr-top">
+      <h2>Overview</h2>
+      <span class="grow"></span>
+      <input class="shui-field" type="search" placeholder="Search agents, runs, pieces…">
+      <div class="shui-tabs" role="tablist">
+        <button class="on" role="tab" aria-selected="true">Today</button>
+        <button role="tab">Week</button>
+        <button role="tab">All</button>
+      </div>
+      <button class="shui-btn">New run</button>
+    </div>
+
+    <div class="scr-body">
+      <div class="scr-stats">
+        <div class="scr-stat"><div class="k">Active agents</div><div class="v">8</div><div class="d">3 running now · 5 standing by</div></div>
+        <div class="scr-stat"><div class="k">Runs today</div><div class="v">126</div><div class="d">118 clean · 8 refused by guardrails</div></div>
+        <div class="scr-stat gold"><div class="k">Sparks balance</div><div class="v">412</div><div class="d">1 Spark = $1 · metered per run</div></div>
+        <div class="scr-stat"><div class="k">Library pieces</div><div class="v">6,000+</div><div class="d">Components, shaders, sections, screens</div></div>
+      </div>
+
+      <div class="scr-cols">
+        <section class="scr-panel">
+          <header><h3>Recent runs</h3><span class="grow"></span><span class="shui-badge ok">LIVE</span></header>
+          <table class="shui-table">
+            <thead><tr><th>Run</th><th>Agent</th><th>Workflow</th><th>Status</th><th>Cost</th></tr></thead>
+            <tbody>
+              <tr><td>#4821</td><td>NEXUS</td><td>Long video → shorts</td><td><span class="shui-badge ok">DONE</span></td><td>0.4 Sparks</td></tr>
+              <tr><td>#4820</td><td>QUILL</td><td>Launch post pack</td><td><span class="shui-badge ok">DONE</span></td><td>0.2 Sparks</td></tr>
+              <tr><td>#4819</td><td>ZEROX</td><td>Market scan</td><td><span class="shui-badge warn">REVIEW</span></td><td>0.3 Sparks</td></tr>
+              <tr><td>#4818</td><td>TURTLE</td><td>Cover art pass</td><td><span class="shui-badge ok">DONE</span></td><td>0.5 Sparks</td></tr>
+              <tr><td>#4817</td><td>PIKADON</td><td>Outbound send</td><td><span class="shui-badge bad">REFUSED</span></td><td>0.0 Sparks</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <section class="scr-panel">
+            <div class="scr-strip" data-shui-bg="aurora-veil"><span class="cap">Ambient · aurora-veil</span></div>
+            <header><h3>Activity</h3></header>
+            <ul class="scr-feed">
+              <li><i class="fd"></i><div>NEXUS finished a shorts batch<small>2 MIN AGO</small></div></li>
+              <li><i class="fd gold"></i><div>Guardrail refused an outbound send<small>14 MIN AGO · LOGGED</small></div></li>
+              <li><i class="fd"></i><div>New shader piece landed in the library<small>1 H AGO</small></div></li>
+              <li><i class="fd dim"></i><div>Weekly digest compiled<small>3 H AGO</small></div></li>
+            </ul>
+          </section>
+          <section class="scr-panel">
+            <header><h3>Quick start</h3></header>
+            <div style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+              <button class="shui-btn soft">Run a workflow</button>
+              <button class="shui-btn ghost">Browse library pieces</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+<script src="../../backgrounds/aurora-veil/aurora-veil.js"></script>
+</body>
+</html>

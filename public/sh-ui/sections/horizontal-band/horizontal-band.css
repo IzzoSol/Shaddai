@@ -1,0 +1,33 @@
+/* horizontal-band — a card rail that travels sideways as the page scrolls.
+   Without JS (or with reduced motion) it degrades to a native sideways
+   scroller, so content is never trapped. */
+.shb{position:relative;background:#06080d;color:var(--shui-ink)}
+.shb-stage{padding:64px 0 54px}
+.shb-head{max-width:1060px;margin:0 auto;padding:0 24px 26px;display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.shb-head h2{margin:0;font:700 clamp(26px, 3.6vw, 40px)/1.1 var(--shui-font);letter-spacing:.02em;text-transform:uppercase}
+.shb-head h2 .gold{color:#ffce63}
+.shb-head p{margin:0 0 4px;max-width:44ch;color:var(--shui-muted);font-size:14px;line-height:1.55}
+.shb-head .grow{flex:1}
+.shb-view{overflow-x:auto;scrollbar-width:none;padding:6px 0 10px}
+.shb-view::-webkit-scrollbar{display:none}
+.shb-track{display:flex;gap:16px;width:max-content;padding:0 max(24px, calc((100vw - 1060px) / 2 + 24px))}
+.shb-card{flex:0 0 330px;border:1px solid var(--shui-line);border-radius:14px;background:var(--shui-bg);
+  padding:20px;display:flex;flex-direction:column;gap:10px;min-height:230px}
+.shb-card .idx{font:600 11px var(--shui-mono);letter-spacing:.18em;color:var(--shui-muted)}
+.shb-card h3{margin:0;font:700 19px var(--shui-font);letter-spacing:.06em;text-transform:uppercase;color:var(--shui-ink)}
+.shb-card p{margin:0;font-size:13.5px;line-height:1.6;color:var(--shui-muted);flex:1}
+.shb-card .foot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--shui-line);padding-top:12px}
+.shb-card .price{font:700 20px var(--shui-font);color:var(--shui-ink)}
+.shb-card .per{font:600 10px var(--shui-mono);letter-spacing:.1em;color:var(--shui-muted);text-transform:uppercase}
+.shb-card.hot{border-color:color-mix(in srgb, #ffce63 55%, transparent);
+  background:linear-gradient(180deg, rgba(255,206,99,.07), rgba(255,206,99,0) 55%), var(--shui-bg)}
+.shb-card.hot .idx{color:#ffce63}
+.shb-progress{height:2px;background:var(--shui-line);margin:20px max(24px, calc((100vw - 1060px) / 2 + 24px)) 0;border-radius:2px;overflow:hidden}
+.shb-progress i{display:block;height:100%;width:100%;background:linear-gradient(90deg, var(--shui-accent), #ffce63);
+  transform:scaleX(0);transform-origin:left}
+
+/* live (JS scroll-driven) mode */
+.shb.live .shb-stage{position:sticky;top:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:40px 0}
+.shb.live .shb-view{overflow:visible}
+.shb.live .shb-track{will-change:transform}
+@media (max-width:640px){ .shb-card{flex-basis:272px} }

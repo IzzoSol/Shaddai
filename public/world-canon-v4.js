@@ -62,7 +62,16 @@
         // same file under buildingZones_drawn — use them when buildingZones is empty.
         var loops = (Z && Z.buildingZones && Z.buildingZones.length ? Z.buildingZones : (Z && Z.buildingZones_drawn)) || [], inPoly = function (x, y, P) { var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var xi = P[i][0], yi = P[i][1], xj = P[j][0], yj = P[j][1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
         var inZone = function (xm, ym) { for (var k = 0; k < loops.length; k++) if (inPoly(xm, ym, loops[k])) return true; return false; };
-        root.traverse(function (o) {
+        // CITY ORGANIZE (2026-11-28): the dense filler meshes give way to the designed district layout
+        // outright. Zone-clipping kept 850 filler blocks standing in the same band as the Grid plan
+        // (316 buildings) and the designed fabric (239 items) — three building systems stacked, which
+        // is what read as extra/unorganized. Hide the three dense meshes + their filler colliders;
+        // landmarks/halls/plazas/streets untouched. ?canonfiller=1 restores the zone-clip below.
+        var canonFiller = typeof location !== 'undefined' && /[?&]canonfiller=1/.test(location.search);
+        if (!canonFiller) {
+          root.traverse(function (o) { if (/^(ACADEMY_HALL|CULTURE_LANE|BLD_Grid_CardinalWedges)/.test(o.name || '')) { o.visible = false; st.fillerHidden = (st.fillerHidden || 0) + 1; } });
+          var fb = C.obb.length; C.obb = C.obb.filter(function (b) { return !isFiller(b.kind); }); st.fillerColliders = fb - C.obb.length;
+        } else root.traverse(function (o) {
           if (!o.isMesh || !/^(ACADEMY_HALL|CULTURE_LANE|BLD_Grid_CardinalWedges)/.test(o.name || '')) return;
           if (!loops.length) { o.visible = false; return; }
           var g0 = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, p = g0.attributes.position, v = new THREE.Vector3(), keep = [], n = p.count;
@@ -71,7 +80,7 @@
             keep.forEach(function (i, t) { for (var k = 0; k < 3 * sz; k++) arr[t * 3 * sz + k] = src.array[i * sz + k]; }); out.setAttribute(name, new THREE.BufferAttribute(arr, sz, src.normalized)); });
           out.computeBoundingSphere(); o.geometry = out; st.zoneKept = (st.zoneKept || 0) + keep.length;
         });
-        var before = C.obb.length; C.obb = C.obb.filter(function (b) { return !isFiller(b.kind) || inZone(b.x / U, -b.z / U); }); st.fillerColliders = before - C.obb.length;
+        if (canonFiller) { var before = C.obb.length; C.obb = C.obb.filter(function (b) { return !isFiller(b.kind) || inZone(b.x / U, -b.z / U); }); st.fillerColliders = before - C.obb.length; }
         if (false) consolidated = new Promise(function (res) { loader.load('/assets/world/canon-consolidated-v1.glb?v=1', function (g) { g.scene.name = 'canon-consolidated'; g.scene.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.matrixAutoUpdate = false; o.updateMatrix(); } }); root.add(g.scene); root.updateMatrixWorld(true); res(true); }, undefined, function (e) { console.warn('[canon-v4] consolidated city missing:', e && e.message); res(false); }); });
       }
       scene.add(root);

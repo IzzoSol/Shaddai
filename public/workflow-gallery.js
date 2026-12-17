@@ -154,8 +154,13 @@
   // ── Fire-and-forget: persist a finished workflow into the Results Inbox ──
   function saveResult(wf, input, finalOutput, stepLog){
     try {
+      var headers = {'Content-Type':'application/json'};
+      try {
+        var token = (window.SHD_AUTH && window.SHD_AUTH.token) || localStorage.getItem('shd_token') || '';
+        if (token) headers.Authorization = 'Bearer ' + token;
+      } catch(e){}
       fetch('/api/results', {
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:headers,
         body: JSON.stringify({
           workflowId: wf.id,
           title: wf.title,

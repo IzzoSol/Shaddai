@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>horizontal-band — section demo</title>
+<link rel="stylesheet" href="../../sh-ui.css">
+<link rel="stylesheet" href="horizontal-band.css">
+<style>body{margin:0;background:#06080d}</style>
+</head>
+<body>
+
+<div style="max-width:1060px;margin:0 auto;padding:70px 24px 10px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>Scroll down — the band below pins and its cards travel sideways. Keep scrolling to release it.</p>
+</div>
+
+<section class="shb shui-horizontal-band">
+  <div class="shb-stage">
+    <div class="shb-head">
+      <h2>Pick a <span class="gold">starting point</span></h2>
+      <span class="grow"></span>
+      <p>Four directions, one library. Every card is a complete build — layout, motion and type already decided.</p>
+    </div>
+    <div class="shb-view">
+      <div class="shb-track">
+        <article class="shb-card">
+          <span class="idx">01 — Landing</span>
+          <h3>Launch page</h3>
+          <p>A scroll-driven landing with a shader hero, staggered reveals and a pricing band that holds up under real copy.</p>
+          <div class="foot"><span class="price">154</span><span class="per">directions</span></div>
+        </article>
+        <article class="shb-card hot">
+          <span class="idx">02 — App</span>
+          <h3>Console screen</h3>
+          <p>The screen behind the landing page: rail nav, stat cards, live table and an activity feed, laid out to real data shapes.</p>
+          <div class="foot"><span class="price">14</span><span class="per">screens</span></div>
+        </article>
+        <article class="shb-card">
+          <span class="idx">03 — Motion</span>
+          <h3>Shader backdrop</h3>
+          <p>GPU backgrounds that sit behind a hero and stay out of the way — aurora, liquid metal, embers, gradient fields.</p>
+          <div class="foot"><span class="price">55</span><span class="per">shaders</span></div>
+        </article>
+        <article class="shb-card">
+          <span class="idx">04 — Pieces</span>
+          <h3>Component kit</h3>
+          <p>One piece at a time: a button that reacts properly, a globe that spins under the cursor, cards with real depth.</p>
+          <div class="foot"><span class="price">122</span><span class="per">components</span></div>
+        </article>
+        <article class="shb-card">
+          <span class="idx">05 — Bands</span>
+          <h3>Section pack</h3>
+          <p>The parts every page needs and nobody enjoys rebuilding — pricing tables, testimonial walls, footers that hold up.</p>
+          <div class="foot"><span class="price">24</span><span class="per">sections</span></div>
+        </article>
+      </div>
+    </div>
+    <div class="shb-progress"><i></i></div>
+  </div>
+</section>
+
+<div style="max-width:1060px;margin:0 auto;padding:40px 24px 90px;color:var(--shui-muted);font-family:var(--shui-font)">
+  <p>The page continues after the band — the pin releases and normal scrolling resumes.</p>
+</div>
+
+<script src="horizontal-band.js"></script>
+</body>
+</html>
