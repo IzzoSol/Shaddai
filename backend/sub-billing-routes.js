@@ -20,6 +20,23 @@
 const express = require('express');
 const router = express.Router();
 const svc = require('./sub-billing-service');
+// SECURITY (2026-12-16): buyer identity from the verified session, never
+// body.userId (attribution spoofing); entitlement reads are self/admin only.
+try { router.use(require('./auth-guard').softAuth); } catch (_) {}
+function _buyerId(req) {
+  const uid = req && req.isAuthenticated ? String(req.userId || '') : '';
+  return uid && uid.indexOf('guest:') !== 0 && uid !== 'local' ? uid : '';
+}
+function _selfOrAdmin(req, res, target) {
+  const uid = _buyerId(req);
+  if (uid && uid === String(target)) return true;
+  try {
+    const tok = process.env.ADMIN_TOKEN;
+    if (tok && require('./auth-guard').timingSafeTokenMatch(String(req.headers['x-shaddai-admin'] || ''), tok)) return true;
+  } catch (_) {}
+  res.status(403).json({ error: 'forbidden' });
+  return false;
+}
 
 function unconfigured(res) {
   return res.status(503).json({ error: 'billing not configured' });
@@ -48,7 +65,9 @@ router.get('/tiers', (req, res) => {
 router.post('/checkout/subscribe', async (req, res) => {
   if (!svc.isConfigured()) return unconfigured(res);
   try {
-    const { tier, userId } = req.body || {};
+    const { tier } = req.body || {};
+    const userId = _buyerId(req);
+    if (!userId) return res.status(401).json({ error: 'sign in to subscribe' });
     const r = await svc.createSubscriptionCheckout({ tier, userId });
     res.json({ url: r.url, id: r.id, tier: r.tier });
   } catch (e) {
@@ -63,7 +82,9 @@ router.post('/checkout/subscribe', async (req, res) => {
 router.post('/checkout/unlock', async (req, res) => {
   if (!svc.isConfigured()) return unconfigured(res);
   try {
-    const { userId, item, priceCents, label } = req.body || {};
+    const { item, priceCents, label } = req.body || {};
+    const userId = _buyerId(req);
+    if (!userId) return res.status(401).json({ error: 'sign in to unlock' });
     const r = await svc.createUnlockCheckout({ userId, item, priceCents, label });
     res.json({ url: r.url, id: r.id, item: r.item, priceCents: r.priceCents });
   } catch (e) {
@@ -76,12 +97,14 @@ router.post('/checkout/unlock', async (req, res) => {
 // GET /entitlement/:userId -> current tier + active flag (derived from Stripe
 // webhook mirror; never a client-set flag).
 router.get('/entitlement/:userId', (req, res) => {
+  if (!_selfOrAdmin(req, res, req.params.userId)) return;
   const ent = svc.getEntitlement(req.params.userId);
   res.json(ent);
 });
 
 // GET /unlock/:userId/:item -> { unlocked: bool }  (has this deliverable been paid for?)
 router.get('/unlock/:userId/:item', (req, res) => {
+  if (!_selfOrAdmin(req, res, req.params.userId)) return;
   res.json({
     userId: req.params.userId,
     item: req.params.item,

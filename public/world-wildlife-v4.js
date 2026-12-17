@@ -22,6 +22,30 @@
     var TUNE = { dayPacks: 2, nightPacks: 7, packMin: 3, packMax: 5, spawnMin: 180, spawnMax: 520, despawn: 900, animNear: 150,
       walk: 1.6, trot: 4.5, run: 11.0, hp: 30, stalkR: 60, chargeR: 28, biteR: 2.6, biteDmg: 7, biteCd: 1.4, snarl: 0.6, fleeR: 35, attackers: 2, biteGap: 0.9, circleR: 9,
       howlT: 1.2, ambushR: 70, denDefendR: 45, denResetR: 160, denRoamR: 70, alphaHp: 55, youngHp: 18, alphaScale: 1.22, youngScale: 0.64 };   // forest-wolves 2026-12-05: den packs, roles, howl telegraph
+    var scentUntil = 0;   // lane C: Scent-Away now reaches wildlife wolves too (was mobs-only)
+
+  /* PERCEPTION (lane C 2026-12-16): unaware -> suspicious -> aggro, by distance + facing + line-of-sight.
+     Pure step so tests can prove it. facingCos = cos(angle between mob facing and direction to target):
+     front fills fastest, behind slowest (hearing/smell still work at close range). los=false (host hook
+     opts.lineOfSight; no occluder set exists yet, default true) decays instead of filling. scentK<1 is the
+     Scent-Away detection multiplier on top of the existing aggro-radius shrink. Point-blank (<18% of
+     radius) fills in ~0.3 s so close combat feel is unchanged; the far edge takes seconds, giving the
+     player a readable suspicious window to back off. */
+  function perceptionStep(cur, dt, o2) {
+    var v = Math.max(0, Math.min(1, +cur || 0)), d = +o2.d, r = Math.max(0.001, +o2.radius || 0.001);
+    if (!isFinite(d) || !(dt > 0)) return { value: v, state: v >= 1 ? 'aggro' : v >= 0.35 ? 'suspicious' : 'unaware' };
+    if (o2.los === false || d > r * 1.15) v = Math.max(0, v - dt * (d > r * 1.15 ? 0.45 : 0.25));
+    else {
+      var close = Math.max(0, Math.min(1, 1 - d / r));
+      var fc = isFinite(o2.facingCos) ? o2.facingCos : 1;
+      var facingK = fc > 0.5 ? 1 : fc > -0.2 ? 0.55 : 0.25;
+      var rate = (0.25 + 1.6 * close * close) * facingK * (o2.scentK == null ? 1 : Math.max(0, Math.min(1, o2.scentK)));
+      if (d < r * 0.18) rate = Math.max(rate, 3);
+      v = Math.min(1, v + rate * dt);
+    }
+    return { value: v, state: v >= 1 ? 'aggro' : v >= 0.35 ? 'suspicious' : 'unaware' };
+  }
+
     function norm(c) { return (c % 360 + 360) % 360; }
     function compassOf(x, z) { return norm(Math.atan2(x, -z) * 180 / Math.PI); }       // game: north = -z
     function inRealmCore(c, r) {
@@ -136,12 +160,18 @@
       packs.forEach(function (pk) {       // leader roams the wilderness: pick wild targets 60-200 m away
         if (pk.den) {   // den pack: hold territory, howl before charging, reset when the player leaves
           var dDen = Math.hypot(pk.den.x - P.pos.x, pk.den.z - P.pos.z);
-          var nearMember = pk.members.some(function (w) { return !w.dead && Math.hypot(P.pos.x - w.x, P.pos.z - w.z) < TUNE.stalkR * U; });
-          if (pk.alert === 0 && (dDen < TUNE.ambushR * U || nearMember) && P.alive !== false) {
+          var scentK = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 < scentUntil ? 0.35 : 1;
+          var nearMember = pk.members.some(function (w) { return !w.dead && Math.hypot(P.pos.x - w.x, P.pos.z - w.z) < TUNE.stalkR * U * scentK; });
+          var alpha = pk.members[0];
+          var _fc = alpha ? (Math.sin(alpha.yaw) * (P.pos.x - alpha.x) + Math.cos(alpha.yaw) * (P.pos.z - alpha.z)) / Math.max(1, Math.hypot(P.pos.x - alpha.x, P.pos.z - alpha.z)) : 1;
+          var _los = opts.lineOfSight ? !!opts.lineOfSight(pk.den.x, pk.den.z, P.pos.x, P.pos.z) : true;
+          var _ps = perceptionStep(pk.percept || 0, dt, { d: (P.alive === false ? 1e9 : dDen / U), radius: TUNE.ambushR * scentK, facingCos: _fc, los: _los, scentK: scentK });
+          pk.percept = _ps.value; pk.perceptState = pk.alert === 2 ? 'aggro' : _ps.state;
+          if (pk.alert === 0 && _ps.state === 'aggro' && P.alive !== false) {
             pk.alert = 1; pk.howlT = TUNE.howlT; st.howls++;
             pk.den.preyT = 3; pk.den.prey.forEach(function (pr) { var pa = Math.atan2(pr.z - pk.den.z, pr.x - pk.den.x); pr.vx = Math.cos(pa) * 9 * U; pr.vz = Math.sin(pa) * 9 * U; });   // prey scatter on the howl
           } else if (pk.alert === 1) { pk.howlT -= dt; if (pk.howlT <= 0) pk.alert = 2; }
-          else if (pk.alert === 2 && dDen > TUNE.denResetR * U && !nearMember) { pk.alert = 0; pk.den.prey.forEach(function (pr, qi) { var qa = qi / 6 * 6.283; pr.x = pk.den.x + Math.cos(qa) * 7 * U; pr.z = pk.den.z + Math.sin(qa) * 7 * U; pr.vx = 0; pr.vz = 0; }); }
+          else if (pk.alert === 2 && dDen > TUNE.denResetR * U && !nearMember) { pk.alert = 0; pk.percept = 0; pk.perceptState = 'unaware'; pk.den.prey.forEach(function (pr, qi) { var qa = qi / 6 * 6.283; pr.x = pk.den.x + Math.cos(qa) * 7 * U; pr.z = pk.den.z + Math.sin(qa) * 7 * U; pr.vx = 0; pr.vz = 0; }); }
           pk.tx = pk.den.x; pk.tz = pk.den.z; pk.lx += (pk.den.x - pk.lx) * Math.min(1, dt * 0.2); pk.lz += (pk.den.z - pk.lz) * Math.min(1, dt * 0.2);
           return;
         }
@@ -160,16 +190,19 @@
       // attack slots: only the nearest few hostile wolves close in to bite; the rest circle and wait (readable, survivable fights)
       var engaged = {};
       function packHostile(w) { var pk = w.pack; if (pk && pk.den) return pk.alert === 2; return hostileNow; }
-      if (P.alive !== false) wolves.filter(function (w) { return !w.dead && w.role !== 'young' && packHostile(w) && Math.hypot(P.pos.x - w.x, P.pos.z - w.z) < TUNE.stalkR * U; })
+      var scentK2 = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 < scentUntil ? 0.35 : 1;   // lane C scent-repel
+      if (P.alive !== false) wolves.filter(function (w) { return !w.dead && w.role !== 'young' && packHostile(w) && Math.hypot(P.pos.x - w.x, P.pos.z - w.z) < TUNE.stalkR * U * scentK2; })
         .sort(function (a, b) { var ra = a.role === 'alpha' ? 0 : 1, rb = b.role === 'alpha' ? 0 : 1; return ra - rb || Math.hypot(P.pos.x - a.x, P.pos.z - a.z) - Math.hypot(P.pos.x - b.x, P.pos.z - b.z); })
         .slice(0, TUNE.attackers).forEach(function (w) { engaged[w.id] = true; });
       for (var i = 0; i < wolves.length; i++) {
         var w = wolves[i], pk = w.pack;
         if (w.dead) { w.dead += dt; w.root.position.y -= 0.4 * U * dt; if (w.dead > 3) { removeWolf(w); i--; } continue; }
         var dxp = P.pos.x - w.x, dzp = P.pos.z - w.z, dp = Math.hypot(dxp, dzp), tx, tz, spd;
-        if (pk && pk.den && pk.alert === 1) {   // howl telegraph: alpha holds and howls, pack holds position
+        if (pk && pk.den && pk.alert === 0 && pk.perceptState === 'suspicious') {   // lane C: suspicious — heads up, face the player, no howl yet; back off and it decays
+          w.state = 'suspicious'; spd = 0; tx = w.x; tz = w.z; w.yaw = Math.atan2(dxp, dzp); play(w, 'idle');
+        } else if (pk && pk.den && pk.alert === 1) {   // howl telegraph: alpha holds and howls, pack holds position
           w.state = w.role === 'alpha' ? 'howl' : 'stalk'; spd = 0; tx = w.x; tz = w.z; w.yaw = Math.atan2(dxp, dzp); play(w, 'idle');
-        } else if (packHostile(w) && dp < TUNE.stalkR * U && (P.alive !== false)) {
+        } else if (packHostile(w) && dp < TUNE.stalkR * U * scentK2 && (P.alive !== false)) {
           st.hostile++; w.state = engaged[w.id] ? 'attack' : 'circle';
           if (!engaged[w.id]) {                                       // flankers/young circle wider, pacing (young never bite)
             var ca = Math.atan2(-dzp, -dxp) + (w.role === 'young' ? 1.9 : 0.6); var cr = (w.role === 'young' ? TUNE.circleR + 5 : TUNE.circleR) * U; tx = P.pos.x + Math.cos(ca) * cr; tz = P.pos.z + Math.sin(ca) * cr;
@@ -180,7 +213,7 @@
             if (w.snarlT > 0) { w.snarlT -= dt; if (w.snarlT <= 0) { w.biteT = TUNE.biteCd + Math.random() * 0.6; st.bites++; if (opts.onHitPlayer) opts.onHitPlayer(TUNE.biteDmg, 'bite', { knockback: { x: dxp / dp * 6 * U, z: dzp / dp * 6 * U } }); } }
             play(w, 'idle');
           } else { tx = P.pos.x; tz = P.pos.z; spd = (dp < TUNE.chargeR * U ? TUNE.run : TUNE.trot) * U; play(w, dp < TUNE.chargeR * U ? 'run' : 'creep'); }
-        } else if (!packHostile(w) && !(pk && pk.den) && dp < TUNE.fleeR * U) {
+        } else if (!packHostile(w) && !(pk && pk.den) && dp < TUNE.fleeR * U * scentK2) {
           w.state = 'flee';              // daytime: keep their distance
           tx = w.x - dxp; tz = w.z - dzp; spd = TUNE.run * U; play(w, 'run');
         } else {                                                        // follow the pack leader in loose formation
@@ -241,7 +274,10 @@
         if (best && out) out.entry = Math.max(0, be);   // lane05r6: sphere entry distance for the beam visual endpoint
         return (best && damage(best.id, dmg || 12)) ? 1 : 0;
       },
-      isWild: isWild,
+      isWild: isWild, perceptionStep: perceptionStep,
+      setScentless: function (sec) { scentUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 + Math.max(0, sec || 0); return scentUntil; },
+      isScentless: function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 < scentUntil; },
+      perception: function () { return packs.filter(function (pk) { return pk.den; }).map(function (pk) { return { realm: pk.den.realm, alert: pk.alert, percept: pk.percept || 0, state: pk.perceptState || 'unaware' }; }); },
       targets: function () { var out = []; wolves.forEach(function (w) { if (w.dead) return; out.push({ id: w.id, kind: 'wolf', name: w.role === 'alpha' ? 'Alpha Wolf' : w.role === 'young' ? 'Young Wolf' : 'Forest Wolf', x: w.x, y: heightAt(w.x, w.z) + 1.4 * U, z: w.z, hp: Math.max(0, w.hp), maxHp: w.maxHp || TUNE.hp, alive: !w.dead, boss: w.role === 'alpha' }); }); return out; },
       setLocked: function (id) { lockedId = id || null; }, lockedId: function () { return lockedId; },
       stats: function () { return st; },

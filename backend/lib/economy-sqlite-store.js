@@ -135,6 +135,16 @@ class SqliteEconomyStore {
     return out;
   }
 
+  // Read-only: per-reason signed totals for one user (wallet pockets).
+  async getReasonTotals(userId) {
+    await this.ready();
+    const rows = await this.db.all(
+      'SELECT reason, COALESCE(SUM(amount),0) AS total FROM spark_transactions WHERE user_id = ? GROUP BY reason',
+      [userId]
+    );
+    return rows.map((r) => ({ reason: r.reason, total: Number(r.total) }));
+  }
+
   async applyTransaction({ userId, amount, reason, refId, idempotencyKey }) {
     await this.ready();
     return this.db.tx(async (t) => {

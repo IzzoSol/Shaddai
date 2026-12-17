@@ -99,6 +99,32 @@ module.exports = async function stripeWebhook(req, res) {
       if (processed.has(s.id)) return res.json({ received: true, duplicate: true });
 
       const { uid, item } = parseRef(s.client_reference_id);
+      // SECURITY (2026-12-16): client_reference_id is attacker-controlled —
+      // anyone can append uid-founder to the CHEAPEST public Payment Link.
+      // Grant only when Stripe says the session is actually PAID and the
+      // amount charged covers the claimed item's canonical price (USD).
+      // Underpaid/unpaid sessions are recorded processed (no retry loop)
+      // and grant NOTHING.
+      const _expectedCents = (() => {
+        try {
+          const tiers = require('./lib/tiers');
+          const t = tiers.byId(item);
+          if (t && t.price > 0) return Math.round(t.price * 100);
+          const pack = (tiers.CREDIT_PACKS || []).find((c) => c.id === item);
+          if (pack) return Math.round(pack.usd * 100);
+        } catch (_) {}
+        return null;
+      })();
+      const _paidOk = s.payment_status === 'paid' || s.payment_status === 'no_payment_required';
+      const _amountOk = _expectedCents != null
+        && String(s.currency || 'usd').toLowerCase() === 'usd'
+        && Number(s.amount_total) >= _expectedCents;
+      if (!_paidOk || !_amountOk) {
+        console.warn('[stripe-webhook] REFUSED grant: item=' + item + ' payment_status=' + s.payment_status
+          + ' amount_total=' + s.amount_total + ' expected>=' + _expectedCents + ' currency=' + s.currency);
+        processed.add(s.id); saveProcessed(processed);
+        return res.json({ received: true, granted: false, reason: 'unpaid_or_underpaid' });
+      }
       if (uid && uid !== 'guest' && billing) {
         const email = (s.customer_details && s.customer_details.email) || undefined;
         try { await billing.getOrCreateCustomer(uid, email); } catch (_) {}

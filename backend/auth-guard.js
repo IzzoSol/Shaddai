@@ -164,6 +164,12 @@ const PUBLIC_PATHS = [
   /^\/api\/billing\/webhook\//,
   /^\/api\/v1(\/|$)/,
   /^\/api\/x402(\/|$)/,
+  // Intentional anonymous mutations (rate-limited at their routes, no
+  // identity/money/state beyond the capture itself):
+  /^\/api\/subscribe$/,                       // waitlist email capture
+  /^\/api\/waitlist\/(join|invite\/redeem)$/,
+  /^\/api\/paybox\/tip$/,                    // public tip-link creation (no charge)
+  /^\/api\/demo\/(unlock|links|wallets)$/,   // env-only links; wallets returns []
 ];
 function _extraPublic() {
   return String(process.env.PUBLIC_API_PATHS || '').split(',').map((s) => s.trim()).filter(Boolean)

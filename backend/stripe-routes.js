@@ -15,6 +15,22 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
+// SECURITY (2026-12-16): checkout identity comes from the VERIFIED session
+// (softAuth), never body.userId — body userId let a payer attribute a
+// purchase to any account (and guest checkouts must stay unattributed).
+try { router.use(require('./auth-guard').softAuth); } catch (_) {}
+function _buyerId(req) {
+  const uid = req && req.isAuthenticated ? String(req.userId || '') : '';
+  return uid && uid.indexOf('guest:') !== 0 && uid !== 'local' ? uid : 'guest';
+}
+function _sameOriginUrl(req, candidate, fallback) {
+  try {
+    const host = req.get('host');
+    const u = new URL(String(candidate || ''), 'https://' + host);
+    if (u.host !== host) return fallback;
+    return u.toString();
+  } catch (_) { return fallback; }
+}
 
 const CONFIG_FILE = path.join(__dirname, 'data', 'payment-config.json');
 function loadConfig() {
@@ -145,7 +161,7 @@ router.post('/create-checkout', express.json(), async (req, res) => {
 
     // 1) Hosted link wins if present for this item — append client_reference_id so we can match the buyer
     if (links[item]) {
-      const userId = (req.body && req.body.userId) || 'guest';
+      const userId = _buyerId(req);
       // Encode "uid-item" so the webhook knows WHO paid and WHAT to grant.
       const ref = encodeURIComponent(userId + '-' + item);
       const sep = links[item].indexOf('?') >= 0 ? '&' : '?';
@@ -167,10 +183,10 @@ router.post('/create-checkout', express.json(), async (req, res) => {
           payment_method_types: ['card'],
           line_items: [{ price: priceId, quantity: 1 }],
           mode: isCredit ? 'payment' : 'subscription',
-          success_url: (req.body.successUrl) || `${req.protocol}://${req.get('host')}/onboarding.html?item=${encodeURIComponent(item)}&session_id={CHECKOUT_SESSION_ID}`,
-          cancel_url:  (req.body.cancelUrl)  || `${req.protocol}://${req.get('host')}/pricing.html?billing=cancel`,
-          client_reference_id: (req.body && req.body.userId) || 'guest',
-          metadata: { item, userId: (req.body && req.body.userId) || 'guest' },
+          success_url: _sameOriginUrl(req, req.body.successUrl, `${req.protocol}://${req.get('host')}/onboarding.html?item=${encodeURIComponent(item)}&session_id={CHECKOUT_SESSION_ID}`),
+          cancel_url:  _sameOriginUrl(req, req.body.cancelUrl, `${req.protocol}://${req.get('host')}/pricing.html?billing=cancel`),
+          client_reference_id: _buyerId(req) + '-' + item,
+          metadata: { item, userId: _buyerId(req) },
         }));
         return res.json({ ok: true, url: session.url, mode: 'stripe' });
       }
@@ -209,7 +225,7 @@ router.post('/subscribe', express.json(), async (req, res) => {
   try {
     const priceId = String((req.body && (req.body.priceId || req.body.item || req.body.tier)) || '').trim();
     if (!priceId) return res.status(400).json({ ok: false, error: 'priceId required' });
-    const userId = (req.body && req.body.userId) || 'guest';
+    const userId = _buyerId(req);
     // Reuse the exact session-building logic from create-checkout (links OR stripe).
     const item = priceId;
     if (!SALEABLE.has(item)) return res.status(400).json({ ok: false, error: 'That item is not available.' });
@@ -229,9 +245,9 @@ router.post('/subscribe', express.json(), async (req, res) => {
           payment_method_types: ['card'],
           line_items: [{ price, quantity: 1 }],
           mode: 'subscription',
-          success_url: (req.body.successUrl) || `${req.protocol}://${req.get('host')}/onboarding.html?item=${encodeURIComponent(item)}&session_id={CHECKOUT_SESSION_ID}`,
-          cancel_url:  (req.body.cancelUrl)  || `${req.protocol}://${req.get('host')}/pricing.html?billing=cancel`,
-          client_reference_id: userId,
+          success_url: _sameOriginUrl(req, req.body.successUrl, `${req.protocol}://${req.get('host')}/onboarding.html?item=${encodeURIComponent(item)}&session_id={CHECKOUT_SESSION_ID}`),
+          cancel_url:  _sameOriginUrl(req, req.body.cancelUrl, `${req.protocol}://${req.get('host')}/pricing.html?billing=cancel`),
+          client_reference_id: userId + '-' + item,
           metadata: { item, userId },
         }));
         return res.json({ ok: true, url: session.url, mode: 'stripe' });

@@ -7,7 +7,7 @@
 <style>
 :root { --bg: #030805; --fg: #eafff3; --acc: #00ff9c; --gold: #e8c45c; --line: rgba(0,255,156,.4); }
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--fg); font: 15px/1.5 system-ui, sans-serif; background: var(--bg) url('/assets/vine/bg.jpg') center top / cover fixed no-repeat; }
+body { margin: 0; overflow-x: hidden; color: var(--fg); font: 15px/1.5 system-ui, sans-serif; background: var(--bg) url('/assets/vine/bg.jpg') center top / cover fixed no-repeat; }
 .veil { min-height: 100vh; background: linear-gradient(180deg, rgba(3,8,5,.55), rgba(3,8,5,.88) 45%, rgba(3,8,5,.96)); }
 header { padding: 40px 16px 10px; text-align: center; }
 h1 { margin: 0; font-size: clamp(28px, 6vw, 52px); letter-spacing: .12em; color: var(--acc); text-shadow: 0 0 24px rgba(0,255,156,.5); }
@@ -23,9 +23,18 @@ header a { color: var(--fg); opacity: .75; }
 #msg { align-self: center; color: #ffb3b3; font-size: 13px; }
 #open { display: none; flex-wrap: wrap; gap: 12px; justify-content: center; padding: 0 16px 10px; }
 h2 { text-align: center; color: var(--gold); letter-spacing: .1em; margin: 26px 0 0; font-size: 20px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 16px 16px 48px; max-width: 1400px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; padding: 16px 16px 48px; max-width: 1400px; margin: 0 auto; }
 .grid a { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #06140c; }
 .grid img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+</style>
+<link rel="stylesheet" href="/sh-ui/sh-ui.css">
+<style id="sh-ui-bridge">
+/* SH-UI bridge (2026-12-16): real UI library (public/sh-ui/sh-ui.css);
+   vine tokens feed library tokens; link buttons are shui-btn ghosts. */
+:root{--accent:#00ff9c;--bg-card:#06140c;--border:rgba(0,255,156,.4);--text-primary:#eafff3;--text-muted:#9fc4b2;
+  --shui-radius:10px}
+.b.shui-btn{font-size:15px;text-transform:none;letter-spacing:0;min-height:44px;height:auto}
+.shui-empty{margin:16px auto;max-width:560px;background:rgba(3,8,5,.72)}
 </style>
 <style id="sh-signals-v2">
 /* ══ SHADDAI SIGNALS TERMINAL v2 — top-to-bottom visual upgrade 2026-12-16 ══
@@ -212,44 +221,40 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
     <p><a href="/">← back</a></p>
   </header>
   <nav class="links" aria-label="Channels">
-    <a class="b" href="https://t.me/EMERALDLOUNGE" target="_blank" rel="noopener">◈ Emerald Lounge<small>open to everyone</small></a>
-    <button class="b" type="button" id="lock">◈ SHADDAI Bot + Private Channel<small>open to everyone</small></button>
+    <a class="b shui-btn ghost" href="https://t.me/EMERALDLOUNGE" target="_blank" rel="noopener">◈ Emerald Lounge<small>open to everyone</small></a>
+    <button class="b shui-btn ghost" type="button" id="lock">◈ SHADDAI Bot + Private Channel<small>open to everyone</small></button>
   </nav>
-  <form id="gate" autocomplete="off" style="display:none"></form>
+  <div id="msg" role="status" aria-live="polite" style="text-align:center;min-height:20px"></div>
   <div id="open"></div>
   <h2>PNL</h2>
   <main class="grid" id="grid" aria-label="PNL cards"></main>
 </div>
 <script>
 (function () {
-  var gate = document.getElementById('gate'), msg = document.getElementById('msg'), open = document.getElementById('open'), key = '';
-  document.getElementById('lock').onclick = function () { if (gate.onsubmit) gate.onsubmit({ preventDefault: function () {} }); };
+  var msg = document.getElementById('msg'), open = document.getElementById('open');
+  document.getElementById('lock').onclick = function () { unlock(); };
   function link(href, label) { var a = document.createElement('a'); a.className = 'b'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label; return a; }
-  gate.onsubmit = function (e) {
-    e.preventDefault(); msg.textContent = '';
+  function unlock() {
+    msg.textContent = 'Loading…';
     fetch('/api/demo/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (d) {
         if (!d || !d.url) { msg.textContent = 'Unavailable - try again'; return; }
-        gate.classList.remove('on'); open.innerHTML = ''; open.style.display = 'flex';
+        msg.textContent = ''; open.innerHTML = ''; open.style.display = 'flex';
         if (d.bot) open.appendChild(link(d.bot, '✈ SHADDAI Bot'));
         open.appendChild(link(d.url, '🔐 Private Channel'));
-        var w = document.createElement('button'); w.className = 'b'; w.type = 'button'; w.textContent = '⬇ Tracked Wallets'; open.appendChild(w);
-        w.onclick = function () {
-          fetch('/api/demo/wallets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
-            .then(function (r) { if (!r.ok) throw 0; return r.blob(); })
-            .then(function (bl) { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = 'shaddai-tracked-wallets.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); })
-            .catch(function () { w.textContent = 'Download failed - retry'; });
-        };
       })
       .catch(function () { msg.textContent = 'Unavailable - try again'; });
-  };
-  document.getElementById('lock').click();
-  fetch('/assets/pnl/index.json').then(function (r) { return r.json(); }).then(function (list) {
-    var g = document.getElementById('grid');
+  }
+  unlock();
+  var grid = document.getElementById('grid');
+  grid.innerHTML = '<p style="text-align:center;opacity:.7">Loading PNL cards…</p>';
+  fetch('/assets/pnl/index.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (list) {
+    grid.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) { grid.innerHTML = '<p style="text-align:center;opacity:.7">No PNL cards yet.</p>'; return; }
     list.forEach(function (f) { var a = document.createElement('a'); a.href = '/assets/pnl/' + f; a.target = '_blank'; a.rel = 'noopener';
-      var i = document.createElement('img'); i.src = '/assets/pnl/' + f; i.loading = 'lazy'; i.decoding = 'async'; i.alt = 'PNL card'; a.appendChild(i); g.appendChild(a); });
-  });
+      var i = document.createElement('img'); i.src = '/assets/pnl/' + f; i.loading = 'lazy'; i.decoding = 'async'; i.alt = 'PNL card'; a.appendChild(i); grid.appendChild(a); });
+  }).catch(function () { grid.innerHTML = '<p style="text-align:center;opacity:.7">PNL cards unavailable right now.</p>'; });
 })();
 </script>
 </body>

@@ -10,7 +10,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '..', '..');
 const rig = require(path.join(ROOT, 'public/harvest/harvest-rigging.js'));
-let MeshoptDecoder; try { ({ MeshoptDecoder } = require('meshoptimizer')); } catch { console.log('SKIP: meshoptimizer missing (gitignored deps; run npm ci in tools/ual) — 0 tests run'); process.exit(0); }
+let MeshoptDecoder; try { ({ MeshoptDecoder } = require('meshoptimizer')); } catch { MeshoptDecoder = require(path.join(ROOT, 'public/vendor/meshopt_decoder.js')); } // shipped decoder; no false-green SKIP
 
 let pass = 0, fail = 0;
 function test(name, fn) { try { fn(); pass++; console.log('  ok  ' + name); } catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + ((e && e.stack) || e)); } }

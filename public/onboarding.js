@@ -2,8 +2,11 @@
    SHADDAI — INTRO / POWER-UP ONBOARDING
    First-run overlay that sends testers straight to a FREE AI key and
    registers it via /api/byok/set so their agents run on real models.
-   Includes per-option how-to steps, a live theme picker, and a gated
-   entry (must connect a key OR choose the local Ollama path — no blind skip).
+   Includes per-option how-to steps and a live theme picker. Entry is
+   never gated (Izzo 2026-12-16): connecting a key is optional and
+   skippable, and all seven council agents are the user's from the start
+   — there is no choose/pick-your-agent step. Legacy surface: the live
+   first-run wizard is shd-holo.js (forge → optional PayBox → continue).
    Self-contained, null-safe, never throws.
    ══════════════════════════════════════════════════════════════════ */
 (function () {
@@ -56,13 +59,11 @@
     if (!btn) return;
     fetch('/api/byok/status').then(function (r) { return r.json(); }).then(function (s) {
       var hasKey = s && (s.groq || s.openrouter || s.gemini);
-      var ready = hasKey || ollamaAck;
-      btn.disabled = !ready;
-      btn.textContent = ready ? 'Enter SHADDAI →' : 'Pick an option above to continue';
+      btn.disabled = false;
+      btn.textContent = 'Continue →';
     }).catch(function () {
-      var ready = ollamaAck;
-      btn.disabled = !ready;
-      btn.textContent = ready ? 'Enter SHADDAI →' : 'Pick an option above to continue';
+      btn.disabled = false;
+      btn.textContent = 'Continue →';
     });
   }
 
@@ -98,9 +99,9 @@
       } else if (ollamaAck) {
         box.innerHTML = '🖥 <b>Local mode.</b> Once Ollama is running on your machine, SHADDAI uses it automatically — private and free.';
       } else {
-        box.innerHTML = '◦ <b>No brain connected yet.</b> Pick an option above — a free <b>Groq</b> key takes ~30 seconds and makes agents ~10× smarter.';
+        box.innerHTML = '◦ <b>No brain connected yet — that is fine.</b> All seven agents are yours either way; a free <b>Groq</b> key takes ~30 seconds and makes them ~10× smarter, or continue and add one later.';
       }
-    }).catch(function () { box.innerHTML = '◦ Pick an option above to power up your agents.'; });
+    }).catch(function () { box.innerHTML = '◦ All seven agents are yours — connect a key above whenever you like, or just continue.'; });
   }
 
   function build() {
@@ -147,7 +148,7 @@
         '<div id="shdOb-foot">' +
           '<button class="skip" id="shdObLater">⏭ Do this later</button>' +
           '<span class="shd-ob-note">Reopen anytime from API settings in the dashboard.</span>' +
-          '<button class="done" id="shdObDone" disabled>Pick an option above to continue</button>' +
+          '<button class="done" id="shdObDone">Continue →</button>' +
         '</div>' +
       '</div>';
     document.body.appendChild(ov);
@@ -179,7 +180,7 @@
         return;
       }
     });
-    ov.querySelector('#shdObDone').addEventListener('click', function () { if (!this.disabled) close(); });
+    ov.querySelector('#shdObDone').addEventListener('click', function () { close(); });
     var laterBtn = ov.querySelector('#shdObLater');
     if (laterBtn) laterBtn.addEventListener('click', function () { close(); });
     ov.querySelectorAll('.shd-ob-key').forEach(function (inp) {

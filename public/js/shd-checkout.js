@@ -63,7 +63,7 @@
       // Send them to sign in and come back to the same intent, so the click is
       // not lost. `next` is read by the sign-in flow; `buy` re-triggers here.
       var back = encodeURIComponent(location.pathname + '?buy=' + encodeURIComponent(item));
-      location.href = '/login.html?next=' + back;
+      location.href = '/dashboard?next=' + back;
       return Promise.resolve(false);
     }
 

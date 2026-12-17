@@ -63,14 +63,16 @@ function toOpenAITool(t) {
 // 2026-08-29: forged agents (this file) never read this at all before — only the
 // council-agent path did — so a forged agent could never actually draw on a saved
 // vault key, despite forge.html's own UI showing BYOK status/set controls.
-function getVaultKey(provider) {
+function getVaultKey(provider, userId) {
+  // Per-user only (2026-12-16): no/guest userId -> no stored key, never
+  // another user's. Legacy tier:provider entries ignored.
+  const uid = String(userId || '');
+  if (!uid || uid === 'guest' || uid.indexOf('guest:') === 0) return '';
   try {
     const fs = require('fs'), path = require('path');
     const store = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'byok-keys.json'), 'utf8'));
-    for (const tier of ['alpha', 'pro', 'builder', 'free']) {
-      const entry = store[`${tier}:${provider}`];
-      if (entry && typeof entry.key === 'string' && entry.key.length > 8) return entry.key;
-    }
+    const entry = store[`${uid}:${provider}`];
+    if (entry && entry.owner === uid && typeof entry.key === 'string' && entry.key.length > 8) return entry.key;
   } catch (_) { /* file absent or parse error */ }
   return '';
 }
@@ -78,11 +80,11 @@ function getVaultKey(provider) {
 // Build the Groq key pool: an explicitly-passed key first, then the persisted vault,
 // then env (GROQ_API_KEY, GROQ_KEYS csv, GROQ_API_KEY_2..8), then runtime-keys.json.
 // Rotating across keys multiplies the free-tier rate limit.
-function groqKeyPool(byok) {
+function groqKeyPool(byok, userId) {
   const out = [];
   const add = k => { k = String(k || '').trim(); if (k && !out.includes(k)) out.push(k); };
   add(byok);
-  add(getVaultKey('groq'));
+  add(getVaultKey('groq', userId));
   add(process.env.GROQ_API_KEY);
   if (process.env.GROQ_KEYS) String(process.env.GROQ_KEYS).split(',').forEach(add);
   for (let i = 2; i <= 8; i++) add(process.env['GROQ_API_KEY_' + i]);
@@ -145,7 +147,7 @@ async function runAgentWithTools(agentName, task, opts = {}) {
     }
   } catch (_) {}
 
-  const keys = groqKeyPool(opts.apiKey);
+  const keys = groqKeyPool(opts.apiKey, opts.userId);
   const anyCloud = keys.length || llmRouter.getProviders().some(p => p.id !== 'anthropic');
   if (!anyCloud) throw new Error('No LLM key configured (Groq primary, OpenAI/DeepSeek/OpenRouter fallback)');
 
@@ -159,7 +161,7 @@ async function runAgentWithTools(agentName, task, opts = {}) {
   // is on by default; pass false to restrict to built-ins only.
   let customTools = {};
   if (opts.includeCustomTools !== false) {
-    try { customTools = require('./api-vault').customToolRegistry() || {}; } catch (_e) { customTools = {}; }
+    try { customTools = require('./api-vault').customToolRegistry(opts.userId) || {}; } catch (_e) { customTools = {}; }
   }
   const resolveTool = (n) => TOOLS[n] || customTools[n];
   const candidates = toolSource.filter(n => resolveTool(n) && !DENY.has(n)).map(n => resolveTool(n));
@@ -280,6 +282,7 @@ async function handler(req, res) {
 
     const t0 = Date.now();
     const out = await runAgentWithTools(b.agent, task, {
+      userId: (req.isAuthenticated && req.userId && !req.isGuest) ? String(req.userId) : null,
       auraScope: (req.userId && req.isAuthenticated && !req.isGuest) ? 'u:' + req.userId + '|' + String(b.agent || agentUp || '') : null,
       apiKey: b.apiKey,
       tools: toolOverride || undefined,

@@ -15,7 +15,12 @@ const GALLERY_DIR = path.join(__dirname, '..', 'public', 'assets', 'gallery');
 
 // POST /api/media/save  { data: <data-URI | http(s) URL>, type?, ext? }
 // → { ok, path: '/assets/gallery/<file>', bytes }
-router.post('/save', express.json({ limit: '30mb' }), async (req, res) => {
+// SECURITY (2026-12-16): was anonymous/guest 30MB public-disk write with an
+// unguarded server-side fetch of any URL (SSRF into internal services,
+// response persisted to a public path). Now signed-in account + SSRF guard.
+const { softAuth, requireRealUser, rateLimit } = require('./auth-guard');
+router.post('/save', softAuth, requireRealUser, rateLimit({ windowMs: 60000, max: 20 }),
+  express.json({ limit: '30mb' }), async (req, res) => {
   try {
     const { data, type = 'image', ext = 'png' } = req.body || {};
     if (!data || typeof data !== 'string') return res.status(400).json({ ok: false, error: 'data (data-URI or URL) required' });
@@ -35,10 +40,12 @@ router.post('/save', express.json({ limit: '30mb' }), async (req, res) => {
       else if (/mpeg|mp3/.test(mime)) guessedExt = 'mp3';
       else if (/wav/.test(mime)) guessedExt = 'wav';
     } else if (/^https?:\/\//i.test(data)) {
-      const r = await fetch(data, { signal: AbortSignal.timeout(25000) });
-      if (!r.ok) throw new Error('source fetch failed: HTTP ' + r.status);
-      buf = Buffer.from(await r.arrayBuffer());
-      const ct = r.headers.get('content-type') || '';
+      const r = await require('./lib/ssrf-guard').safeFetch(data, {
+        timeoutMs: 25000, maxBytes: 25 * 1024 * 1024, maxRedirects: 3, responseType: 'arraybuffer',
+      });
+      if (r.status < 200 || r.status >= 300) throw new Error('source fetch failed: HTTP ' + r.status);
+      buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(r.data || '');
+      const ct = String((r.headers && (r.headers['content-type'] || r.headers['Content-Type'])) || '');
       if (/png/.test(ct)) guessedExt = 'png';
       else if (/jpe?g/.test(ct)) guessedExt = 'jpg';
       else if (/webp/.test(ct)) guessedExt = 'webp';

@@ -1,8 +1,9 @@
 /* ═════════════════════════════════════════════════════════════════════════
    SHADDAI — ONBOARDING WIZARD SLICE 2 · CORE (SIM / local)
-   Pure state machine for the first-run journey:
-     sign in → key / free lane → model → import-or-forge → skills →
-     first workflow → receipt
+   Pure state machine for the first-run journey (Izzo 2026-12-16, simple):
+     forge your agent → add a PayBox wallet if you want (skippable) → continue
+   Users get ALL seven council agents — there is no choose/pick-your-agent
+   step anywhere. No gate codes, no wallet addresses shown.
    No DOM, no network, no secrets: a pasted key is format-checked and
    discarded here; the SIM vault bridge records presence only (provider +
    format-valid flag + timestamp) and the value is never stored, logged,
@@ -22,7 +23,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = 'wiz2-sim-3';
+  var VERSION = 'wiz3-sim-1';
 
   /* ── Catalogs: ONE provider/model list for the whole wizard ──────────── */
   var PROVIDERS = [
@@ -74,13 +75,9 @@
   ];
 
   var STEPS = [
-    { id: 'signin', rail: 'Sign in', kicker: 'STEP 1 OF 7', title: 'Who is commanding?' },
-    { id: 'lane', rail: 'Lane', kicker: 'STEP 2 OF 7', title: 'Power your agents' },
-    { id: 'model', rail: 'Model', kicker: 'STEP 3 OF 7', title: 'Pick your model' },
-    { id: 'agent', rail: 'Agent', kicker: 'STEP 4 OF 7', title: 'Import or forge' },
-    { id: 'skills', rail: 'Skills', kicker: 'STEP 5 OF 7', title: 'Starter skills' },
-    { id: 'workflow', rail: 'Workflow', kicker: 'STEP 6 OF 7', title: 'Your first workflow' },
-    { id: 'receipt', rail: 'Receipt', kicker: 'STEP 7 OF 7', title: 'Setup receipt' }
+    { id: 'forge', rail: 'Forge', kicker: 'STEP 1 OF 3', title: 'Forge your agent' },
+    { id: 'paybox', rail: 'PayBox', kicker: 'STEP 2 OF 3', title: 'Add a PayBox wallet — only if you want' },
+    { id: 'continue', rail: 'Continue', kicker: 'STEP 3 OF 3', title: 'You are in — all seven agents are yours' }
   ];
 
   /* ── Key handling: format-check only, value never stored ─────────────── */
@@ -109,7 +106,9 @@
       vault: null,
       laneSkipped: false,
       model: null,
-      agentMode: null,
+      agentMode: 'forge',
+      paybox: 'undecided', /* 'add' | 'skipped' — optional, never a gate */
+      agentsGranted: COUNCIL.slice(),
       agentName: '',
       agentSource: '',
       importPreview: null,
@@ -137,42 +136,16 @@
 
   function canAdvance(state) {
     var id = STEPS[state.step].id;
-    if (id === 'signin') {
-      return (state.auth === 'signed-in' || state.auth === 'guest')
-        ? { ok: true } : { ok: false, reason: 'sign_in_required' };
-    }
-    if (id === 'lane') {
-      if (!state.lane) return { ok: false, reason: 'lane_required' };
-      if (state.lane === 'byok' && !state.keyPresent) return { ok: false, reason: 'key_required' };
-      return { ok: true };
-    }
-    if (id === 'model') {
-      if (!state.model) return { ok: false, reason: 'model_required' };
-      var valid = modelsFor(state).some(function (m) { return m.id === state.model; });
-      return valid ? { ok: true } : { ok: false, reason: 'model_not_in_lane' };
-    }
-    if (id === 'agent') {
-      if (!state.agentMode) return { ok: false, reason: 'agent_required' };
-      if (state.agentMode === 'import') {
-        if (state.importPreview) {
-          if (!String(state.agentName || '').trim()) return { ok: false, reason: 'import_name_required' };
-        } else if (!String(state.agentName || '').trim()) return { ok: false, reason: 'import_preview_required' };
-      }
-      if (state.agentMode === 'forge' && state.auth !== 'signed-in') return { ok: false, reason: 'forge_sign_in_required' };
-      if (state.agentMode === 'forge' && !String(state.agentName || '').trim()) return { ok: false, reason: 'forge_name_required' };
-      // No agent-pick step (Izzo 2026-12-15): users get all seven council agents;
-      // lead stays the SHADDAI default and is never a gate.
+    if (id === 'forge') {
+      // Forge basics are the one required bit: a name for your agent.
+      // No agent-pick step (Izzo 2026-12-15/16): all seven council agents
+      // are granted; lead stays the SHADDAI default and is never a gate.
+      if (!String(state.agentName || '').trim()) return { ok: false, reason: 'forge_name_required' };
       if (COUNCIL.indexOf(state.lead) === -1) state.lead = 'SHADDAI';
+      state.agentsGranted = COUNCIL.slice();
       return { ok: true };
     }
-    if (id === 'skills') {
-      return (state.skills.length > 0 || state.skillsSkipped)
-        ? { ok: true } : { ok: false, reason: 'skills_required' };
-    }
-    if (id === 'workflow') {
-      return (state.workflow || state.workflowSkipped)
-        ? { ok: true } : { ok: false, reason: 'workflow_required' };
-    }
+    // PayBox is optional and skippable; Continue never gates.
     return { ok: true };
   }
 
@@ -194,6 +167,8 @@
     return state;
   }
   function skipSkills(state) { state.skills = []; state.skillsSkipped = true; return state; }
+  function setPaybox(state, choice) { state.paybox = choice === 'add' ? 'add' : 'skipped'; return state; }
+  function skipPaybox(state) { return setPaybox(state, 'skipped'); }
   function skipWorkflow(state) { state.workflow = null; state.workflowSkipped = true; state.workflowRun = null; return state; }
 
   function chooseLane(state, lane, provider) {
@@ -437,6 +412,8 @@
       workflow: wf ? wf.id : null,
       workflowSkipped: !!state.workflowSkipped,
       workflowRun: state.workflowRun ? state.workflowRun.status : null,
+      paybox: state.paybox || 'skipped',
+      agentsGranted: COUNCIL.slice(),
       destination: state.destination || 'dash',
       liveProof: 'pending — signed-in run on the deployed site'
     };
@@ -452,6 +429,7 @@
     validateKey: validateKey, createState: createState, modelsFor: modelsFor,
     canAdvance: canAdvance, next: next, back: back,
     skipLaneToFree: skipLaneToFree, skipSkills: skipSkills, skipWorkflow: skipWorkflow,
+    setPaybox: setPaybox, skipPaybox: skipPaybox,
     chooseLane: chooseLane, presentKey: presentKey, simVaultBridge: simVaultBridge, runWorkflowSim: runWorkflowSim,
     stripCredentialLike: stripCredentialLike, parseImportPaste: parseImportPaste,
     previewImportPaste: previewImportPaste, chooseAgentMode: chooseAgentMode,

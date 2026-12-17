@@ -49,7 +49,7 @@
   /* ── the Forge as its own full-screen window ──────────────────────────
      It opens over the dashboard (close button, pop-out, other forges in a menu), instead of living inside a dashboard tab. */
   var app = null, appFrame = null, appPrev = null;
-  var FORGES = { '3d': ['/forge-demo.html', 'Forge an agent'], '2d': ['/forge.html', '2D Forge'], market: ['/pixel-forge.html', 'Marketplace'] };
+  var FORGES = { '3d': ['/forge-demo.html', 'Forge an agent'], '2d': ['/forge-demo.html', 'Forge an agent'], market: ['/pixel-forge.html', 'Marketplace'] }; // one Forge (2026-12-16): legacy '2d' lands in the glow Forge
   function closeApp() { if (!app) return; app.remove(); app = null; appFrame = null; document.body.style.overflow = ''; document.removeEventListener('keydown', onAppKey, true); if (appPrev && appPrev.focus) { try { appPrev.focus(); } catch (e) { /* ignore */ } } }
   function onAppKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeApp(); } }
   function openApp(which) {
@@ -57,8 +57,7 @@
     if (app) { appFrame.src = def[0]; app.querySelector('.fg-apptitle').textContent = def[1]; return; }
     appPrev = document.activeElement;
     var menu = h('div', { class: 'fg-menu', role: 'menu', style: 'display:none' }, [
-      h('button', { type: 'button', role: 'menuitem', text: 'Forge an agent (3D)', onclick: function () { openApp('3d'); menu.style.display = 'none'; } }),
-      h('button', { type: 'button', role: 'menuitem', text: '2D Forge', onclick: function () { openApp('2d'); menu.style.display = 'none'; } }),
+      h('button', { type: 'button', role: 'menuitem', text: 'Forge an agent', onclick: function () { openApp('3d'); menu.style.display = 'none'; } }),
       h('button', { type: 'button', role: 'menuitem', text: 'Marketplace', onclick: function () { openApp('market'); menu.style.display = 'none'; } })]);
     var more = h('button', { type: 'button', class: 'fg-btn ghost', text: 'Other forges', 'aria-haspopup': 'menu', onclick: function (e) { e.stopPropagation(); menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; } });
     appFrame = h('iframe', { class: 'fg-appframe', src: def[0], title: 'Forge', allow: 'fullscreen' });
@@ -79,7 +78,6 @@
     var v = document.getElementById('forgeView'); if (!v || tabBuilt) return; tabBuilt = true;
     var tabs = v.querySelector('.forge-tabs'); if (tabs) tabs.style.display = 'none';
     var menu = h('div', { class: 'fg-menu', role: 'menu', style: 'display:none' }, [
-      h('button', { type: 'button', role: 'menuitem', text: '2D Forge', onclick: function () { showTab('2d'); menu.style.display = 'none'; } }),
       h('button', { type: 'button', role: 'menuitem', text: 'Marketplace', onclick: function () { showTab('market'); menu.style.display = 'none'; } })]);
     var more = h('button', { type: 'button', class: 'fg-btn ghost', text: 'Other forges', 'aria-haspopup': 'menu', onclick: function (e) { e.stopPropagation(); menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; } });
     var head = h('div', { class: 'fg-head' }, [

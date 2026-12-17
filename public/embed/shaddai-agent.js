@@ -13,7 +13,7 @@
  *   mode      — inline (default) | floating | fullscreen
  *   width/height — inline size (default 380x520)
  *   title     — header label override
- *   shop      — Marketplace/agent-shop URL opened by the "🏪 Shop" button (default /marketplace-shop.html)
+ *   shop      — Marketplace/agent-shop URL opened by the "🏪 Shop" button (default /marketplace-shop-v2.html)
  *
  * Public API (on the element):
  *   .say(text) / .ask(text)→Promise<string> / .clearConversation()
@@ -242,7 +242,7 @@
           pEl.style.display = 'flex';
         }
       }
-      const shopUrl = this.getAttribute('shop') || '/marketplace-shop.html';
+      const shopUrl = this.getAttribute('shop') || '/marketplace-shop-v2.html';
       const shop = this.shadowRoot.querySelector('.shopbtn');
       if (shop) {
         try { shop.href = new URL(shopUrl, this._endpoint || location.origin).href; }
