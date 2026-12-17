@@ -3589,7 +3589,7 @@ body[data-theme="dark"]::before {
   font-size: 18px !important;
 }
 /* ════════════════════════════════════════════════════════
-   SHADDAI v91 — SOVEREIGN BOOT OVERLAY
+   SHADDAI v147 — SOVEREIGN BOOT OVERLAY
    Visible immediately from first body paint. No JS needed
    to show it — JS only populates it + triggers teardown.
    ════════════════════════════════════════════════════════ */
@@ -8708,13 +8708,12 @@ window.enter3DWorld=function(){
 
       <!-- VAULT ALLOCATION -->
       <div class="ec-card" style="padding:14px 15px">
-        <div class="ec-sec" style="color:#e8c45c"><span class="nic">⬡</span> Vault Allocation</div>
+        <div class="ec-sec" style="color:#e8c45c"><span class="nic">⬡</span> Vault Allocation · PROPOSAL</div>
         <div style="display:flex;flex-direction:column;gap:8px;font-size:9px">
           <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Play (50%)</span><span style="color:#00e5a0">▓▓▓▓▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:50%;background:#00e5a0"></div></div></div>
           <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Daily (10%)</span><span style="color:#e8c45c">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#e8c45c"></div></div></div>
           <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Referral (10%)</span><span style="color:#a78bfa">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#a78bfa"></div></div></div>
-          <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Boost (10%)</span><span style="color:#ff7b3d">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#ff7b3d"></div></div></div>
-          <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Staking (10%)</span><span style="color:#ffd700">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#ffd700"></div></div></div>
+          <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Boost (10%)</span><span style="color:#ff7b3d">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#ff7b3d"></div></div></div></div>
           <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="color:#8a9ab0">Reserve (10%)</span><span style="color:#ff4070">▓</span></div><div class="ec-vault-bar-bg"><div class="ec-vault-bar" style="width:10%;background:#ff4070"></div></div></div>
         </div>
       </div>
@@ -8735,7 +8734,7 @@ window.enter3DWorld=function(){
             <div style="display:flex;justify-content:space-between;font-size:9px;margin-bottom:4px"><span style="color:#5a7a6a">Buyback Reserve</span><span id="ecTres2" style="color:#a78bfa;font-weight:700">0 ◆</span></div>
             <div class="ec-vault-bar-bg"><div id="ecTresBar2" class="ec-vault-bar" style="width:0%;background:#a78bfa"></div></div>
           </div>
-          <div style="font-size:8px;color:#2a4a3a;margin-top:4px;padding-top:6px;border-top:1px solid rgba(0,229,160,0.1)">60% Founders · 30% Districts · 10% Buyback</div>
+          <div style="font-size:8px;color:#2a4a3a;margin-top:4px;padding-top:6px;border-top:1px solid rgba(0,229,160,0.1)">Allocation splits are PROPOSAL — not live</div>
         </div>
       </div>
 
@@ -8789,10 +8788,10 @@ window.enter3DWorld=function(){
     <div style="margin:0 20px 18px;background:rgba(255,255,255,0.02);border:1px dashed rgba(255,255,255,0.08);border-radius:8px;padding:12px 16px;display:flex;align-items:center;gap:12px">
       <span style="font-size:20px"><span class="nic cy">▦</span></span>
       <div>
-        <div style="font-size:11px;font-weight:700;color:#3a4a5a;margin-bottom:2px">Cash Out — Coming Phase G</div>
-        <div style="font-size:9px;color:#2a3a4a">Sparks → USDC via on-chain bridge · marketplace withdrawal · NFT deed transfer</div>
+        <div style="font-size:11px;font-weight:700;color:#3a4a5a;margin-bottom:2px">Payout — PROPOSAL</div>
+        <div style="font-size:9px;color:#2a3a4a">Earned Sparks are the only payout-eligible pocket. No payout is live yet.</div>
       </div>
-      <span style="margin-left:auto;font-size:9px;color:#2a3a4a;white-space:nowrap">Phase G</span>
+      <span style="margin-left:auto;font-size:9px;color:#2a3a4a;white-space:nowrap">PROPOSAL</span>
     </div>
 
     </div><!-- /officeTreasury -->
@@ -10431,8 +10430,8 @@ window.enter3DWorld=function(){
             <div style="background:#06080d;border:1px solid var(--border);border-radius:10px;padding:12px"><div style="font-size:8px;color:var(--text-muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">Volume (✦)</div><div style="font-family:Orbitron,sans-serif;font-size:22px;font-weight:900;color:#e8c45c" id="whBazaarVol">—</div></div>
           </div>
         </div>
-        <!-- STAKING POOL -->
-        <div class="wh-card">
+        <!-- STAKING POOL hidden: Sparks never token/staking (lock) -->
+        <div class="wh-card" hidden>
           <div class="wh-card-hd">
             <div><div class="wh-card-title"><span class="nic">↗</span>SPARKS STAKING POOL</div><div style="font-size:9px;color:var(--text-muted);margin-top:3px">Pool rewards come from real sales · proportional to your share</div></div>
             <button class="wh-btn-p" onclick="_whStakeSparks()">Stake Sparks</button>
@@ -11999,7 +11998,7 @@ window.enter3DWorld=function(){
           <button class="btn" id="solTab-send" style="background:rgba(0,229,160,0.15);color:var(--accent);font-size:8px;padding:3px 8px" onclick="switchSolTab('send')">Send</button>
           <button class="btn btn-ghost" id="solTab-receive" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('receive')">Receive</button>
           <button class="btn btn-ghost" id="solTab-swap" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('swap')">Swap</button>
-          <button class="btn btn-ghost" id="solTab-staking" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('staking')">Stake</button>
+          <button class="btn btn-ghost" hidden id="solTab-staking" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('staking')">Stake</button>
           <button class="btn btn-ghost" id="solTab-nfts" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('nfts')"> NFTs</button>
           <button class="btn btn-ghost" id="solTab-security" style="font-size:8px;padding:3px 8px;border-color:#9945ff" onclick="switchSolTab('security')"><span class="nic">▣</span></button>
           <button class="btn btn-ghost" id="solTab-history" style="font-size:8px;padding:3px 8px" onclick="switchSolTab('history')">History</button>
@@ -15337,7 +15336,7 @@ window.enter3DWorld=function(){
       <div class="sett-hero-stats">
         <div class="sett-stat"><div class="sett-stat-val" id="settBannerPlan">Free</div><div class="sett-stat-lbl">Current Plan</div></div>
         <div class="sett-stat"><div class="sett-stat-val" id="settBannerKeys" style="color:#00c8ff">—</div><div class="sett-stat-lbl">Keys Wired</div></div>
-        <div class="sett-stat"><div class="sett-stat-val" style="color:#a060ff">v80</div><div class="sett-stat-lbl">Version</div></div>
+        <div class="sett-stat"><div class="sett-stat-val" style="color:#a060ff">v147</div><div class="sett-stat-lbl">Version</div></div>
       </div>
     </div>
     <script>
@@ -15636,7 +15635,7 @@ window.enter3DWorld=function(){
         <div class="settings-title">App Information</div>
         <div class="settings-row">
           <span class="settings-label">Version</span>
-          <span class="settings-value">v78.0</span>
+          <span class="settings-value">v147</span>
         </div>
         <div class="settings-row">
           <span class="settings-label">Ollama Status</span>
@@ -18836,7 +18835,7 @@ function init() {
   setTimeout(() => { if (typeof _syncCreditsDisplay === 'function') _syncCreditsDisplay(); }, 500); // sync credit displays on load
   setTimeout(checkAllApiStatus, 3000);  // auto-check all services on load
   setTimeout(initEventStream, 1000);    // subscribe to gateway live events
-  log('SHADDAI v91 SOVEREIGN TERMINAL initialized', 'ok', 'SYSTEM');
+  log('SHADDAI v147 SOVEREIGN TERMINAL initialized', 'ok', 'SYSTEM');
   setInterval(save, S.settings.autoSave * 1000);
   setInterval(updateRes, 5000);
   // Auto-refresh task receipts every 45 seconds when dashboard is open
@@ -19088,7 +19087,7 @@ function exportOfficeReport() {
     `║         SHADDAI AGENT EMPIRE — OPERATIONS REPORT          ║`,
     `╚═══════════════════════════════════════════════════════════╝`,
     `Generated: ${ts}`,
-    `Version: v80 · 7 Agents · 200+ Real Tools`,
+    `Version: v147 · 7 Agents · 200+ Real Tools`,
     '',
     '── AGENT STATUS ─────────────────────────────────────────────',
   ];
@@ -19132,7 +19131,7 @@ function exportOfficeReport() {
 
   lines.push('');
   lines.push(`─────────────────────────────────────────────────────────────`);
-  lines.push(`SHADDAI v91 · cloudzncrownz@gmail.com · ${ts}`);
+  lines.push(`SHADDAI v147 · cloudzncrownz@gmail.com · ${ts}`);
 
   downloadText(lines.join('\n'), `shaddai-report-${Date.now()}.txt`, 'text/plain');
   officeLog('[EXPORT] Full operations report downloaded');
@@ -23454,7 +23453,7 @@ function renderSettingsPanel() {
   const cw = document.getElementById('settingsCostWeek'); if(cw) cw.textContent = '$' + (S.costs?.week?.toFixed(4)||'0.00');
   const ca = document.getElementById('settingsCostAll'); if(ca) ca.textContent = '$' + (S.costs?.total?.toFixed(4)||'0.00');
   // Version display
-  const v = document.querySelector('#settingsView .settings-value'); if(v && v.textContent.startsWith('v')) v.textContent = 'v80';
+  const v = document.querySelector('#settingsView .settings-value'); if(v && v.textContent.startsWith('v')) v.textContent = 'v147';
   // Profile / Account section
   try { renderUserProfile(); } catch(e) {}
   // Re-apply the settings sub-tab grouping (idempotent)
@@ -33316,7 +33315,7 @@ function renderAgentRooms() {
   var grid  = document.getElementById('agentRoomsGrid');
   var empty = document.getElementById('agentRoomsEmpty');
   if (!grid) return;
-  var API = (location.hostname === 'localhost' ? 'http://localhost:3000' : 'https://shaddai-r383.onrender.com');
+  var API = (location.origin && location.origin!=='null' ? location.origin : 'http://localhost:3000');
   var uid  = localStorage.getItem('shd_signed_in') || '';
   fetch(API + '/api/operatives' + (uid ? '?owner=' + encodeURIComponent(uid) : ''))
     .then(function(r){ return r.json(); })
@@ -33354,15 +33353,15 @@ function arEnterRoom(roomKey, op) {
   // Show the in-dashboard room panel (reuses the rooms-command-deck if loaded, else fallback)
   if (window.openAgentRoom) { window.openAgentRoom(op.codename, roomKey); return; }
   // Fallback: open rooms-panel in new tab
-  var API = (location.hostname === 'localhost' ? 'http://localhost:3000' : 'https://shaddai-r383.onrender.com');
-  window.open(API.replace(':3000','') + '/rooms-panel.html?room=' + encodeURIComponent(roomKey) + '&agent=' + encodeURIComponent(op.codename||''), '_blank');
+  var API = (location.origin && location.origin!=='null' ? location.origin : 'http://localhost:3000');
+  window.open('/dashboard#rooms-' + encodeURIComponent(roomKey), '_blank');
 }
 
 function arRunTools(codename) {
   // Quick tool-call panel: prompt and fire via /api/agentic/run
   var task = prompt('Task for ' + codename + ':');
   if (!task) return;
-  var API = (location.hostname === 'localhost' ? 'http://localhost:3000' : 'https://shaddai-r383.onrender.com');
+  var API = (location.origin && location.origin!=='null' ? location.origin : 'http://localhost:3000');
   var toast = document.createElement('div');
   toast.innerHTML = '⚡ ' + codename + ' running…';
   toast.style.cssText = 'position:fixed;bottom:80px;right:20px;z-index:9999;background:#0a1a10;border:1px solid #00e5a0;color:#00e5a0;padding:10px 18px;border-radius:8px;font-family:Share Tech Mono,monospace;font-size:11px';
@@ -43187,7 +43186,7 @@ function loadWebhookConfig() {
 function testOutboundWebhook() {
   const url = document.getElementById('webhookUrl')?.value || localStorage.getItem('shaddai_webhook') && JSON.parse(localStorage.getItem('shaddai_webhook')).url;
   if (!url) { notify('⚠ No webhook URL configured'); return; }
-  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true, source: 'SHADDAI v91', timestamp: Date.now() }), signal: AbortSignal.timeout(10000) })
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true, source: 'SHADDAI v147', timestamp: Date.now() }), signal: AbortSignal.timeout(10000) })
     .then(r => { if (r.ok) notify('✓ Outbound webhook test successful'); else notify('⚠ Webhook returned ' + r.status); })
     .catch(e => notify('✗ Webhook failed: ' + e.message));
 }
@@ -44215,7 +44214,7 @@ setInterval(() => {
   if (document.getElementById('dispatchWorkloadContainer')) updateDispatchUI();
 }, 3000);
 
-console.log('✅ SHADDAI v91 Enhancements Loaded');
+console.log('✅ SHADDAI v147 Enhancements Loaded');
 console.log('🎛️ Command Center dispatch system active');
 console.log('📍 SHADDAI desk & agent workload tracking ready');
 
@@ -45909,7 +45908,7 @@ function renderTradeSignalsPanel() {
         <div id="signalCountCC" style="font-size:18px;font-weight:900">0</div>
       </div>
       <div style="background:rgba(255,123,61,0.06);border:1px solid rgba(255,123,61,0.2);padding:10px;text-align:center">
-        <div style="font-size:8px;color:var(--secondary);font-weight:700">WIN RATE</div>
+        <div style="font-size:8px;color:var(--secondary);font-weight:700">CALLS</div>
         <div id="signalWinRateCC" style="font-size:18px;font-weight:900;color:var(--accent)">—</div>
       </div>
       <div style="background:rgba(255,123,61,0.06);border:1px solid rgba(255,123,61,0.2);padding:10px;text-align:center">
@@ -47287,8 +47286,8 @@ function _buildEarningsHtml() {
 function _fillEarningsWallet() {
   fetch('/api/economy/wallet').then(r => r.json()).then(d => {
     const w = (d && (d.wallet || d)) || {};
-    const e = document.getElementById('earnEarnedSparks'); if (e) e.textContent = (w.earned != null ? w.earned : '—');
-    const b = document.getElementById('earnBoughtSparks'); if (b) b.textContent = (w.bought != null ? w.bought : '—');
+    const e = document.getElementById('earnEarnedSparks'); if (e) e.textContent = (w.earned_sparks != null ? w.earned_sparks : (w.earned != null ? w.earned : '—'));
+    const b = document.getElementById('earnBoughtSparks'); if (b) b.textContent = (w.bought_sparks != null ? w.bought_sparks : (w.bought != null ? w.bought : '—'));
   }).catch(() => {});
 }
 function renderEarningsDashboard() {
@@ -47850,7 +47849,7 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
           <div id="signalCount" style="font-size:16px;font-weight:900;color:var(--text-primary)">0</div>
         </div>
         <div style="background:rgba(255,123,61,0.06);border:1px solid rgba(255,123,61,0.2);padding:10px;text-align:center;border-radius:6px">
-          <div style="font-size:8px;color:var(--secondary);font-weight:700;letter-spacing:0.05em">WIN RATE</div>
+          <div style="font-size:8px;color:var(--secondary);font-weight:700;letter-spacing:0.05em">CALLS</div>
           <div id="signalWinRate" style="font-size:14px;font-weight:900;color:var(--accent)">—</div>
         </div>
         <div style="background:rgba(255,123,61,0.06);border:1px solid rgba(255,123,61,0.2);padding:10px;text-align:center;border-radius:6px">
@@ -51486,7 +51485,7 @@ if (typeof solanaWeb3 === 'undefined' && typeof window !== 'undefined') {
     if (!overlay) { overlay=document.createElement('div'); overlay.id='agentRoomOverlay'; document.body.appendChild(overlay); }
     overlay.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;flex-direction:column;overflow:hidden';
 
-    const _boardItems=[`▶ ${a.name} ${moodLabel}`,`▶ JOBS: ${txCount}`,`▶ EARNED: $${earnings.toFixed(0)}`,`▶ ${a.trait}: ${a.traitVal}`,`▶ ${a.quirk}`,`▶ SHADDAI v91`,`▶ ALL SYSTEMS OK`];
+    const _boardItems=[`▶ ${a.name} ${moodLabel}`,`▶ JOBS: ${txCount}`,`▶ EARNED: $${earnings.toFixed(0)}`,`▶ ${a.trait}: ${a.traitVal}`,`▶ ${a.quirk}`,`▶ SHADDAI v147`,`▶ ALL SYSTEMS OK`];
     const _boardHtml=[..._boardItems,..._boardItems].map(t=>`<div style="padding:3px 4px;color:rgba(${a.glow},0.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:5.5px">${t}</div>`).join('');
     overlay.innerHTML = `
       <style>
@@ -55499,19 +55498,19 @@ ${Object.entries(status.features).map(([name, enabled]) => `  ${enabled ? '✅' 
     var box=document.getElementById('billingPlans'); if(!box) return;
     try{
       var d=await (await fetch('/api/stripe/plans')).json();
-      if(!d.enabled){ box.innerHTML='<div style="font-size:9px;color:var(--text-muted)">Add a Stripe key (APIs → Connect Your APIs) to enable subscriptions.</div>'; return; }
-      var plans=d.plans||[];
-      if(!plans.length){ box.innerHTML='<div style="font-size:9px;color:var(--text-muted)">No plans found in Stripe yet.</div>'; return; }
+      var plans=(d.tiers||[]).filter(function(t){return t.price>0;});
+      if(!plans.length){ box.innerHTML='<div style="font-size:9px;color:var(--text-muted)">Plans unavailable right now.</div>'; return; }
       box.innerHTML=plans.map(function(p){return '<div style="border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center">'+
         '<div style="font-size:11px;font-weight:700;color:var(--text)">'+String(p.name).replace(/[<>]/g,'')+'</div>'+
-        '<div style="font-size:18px;font-weight:800;color:var(--accent);font-family:\'Share Tech Mono\',monospace">$'+p.amount.toFixed(2)+'</div>'+
-        '<div style="font-size:8px;color:var(--text-muted);margin-bottom:8px">/ '+p.interval+'</div>'+
-        '<button class="btn btn-accent" style="font-size:10px;width:100%" onclick="billingSubscribe(\''+p.priceId+'\')">Subscribe</button></div>';}).join('');
-    }catch(e){ box.innerHTML='<div style="color:#ef4444;font-size:9px"><span class="nic mg">⚠</span> '+String(e.message).replace(/[<>]/g,'')+'</div>'; }
+        '<div style="font-size:18px;font-weight:800;color:var(--accent);font-family:\'Share Tech Mono\',monospace">$'+Number(p.price).toFixed(2)+'</div>'+
+        '<div style="font-size:8px;color:var(--text-muted);margin-bottom:8px">/ '+(p.interval||'month')+'</div>'+
+        (p.checkout?'<button class="btn btn-accent" style="font-size:10px;width:100%" onclick="billingSubscribe(\''+p.id+'\')">Subscribe</button>'
+                   :'<div style="font-size:9px;color:var(--text-muted)">Coming Soon</div>')+'</div>';}).join('');
+    }catch(e){ box.innerHTML='<div style="color:#ef4444;font-size:9px">Plans unavailable right now.</div>'; }
   };
   window.billingSubscribe=async function(priceId){
     try{
-      var r=await fetch('/api/stripe/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:_billingAccount(),priceId:priceId})});
+      var r=await fetch('/api/stripe/create-checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:priceId})});
       var d=await r.json();
       if(d.url){ window.open(d.url,'_blank'); if(typeof notify==='function') notify('Subscription checkout opened in a new tab'); }
       else { if(typeof notify==='function') notify(d.error||'Could not start subscription'); }
@@ -55519,12 +55518,12 @@ ${Object.entries(status.features).map(([name, enabled]) => `  ${enabled ? '✅' 
   };
   window.billingTopUp=async function(amt){
     amt=Number(amt); var st=document.getElementById('billingTopupStatus');
-    if(!amt||amt<1){ if(st)st.textContent='Enter an amount of $1 or more.'; return; }
+    if(![10,25,50,100].includes(amt)){ if(st)st.textContent='Choose a Sparks pack: $10, $25, $50 or $100 (1 Spark = $1).'; return; }
     if(st)st.textContent='Opening secure Stripe checkout for $'+amt.toFixed(2)+'…';
     try{
       var cfg=await (await fetch('/api/stripe/config')).json();
       if(!cfg.enabled){ if(st)st.textContent='Card payments not enabled yet — add a Stripe key in APIs → Connect Your APIs.'; return; }
-      var r=await fetch('/api/stripe/create-checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:_billingAccount(),amountUsd:amt})});
+      var r=await fetch('/api/stripe/create-checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:'credits_'+amt})});
       var d=await r.json();
       if(d.url){ window.open(d.url,'_blank'); if(st)st.innerHTML='💳 Checkout opened in a new tab — pay there, then come back. <button class="btn btn-ghost" style="font-size:9px;padding:2px 8px" onclick="billingLoadBalance()">↻ Refresh balance</button>'; }
       else { if(st)st.textContent=d.error||'Could not start checkout.'; }
@@ -55677,36 +55676,32 @@ ${Object.entries(status.features).map(([name, enabled]) => `  ${enabled ? '✅' 
   function shareReferral(platform) { notify('Referrals are coming soon — nothing to share yet.'); }
 
   function topUpCredits() {
-    showModal('Top Up Credits', `
+    showModal('Top Up Sparks', `
       <div style="display:flex;flex-direction:column;gap:10px">
-        <div style="font-size:10px;color:var(--text-secondary)">Purchase additional credits</div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-          ${[{credits:50,price:5},{credits:150,price:12},{credits:500,price:35}].map(p=>`
-            <div onclick="this.parentNode.querySelectorAll('div').forEach(d=>d.style.borderColor='var(--border)');this.style.borderColor='var(--accent)';document.getElementById('topupAmt').value='${p.price}';document.getElementById('topupCr').value='${p.credits}'"
+        <div style="font-size:10px;color:var(--text-secondary)">1 Spark = $1. Cost is shown before you pay; nothing is charged until Stripe checkout completes.</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+          ${[10,25,50,100].map(usd=>`
+            <div onclick="this.parentNode.querySelectorAll('div').forEach(d=>d.style.borderColor='var(--border)');this.style.borderColor='var(--accent)';document.getElementById('topupAmt').value='${usd}'"
               style="border:1px solid var(--border);padding:10px;text-align:center;cursor:pointer">
-              <div style="font-size:16px;font-weight:900;color:var(--accent)">${p.credits}</div>
-              <div style="font-size:8px;color:var(--text-muted)">credits</div>
-              <div style="font-size:10px;color:var(--text-primary);margin-top:4px">$${p.price}</div>
+              <div style="font-size:16px;font-weight:900;color:var(--accent)">${usd}</div>
+              <div style="font-size:8px;color:var(--text-muted)">Sparks</div>
+              <div style="font-size:10px;color:var(--text-primary);margin-top:4px">$${usd}</div>
             </div>`).join('')}
         </div>
-        <input type="hidden" id="topupAmt" value="5">
-        <input type="hidden" id="topupCr" value="50">
+        <input type="hidden" id="topupAmt" value="10">
       </div>`, [
       { label: 'Cancel', class: 'btn-ghost', action: closeModal },
       { label: 'Purchase', class: 'btn-accent', action: async () => {
-        const credits = parseInt((document.getElementById('topupCr')||{}).value||50);
-        const amount = parseFloat((document.getElementById('topupAmt')||{}).value||5);
-        // Try real Stripe checkout for top-up
+        const amount = parseInt((document.getElementById('topupAmt')||{}).value||10);
         try {
-          const r = await fetch('/api/billing/checkout', {
+          const r = await fetch('/api/stripe/create-checkout', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tier: 'builder', successUrl: window.location.href + '?credits=' + credits, cancelUrl: window.location.href }),
-            signal: AbortSignal.timeout(5000)
+            body: JSON.stringify({ item: 'credits_' + amount }),
+            signal: AbortSignal.timeout(8000)
           });
           const d = await r.json();
-          if (d.url) { closeModal(); window.open(d.url, '_blank'); notify('Stripe checkout opened for ' + credits + ' credits'); return; }
+          if (d.url) { closeModal(); window.open(d.url, '_blank'); notify('Stripe checkout opened for ' + amount + ' Sparks ($' + amount + ')'); return; }
         } catch(_) {}
-        // No local grants: if checkout cannot start, nothing is credited.
         notify('Checkout is not available yet — no charge was made and nothing was credited.');
       }}
     ]);
@@ -58765,7 +58760,7 @@ function _openClipperOverlay(){
   // Pro gate (founder 2026-11-21): the hosted clipper is a Pro-tier feature.
   // Tier source of truth — the same map the skill/workflow gates use:
   // tierNum over S.billing.subscription.tier (free 0, builder 1, pro 2, alpha 3).
-  var _tierNum = {free:0, builder:1, pro:2, alpha:3};
+  var _tierNum = {free:0, build:1, builder:1, pro:2, alpha:3};
   var _tier = 'free';
   try { _tier = (S.billing && S.billing.subscription && S.billing.subscription.tier) || 'free'; } catch(e){}
   if (!(_tier in _tierNum)) _tier = 'free';
@@ -61231,7 +61226,7 @@ try{
       ]},
     {ic:'✎',ti:'Write a post',ds:'Tweet, blog or caption',ag:'QUILL',kind:'agent',
       fields:[
-        {k:'topic',label:'What about?',type:'text',ph:'we just shipped SHADDAI v91'},
+        {k:'topic',label:'What about?',type:'text',ph:'we just shipped SHADDAI v147'},
         {k:'platform',label:'Platform',type:'sel',opts:['X / Twitter','Instagram caption','LinkedIn','TikTok script','Blog intro','Telegram']},
         {k:'tone',label:'Tone',type:'sel',opts:['Punchy','Professional','Casual','Inspirational','Bold/FOMO','Educational']}
       ]},
