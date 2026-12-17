@@ -547,6 +547,16 @@
       if (it) { it.placed = true; it.placementId = p.id || null; it.itemId = p.itemId || null; L.placed.push({ id: p.id || null, itemId: p.itemId || null, kind: p.kind, x: it.x, z: it.z, q: it.q, r8: it.r8 }); }
       else L.placedRejected.push({ id: p.id || null, itemId: p.itemId || null, kind: p.kind, x: +p.x, z: +p.z, q: p.q | 0, r8: p.r8 != null ? (p.r8 & 7) : (p.q | 0) * 2 });
     });
+    // COUNCIL POSTERS (2026-12-16): placed poster-* gallery frames show the real banner art.
+    // Item ids/art mirror world-furniture-placement.js CATALOG poster entries.
+    (function addPosterArt() {
+      var ART = { 'poster-shaddai': 'shaddai', 'poster-zerox': 'zerox', 'poster-oracle': 'oracle', 'poster-nexus': 'nexus', 'poster-turtle': 'turtle', 'poster-quill': 'quill', 'poster-pikadon': 'pikadon' };
+      L.items.forEach(function (it) {
+        if (it.kind === 'gallery-frame' && it.itemId && ART[it.itemId]) {
+          L.decor.push({ type: 'poster-art', art: ART[it.itemId], x: it.x, z: it.z, q: it.q, y: it.mountY || 0, w: 1.35, h: 1.15 });
+        }
+      });
+    })();
     // WALLS + FURNITURE ROUND 2 (2026-11-28): framed wall art/signage slots, door sidelight window
     // treatments, seating rugs, lamps and tabletop props. Decor is visual-only except rug/planter
     // pieces, which go through place() like any other kit piece. No uses, stock slots or kiosk change.
@@ -2346,7 +2356,7 @@
       shelfDark: new THREE.MeshStandardMaterial({ color: 0x1e2e3e, roughness: 0.65, metalness: 0.2, name: 'int3-store-shelf-dark' }),
       warm: new THREE.MeshStandardMaterial({ color: 0x4a2e14, emissive: 0xffc37a, emissiveIntensity: 2.0, roughness: 0.4, name: 'int3-store-warm' })
     };
-    var signPlane = new THREE.PlaneGeometry(1, 1), signMats = {};
+    var signPlane = new THREE.PlaneGeometry(1, 1), signMats = {}, posterMats = {};
     function shopSignMat(label) {
       if (signMats[label]) return signMats[label];
       if (typeof document === 'undefined' || !document.createElement) return (signMats[label] = new THREE.MeshBasicMaterial({ color: 0x00ff9c, transparent: true, opacity: 0.35, side: THREE.DoubleSide, name: 'int3-shop-sign:' + label }));
@@ -2759,7 +2769,18 @@
       Object.keys(byKind).forEach(function (kind) {
         var list = byKind[kind], meta = metaFor(kind, furniture), tp = templateFor(kind, meta);
         var ents = list.map(function (it) { return [it.x, it.ceiling ? L.ceil - it.h - 0.02 : (it.mountY || 0), it.z, 1, 1, 1, (it.r8 != null ? it.r8 : it.q * 2) * Math.PI / 4]; });
-        tp.parts.forEach(function (p, k) { inst(p.geo, p.mat, ents, 'int3-furn:' + kind + ':' + k); });
+        // style variants (2026-12-16): placed furn-*-<style> pieces tint per instance;
+        // ids/tints mirror world-furniture-placement.js CATALOG. Untinted = white (no change).
+        var TINT = { 'furn-sofa-emerald': 0x2e8f66, 'furn-sofa-gold': 0xc9a24d, 'furn-chair-emerald': 0x2e8f66, 'furn-rug-violet': 0x7a4fb0, 'furn-rug-ember': 0xc05a24, 'furn-desk-onyx': 0x3a4048 };
+        var tinted = list.some(function (it) { return it.itemId && TINT[it.itemId]; });
+        tp.parts.forEach(function (p, k) {
+          var im = inst(p.geo, p.mat, ents, 'int3-furn:' + kind + ':' + k);
+          if (im && tinted && im.setColorAt) {
+            var c = new THREE.Color();
+            list.forEach(function (it, i) { im.setColorAt(i, c.setHex(it.itemId && TINT[it.itemId] ? TINT[it.itemId] : 0xffffff)); });
+            if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          }
+        });
       });
       // store dressing (detail pass 2026-11-28): panelled shell, tiled floor, framed shelves, dressed
       // counter, warm practicals, SliceStack-style layered goods — all visual-only instanced boxes.
@@ -3578,6 +3599,20 @@
           var r13mesh = new THREE.Mesh(signPlane, shopSignMat(d.type === 'notice-board' ? 'NOTICES' : d.type === 'rate-board' ? 'RATES' : d.type === 'race-board' ? 'RACE BOARD' : d.type === 'chart-wall' ? 'CHARTS' : 'LEVEL 1'));
           r13mesh.position.set(d.x + f[0] * 0.06, 2.82, d.z + f[1] * 0.06); r13mesh.rotation.y = rotY; r13mesh.scale.set(1.5, 0.34, 1); r13mesh.name = 'int3-board-sign:' + d.type;   // sign foot on rail top
           g.add(r13mesh); own.push(r13mesh);
+        } else if (d.type === 'poster-art') {   // council poster: real banner texture on the placed frame
+          var pmat = posterMats[d.art];
+          if (!pmat) {
+            pmat = new THREE.MeshBasicMaterial({ color: 0x10161c, toneMapped: false });
+            posterMats[d.art] = pmat;
+            new THREE.TextureLoader().load('/assets/banners/' + d.art + '.jpg', function (tex) {
+              if (tex.colorSpace !== undefined && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+              pmat.map = tex; pmat.color.setHex(0xffffff); pmat.needsUpdate = true;
+            }, undefined, function () { /* art missing: frame keeps its dark panel, never a broken quad */ });
+          }
+          var pmesh = new THREE.Mesh(signPlane, pmat);
+          pmesh.position.set(d.x + f[0] * 0.09, (d.y || 0) + 0.72, d.z + f[1] * 0.09);
+          pmesh.rotation.y = rotY; pmesh.scale.set(d.w, d.h, 1); pmesh.name = 'int3-poster:' + d.art;
+          g.add(pmesh); own.push(pmesh);
         } else if (d.type === 'frame-art') {   // lane V09R13: gallery artwork content + spot bar per frame
           boxAt(artPanels, d, f, lat, rotY, 0, 0.035, (d.y || 0) + 0.18, d.w * 0.8, d.h * 0.72, 0.02);   // panel on frame front (lane V09R155)
           var barY = Math.min((d.ceil || 3) - 0.35, (d.y || 0) + d.h + 0.5);

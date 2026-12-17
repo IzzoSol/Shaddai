@@ -7162,6 +7162,10 @@ window.__GLTFLoaderClass = window.__GLTFLoaderClass || GLTFLoader;   // for clas
 (function bootWeaponCustomizer(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.WorldWeaponCustomizerUI || !window.WorldWeaponCustomization) return; clearInterval(iv);
   try{ _bootT('weapon-customizer', function(){ window.WorldWeaponCustomizerUI.mount({ getAgent: function(){ return String(window._playerCharacter || '').toLowerCase(); }, getWeapons: function(){ return [_pGun, _fpGun].concat(_fpArch ? [_fpArch.loadout.melee, _fpArch.loadout.projectile] : []); }, onApply: function(){ if(window.Navi && window.Navi.toast) window.Navi.toast('Weapon look saved'); } }); }); }catch(e){ console.warn('[weapon-customizer] failed', e && e.message); } }, 1000); })();
+// ── PLAYABLE PROPS (world-playable-props.js): kickable soccer ball beside the player ──
+(function bootPlayBall(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
+  if(!window.WorldPlayableProps || !window.__loadPlayable || typeof playerPos === 'undefined') return; clearInterval(iv);
+  try{ window.__playBall = window.WorldPlayableProps.attach({ THREE, scene, U: V4_U, getPlayer: function(){ return playerPos; }, heightAt: function(x, z){ const H = window.__w3dDebug && (window.__w3dDebug.terrainV4 || window.__w3dDebug.terrain); return H && H.heightAt ? H.heightAt(x, z) : 0; } }); }catch(e){ console.warn('[play-ball] failed', e && e.message); } }, 1000); })();
 addEventListener('keydown', function(e){ if(e.code !== 'KeyY' || e.repeat) return; const tg = e.target && e.target.tagName; if(tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return; if(window.WorldWeaponCustomizerUI) window.WorldWeaponCustomizerUI.toggle(); });
 // ── MISSIONS (world-quests.js): visit objectives tick once a second against the mission anchors ──
 (function bootMissions(){ setInterval(function(){ try{ if(window.WorldQuests && window.WorldQuests.tickMissions && typeof playerPos !== 'undefined') window.WorldQuests.tickMissions(playerPos); }catch(_){} }, 1000); })();
@@ -7745,6 +7749,7 @@ function animate(){
   if(window.__skyDock){ try{ window.__skyDock.update(dt); }catch(e){ console.warn('[skydock] disabled after error', e && e.message); try{ window.__skyDock.dispose(); }catch(_){} window.__skyDock = null; } }
   if(window.__hitfx){ try{ window.__hitfx.update(dt); }catch(_){} }
   if(window.WorldGadgets){ try{ window.WorldGadgets.tick(dt); }catch(_){} }
+  if(window.__playBall){ try{ window.__playBall.update(dt); }catch(e){ console.warn('[play-ball] disabled after error', e && e.message); try{ window.__playBall.dispose(); }catch(_){} window.__playBall = null; } }
   if(window.__gearWear){ try{ window.__gearWear.update(dt); }catch(e){ console.warn('[gear-wear] disabled after error', e && e.message); try{ window.__gearWear.dispose(); }catch(_){} window.__gearWear = null; } }
   if(window.__survGear){ try{ window.__survGear.update(dt); }catch(e){ console.warn('[survival-gear] disabled after error', e && e.message); try{ window.__survGear.dispose(); }catch(_){} window.__survGear = null; } }
   if(window.__gearVis){ try{ window.__gearVis.update(dt); }catch(e){ console.warn('[gear] disabled after error', e && e.message); try{ window.__gearVis.dispose(); }catch(_){} window.__gearVis = null; } }
@@ -7856,7 +7861,8 @@ _pctlDeckY = (_pctlOn && _elevators && _elevators.groundY) ? _elevators.groundY(
     if(bikeMode){ trailPos.push(playerPos.x, veh.bike ? veh.bike.trailY() : 0.35, playerPos.z); if(trailPos.length>240) trailPos.splice(0,3); updateTrail(); }
     // Inside a building interior the player is teleported far off-map (rooms at x≈6000) — skip the
     // world-edge clamp and outdoor building collision so they can walk freely in the room.
-    if(!(_interiors && _interiors.isInside()) && !(_elevators && _elevators.isRiding()) && !_onTrain){
+    const _skyPass = !!(window.__skyCityPass && playerPos.x > 0 && Math.hypot(playerPos.x, playerPos.z) < 7400 * V4_U);   // SKY GATE (2026-12-16): guardian-granted pass exempts the rim clamp in the sky-cluster sector only
+    if(!_skyPass && !(_interiors && _interiors.isInside()) && !(_elevators && _elevators.isRiding()) && !_onTrain){
       const _edge = MAP_V4 ? (((_v4Meta && +_v4Meta.rim_m) || 4800) * V4_U - 6)   // v4: the island rim (beyond = the -420 m cloud-sea drop)
                            : (((window.WORLD_LAYOUT && window.WORLD_LAYOUT.half) || 380) - 6);
       playerPos.x = Math.max(-_edge, Math.min(_edge, playerPos.x));

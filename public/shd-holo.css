@@ -88,16 +88,8 @@
 .wz-sw button:hover{transform:scale(1.12)}
 .wz-sw button.on{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.18),0 0 22px currentColor;transform:scale(1.12)}
 .wz-swl{font-size:11px;letter-spacing:.12em;text-align:center;color:#9fb3d6;margin-top:8px;min-height:14px}
-.wz-agents{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
-.wz-agent{position:relative;aspect-ratio:3/4;padding:0;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:12px;overflow:hidden;cursor:pointer;background:#050a18;color:#fff;font-family:inherit;transition:all .3s;opacity:.72}
-.wz-agent .ini{position:absolute;inset:0;display:grid;place-items:center;font:900 28px 'Orbitron',sans-serif;color:var(--c);text-shadow:0 0 20px var(--c)}
-.wz-agent img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top}
-.wz-agent::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(2,6,18,.92))}
-.wz-agent b{position:absolute;left:0;right:0;bottom:6px;z-index:2;text-align:center;font:700 10.5px 'Share Tech Mono',monospace;letter-spacing:.14em;color:var(--c);text-shadow:0 0 10px var(--c)}
-.wz-agent:hover{opacity:1;transform:translateY(-4px) scale(1.03)}
-.wz-agent.on{opacity:1;transform:translateY(-6px) scale(1.07);border-color:var(--c);box-shadow:0 0 0 2px var(--c),0 0 34px var(--c)}
-.wz-lead{text-align:center;margin:12px 0 4px;font-size:13.5px;color:#b8c9e6;min-height:20px}.wz-lead b{color:#fff;letter-spacing:.14em}
 .wz-dest{display:grid;gap:9px;margin-top:12px}
+.wz-note{font-size:12.5px;line-height:1.6;color:#b8c9e6;margin-top:12px}
 .wbtn{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 18px;font:800 13px 'Orbitron',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#fff;border-radius:12px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid hsl(var(--h) 100% 65%/.5);transition:all .25s}
 .wbtn:hover{transform:translateY(-2px);box-shadow:0 0 28px hsl(var(--h) 100% 60%/.45);border-color:hsl(var(--h) 100% 70%)}
 .wbtn.pri{color:#021018;border:none;background:linear-gradient(120deg,hsl(var(--h) 100% 62%),hsl(calc(var(--h) + 50) 100% 62%));box-shadow:0 0 30px hsl(var(--h) 100% 60%/.5)}
@@ -167,18 +159,14 @@ html[data-theme-skin="holo"] ::-webkit-scrollbar-thumb{background:hsl(var(--hh) 
   .wc-face{padding:22px 18px 20px;border-radius:18px}
   .wc h2{font-size:23px}.wc p.sub{font-size:14px}
   .wz-tiles{grid-template-columns:1fr 1fr}.wz-tile b{font-size:14px}
-  .wz-agents{gap:7px}.wz-agent b{font-size:9.5px;letter-spacing:.08em}
-  .wbtn{min-height:46px;font-size:12.5px}
+    .wbtn{min-height:46px;font-size:12.5px}
   .wc-body{max-height:calc(100vh - 340px)}
   #shdAuthGate .card{width:94vw}#shdAuthGate input,#shdAuthGate .bg{min-height:46px;font-size:15px}
   #shdAuthGate .gate-tag{top:14px;font-size:10px;letter-spacing:.3em}
 }
-@media (max-width:420px){.wz-agents{grid-template-columns:repeat(4,1fr)}.wz-agent .ini{font-size:20px}}
 
-/* lead step: keep tiles + destination buttons on screen on shorter laptops */
-.wz-agents{max-width:470px;margin-left:auto;margin-right:auto}
 .wc-body{max-height:calc(100vh - 290px)}
-@media (max-height:760px){.wc-glyph{width:44px;height:44px;margin-bottom:4px}.wc-face{padding-top:20px;padding-bottom:18px}.wz-agents{max-width:400px}}
+@media (max-height:760px){.wc-glyph{width:44px;height:44px;margin-bottom:4px}.wc-face{padding-top:20px;padding-bottom:18px}}
 
 /* Settings: one tab bar, collapsible sections (2026-11-07 audit) */
 #settingsView #setTabs .setTab{height:auto!important;min-height:54px;flex-direction:column!important;gap:2px;padding:7px 18px!important;line-height:1.15}

@@ -14,7 +14,10 @@ router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=tru
 // identity means req.isAuthenticated + a userId other than the anonymous
 // 'local' bucket. Anonymous callers get 401.
 function _requireSignedIn(req, res, next) {
-  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  // Guest JWTs are mintable by anyone — they must not store credentials or
+  // own user-apis/BYOK entries (2026-12-16 audit).
+  if (req.isAuthenticated && req.userId && req.userId !== 'local'
+      && String(req.userId).indexOf('guest:') !== 0) return next();
   return res.status(401).json({ ok: false, error: 'sign in required' });
 }
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
@@ -3742,9 +3745,18 @@ const USER_APIS_FILE = path.join(DATA_DIR, 'user_apis.json');
 function loadUserApis() { return loadJSON(USER_APIS_FILE, []); }
 function saveUserApis(apis) { saveJSON(USER_APIS_FILE, apis); }
 
-router.get('/user-apis', (req, res) => {
-  const apis = loadUserApis();
-  // Never expose full auth header values to frontend
+// SECURITY (2026-12-16): user-apis are OWNER-SCOPED. Previously entries had
+// no owner: GET listed everyone's APIs, any signed-in caller could delete
+// anyone's, and test/use fetched the stored URL+credential for anyone
+// (SSRF + credential use). Legacy ownerless entries are now invisible and
+// unusable (fail closed) until re-registered by their owner.
+function _ownUserApi(req, id) {
+  const uid = req && req.isAuthenticated ? String(req.userId || '') : '';
+  if (!uid || uid.indexOf('guest:') === 0) return null;
+  return loadUserApis().find(a => a.id === id && a.owner === uid) || null;
+}
+router.get('/user-apis', _requireSignedIn, (req, res) => {
+  const apis = loadUserApis().filter(a => a.owner === String(req.userId));
   const safe = apis.map(a => ({ ...a, authValue: a.authValue ? '***' : '' }));
   res.json({ apis: safe, count: apis.length });
 });
@@ -3755,7 +3767,8 @@ router.post('/user-apis', _requireSignedIn, (req, res) => {
   if (!url.startsWith('https://') && !url.startsWith('http://')) return res.status(400).json({ error: 'URL must start with http:// or https://' });
 
   const api = {
-    id: `uapi_${Date.now()}`,
+    id: `uapi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    owner: String(req.userId),
     name,
     url,
     method: method.toUpperCase(),
@@ -3775,14 +3788,15 @@ router.post('/user-apis', _requireSignedIn, (req, res) => {
 });
 
 router.delete('/user-apis/:id', _requireSignedIn, (req, res) => {
-  const all = loadUserApis().filter(a => a.id !== req.params.id);
+  if (!_ownUserApi(req, req.params.id)) return res.status(404).json({ error: 'API not found' });
+  const all = loadUserApis().filter(a => !(a.id === req.params.id && a.owner === String(req.userId)));
   saveUserApis(all);
   res.json({ success: true });
 });
 
-router.post('/user-apis/:id/test', async (req, res) => {
+router.post('/user-apis/:id/test', _requireSignedIn, async (req, res) => {
   const apis = loadUserApis();
-  const api = apis.find(a => a.id === req.params.id);
+  const api = _ownUserApi(req, req.params.id);
   if (!api) return res.status(404).json({ error: 'API not found' });
 
   const headers = {};
@@ -3792,23 +3806,20 @@ router.post('/user-apis/:id/test', async (req, res) => {
 
   const t0 = Date.now();
   try {
-    const r = await axios({ method: api.method || 'GET', url: api.url, headers, timeout: 10000 });
+    const r = await require('./lib/ssrf-guard').safeFetch(api.url, {
+      method: api.method || 'GET', headers, timeoutMs: 10000, maxBytes: 512 * 1024, maxRedirects: 0, responseType: 'text',
+    });
     const ms = Date.now() - t0;
-    api.lastTested = new Date().toISOString();
-    api.lastStatus = r.status;
-    saveUserApis(apis);
-    res.json({ success: true, status: r.status, latencyMs: ms, preview: JSON.stringify(r.data).slice(0, 500) });
+    const stored = apis.find(a => a.id === api.id);
+    if (stored) { stored.lastTested = new Date().toISOString(); stored.lastStatus = r.status; saveUserApis(apis); }
+    res.json({ success: true, status: r.status, latencyMs: ms, preview: String(r.data || '').slice(0, 500) });
   } catch (e) {
-    api.lastTested = new Date().toISOString();
-    api.lastStatus = e.response?.status || 0;
-    saveUserApis(apis);
-    res.json({ success: false, status: e.response?.status || 0, error: e.message });
+    res.json({ success: false, status: 0, error: e.message });
   }
 });
 
-router.post('/user-apis/:id/use', async (req, res) => {
-  const apis = loadUserApis();
-  const api = apis.find(a => a.id === req.params.id);
+router.post('/user-apis/:id/use', _requireSignedIn, async (req, res) => {
+  const api = _ownUserApi(req, req.params.id);
   if (!api) return res.status(404).json({ error: 'API not found' });
 
   const { question = 'Analyze this data and give insights', agent = 'ORACLE', body: reqBody } = req.body;
@@ -3822,8 +3833,12 @@ router.post('/user-apis/:id/use', async (req, res) => {
   // Fetch from the user's API
   let apiData = '';
   try {
-    const r = await axios({ method: api.method, url: api.url, headers, data: reqBody || undefined, timeout: 15000 });
-    apiData = typeof r.data === 'string' ? r.data.slice(0, 3000) : JSON.stringify(r.data).slice(0, 3000);
+    const r = await require('./lib/ssrf-guard').safeFetch(api.url, {
+      method: api.method || 'GET', headers,
+      data: reqBody ? JSON.stringify(reqBody) : undefined,
+      timeoutMs: 15000, maxBytes: 1024 * 1024, maxRedirects: 0, responseType: 'text',
+    });
+    apiData = String(r.data || '').slice(0, 3000);
   } catch (e) {
     return res.status(502).json({ error: `Failed to fetch from ${api.name}: ${e.message}` });
   }
@@ -8495,7 +8510,11 @@ router.post('/byok/set', _requireSignedIn, (req, res) => {
     }
     try { ensureDataDir(); } catch (_) {}
     const store = loadJSON(BYOK_FILE, {});
-    store[`${tier}:${provider}`] = { key, provider, tier, updatedAt: new Date().toISOString() };
+    // SECURITY (2026-12-16): keyed PER USER. The old tier:provider key meant
+    // any signed-in caller overwrote the shared entry and every user's
+    // agent calls spent whoever's key was stored last. Legacy tier-keyed
+    // entries are ignored by readers; owners re-set their key once.
+    store[`${String(req.userId)}:${provider}`] = { key, provider, tier, owner: String(req.userId), updatedAt: new Date().toISOString() };
     saveJSON(BYOK_FILE, store);
     // KEY-SAFETY: never log any part of a key value.
     console.log(`[BYOK] Set ${provider} key for tier=${tier}`);
@@ -8506,17 +8525,14 @@ router.post('/byok/set', _requireSignedIn, (req, res) => {
   }
 });
 
-// GET /api/byok/status — which providers have keys (never returns actual keys)
-router.get('/byok/status', (req, res) => {
+// GET /api/byok/status — which providers THIS caller has keys for (never values)
+router.get('/byok/status', _requireSignedIn, (req, res) => {
   try {
     const store = loadJSON(BYOK_FILE, {});
     const status = {};
-    for (const p of VALID_PROVIDERS) status[p] = false;
-    for (const compoundKey of Object.keys(store)) {
-      const provider = compoundKey.split(':')[1];
-      if (provider && store[compoundKey] && store[compoundKey].key) {
-        status[provider] = true;
-      }
+    for (const p of VALID_PROVIDERS) {
+      const entry = store[`${String(req.userId)}:${p}`];
+      status[p] = !!(entry && entry.key);
     }
     return res.json(status);
   } catch (e) {
