@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>SHADDAI · Onboarding wizard slice 2 — SIM preview</title>
+<link rel="stylesheet" href="onboarding-wizard.css">
+<style>
+  body{margin:0;min-height:100vh;background:#05090c;color:#e9efe9;font-family:system-ui,sans-serif;padding:24px}
+  .bar{max-width:980px;margin:0 auto 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .bar h1{font-size:18px;margin:0 12px 0 0}
+  .bar button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid rgba(120,150,140,.4);background:#0e1a15;color:#e9efe9;cursor:pointer}
+  .note{max-width:980px;margin:0 auto;color:#93a49b;font-size:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Onboarding wizard slice 2 — SIM preview</h1>
+  <button type="button" id="openBtn">Open wizard</button>
+  <button type="button" data-mock="signed-in">Mock: signed in</button>
+  <button type="button" data-mock="guest">Mock: guest</button>
+  <button type="button" data-mock="signed-out">Mock: signed out</button>
+</div>
+<p class="note">Local SIM harness only — no account, key, or payment is touched. The wizard below runs the
+same core the dashboard loads; auth is mocked so every step can be proofed without a live session.</p>
+<script>window.SHD_WIZ2_MOCK = { auth: 'signed-in', displayName: 'Izzo' };</script>
+<script src="onboarding-wizard-core.js"></script>
+<script src="onboarding-wizard.js"></script>
+<script>
+  function openWiz() { window.SHD_WIZARD2.open(); window.__wz2Ready = true; }
+  document.getElementById('openBtn').addEventListener('click', openWiz);
+  document.querySelectorAll('[data-mock]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      window.SHD_WIZ2_MOCK.auth = b.getAttribute('data-mock');
+      window.SHD_WIZARD2.close(); openWiz();
+    });
+  });
+  openWiz();
+</script>
+</body>
+</html>

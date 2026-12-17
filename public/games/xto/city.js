@@ -452,7 +452,7 @@
       // 5. SECONDARY SHOPS on the OUTER concentric ring (12, alternating forms)
       // ════════════════════════════════════════════════════════════════════════
       const OUTER_N = 12;
-      const shopNames = ['CAFE', 'FORGE', 'MARKET', 'CLINIC', 'GARDEN', 'NEXUS', 'STUDIO', 'BAZAAR', 'DOCK', 'LAB', 'GUILD', 'RELAY'];
+      const shopNames = ['CAFE', 'FORGE', 'MARKET', 'CLINIC', 'GARDEN', 'NEXUS', 'STUDIO', 'MARKETPLACE', 'DOCK', 'LAB', 'GUILD', 'RELAY'];
       for (let i = 0; i < OUTER_N; i++) {
         const a = HEX_START + (i / OUTER_N) * Math.PI * 2 + 0.02;
         const R = OUTER_R + (i % 2 ? 8 : -6);        // slight in/out stagger, still ring-ordered

@@ -58,6 +58,18 @@ async function get(url, timeout = TIMEOUT_MS) {
   } finally { clearTimeout(t); }
 }
 
+function authHeaders() {
+  try {
+    const host = location.hostname;
+    const localApi = API_BASE === ''
+      || ((host === 'localhost' || host === '127.0.0.1') && API_BASE.startsWith('http://localhost:3000'));
+    if (!localApi) return {};
+    const token = String((window.SHD_AUTH && window.SHD_AUTH.token)
+      || localStorage.getItem('shd_token') || sessionStorage.getItem('shd_token') || '').trim();
+    return token ? { Authorization: 'Bearer ' + token } : {};
+  } catch (e) { return {}; }
+}
+
 async function post(url, body) {
   await resolveBase();
   url = API_BASE + url;
@@ -66,7 +78,7 @@ async function post(url, body) {
   try {
     const r = await fetch(url, {
       method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body),
     });
     const data = await r.json().catch(() => ({}));

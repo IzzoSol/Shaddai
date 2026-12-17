@@ -296,7 +296,7 @@
   function apReport(score, win){
     if(!AP.on || AP.reported) return; AP.reported=true;
     var s=Math.round(score)||0;
-    try{ fetch("/api/arcade/result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({game:"sigil-storm",agent:AP.agent,score:s,win:!!win})}).catch(function(){}); }catch(e){}
+    try{ fetch("/api/arcade/result",{method:"POST",headers:{"Content-Type":"application/json", ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},body:JSON.stringify({game:"sigil-storm",agent:AP.agent,score:s,win:!!win})}).catch(function(){}); }catch(e){}
     try{ window.parent.postMessage({type:"arcadeResult",game:"sigil-storm",agent:AP.agent,score:s,win:!!win}, "*"); }catch(e){}
     apEndCard(s, !!win);
   }
@@ -863,7 +863,7 @@
     }
     try{
       fetch("/api/leaderboard/sigil-storm",{ method:"POST",
-        headers:{"Content-Type":"application/json"},
+        headers:{"Content-Type":"application/json", ...(localStorage.getItem('shd_token')?{Authorization:'Bearer '+localStorage.getItem('shd_token')}:{})},
         body: JSON.stringify({ score:finalScore, caster:G.caster.id, time:t, level:G.player.level, kills:G.killCount })
       }).catch(function(){});
     }catch(e){}

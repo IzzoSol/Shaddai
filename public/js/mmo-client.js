@@ -15,8 +15,20 @@
   const API = 'http://localhost:3001';
   const CHAR_KEY = 'shd_mmo_char_id';
 
+  // Identity the server understands: the dashboard stores the signed-in
+  // user id as shd_uid / shd_player_code (same convention as
+  // world-agents-ui.js). /agent/claim + /agent/forge-roster + /agent/bodies
+  // are owner-scoped on this header (agentBodies uidOf); without it they
+  // 401. Legacy characterId routes ignore it. Sent on every call so a
+  // character spawned here is associated with the same uid /claim grants
+  // the body to (agentBodies ensureChar).
+  function uid() {
+    try { return localStorage.getItem('shd_uid') || localStorage.getItem('shd_player_code') || ''; } catch (e) { return ''; }
+  }
+
   async function call(method, path, body) {
     const opts = { method, headers: {} };
+    const u = uid(); if (u) opts.headers['x-user-id'] = u;
     if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     let res;
     try {
@@ -98,8 +110,15 @@
     // ---- hired agents (labor board) ----
     agentRoster: () => GET('/agent/roster?characterId=' + charId),
     agentForgeRoster: () => GET('/agent/forge-roster'),
+    agentBodies: () => GET('/agent/bodies'),
     agentHire: (role) => POST('/agent/hire', { characterId: charId, role }),
-    agentStation: (forgedAgentId) => POST('/agent/hire', { characterId: charId, forgedAgentId }),
+    // Station a forged operative via the body-grant path (POST /agent/claim),
+    // NOT the legacy /agent/hire forged branch: forge-roster returns
+    // Operative ids (op_...) while /hire looks ids up in custom_agents.json
+    // (agent_...), so the old call 404'd on every operative id. /claim is
+    // owner-checked and grants a body (grant_...) the shift/collect routes
+    // understand; a second claim 409s "already stationed".
+    agentStation: (operativeId) => POST('/agent/claim', { operativeId }),
     agentShift: (key) => POST('/agent/shift/' + key, { characterId: charId }),
     agentCollect: (key) => POST('/agent/collect/' + key, { characterId: charId }),
     // ---- player market ----
@@ -398,9 +417,14 @@
     }
 
     async function renderAgents() {
-      const [r, forge] = await Promise.all([MMO.agentRoster(), MMO.agentForgeRoster()]);
+      const [r, forge, bodies] = await Promise.all([MMO.agentRoster(), MMO.agentForgeRoster(), MMO.agentBodies()]);
       body.innerHTML = '';
       const roster = r.roster || {};
+      // Bodies granted via /claim are keyed by grantId, not by the legacy
+      // roster — map operativeId -> grant so a stationed operative shows its
+      // working row (shift/collect by grant id) instead of the Station button.
+      const stationed = {};
+      (bodies.bodies || []).forEach(g => { stationed[g.operativeId] = g; });
       const mkBtn = (label) => { const b = el('button', {}, label); b.style.cssText = 'margin-right:6px;margin-top:4px;padding:5px 10px;border:none;border-radius:6px;cursor:pointer;background:#00e5a0;color:#04121a;font-weight:700'; return b; };
 
       function renderWorkingRow(row, key, owned) {
@@ -439,14 +463,19 @@
       // real dashboard-forged agents you can station in the 2D realm
       body.appendChild(el('div', { style: 'font-weight:600;margin:10px 0 4px;opacity:.8' }, 'Your Forged Agents'));
       (forge.agents || []).forEach(fa => {
-        const owned = roster[fa.id];
+        const grant = stationed[fa.id];
+        // Normalize a body grant to the working-row shape (shiftEndAt/level);
+        // the row's shift/collect then run against the grant id. Legacy
+        // roster entries (role names / agent_ ids) never match an operative
+        // id, so the fallback is only a safety net.
+        const owned = grant ? { shiftEndAt: (grant.workState && grant.workState.shiftEndAt) || 0, level: grant.level || 1 } : roster[fa.id];
         const row = el('div', {}, `<div style="font-weight:600">${fa.emoji || '🤖'} ${fa.name} <span style="opacity:.6;font-weight:400">(${fa.role})</span></div>`);
         row.style.cssText = 'padding:8px;margin-bottom:6px;background:#121a22;border-radius:6px';
         if (!owned) {
           const b = mkBtn('Station in world (free)');
           b.onclick = async () => { try { await MMO.agentStation(fa.id); renderAgents(); } catch (e) { alertInline(e); } };
           row.appendChild(b);
-        } else renderWorkingRow(row, fa.id, owned);
+        } else renderWorkingRow(row, grant ? grant.grantId : fa.id, owned);
         body.appendChild(row);
       });
       if (!(forge.agents || []).length) body.appendChild(el('div', { style: 'font-size:11px;opacity:.6' }, 'No agents forged yet — create one on the dashboard\'s Forge tab.'));

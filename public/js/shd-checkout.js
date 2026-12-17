@@ -18,7 +18,7 @@
    Any element with [data-checkout] is wired automatically on DOMContentLoaded.
 
    ITEM IDS (must match payment-config.json):
-     founder · pro · builder · alpha
+     build · builder · pro · founder (Alpha/Creator retired — rejected)
      credits_10 · credits_25 · credits_50 · credits_100
    ══════════════════════════════════════════════════════════════════════════ */
 (function (root) {
@@ -48,8 +48,15 @@
    *   allowGuest        — true only where an unattributed sale is acceptable
    * @returns {Promise<boolean>} whether a redirect was started
    */
+  var SALE_ITEMS = ['build', 'builder', 'pro', 'founder',
+    'credits_10', 'credits_25', 'credits_50', 'credits_100'];
   function begin(item, opts) {
     opts = opts || {};
+    if (SALE_ITEMS.indexOf(item) < 0) {
+      var bad = 'That item is not for sale.';
+      if (opts.onError) opts.onError(bad); else console.warn('[checkout] ' + item + ': ' + bad);
+      return Promise.resolve(false);
+    }
     var uid = currentUid();
 
     if (!uid && !opts.allowGuest) {

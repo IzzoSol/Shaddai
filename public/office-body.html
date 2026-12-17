@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Office body &amp; accessories — Shaddai</title>
+<style>
+:root{--bg:#04120c;--panel:#071c12;--gold:#e8c45c;--gold2:#b8912f;--emerald:#00ff9c;--ink:#f3ecd8;--muted:#a9b8a4;--line:#2a4a33}
+*{box-sizing:border-box}html,body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#0d3320,var(--bg));color:var(--ink);font-family:Georgia,'Times New Roman',serif}
+main{max-width:980px;margin:0 auto;padding:28px 18px 64px}
+h1{font-size:clamp(28px,5vw,44px);margin:0 0 6px}h1 em{color:var(--gold)}
+.sub{color:var(--muted);font-style:italic;margin:0 0 26px}
+.step{background:linear-gradient(180deg,#0a2416,var(--panel));border:1px solid var(--line);border-radius:18px;padding:20px;margin:0 0 18px;box-shadow:inset 0 1px 0 #ffffff14,0 12px 32px #0008}
+.k{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.26em;text-transform:uppercase;color:var(--emerald)}
+h2{margin:6px 0 8px;font-size:24px}.hint{color:var(--muted);margin:0 0 14px;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.trio{grid-template-columns:1fr 1fr 1fr}.trio img{height:170px}
+.pair figure{margin:0}.pair img{height:190px;margin:0}
+.pair figcaption{font-family:ui-monospace,monospace;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);text-align:center;padding:5px 0 0}
+.card{appearance:none;text-align:left;cursor:pointer;color:var(--ink);background:linear-gradient(180deg,#0e2c1b,#071c12);border:1px solid var(--gold2);border-radius:14px;padding:10px;min-height:118px;box-shadow:inset 0 1px 0 #ffe9a855,0 6px 16px #0007}
+.card:hover{border-color:var(--gold)}.card.on{outline:2px solid var(--emerald);outline-offset:1px}
+.card[disabled]{cursor:not-allowed}.card[disabled] img{opacity:.75}
+.card img{width:100%;height:150px;object-fit:contain;object-position:center;border-radius:9px;display:block;margin-bottom:8px;background:#071c12}
+.card b{display:block;font-size:15px}.card small{color:var(--muted);line-height:1.35;display:block;margin-top:3px}
+.tag{display:inline-block;font-family:ui-monospace,monospace;font-size:9px;letter-spacing:.18em;text-transform:uppercase;border:1px solid var(--gold2);color:var(--gold);border-radius:999px;padding:2px 8px;margin-bottom:7px}
+.tag.free{color:var(--emerald);border-color:#1d7a52}.tag.prop{color:#ffb35c;border-color:#8a5a1d}
+.btn{display:inline-block;min-height:48px;padding:13px 20px;border-radius:12px;border:1px solid var(--gold);color:#140f02;background:linear-gradient(180deg,#ffe9a8,var(--gold));font-weight:700;text-decoration:none;box-shadow:0 6px 18px #0008}
+.btn.ghost{background:transparent;color:var(--gold)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#picked{color:var(--emerald);font-style:italic}
+.noprev{display:flex;align-items:center;justify-content:center;height:72px;border:1px dashed var(--gold2);border-radius:9px;color:var(--muted);font-style:italic;font-size:13px;margin-bottom:8px;background:#0006}
+.slot{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--gold);margin:18px 0 8px}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.pair img{height:200px}.btn{width:100%;text-align:center}}
+</style></head><body><main>
+<h1>Office <em>body</em> &amp; accessories</h1>
+<p class="sub">Bring your bot in, give it a body for the office, then dress it. Top to bottom, nothing hidden.</p>
+
+<section class="step"><span class="k">Step 1 · Bring it in</span>
+<h2>Import your bot or agent</h2>
+<p class="hint">Grok, Muse, Claude, OpenAI-style, MCP, or custom. You bring who it is — name and instructions. Shaddai adds the office seat, tools, workflows, and receipts. Keys do not move; reconnect your own key in your key vault. Preview first — nothing goes live until you import.</p>
+<div class="row"><a class="btn" href="/agent-forge.html#importStep">Import a bot</a>
+<a class="btn ghost" href="/agent-forge.html">Forge a new agent instead</a></div></section>
+
+<section class="step"><span class="k">Step 2 · Pick its body</span>
+<h2>Pick the office body</h2>
+<p class="hint">The glow body is free and ready now — that is the standard. Full 3D bodies are the premium shelf; any gate or cost is shown before charge, never after. Every body shows its actual look close-up and the same body standing in the office — real model, no concept art. The free wheel-bot is still a Proposal, so it is not shown until it exists.</p>
+<div class="grid" id="bodies" role="radiogroup" aria-label="Pick an office body"></div>
+<p id="picked" aria-live="polite"></p>
+<div class="row"><a class="btn ghost" href="/forge.html">Open the 3D Forge body shelf</a></div></section>
+
+<section class="step"><span class="k">Step 3 · Accessories</span>
+<h2>Pick &amp; unlock accessories</h2>
+<p class="hint">Accessories are earned or bought — never minted out of thin air, and unlocking one never creates Sparks. Prices are not set yet, so buying stays closed until Izzo locks them; the shelf below is the real catalog, shown honestly as locked. Every accessory shows its actual look close-up, the same piece equipped on the glow bot, and equipped on a premium body (Vanguard) in the office, so fit, scale and placement are exactly what you get.</p>
+<div id="acc"><p class="hint">Loading the real catalog…</p></div>
+<div class="row" style="margin-top:16px"><a class="btn ghost" href="/achievements.html">Earn unlocks — achievements</a></div></section>
+</main>
+<script>
+(function(){
+'use strict';
+var BODIES=[
+ {id:'glow-figure',name:'Glow bot',tag:'Free · standard',cls:'free',close:'/assets/ui/glow-bot-close.png',office:'/assets/ui/glow-bot-office.png',note:'Free standard body · ready now'},
+ {id:'vanguard',name:'Vanguard',tag:'Premium',close:'/assets/forge-models/vanguard-close.png',office:'/assets/forge-models/vanguard-office.png',note:'Premium full 3D body'},
+ {id:'ghost',name:'Ghost',tag:'Premium',close:'/assets/forge-models/ghost-close.png',office:'/assets/forge-models/ghost-office.png',note:'Premium full 3D body'},
+ {id:'artisan',name:'Artisan',tag:'Premium',close:'/assets/forge-models/artisan-close.png',office:'/assets/forge-models/artisan-office.png',note:'Premium full 3D body'},
+ {id:'oracle',name:'Oracle',tag:'Premium',close:'/assets/forge-models/oracle-close.png',office:'/assets/forge-models/oracle-office.png',note:'Premium full 3D body'},
+ {id:'street-deity',name:'Street Deity',tag:'Premium',close:'/assets/forge-models/street-deity-close.png',office:'/assets/forge-models/street-deity-office.png',note:'Premium full 3D body'},
+ {id:'gaia-link',name:'Gaia-Link',tag:'Premium',close:'/assets/forge-models/gaia-link-close.png',office:'/assets/forge-models/gaia-link-office.png',note:'Premium full 3D body'},
+ {id:'psionic',name:'Psionic',tag:'Premium',close:'/assets/forge-models/psionic-close.png',office:'/assets/forge-models/psionic-office.png',note:'Premium full 3D body'},
+ {id:'harvester',name:'Harvester',tag:'Premium',close:'/assets/forge-models/harvester-close.png',office:'/assets/forge-models/harvester-office.png',note:'Premium full 3D body'}
+];
+var KEY='shd_office_body_pick_v1', pick='glow-figure';
+try{ pick=localStorage.getItem(KEY)||pick; }catch(e){}
+var wrap=document.getElementById('bodies'), picked=document.getElementById('picked');
+function render(){
+ wrap.innerHTML='';
+ BODIES.forEach(function(b){
+  var btn=document.createElement('button'); btn.type='button'; btn.className='card'+(pick===b.id?' on':'');
+  btn.setAttribute('role','radio'); btn.setAttribute('aria-checked',String(pick===b.id));
+  if(b.disabled) btn.disabled=true;
+  btn.innerHTML='<span class="tag '+(b.cls||'')+'">'+b.tag+'</span><span class="pair"><figure><img alt="'+b.name+' actual look close-up" src="'+b.close+'"><figcaption>Actual look</figcaption></figure><figure><img alt="'+b.name+' in the office" src="'+b.office+'"><figcaption>In the office</figcaption></figure></span><b>'+b.name+'</b><small>'+b.note+'</small>';
+  btn.onclick=function(){ pick=b.id; try{localStorage.setItem(KEY,pick);}catch(e){} render(); };
+  wrap.appendChild(btn);
+ });
+ var cur=BODIES.filter(function(b){return b.id===pick;})[0];
+ picked.textContent=cur?('Picked: '+cur.name+(cur.id==='glow-figure'?' — free, ready now.':' — premium shelf; confirm in the 3D Forge, cost shown before charge.')):'';
+}
+render();
+/* Accessories: real catalog, honest locked state. Mask styles were rejected
+   and stay rejected — their cards are removed, never shown. Pictures are
+   renders of the real equipped geometry in office-accessories-3d.js (close-up
+   + equipped on the glow bot in the office), never stand-in icon art. No
+   prices are displayed because Izzo has not locked them; buying stays
+   closed until he does. */
+fetch('/api/cosmetics/catalog').then(function(r){return r.json();}).then(function(d){
+ var list=((d&&d.accessories)||[]).filter(function(a){return !/^mask/i.test(a.id)&&a.slot!=='masks';}), acc=document.getElementById('acc');
+ if(!list.length){ acc.innerHTML='<p class="hint">Catalog unavailable right now — nothing is being sold from an empty shelf.</p>'; return; }
+ var slots={}; list.forEach(function(a){ (slots[a.slot||'other']=slots[a.slot||'other']||[]).push(a); });
+ acc.innerHTML='';
+ Object.keys(slots).sort().forEach(function(slot){
+  var h=document.createElement('div'); h.className='slot'; h.textContent=slot; acc.appendChild(h);
+  var g=document.createElement('div'); g.className='grid';
+  slots[slot].forEach(function(a){
+   var c=document.createElement('button'); c.type='button'; c.className='card'; c.disabled=true;
+   c.innerHTML='<span class="tag">Locked</span>'+
+     '<span class="pair trio"><figure><img alt="'+a.name+' actual look close-up" src="/assets/accessories/inuse/'+a.id+'-thumb.png"><figcaption>Actual look</figcaption></figure>'+
+     '<figure><img alt="'+a.name+' equipped on the glow bot in the office" src="/assets/accessories/inuse/'+a.id+'-equipped.png"><figcaption>On glow bot</figcaption></figure>'+
+     '<figure><img alt="'+a.name+' equipped on a premium Vanguard body in the office" src="/assets/accessories/inuse/'+a.id+'-premium.png"><figcaption>On premium body</figcaption></figure></span><b>'+a.name+'</b><small>'+
+     'Real equipped piece, shown on the glow bot and a premium body. Earn it or buy it once prices are set. Price not set yet.</small>';
+   g.appendChild(c);
+  });
+  acc.appendChild(g);
+ });
+}).catch(function(){ document.getElementById('acc').innerHTML='<p class="hint">Catalog could not load — check back; nothing is for sale from a broken shelf.</p>'; });
+})();
+</script></body></html>

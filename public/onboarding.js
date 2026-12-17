@@ -140,13 +140,13 @@
         '<div class="shd-ob-eyebrow">SHADDAI // INITIALIZE</div>' +
         '<h1>Power up your <span class="cy">7 agents</span></h1>' +
         '<div class="shd-ob-sub">Your agents are ready — they just need a brain. Pick <b>one</b> free option below (~30 seconds) and every workflow, forge agent, and command runs on a real model.</div>' +
-        '<div class="shd-ob-why">You keep your own free quota — SHADDAI never sees or stores it on a server you don\'t control. Groq &amp; OpenRouter are cloud (nothing to install); Ollama runs privately on your own machine.</div>' +
+        '<div class="shd-ob-why">You keep your own free quota. Saving sends the key to your SHADDAI key vault so agents can run, and this browser remembers the connection. Groq &amp; OpenRouter are cloud (nothing to install); Ollama runs privately on your own machine.</div>' +
         '<div class="shd-ob-cards">' + cards + '</div>' +
         '<div class="shd-ob-themewrap"><div class="shd-ob-themelbl">◑ PICK YOUR LOOK</div><div class="shd-ob-themes">' + themeSwatches + '</div></div>' +
         '<div id="shdOb-status">◦ Checking your setup…</div>' +
         '<div id="shdOb-foot">' +
           '<button class="skip" id="shdObLater">⏭ Do this later</button>' +
-          '<span class="shd-ob-note">Reopen anytime via ⚡ Power Up on the hub.</span>' +
+          '<span class="shd-ob-note">Reopen anytime from API settings in the dashboard.</span>' +
           '<button class="done" id="shdObDone" disabled>Pick an option above to continue</button>' +
         '</div>' +
       '</div>';
@@ -202,24 +202,7 @@
     try { localStorage.setItem(DONE_KEY, '1'); } catch (e) {}
   }
 
-  function injectHubButton() {
-    var tries = 0;
-    var t = setInterval(function () {
-      tries++;
-      var bar = document.querySelector('#shaddaiHome .hh-bar');
-      if (bar && !document.getElementById('hhPowerBtn')) {
-        var b = document.createElement('button');
-        b.id = 'hhPowerBtn'; b.className = 'hh-btn'; b.type = 'button';
-        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg><span>Power Up</span>';
-        b.title = 'Connect a free AI key so your agents run on real models';
-        b.addEventListener('click', open);
-        clearInterval(t); // owner: Power Up removed from the hub bar (reachable elsewhere)
-      } else if (tries > 80) { clearInterval(t); }
-    }, 120);
-  }
-
   function boot() {
-    injectHubButton();
     var done = null;
     try { done = localStorage.getItem(DONE_KEY); } catch (e) {}
     /* v119: no auto-open; the single holo wizard (shd-holo.js) is the first-run flow. open() stays callable. */

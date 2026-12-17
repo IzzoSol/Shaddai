@@ -175,6 +175,8 @@ function revealOracleSky(pDome){
   const glCanvas  = document.getElementById('gl');
   const hudCanvas = document.getElementById('hud');
   const fallback  = document.getElementById('fallback');
+  const INTRO_EARLY = /[?&]intro=1/.test(location.search);
+  if(INTRO_EARLY){ hudCanvas.style.display='none'; const sh=document.getElementById('scrollHint'); if(sh) sh.style.display='none'; }
 
   // ---- acquire WebGL2, degrade gracefully ---------------------
   let gl = null;
@@ -187,7 +189,8 @@ function revealOracleSky(pDome){
   } catch(e){ gl = null; }
 
   if(!gl){
-    fallback.style.display = 'grid';
+    if(INTRO_EARLY){ fallback.style.display='none'; setTimeout(()=>{ try{ parent.postMessage('shd-ascent-done','*'); }catch(e){} },600); }
+    else fallback.style.display = 'grid';
     console.warn('[QuantumLattice] WebGL2 unavailable — showing fallback.');
     return; // do not throw
   }
@@ -2232,6 +2235,12 @@ function revealOracleSky(pDome){
   // ---- BACKGROUND MODE (?bg=1) — when the Descent is used as a page background,
   // it doesn't need 60fps or full res: cap DPR to 1, cap renderScale low, throttle to ~30fps. ----
   const BG = /[?&]bg=1/.test(location.search);
+  // INTRO MODE (?intro=1) — landing-page intro: auto-flight plays the full
+  // journey once at intro pace, then tells the parent it finished so the
+  // landing can hand off cleanly (parent also offers Skip).
+  const INTRO = /[?&]intro=1/.test(location.search);
+  let introDone = false;
+  let introProgressSent = -1;
   const BG_MAX = BG ? 0.45 : 1.0;   // max renderScale in bg mode (lower = cheaper; behind scrims it's fine)
   // ---- ADAPTIVE FRAME-TIME GOVERNOR -----------------------------
   // Rolling EMA of frame time; renderScale ∈ [0.62,1.0] applied ONLY to the
@@ -2484,11 +2493,13 @@ function revealOracleSky(pDome){
     // with a gentle planetarium sway. Rest on the finale a beat, then lap the
     // journey. Any scroll/drag/wheel cancels it instantly (pokeInput resets
     // lastInput), so the visitor always wins.
-    if(!BG && !dragging && (now - lastInput) > 2600){
+    if((!BG || INTRO) && !dragging && (now - lastInput) > (INTRO ? 600 : 2600)){
       if(pTarget >= 1){
-        if(++lapHold > 300){ lapHold = 0; pTarget = 0; }   // ~5s on the crown, then loop
+        if(INTRO){
+          if(!introDone){ introDone = true; try{ parent.postMessage('shd-ascent-done','*'); }catch(e){} }
+        } else if(++lapHold > 300){ lapHold = 0; pTarget = 0; }   // ~5s on the crown, then loop
       } else {
-        pTarget = Math.min(1, pTarget + 0.00038);
+        pTarget = Math.min(1, pTarget + (INTRO ? 0.0018 : 0.00038));
         yawTarget   += Math.sin(t*0.35)*0.0052;
         pitchTarget += Math.cos(t*0.23)*0.0014;
         pitchTarget  = Math.max(-0.95, Math.min(1.35, pitchTarget));
@@ -2525,6 +2536,7 @@ function revealOracleSky(pDome){
 
     // ease scroll progress so the camera glides (cinematic, never jumpy)
     p += (pTarget - p)*0.075;
+    if(INTRO && Math.abs(p - introProgressSent) > 0.01){ introProgressSent = p; try{ parent.postMessage({type:'shd-ascent-progress', value:p},'*'); }catch(e){} }
     // (test-only) allow a headless harness to pin p directly, so screenshots
     // reflect an exact scale without waiting for slow-framerate convergence.
     if(typeof window.__forceP === 'number') p = window.__forceP;
@@ -2625,7 +2637,9 @@ function revealOracleSky(pDome){
     drawFS();
 
     // ---------- HUD overlay ----------
-    drawHUD(t);
+    // INTRO MODE: the landing intro owns all text. The quantum readout is
+    // suppressed here so it can never collide with the council/systems panels.
+    if(!INTRO) drawHUD(t); else hud.clearRect(0,0,W,H);
 
     requestAnimationFrame(frame);
   }
@@ -2636,7 +2650,8 @@ function revealOracleSky(pDome){
     console.log('[QuantumLattice] WebGL2 acquired. HDR='+(HDR_TYPE===gl.HALF_FLOAT?'half-float':'rgba8')+' — rendering.');
   } catch(err){
     console.error('[QuantumLattice] render failed, showing fallback:', err);
-    fallback.style.display='grid';
+    if(INTRO){ fallback.style.display='none'; try{ parent.postMessage('shd-ascent-done','*'); }catch(e){} }
+    else fallback.style.display='grid';
   }
 
 })();

@@ -6,7 +6,7 @@
 <title>SHADDAI · Realm Map</title>
 <script src="/state-scope.js?v=2"></script>
 <script>window.SHD_WORLDGATE_MANUAL=true;</script>
-<script src="/world-gate.js?v=2"></script>
+<script src="/world-gate.js?v=open20261216"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -352,7 +352,7 @@
     <div class="sel-info" id="selInfo">▸ Selected: <b>—</b></div>
     <div class="act-btns">
       <a class="forge" href="/pixel-forge.html" id="forgeBtn">⚒ Forge Agent</a>
-      <button class="forge" id="signInBtn" type="button">◈ Sign in / Code</button>
+      <button class="forge" id="signInBtn" type="button">◈ Sign in</button>
       <button class="enter-realm" id="enterBtn">▸ Enter Realm</button>
     </div>
   </div>
@@ -517,26 +517,9 @@ function enter(){
   if(!selId || flying) return;
   const r=REALMS.find(x=>x.id===selId); if(!r) return;
   if((r.locked || WORLDS_LOCKED) && curMode()!=='spectate') return;   // play needs unlock; spectate can preview locked realms
-  // Identity gate: you must enter a Player Code / sign in BEFORE you get to pick a realm.
-  // On grant the pending realm auto-enters; on dismiss (✕) the journey restarts from the top.
-  if(curMode()!=='spectate' && window.worldHasAccess && !window.worldHasAccess()){
-    if(pendingRealm) return;                    // already waiting on the gate
-    pendingRealm=r.id;
-    if(window.openWorldGate){ window.openWorldGate(); return; }
-  }
   flyTo(r);
 }
 document.getElementById('enterBtn').addEventListener('click',enter);
-window.addEventListener('shd:worldgate-grant',function(){
-  if(!pendingRealm) return;
-  const rid=pendingRealm; pendingRealm=null;
-  const r=REALMS.find(x=>x.id===rid); if(r) flyTo(r);
-});
-window.addEventListener('shd:worldgate-close',function(){
-  pendingRealm=null;
-  try{ localStorage.removeItem('shaddai.region'); }catch(e){}
-  location.href='/enter.html';   // skipped identity → start the 2D journey over
-});
 
 /* ---- mode row (guest wired; others are labeled stubs) ---- */
 document.querySelectorAll('.mode').forEach(m=>{
@@ -550,19 +533,10 @@ document.querySelectorAll('.mode').forEach(m=>{
     renderHint(); renderWho();
   });
 });
-/* Sign in / Code — the unified identity gate (Player Code or email sign-in). */
+/* Sign in: account only. */
 var _si=document.getElementById('signInBtn');
-if(_si) _si.addEventListener('click',function(){ if(window.openWorldGate) window.openWorldGate(); else location.href='/index.html'; });
+if(_si) _si.addEventListener('click',function(){ location.href='/index.html'; });
 
-/* ---- IDENTITY FIRST — the gate opens before the realm grid is usable, so step 1 is
-   forging/signing in, step 2 is picking a realm. Closing the gate (✕) restarts the
-   whole 2D journey from the beginning (enter.html). Spectate stays open to everyone. ---- */
-(function(){
-  const local=location.hostname==='localhost'||location.hostname==='127.0.0.1';
-  if(local) return;
-  const boot=function(){ if(curMode()==='spectate') return; if(window.worldHasAccess && window.worldHasAccess()) return; if(window.openWorldGate) window.openWorldGate(); };
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
-})();
 
 /* default-highlight Green Meadow */
 select('meadow');

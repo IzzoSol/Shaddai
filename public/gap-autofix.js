@@ -12,6 +12,14 @@
     try {
       var main = document.getElementById('mainArea');
       if (!main) return;
+      // SEV-5 below-fold (2026-11-23): when the active view lives OUTSIDE
+      // #mainArea (Athenaeum, Sentiment, Marketplace, ...), showView
+      // collapses #mainArea to 0 so the view starts at the top. Re-pinning
+      // a viewport min-height here (!important) would override that
+      // collapse and push the active view a full screen down. Leave it
+      // alone — showView owns #mainArea's geometry in that state.
+      var active = document.querySelector('.view.active');
+      if (active && !main.contains(active)) return;
       var ids = ['topBar', 'mainNav', 'agentBar'];
       var maxBottom = 0;
       ids.forEach(function (id) {

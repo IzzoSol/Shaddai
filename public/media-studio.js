@@ -123,7 +123,7 @@
       (t.models.length ? '<div class="api">' + t.models.map(function (m, i) { return '<span class="m' + (i === 0 ? ' on' : '') + '">' + esc(m) + '</span>'; }).join('') + '</div>' +
         '<div class="noapi">⚠ No API key found for the paid lanes — add one to unlock full quality.<br><input placeholder="Paste an API key (stored locally)…"></div>' : '');
     if (id === 'video') { st.innerHTML = head + videoLib(); wireShots(st); }
-    else if (id === 'gallery') { st.innerHTML = head + '<div class="grp">Your outputs</div><div class="sub">Saved images · video · 3D · Bazaar-collected items appear here.</div>'; }
+    else if (id === 'gallery') { st.innerHTML = head + '<div class="grp">Your outputs</div><div class="sub">Saved images · video · 3D · Marketplace-collected items appear here.</div>'; }
     else { st.innerHTML = head + '<textarea class="box" placeholder="Describe what to create…"></textarea><br><button class="go" onclick="try{if(window.SHDFree)SHDFree.gate(\'media\',{label:\'generations\',onAllowed:function(){window.notify&&notify(\'⚡ Generating…\')}})}catch(e){}">✦ Generate</button>'; }
   }
   function videoLib() {

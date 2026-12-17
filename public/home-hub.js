@@ -26,7 +26,7 @@
     agents:      { icon: '🤖', art: 'agent-shaddai',       label: 'Agents',       action: go('agents') },
     forge:       { icon: '⬡',  art: 'arch-vanguard',       label: 'Forge',        action: go('forge') },
     workflow:    { icon: '🔗', art: 'module-triggers',     label: 'Workflows',    action: go('workflow') },
-    marketplace: { icon: '🛒', art: 'module-gallery',      label: 'Bazaar',       action: go('marketplace') },
+    marketplace: { icon: '🛒', art: 'module-gallery',      label: 'Marketplace',       action: go('marketplace') },
     chat:        { icon: '💬', art: 'module-aiwriter',     label: 'Chat',         action: go('chat') },
     pipeline:    { icon: '📈', art: 'module-pipeline',     label: 'Markets',      action: go('pipeline') },
     skills:      { icon: '🧠', art: 'arch-psionic',        label: 'Skills',       action: go('skills') },

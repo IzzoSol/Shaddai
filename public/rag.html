@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>SHADDAI · RAG Brain</title>
-<meta name="description" content="The SHADDAI RAG brain — ask the council, read what each agent really knows, see the tools, models and wallets." />
+<meta name="description" content="The SHADDAI RAG brain — ask the council, read what each agent really knows, see the tools and models." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -94,14 +94,6 @@ main{ max-width:960px; margin:0 auto; padding:20px 20px 80px; }
 .tool .tn{ font-weight:700; font-size:13px; color:var(--cyan); }
 .tool .td{ font-size:11.5px; color:var(--ink-soft); margin-top:5px; line-height:1.5; }
 
-/* wallets */
-.wallets{ display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
-.wallet{ background:var(--card); border:1px solid var(--edge); border-radius:8px; padding:16px 18px; }
-.wallet .wl{ font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold); }
-.wallet .wa{ font-size:11.5px; color:var(--ink-soft); margin:8px 0; word-break:break-all; font-family:var(--f-mono); }
-.wallet .cp{ font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--emerald);
-  border:1px solid var(--edge2); border-radius:4px; padding:8px 14px; }
-.wallet .note{ font-size:10px; color:var(--ink-faint); margin-top:8px; }
 
 .empty{ color:var(--ink-faint); font-size:12px; padding:20px 0; text-align:center; }
 .foot{ margin-top:40px; text-align:center; font-size:10px; color:var(--ink-faint); letter-spacing:.1em; }
@@ -151,11 +143,6 @@ main{ max-width:960px; margin:0 auto; padding:20px 20px 80px; }
     <div class="tools" id="tools"></div>
   </section>
 
-  <!-- wallets -->
-  <section class="sec">
-    <div class="sec-h"><h2>Wallets</h2><span class="cnt">paybox + ZEROX Virtuals</span></div>
-    <div class="wallets" id="wallets"></div>
-  </section>
 
   <div class="foot">SHADDAI · RAG brain · grounded &amp; cited to source</div>
 </main>
@@ -276,39 +263,6 @@ function renderTools(){
   $('toolCnt').textContent = list.length + ' tools';
 }
 
-/* ── wallets ── */
-function renderWallets(){
-  var wrap = $('wallets'); wrap.innerHTML = '';
-  var wl = [
-    {label:'ZEROX · Solana', note:'SOL + SPL tips for advice / wallet checks'},
-    {label:'ZEROX · Robinhood', note:'EVM address — confirm network before sending'},
-  ];
-  fetch('/api/paybox/wallets').then(function(r){return r.json();}).then(function(j){
-    var wals = (j && j.wallets) || [];
-    wrap.innerHTML = '';
-    wals.forEach(function(w){
-      var el = document.createElement('div'); el.className='wallet';
-      el.innerHTML = '<div class="wl">'+esc(w.label||w.chain)+'</div><div class="wa">'+esc(w.address)+'</div>'+
-        '<button class="cp">Copy</button><div class="note">'+esc(w.note||'')+'</div>';
-      el.querySelector('.cp').addEventListener('click', function(){
-        navigator.clipboard.writeText(w.address).then(function(){ el.querySelector('.cp').textContent='Copied ✓'; });
-      });
-      wrap.appendChild(el);
-    });
-    // ZEROX Virtuals wallets (public, read-only) alongside
-    fetch('/api/virtuals/wallets').then(function(r){return r.json();}).then(function(v){
-      (v.wallets||[]).forEach(function(w){
-        var el = document.createElement('div'); el.className='wallet';
-        el.innerHTML = '<div class="wl">'+esc(w.label||w.chain)+'</div><div class="wa">'+esc(w.address)+'</div>'+
-          '<button class="cp">Copy</button><div class="note">'+esc(w.funded ? 'funded' : 'needs gas')+'</div>';
-        el.querySelector('.cp').addEventListener('click', function(){
-          navigator.clipboard.writeText(w.address).then(function(){ el.querySelector('.cp').textContent='Copied ✓'; });
-        });
-        wrap.appendChild(el);
-      });
-    }).catch(function(){});
-  }).catch(function(){ wrap.innerHTML = '<div class="empty">Wallets unavailable.</div>'; });
-}
 
 /* ── init ── */
 async function init(){
@@ -318,7 +272,6 @@ async function init(){
   }catch(e){ $('liveTag').textContent='offline'; }
   try { DATA.kmap = await (await fetch('/api/knowledge-map')).json(); }catch(e){}
   try { DATA.tools = await (await fetch('/api/tools')).json(); renderTools(); }catch(e){}
-  renderWallets();
 }
 init();
 </script>

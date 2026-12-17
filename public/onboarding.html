@@ -74,22 +74,24 @@ footer a{ color:var(--ink-soft); }
   <div class="step">
     <div class="n">STEP 3</div>
     <h2>See what you unlocked</h2>
-    <p id="tierUnlocks">Your plan's features are live on your dashboard now — Pro Signals, workflow chains, and everything else in your tier.</p>
+    <p id="tierUnlocks">Your plan's features are on your dashboard now — check your tier there for exactly what is included.</p>
     <a class="go secondary" href="/pricing.html">Review your plan</a>
   </div>
 
   <div class="step">
     <div class="n">STEP 4</div>
     <h2>Join the circle</h2>
-    <p>Signals, build updates, and a direct line to what ships next.</p>
+    <p>Signals, build updates, and a direct line to what ships next. Not in a test wave yet? Join the waitlist and we will email your invite when your wave opens.</p>
     <a class="go violet" href="https://t.me/ShaddaiCircle" target="_blank" rel="noopener">Join on Telegram</a>
+    <a class="go secondary" href="/waitlist">Join the waitlist</a>
   </div>
 
   <div class="founder-note" id="founderNote" hidden>
-    <p><b>You're one of twenty.</b> Your founder mark is being recorded now — it'll show on your profile shortly. First claim on land when plots open, and a direct line on what gets built next.</p>
+    <p><b>Founder payment confirmed.</b> Thank you — your founder perks are tied to this checkout. Check your dashboard profile for your current status.</p>
   </div>
 
   <footer>
+    New here? <a href="/manual.html#import">Read the manual — importing your bot, step by step</a>.<br>
     Something not working? <a href="mailto:cloudzncrownz@gmail.com">get in touch</a> — session ref shown below helps us find it fast.<br>
     <span id="sessionRef"></span>
   </footer>
@@ -106,7 +108,6 @@ footer a{ color:var(--ink-soft); }
 
   function setStatus(cls, text) { statusEl.className = 'status-line ' + cls; statusEl.textContent = text; }
 
-  if (item === 'founder') document.getElementById('founderNote').hidden = false;
   if (sessionId) refEl.textContent = 'ref: ' + sessionId.slice(0, 24) + '…';
 
   if (!sessionId) {

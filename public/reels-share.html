@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reels — Shaddai</title>
+<style>
+  body{margin:0;background:#04120c;color:#eafff3;font-family:system-ui,sans-serif}
+  header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+  h1{font-size:16px;margin:0;letter-spacing:.06em}
+  .sub{font-size:11px;opacity:.75}
+  #feed{height:calc(100vh - 60px);overflow-y:auto;scroll-snap-type:y mandatory;display:flex;flex-direction:column;gap:14px;padding:0 12px 12px;box-sizing:border-box}
+  .reel{position:relative;flex:0 0 100%;border-radius:16px;overflow:hidden;scroll-snap-align:start;background:#0a2418;border:1px solid rgba(0,255,136,.3)}
+  .reel video,.reel iframe{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:cover;background:#000}
+  .src{position:absolute;top:12px;left:12px;z-index:3;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.55);font-size:10px;font-weight:700;border:1px solid rgba(0,255,136,.45)}
+  .meta{position:absolute;left:14px;right:14px;bottom:118px;z-index:3;text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none}
+  .meta .acct{font-size:11px;opacity:.9}.meta .lab{font-size:14px;font-weight:600;margin-top:4px}
+  .acts{position:absolute;left:14px;right:14px;bottom:12px;z-index:3;display:flex;gap:8px;flex-wrap:wrap}
+  .btn{min-height:40px;display:inline-flex;align-items:center;padding:0 16px;border-radius:999px;background:rgba(0,255,136,.16);color:#eafff3;border:1px solid rgba(0,255,136,.5);font-size:11px;font-weight:600;text-decoration:none;cursor:pointer}
+  .cmts{position:absolute;left:14px;right:14px;bottom:64px;z-index:3;font-size:11px;max-height:96px;overflow:hidden}
+  .note{position:absolute;left:14px;right:14px;bottom:118px;z-index:5;font-size:11px;color:#eafff3;background:rgba(0,0,0,.6);border:1px solid rgba(0,255,136,.4);border-radius:10px;padding:8px 10px;display:none}
+  .cmts .c{background:rgba(0,0,0,.5);border-radius:10px;padding:6px 10px;margin-top:4px}
+  .cform{position:absolute;left:14px;right:14px;bottom:64px;z-index:4;display:none;gap:6px;flex-wrap:wrap}
+  .cform input{flex:1;min-height:40px;border-radius:999px;border:1px solid rgba(0,255,136,.4);background:rgba(0,0,0,.6);color:#fff;padding:0 14px}
+  .empty{padding:30px;text-align:center;opacity:.8}
+</style></head><body>
+<header><div><h1 id="title">🎬 Reels</h1><div class="sub">Watch right here · comments show once approved</div></div><div class="sub">Shaddai</div></header>
+<div id="feed"><div class="empty">Loading…</div></div>
+<script>
+(function(){
+  var id=new URLSearchParams(location.search).get('id')||'';
+  var feed=document.getElementById('feed');
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function igCode(u){var m=String(u||'').match(/instagram\.com\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}
+  function key(r){return r.url||r.label;}
+  fetch('/api/reels-share/'+encodeURIComponent(id)).then(function(r){return r.json();}).then(function(d){
+    if(!d.ok){feed.innerHTML='<div class="empty">That reels link is not here.</div>';return;}
+    document.getElementById('title').textContent='🎬 '+d.feed.title;
+    return fetch('/api/reels-comments?feed='+encodeURIComponent(id)).then(function(r){return r.json();}).then(function(cd){
+      var byReel={};(cd.comments||[]).forEach(function(c){(byReel[c.reel]=byReel[c.reel]||[]).push(c);});
+      if(!d.feed.items.length){feed.innerHTML='<div class="empty">This feed has no reels yet.</div>';return;}
+      feed.innerHTML=d.feed.items.map(function(r,i){
+        var media=r.video?'<video src="'+esc(r.video)+'" playsinline loop muted preload="metadata"></video>':(igCode(r.url)?'<iframe data-src="https://www.instagram.com/reel/'+igCode(r.url)+'/embed/" allowfullscreen title="Instagram reel"></iframe>':'');
+        var cs=(byReel[key(r)]||[]).slice(-3).map(function(c){return '<div class="c"><b>'+esc(c.name)+'</b> '+esc(c.text)+'</div>';}).join('');
+        return '<article class="reel">'+media+'<div class="src">'+esc(r.platform==='clipper'?'🎬 Clip':(r.platform==='facebook'?'Facebook':'Instagram'))+' · @'+esc(r.account)+'</div>'+
+        '<div class="meta"><div class="acct">@'+esc(r.account)+(r.date?' · '+esc(r.date):'')+'</div><div class="lab">'+esc(r.label)+'</div></div>'+
+        '<div class="cmts" id="cm-'+i+'">'+cs+'</div><div class="note" id="nt-'+i+'"></div>'+
+        '<div class="cform" id="cf-'+i+'"><input id="cn-'+i+'" placeholder="Your name" maxlength="30"><input id="ct-'+i+'" placeholder="Say something nice…" maxlength="280"><button class="btn" onclick="sendC('+i+')">Send</button></div>'+
+        '<div class="acts">'+(r.url?'<a class="btn" href="'+esc(r.url)+'" target="_blank" rel="noopener">Watch on '+(r.platform==='facebook'?'Facebook':'Instagram')+'</a>':'')+
+        (r.video?'<button class="btn" onclick="toggleV('+i+')">▶ Play</button><button class="btn" onclick="toggleS('+i+')">🔇 Sound</button>':'')+
+        '<button class="btn" onclick="toggleC('+i+')">💬 Comment</button></div></article>';
+      }).join('');
+      window._items=d.feed.items;
+      var obs=new IntersectionObserver(function(es){es.forEach(function(e){var v=e.target.querySelector('video');if(v){if(e.intersectionRatio>=0.6)v.play().catch(function(){});else v.pause();}var f=e.target.querySelector('iframe[data-src]');if(f&&e.intersectionRatio>=0.3&&!f.src)f.src=f.dataset.src;});},{root:feed,threshold:[0.3,0.6]});
+      feed.querySelectorAll('.reel').forEach(function(c){obs.observe(c);});
+    });
+  }).catch(function(){feed.innerHTML='<div class="empty">Could not load this feed.</div>';});
+  window.toggleC=function(i){var f=document.getElementById('cf-'+i);var c=document.getElementById('cm-'+i);var open=f.style.display!=='flex';f.style.display=open?'flex':'none';if(c)c.style.display=open?'none':'';};
+  window.toggleV=function(i){var card=document.querySelectorAll('.reel')[i];var v=card&&card.querySelector('video');if(!v)return;if(v.paused)v.play().catch(function(){});else v.pause();};
+  window.toggleS=function(i){var card=document.querySelectorAll('.reel')[i];var v=card&&card.querySelector('video');if(v)v.muted=!v.muted;};
+  window.sendC=function(i){
+    var name=document.getElementById('cn-'+i).value.trim()||'guest';
+    var text=document.getElementById('ct-'+i).value.trim();if(!text)return;
+    fetch('/api/reels-comments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({feed:id,reel:key(window._items[i]),name:name,text:text})})
+    .then(function(r){return r.json();}).then(function(d){
+      document.getElementById('ct-'+i).value='';
+      var n=document.getElementById('nt-'+i);if(n){n.textContent=d.ok?'Sent for review — it shows once approved':(d.error||'Could not send');n.style.display='block';setTimeout(function(){n.style.display='none';},4000);}
+    });
+  };
+})();
+</script></body></html>

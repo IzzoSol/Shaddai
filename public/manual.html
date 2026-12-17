@@ -96,9 +96,15 @@ main{ position:relative; z-index:10; flex:1; display:grid;
   background:linear-gradient(158deg, rgba(14,20,27,.94), rgba(6,8,11,.97));
   box-shadow:0 22px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
   padding:clamp(20px,3vw,38px); min-height:clamp(420px,62vh,660px);
-  transition:transform .5s var(--ease), opacity .32s var(--ease), border-color .5s var(--ease);
+  transition:transform .44s cubic-bezier(.3,.6,.3,1), opacity .3s var(--ease), border-color .5s var(--ease); will-change:transform;
 }
-.plate.turn{ transform:rotateY(-14deg) translateZ(-70px); opacity:0; }
+.plate{ --shade:0; }
+.plate::before{ /* travelling shade while the page turns — light on paper, not a fade */
+  content:''; position:absolute; inset:0; z-index:5; pointer-events:none; border-radius:4px;
+  background:linear-gradient(90deg, rgba(0,0,0,.55), rgba(255,255,255,.10) 55%, rgba(0,0,0,.35));
+  opacity:var(--shade); transition:opacity .22s var(--ease); }
+.plate.turn{ transform:rotateY(-64deg); opacity:.25; --shade:1; }
+.plate.turn.back{ transform:rotateY(64deg); }
 .plate::after{ /* the bevel that makes it read as a moulded plate, not a div */
   content:''; position:absolute; inset:7px; border:1px solid rgba(255,255,255,.045);
   border-radius:2px; pointer-events:none; }
@@ -150,6 +156,12 @@ main{ position:relative; z-index:10; flex:1; display:grid;
 .st b{ display:block; font-family:var(--f-display); font-weight:700; font-size:14px; letter-spacing:.06em; }
 .st span{ font-size:13.5px; color:var(--ink-soft); line-height:1.55; }
 
+.plink{ display:inline-flex; align-items:center; gap:9px; min-height:48px; padding:0 20px;
+  font-family:var(--f-mono); font-size:11px; letter-spacing:.16em; text-transform:uppercase;
+  color:#04120c; background:linear-gradient(90deg,var(--emerald),var(--cyan)); border-radius:2px;
+  text-decoration:none; font-weight:600; box-shadow:0 0 22px color-mix(in srgb,var(--accent) 32%,transparent); }
+.plink:hover{ filter:brightness(1.12); }
+.updated{ font-family:var(--f-mono); font-size:9.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--ink-faint); margin-top:22px; }
 .note,.warn{ border-radius:2px; padding:12px 14px; font-size:13.5px; line-height:1.6; }
 .note{ border-left:2px solid var(--cyan); background:rgba(95,224,255,.05); color:var(--ink-soft); }
 .warn{ border-left:2px solid var(--rose); background:rgba(255,111,111,.06); color:#ffd9d9; }
@@ -168,6 +180,13 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
 
 @media(max-width:820px){
   main{ grid-template-columns:1fr; gap:12px; }
+  .brand{ font-size:13px; letter-spacing:.12em; white-space:nowrap; }
+  header .hb{ padding:0 9px; }
+  header a.hb[href="/waitlist"]{ display:none; }
+  @media(max-width:560px){ #bSound{ display:none; } }
+  #msearch{ display:none; } /* rail is a swipe strip on phones; search would crush it */
+  footer{ position:sticky; bottom:0; z-index:30; padding-top:10px;
+    background:linear-gradient(180deg,transparent,rgba(6,8,11,.92) 38%); }
   /* the rail becomes a swipeable tab strip on a phone */
   .rail{ flex-direction:row; overflow-x:auto; gap:4px; padding:6px;
     scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch; }
@@ -194,12 +213,17 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
   <a class="brand" href="/enter.html">SHADDAI <span>· MANUAL</span></a>
   <div class="hbtns">
     <button class="hb" id="bSound" type="button" title="Page sounds"><span class="dot"></span>sound</button>
+    <a class="hb" href="/waitlist">waitlist</a>
+    <a class="hb" href="/index.html">dashboard</a>
     <a class="hb" href="/enter.html">exit</a>
   </div>
 </header>
 
 <main>
-  <nav class="rail" id="rail" aria-label="Chapters"><span class="rl">Contents</span></nav>
+  <nav class="rail" id="rail" aria-label="Chapters"><span class="rl">Contents</span>
+    <input id="msearch" type="search" placeholder="Search the manual…" aria-label="Search the manual"
+      style="margin:0 2px 8px;min-height:44px;padding:0 12px;background:rgba(0,0,0,.35);border:1px solid var(--edge);border-radius:2px;color:var(--ink);font-family:var(--f-mono);font-size:12px;width:calc(100% - 4px)">
+  </nav>
   <div class="stage">
     <article class="plate" id="plate" aria-live="polite"></article>
   </div>
@@ -283,6 +307,7 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
       case 'controls': return '<div class="controls">' + b.v.map(function (r) {
         return '<div class="kc"><b>' + esc(r[0]) + '</b><kbd>' + esc(r[1]) + '</kbd></div>';
       }).join('') + '</div>';
+      case 'link': return '<div><a class="plink" href="' + esc(b.v[0]) + '">' + esc(b.v[1]) + ' \u2192</a></div>';
       case 'steps': return '<div class="steps">' + b.v.map(function (r) {
         return '<div class="st"><div><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div></div>';
       }).join('') + '</div>';
@@ -298,7 +323,8 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
       '<div class="pnum">CHAPTER ' + pad(i + 1) + ' — ' + esc(p.tab) + '</div>' +
       '<h1 class="ptitle">' + esc(p.title) + '</h1>' +
       '<p class="plede">' + esc(p.lede) + '</p>' +
-      '<div class="pbody">' + p.blocks.map(block).join('') + '</div>';
+      '<div class="pbody">' + p.blocks.map(block).join('') + '</div>' +
+      '<div class="updated">Manual updated ' + esc(window.MANUAL_UPDATED || '') + ' · LIVE / SIM / PROPOSAL labels are on the page where the claim appears</div>';
     pgi.textContent = pad(i + 1) + ' / ' + pad(P.length);
     rail.querySelectorAll('.ch').forEach(function (b, n) { b.classList.toggle('on', n === i); });
     document.getElementById('prev').disabled = i === 0;
@@ -312,13 +338,14 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
     turnSound();
     if (reduced) { i = n; draw(); return; }
     plate.style.transformOrigin = dir < 0 ? 'right center' : 'left center';
+    plate.classList.toggle('back', dir < 0);
     plate.classList.add('turn');
     setTimeout(function () {
       i = n; draw();
-      plate.classList.remove('turn');
+      plate.classList.remove('turn'); plate.classList.remove('back');
       plate.scrollTop = 0;
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, reduced ? 0 : 220);
+    }, reduced ? 0 : 240);
   }
 
   P.forEach(function (p, n) {
@@ -355,6 +382,17 @@ footer{ position:relative; z-index:20; display:flex; align-items:center; justify
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
     go(dx < 0 ? i + 1 : i - 1, dx < 0 ? 1 : -1);
   }, { passive: true });
+
+  var ms = document.getElementById('msearch');
+  if (ms) ms.addEventListener('input', function () {
+    var q = ms.value.trim().toLowerCase();
+    rail.querySelectorAll('.ch').forEach(function (b, n) {
+      var p = P[n];
+      var hay = (p.tab + ' ' + p.title + ' ' + p.lede + ' ' + JSON.stringify(p.blocks)).toLowerCase();
+      b.style.display = (!q || hay.indexOf(q) >= 0) ? '' : 'none';
+    });
+    if (q) { var hit = P.findIndex(function (p) { return (p.title + ' ' + JSON.stringify(p.blocks)).toLowerCase().indexOf(q) >= 0; }); if (hit >= 0 && hit !== i) go(hit, hit > i ? 1 : -1); }
+  });
 
   var want = (location.hash || '').replace('#', '');
   var found = P.findIndex(function (p) { return p.id === want; });

@@ -288,6 +288,7 @@ h1.title{font-family:'Orbitron',sans-serif;font-size:clamp(44px,11vw,120px);font
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // ════════════════════════════════════════════════════════════════
 // XTO ADVENTURE — 3-zone action RPG. The playable heroes are CLONES
@@ -504,7 +505,7 @@ const models = {};          // name -> prepped THREE.Group template
 const loadState = {};
 const loadBar = document.getElementById('loadBar');
 const loadPct = document.getElementById('loadPct');
-const loader = new GLTFLoader();
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
 
 // Load list: two shared rigged bodies from /characters, agent bodies from /agents.
 const LOAD_LIST = [

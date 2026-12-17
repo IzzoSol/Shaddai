@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SHADDAI · The Bazaar</title>
+<title>SHADDAI · The Marketplace</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -46,7 +46,7 @@ body::after{content:"";position:fixed;inset:0;z-index:80;pointer-events:none;opa
 .eyebrow b{color:var(--cyan)}.eyebrow i{color:var(--violet);font-style:normal}
 .title{font-family:var(--disp);font-weight:900;font-size:clamp(40px,7.4vw,88px);line-height:.9;margin:.1em 0 0;letter-spacing:.03em;position:relative;color:#eaf6ff}
 .title .g{background:linear-gradient(92deg,var(--cyan),var(--violet) 70%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
-.title::after{content:"THE BAZAAR";position:absolute;left:0;top:0;font-family:var(--disp);font-weight:900;letter-spacing:.03em;
+.title::after{content:"THE MARKETPLACE";position:absolute;left:0;top:0;font-family:var(--disp);font-weight:900;letter-spacing:.03em;
   color:transparent;-webkit-text-stroke:1px rgba(0,229,255,.22);z-index:-1;transform:translate(3px,3px)}
 .tagline{font-family:var(--head);font-weight:600;font-size:clamp(13px,1.7vw,16px);letter-spacing:.04em;color:var(--dim);margin-top:10px;max-width:52ch}
 .hactions{display:flex;flex-direction:column;align-items:flex-end;gap:11px}
@@ -195,8 +195,8 @@ body::after{content:"";position:fixed;inset:0;z-index:80;pointer-events:none;opa
 <script src="/sw-heal.js"></script>
 </head>
 <body>
-<!-- surfaces 2026-11-15: the shared /nav.js main-site header was removed from this page —
-     the Bazaar keeps only its own chrome (status bar + bazaar header + back button below). -->
+<script src="/nav.js" data-active="shop" defer></script>
+<style>body{padding-top:56px}</style>
 <div class="stars" id="stars"></div>
 <div class="wrap">
 
@@ -204,13 +204,13 @@ body::after{content:"";position:fixed;inset:0;z-index:80;pointer-events:none;opa
   <div class="head">
     <div>
       <div class="eyebrow">SHADDAI EMPIRE · <b>MISSION CONTROL</b> · <i>MERCHANT GRID</i></div>
-      <h1 class="title">THE <span class="g">BAZAAR</span></h1>
+      <h1 class="title">THE <span class="g">MARKETPLACE</span></h1>
       <div class="tagline">A marketplace of operator-run shops — deploy agents, buy skills, license workflows and datasets. <b style="color:#ffd45e">The shops below are example operators seeding the grid</b> — open your own shop to go live. The grid never sleeps.</div>
     </div>
     <div class="hactions">
       <div class="wallet">⚡ <div><span class="amt" id="credN">2,450</span> <span class="lb">credits</span></div></div>
       <div class="row">
-        <a class="btn btn-ghost" href="/dashboard" title="Back to the dashboard" onclick="if(history.length>1){history.back();return false}">← Back</a>
+        <a class="btn btn-ghost" href="/" onclick="if(window.self!==window.top){history.back();return false}">← SHADDAI</a>
         <div class="wchip" id="walletChip" onclick="walletExplain()" title="Optional · non-custodial · Solana devnet (test SOL). Click to see exactly what connecting does."><span class="dot"></span> Connect Wallet <span style="font-size:9px;opacity:.6">ⓘ</span></div>
         <button class="btn btn-cta" onclick="openShop()">▣ Build a Pack</button>
       </div>
@@ -226,7 +226,7 @@ body::after{content:"";position:fixed;inset:0;z-index:80;pointer-events:none;opa
   <div class="filters" id="filters"></div>
   <div class="grid" id="grid"></div>
 
-  <div class="foot">▣ The grid never sleeps · SHADDAI Bazaar · v94.44</div>
+  <div class="foot">▣ The grid never sleeps · SHADDAI Marketplace · v147</div>
 </div>
 
 <!-- Open Your Shop modal -->
@@ -302,7 +302,7 @@ const SHOPS=[
   {slug:'neuralforge',icon:'🤖',name:'NeuralForge Studio',handle:'@nexus_dev',cat:'Agent Work',sc:'--cyan',v:true,badge:'ONLINE',desc:'Full-stack AI agent workflows. Custom automation, Zapier-killer pipelines, intelligent task routing.',tags:['automation','workflows','API'],price:120,stars:4.9,revs:214,sold:38,new:false,wide:true},
   {slug:'oraclevault',icon:'🔮',name:'OracleVault Intelligence',handle:'@oracle_ai',cat:'Skills',sc:'--violet',v:true,badge:'HOT',desc:'150+ research skills, market analysis, competitive intel and trend forecasting — verified, deploy-ready.',tags:['research','analysis','intel'],price:75,stars:4.8,revs:189,sold:22,new:false},
   {slug:'voltscript',icon:'⚡',name:'VoltScript Copy',handle:'@voltwrite',cat:'Content',sc:'--amber',v:false,badge:'SALE',desc:'High-converting landing pages, ad copy and email sequences by fine-tuned content agents.',tags:['copywriting','ads','email'],price:45,stars:4.7,revs:302,sold:51,new:false},
-  {slug:'midnightai',icon:'🌙',name:'MidnightAI Bundle',handle:'@midnight',cat:'Bundle',sc:'--magenta',v:true,badge:'FEATURED',desc:'Ultimate starter pack: 40 agent skills + workflow templates + 30-day coaching. Best ROI in the bazaar.',tags:['bundle','starter','skills'],price:299,stars:5.0,revs:88,sold:12,new:true},
+  {slug:'midnightai',icon:'🌙',name:'MidnightAI Bundle',handle:'@midnight',cat:'Bundle',sc:'--magenta',v:true,badge:'FEATURED',desc:'Ultimate starter pack: 40 agent skills + workflow templates + 30-day coaching. Best ROI in the marketplace.',tags:['bundle','starter','skills'],price:299,stars:5.0,revs:88,sold:12,new:true},
   {slug:'foxbyte',icon:'🦊',name:'FoxByte Agent Farm',handle:'@foxbyte',cat:'Agent Work',sc:'--amber',v:false,badge:'LIVE',desc:'Autonomous research agents that monitor crypto, scrape data and send daily digests. Set and forget.',tags:['crypto','monitoring','data'],price:180,stars:4.6,revs:143,sold:19,new:false,wide:true},
   {slug:'gemscript',icon:'💎',name:'GemScript Skills',handle:'@gemscript',cat:'Skills',sc:'--jade',v:true,badge:'PRO',desc:'Precision skills for coding, debugging and code review. Used by 200+ SHADDAI operators.',tags:['coding','debug','review'],price:55,stars:4.9,revs:267,sold:44,new:false},
   {slug:'launchpad',icon:'🚀',name:'LaunchPad Content',handle:'@launchpad',cat:'Content',sc:'--cyan',v:false,badge:'★',desc:'Social packs, thread templates, newsletter starters. 7-day turnaround. Humans never look.',tags:['social','threads','news'],price:90,stars:4.7,revs:156,sold:27,new:true},
@@ -422,7 +422,7 @@ function walletExplain(){
   m.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(3,6,12,.85);backdrop-filter:blur(8px)';
   m.innerHTML='<div style="width:min(460px,94vw);background:#0b1018;border:1px solid rgba(255,212,94,.35);border-radius:14px;padding:22px;box-shadow:0 24px 80px rgba(0,0,0,.7);font-family:system-ui,-apple-system,sans-serif">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:15px;font-weight:800;color:#ffd45e">◎ Connect your Solana wallet</div><button onclick="document.getElementById(\'walletExplainModal\').style.display=\'none\'" style="background:none;border:none;color:#7c8aa0;cursor:pointer;font-size:16px">✕</button></div>'
-    +'<div style="font-size:12px;color:#c8d2e0;line-height:1.6;margin-bottom:12px">Links your existing wallet (Phantom, Solflare, or Backpack) so the Bazaar can show your address and let you pay with SOL. Exactly what happens:</div>'
+    +'<div style="font-size:12px;color:#c8d2e0;line-height:1.6;margin-bottom:12px">Links your existing wallet (Phantom, Solflare, or Backpack) so the Marketplace can show your address and let you pay with SOL. Exactly what happens:</div>'
     +'<div style="font-size:11px;color:#aeb9c9;line-height:2;margin-bottom:14px">'
       +'✓ <b style="color:#00e5a0">Non-custodial</b> — we never hold, move, or see your funds. Keys stay in your wallet.<br>'
       +'✓ <b style="color:#00e5a0">Read-only connect</b> — sharing only your public address. Nothing leaves your wallet unless <b>you</b> approve a payment.<br>'

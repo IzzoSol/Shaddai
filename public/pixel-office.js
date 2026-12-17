@@ -163,7 +163,7 @@
       tiles: R, center: [19, 12.5], door: [17, 12] },
     { id: 'bank',   label: 'BANK',   soon: true, color: '#ffd76a',
       tiles: K, center: [1.5, 15],  door: [3, 15] },
-    { id: 'market', label: '🏪 BAZAAR', soon: true, active: true, color: '#e8b84b',
+    { id: 'market', label: '🏪 MARKETPLACE', soon: true, active: true, color: '#e8b84b',
       tiles: M, center: [16.5, 15.5], door: [15, 16] },
     { id: 'docks',  label: 'DOCKS',  soon: true, color: '#38bdf8',
       tiles: H, center: [7, 17.5], door: [8, 17] },
@@ -904,7 +904,7 @@
     const glyph = b.id === 'bank' ? '🏦' : b.id === 'market' ? '🛒' : '⚓';
     ctx.fillText(glyph, p.x, p.y - 20 * s);
     ctx.restore();
-    // pulsing status tag — "OPEN" for live buildings (Bazaar), "SOON" for the rest
+    // pulsing status tag — "OPEN" for live buildings (Marketplace), "SOON" for the rest
     const tag = b.active ? 'OPEN' : 'SOON';
     const blink = 0.45 + (Math.sin(now / 600 + b.center[0]) + 1) / 2 * 0.55;
     ctx.save();
@@ -1355,7 +1355,8 @@
     DIST.lastFetch = performance.now();
     try {
       const owner = (typeof window.opOwner === 'function') ? window.opOwner() : 'guest';
-      const res = await fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner));
+      const _poHdr = {}; try { const _poTok = localStorage.getItem('shd_token'); if (_poTok) _poHdr.Authorization = 'Bearer ' + _poTok; } catch (e) {}
+      const res = await fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner), { headers: _poHdr });
       const d = await res.json();
       const rooms = (d && d.rooms) || [];
       const ring = Math.max(DIST.slots, rooms.length);
@@ -1704,7 +1705,7 @@
       showToast('↦ Opening The Forge…', '#ff8c1a', b.center);
       try { if (typeof window.showView === 'function') window.showView('forge'); } catch (_) {}
     } else if (b.id === 'market') {
-      showToast('↦ Opening the Bazaar…', '#e8b84b', b.center);   // handled by the dashboard router → opens the Bazaar
+      showToast('↦ Opening the Marketplace…', '#e8b84b', b.center);   // handled by the dashboard router → opens the Marketplace
     } else {
       showToast(`${b.label} — coming soon`, b.color, b.center);
     }

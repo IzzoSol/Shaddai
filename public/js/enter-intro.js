@@ -35,29 +35,28 @@
   var reduce = false;
   try { reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
   if (reduce || seen()) { mark(); return; }
+  if (document.getElementById('entryLoader')) return; // entryLoader owns the landing intro; never stack two intros
   mark();
 
   /* The seven, in the order they come online. Roles are the real ones from
      the agent registry, not invented for the animation. */
   var AGENTS = [
-    ['SHADDAI', 'SOVEREIGN ORCHESTRATOR'],
-    ['NEXUS',   'TECHNICAL ARCHITECT'],
-    ['ZEROX',   'REVENUE ENGINE'],
-    ['ORACLE',  'INTELLIGENCE MATRIX'],
-    ['TURTLE',  'CREATIVE SYSTEMS'],
-    ['QUILL',   'COMMS ARRAY'],
-    ['PIKADON', 'SECURITY PERIMETER'],
+    ['SHADDAI', 'ORGANISATION'],
+    ['ZEROX',   'MARKETS'],
+    ['ORACLE',  'PREDICTION'],
+    ['NEXUS',   'ENGINEERING'],
+    ['TURTLE',  'DESIGN · MUSIC'],
+    ['QUILL',   'LANGUAGE'],
+    ['PIKADON', 'SECURITY'],
   ];
   /* Diagnostics that are TRUE. Inventing "QUANTUM BRIDGE SYNCHRONIZED" is the
      kind of detail that makes someone trust the rest of the product less once
      they realise it means nothing. */
   var DIAGS = [
-    ['KNOWLEDGE BASE', '401,767 PASSAGES'],
-    ['TOOL REGISTRY', '554 EXECUTABLE'],
-    ['AGENT COUNCIL', '7 ONLINE'],
-    ['SIGNAL FEED', 'LIVE'],
-    ['KEY VAULT', 'AES-256-GCM'],
-    ['MCP BRIDGE', 'READY'],
+    ['MCP REGISTRY', '649 INDEXED'],
+    ['TOOL PREFIXES', '123'],
+    ['AGENT COUNCIL', '7 AGENTS'],
+    ['ASCENT', 'INTRO LAYER'],
   ];
 
   var css = document.createElement('style');
@@ -87,9 +86,8 @@
       'transform:scaleX(0);transform-origin:50%;transition:transform .7s cubic-bezier(.22,.7,.2,1)}',
     '#shd-boot .rule.on{transform:scaleX(1)}',
     '#shd-boot .cols{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,2vw,22px);width:100%}',
-    '@media(max-width:560px){#shd-boot .cols{grid-template-columns:1fr;gap:9px}',
-      '#shd-boot .col:last-child{display:none}}',   /* one column on a phone, not two cramped ones */
-    '#shd-boot .col{border:1px solid rgba(120,150,140,.2);background:rgba(10,14,19,.6);padding:10px 12px;min-height:0}',
+    '@media(max-width:560px){#shd-boot .cols{grid-template-columns:1fr 1fr;gap:8px}#shd-boot .col{padding:9px}#shd-boot .ln{font-size:8.5px;gap:6px}}',
+    '#shd-boot .col{border:1px solid rgba(120,150,140,.24);background:rgba(4,11,8,.9);padding:10px 12px;min-height:0}',
     '#shd-boot .ch{font-size:8.5px;letter-spacing:.24em;color:' + EM + ';text-transform:uppercase;margin-bottom:8px;opacity:.8}',
     '#shd-boot .ln{display:flex;justify-content:space-between;gap:10px;font-size:clamp(9px,1.8vw,11px);',
       'color:#93a49b;padding:2.5px 0;opacity:0;transform:translateY(3px);transition:opacity .3s,transform .3s}',
@@ -133,7 +131,7 @@
   AGENTS.forEach(function (a) {
     var d = document.createElement('div');
     d.className = 'ln';
-    d.innerHTML = '<b>' + a[0] + '</b><span class="v">ONLINE</span>';
+    d.innerHTML = '<b>' + a[0] + '</b><span class="v">' + a[1] + '</span>';
     d.title = a[1];
     A.appendChild(d);
   });

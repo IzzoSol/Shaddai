@@ -33,6 +33,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -66,7 +67,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.target.set(0,1,0);
 
 const _draco = new DRACOLoader(); _draco.setDecoderPath('https://unpkg.com/three@0.180.0/examples/jsm/libs/draco/');
-const _gl = new GLTFLoader(); _gl.setDRACOLoader(_draco);
+const _gl = new GLTFLoader(); _gl.setDRACOLoader(_draco); _gl.setMeshoptDecoder(MeshoptDecoder); // 2026-11-28: meshopt-compressed GLBs
 _gl.load(url, (gltf)=>{
   const m = gltf.scene;
   const box = new THREE.Box3().setFromObject(m);

@@ -18,7 +18,7 @@
 
   // ── (a) design tokens (only if the page has not already defined --void) ─
   // Key off a token unique to Home's sacred palette (--emerald-dim + --f-hud):
-  // a page may define --void with a different meaning (e.g. the Bazaar) yet
+  // a page may define --void with a different meaning (e.g. the Marketplace) yet
   // still be missing the nav-critical tokens. Only skip injection when the
   // full Home token set is clearly present.
   function hasTokens(){
@@ -48,7 +48,7 @@
   '.bar{ position:fixed; top:0; left:0; right:0; z-index:80; display:flex; align-items:center; justify-content:space-between;',
   '  padding:14px var(--gutter); font-family:var(--f-hud); font-size:11px; font-weight:500; letter-spacing:.26em; text-transform:uppercase; color:var(--ink-soft);',
   '  background:linear-gradient(180deg, rgba(6,8,11,.92), rgba(6,8,11,.55) 60%, rgba(6,8,11,0)); }',
-  /* This nav is reused as a plain utility header on 7 app-ish pages (Bazaar, Agents,
+  /* This nav is reused as a plain utility header on 7 app-ish pages (Marketplace, Agents,
      Create, Play, AURA, etc.) — the home.html hero has its own separate inline nav
      with its own cinematic entrance. A staggered per-pillar fade-in (was up to 1.1s
      end to end) read as the whole bar "glitching in" piece by piece on every visit
@@ -210,8 +210,8 @@
   '    <div class="pillar" data-pillar data-key="shop">'+
   '      <button aria-haspopup="true" aria-expanded="false">Shop <span class="cx">▾</span></button>'+
   '      <div class="panel" role="menu">'+
-  '        <div class="phdr"><span>The bazaar &amp; economy</span><span class="cd">MARKET</span></div>'+
-  '        <a href="/marketplace-shop-v2.html" role="menuitem"><span class="gi">◈</span><span class="lk"><span class="t">The Bazaar</span><span class="s">agents · skills · knowledge · workflows · cosmetics</span></span><span class="badge live">live</span></a>'+
+  '        <div class="phdr"><span>The marketplace &amp; economy</span><span class="cd">MARKET</span></div>'+
+  '        <a href="/marketplace-shop-v2.html" role="menuitem"><span class="gi">◈</span><span class="lk"><span class="t">The Marketplace</span><span class="s">agents · skills · knowledge · workflows · cosmetics</span></span><span class="badge live">live</span></a>'+
   '        <a href="/collectibles-nft.html" role="menuitem"><span class="gi">◆</span><span class="lk"><span class="t">NFTs</span><span class="s">redeemable collectables</span></span><span class="badge live">live</span></a>'+
   '        <span class="soon"><span class="gi">▣</span><span class="lk"><span class="t">3D Portals</span><span class="s">collaborate — your own portal world</span></span><span class="badge">soon</span></span>'+
   '      </div>'+
@@ -264,7 +264,7 @@
   '    <a href="/aura.html#opensource"><span class="gi">⌘</span>Open-source · npm + MCP<span class="badge">live</span></a>'+
   '  </div>'+
   '  <div class="mgroup"><div class="mh">Shop</div>'+
-  '    <a href="/marketplace-shop-v2.html"><span class="gi">◈</span>The Bazaar · agents · skills · workflows<span class="badge">live</span></a>'+
+  '    <a href="/marketplace-shop-v2.html"><span class="gi">◈</span>The Marketplace · agents · skills · workflows<span class="badge">live</span></a>'+
   '    <a href="/collectibles-nft.html"><span class="gi">◆</span>NFTs · redeemable collectables<span class="badge">live</span></a>'+
   '    <span class="soon"><span class="gi">▣</span>3D Portals · collaborate · soon</span>'+
   '  </div>'+

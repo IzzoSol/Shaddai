@@ -6,7 +6,7 @@
    them, lets you CUSTOMIZE (name / type / visibility / theme → PATCH
    /api/agent-rooms/:id) and ADD ROOM. Agent rooms come live from the
    canonical /api/agent-rooms model; functional rooms are fixed property
-   modules (Command Sanctum, Pixel Forge, Bazaar, Treasury, Achievements).
+   modules (Command Sanctum, Pixel Forge, Marketplace, Treasury, Achievements).
    Self-contained, null-safe, never throws.
    ══════════════════════════════════════════════════════════════════ */
 (function () {
@@ -24,7 +24,8 @@
   // Permanent functional rooms — property modules every office has (cohesion spec).
   var FIXED = [
     { key: 'sanctum', icon: '☰', title: 'Command Sanctum', type: 'sanctum', desc: 'HQ · the 7 core agents', act: function () { go('office'); } },
-    { key: 'bazaar', icon: '◈', title: 'Bazaar', type: 'shop', desc: 'Showcase & sell — public storefront', act: function () { go('marketplace'); } },
+    { key: 'pixelforge', icon: '⬡', title: 'Pixel Forge', type: 'forge-room', desc: 'Forge world-facing 2D agents', act: function () { window.location.href = '/pixel-forge.html'; } },
+    { key: 'bazaar', icon: '◈', title: 'Marketplace', type: 'shop', desc: 'Showcase & sell — public storefront', act: function () { go('marketplace'); } },
     { key: 'treasury', icon: '◆', title: 'Treasury', type: 'treasury', desc: 'Sparks · reputation · referrals', act: function () { go('settings'); } },
     { key: 'achievements', icon: '🏆', title: 'Achievements', type: 'gallery', desc: 'Wall of wins & impact', act: function () { window.location.href = '/achievements.html'; } }
   ];
@@ -138,21 +139,25 @@
   function saveRoom(id, patch, card) {
     if (!id) return;
     var btn = card.querySelector('[data-act="save"]'); if (btn) { btn.textContent = 'Saving…'; btn.disabled = true; }
-    fetch('/api/agent-rooms/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+    var _rmHdr = { 'Content-Type': 'application/json' };
+    try { var _rmTok = localStorage.getItem('shd_token'); if (_rmTok) _rmHdr.Authorization = 'Bearer ' + _rmTok; } catch (e) {}
+    fetch('/api/agent-rooms/' + encodeURIComponent(id), { method: 'PATCH', headers: _rmHdr, body: JSON.stringify(patch) })
       .then(function (r) { return r.json(); }).then(function () { load(); })
       .catch(function () { if (btn) { btn.textContent = 'Save'; btn.disabled = false; } if (window.notify) notify('Sign in to customize your room'); });
   }
 
   function addRoom() {
     // Cohesion: agent rooms come from forging; functional rooms are the fixed modules.
-    var msg = 'Add a room:\n\n1 — Forge a new agent (dashboard Forge → it claims a room)\n2 — Jump to a property module (Bazaar / Treasury / Achievements)\n\nEnter 1 or 2:';
+    var msg = 'Add a room:\n\n1 — Forge a new agent (Pixel Forge → it claims a room)\n2 — Jump to a property module (Marketplace / Treasury / Achievements)\n\nEnter 1 or 2:';
     var v; try { v = window.prompt(msg, '1'); } catch (e) { v = '1'; }
-    if (v === '1') { closePanel(); if (window.showView) showView('forge'); }
+    if (v === '1') { window.location.href = '/pixel-forge.html'; }
     else if (v === '2') { go('marketplace'); }
   }
 
   function load() {
-    fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner()))
+    var _rmLoadHdr = {};
+    try { var _rmLoadTok = localStorage.getItem('shd_token'); if (_rmLoadTok) _rmLoadHdr.Authorization = 'Bearer ' + _rmLoadTok; } catch (e) {}
+    fetch('/api/agent-rooms?owner=' + encodeURIComponent(owner()), { headers: _rmLoadHdr })
       .then(function (r) { return r.json(); })
       .then(function (d) { renderAgents((d && d.rooms) || []); })
       .catch(function () { renderAgents([]); });

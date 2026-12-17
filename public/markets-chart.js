@@ -238,9 +238,9 @@
           if (j.symbol && String(j.symbol).toLowerCase() !== current) return;
           if (!j.ok) throw new Error(j.error || 'bad response');
           elPrice.textContent = '$' + fmtPrice(j.price);
-          var chg = Number(j.change24h) || 0;
-          elChg.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%';
-          elChg.className = 'zx-mkt-chg ' + (chg >= 0 ? 'up' : 'down');
+          var chg = (j.change24h != null && isFinite(Number(j.change24h))) ? Number(j.change24h) : null;
+          elChg.textContent = chg == null ? '24h unknown' : (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%';
+          elChg.className = 'zx-mkt-chg' + (chg == null ? '' : chg >= 0 ? ' up' : ' down');
           container.__zxLastCandles = j.candles || [];
           drawChart(elCanvas, container.__zxLastCandles);
           elStatus.textContent = (j.count || (j.candles || []).length) + ' candles · updated ' +

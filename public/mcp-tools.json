@@ -741,7 +741,7 @@
   {
    "name": "zerox_wallet_status",
    "category": "Markets & ZEROX",
-   "description": "ZEROX — live balance of the SHADDAI agent wallets (Virtuals ACP provider on Base + Solana agent wallet). Read-only, no funds moved. Use before any real-money action to confirm gas/funding exists.",
+   "description": "ZEROX — wallet display disabled (owner order 2026-12-16: wallets off everywhere). Returns no addresses.",
    "params": []
   },
   {
@@ -1217,13 +1217,13 @@
   {
    "name": "plot_status",
    "category": "Money & Ledger",
-   "description": "HALL — list digital-property plots across Bazaar/Orcale Tower/Nexus Hub/Arena: owners, prices, rents, visits.",
+   "description": "HALL — list digital-property plots across Marketplace/Orcale Tower/Nexus Hub/Arena: owners, prices, rents, visits.",
    "params": [
     {
      "name": "district",
      "type": "string",
      "required": false,
-     "description": "Optional district filter: bazaar | oracle_tower | nexus_hub | arena."
+     "description": "Optional district filter: marketplace | oracle_tower | nexus_hub | arena."
     }
    ]
   },
