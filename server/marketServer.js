@@ -30,6 +30,30 @@ function broadcast(event) {
   }
 }
 
+// SEV-4 SLICE 2 (2026-11-22, transplanted 2026-11-24): identity from the
+// server only — req.userId (prod softAuth) first, x-user-id header in
+// non-prod (same rule as agentBodies.js/agentServer.js). 'local' is not
+// an identity.
+function uidOf(req) {
+  const fromAuth = String(req.userId || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const h = isProd ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+  const u = fromAuth || h;
+  return (!u || u.length > 128 || u === 'local') ? '' : u;
+}
+// SEV-4 SLICE 2: session-identity gate. Anon -> 401; body characterId
+// that is not the caller's own (incl. ownerless chars) -> 403.
+// Returns the char or null (response already sent).
+function ownChar(req, res, characterId, chars) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  const char = chars[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 const MARKET_MIN_TL = 5;       // must reach this Total Level to list/buy at all
 const SOFT_GATE_TL = 10;       // past this, a small extra fee applies (soft token gate)
 const SOFT_GATE_FEE = 5;       // flat Sparks, taken from the seller's proceeds
@@ -49,10 +73,13 @@ router.get('/listings', (req, res) => {
 router.post('/listing', (req, res) => {
   try {
     const { ownerId, itemName, price, duration } = req.body;
-    if (!ownerId || typeof itemName !== 'string' || typeof price !== 'number' || price <= 0) {
+    if (typeof itemName !== 'string' || typeof price !== 'number' || price <= 0) {
       return res.status(400).json({ success: false, error: 'Invalid payload' });
     }
-    const tl = readTotalLevel(ownerId);
+    // SEV-4 SLICE 2: session identity only — the seller is the caller's own character.
+    const seller0 = ownChar(req, res, ownerId, loadChars());
+    if (!seller0) return;
+    const tl = readTotalLevel(seller0.id);
     if (tl < MARKET_MIN_TL) {
       return res.status(403).json({ success: false, error: `Reach Total Level ${MARKET_MIN_TL} to use the market (you are TL ${tl})` });
     }
@@ -93,9 +120,12 @@ router.post('/listing', (req, res) => {
 router.post('/bid', (req, res) => {
   try {
     const { listingId, bidderId, amount } = req.body;
-    if (typeof listingId !== 'string' || typeof bidderId !== 'string' || typeof amount !== 'number') {
+    if (typeof listingId !== 'string' || typeof amount !== 'number') {
       return res.status(400).json({ success: false, error: 'Invalid payload' });
     }
+    // SEV-4 SLICE 2: session identity only — the bidder is the caller's own character.
+    const bidder0 = ownChar(req, res, bidderId, loadChars());
+    if (!bidder0) return;
     const db = loadListings();
     const listingIdx = db.findIndex(l => l.id === listingId);
     if (listingIdx < 0) return res.status(404).json({ success: false, error: 'Listing not found' });
@@ -127,9 +157,14 @@ router.post('/bid', (req, res) => {
 router.post('/complete', (req, res) => {
   try {
     const { listingId, buyerId, sellerId } = req.body;
-    if (!listingId || typeof buyerId !== 'string' || typeof sellerId !== 'string') {
+    if (!listingId || typeof sellerId !== 'string') {
       return res.status(400).json({ success: false, error: 'Invalid payload' });
     }
+    // SEV-4 SLICE 2: session identity only — the buyer pays, so the buyer
+    // must be the caller's own character; sellerId must still match the
+    // listing's stored owner (checked below, now meaningful).
+    const buyer0 = ownChar(req, res, buyerId, loadChars());
+    if (!buyer0) return;
     const db = loadListings();
     const listingIdx = db.findIndex(l => l.id === listingId);
     if (listingIdx < 0) return res.status(404).json({ success: false, error: 'Listing not found' });

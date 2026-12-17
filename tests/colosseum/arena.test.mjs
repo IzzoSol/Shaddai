@@ -126,6 +126,9 @@ test('window.__quality string is honoured at build (POTATO builds no crowd, real
 
 // ---- GLB kit: fake loaders (no network) exercise the Box3 fit, instancing, fallback and agent placement ----
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Kit loads chain several setTimeout(0) rounds (steps + loader + agents); a fixed sleep flakes under
+// parallel test load (2026-11-29: settle measured 594 ms vs the old 150 ms wait). Poll until settled instead.
+const until = async (cond, ms = 30000) => { const t0 = Date.now(); while (!cond() && Date.now() - t0 < ms) await wait(25); };
 function fakeLoader(THREE, { fail = false, junkScale = 0.02 } = {}) {
   return { load(url, ok, _p, err) {
     setTimeout(() => {
@@ -140,7 +143,7 @@ function fakeLoader(THREE, { fail = false, junkScale = 0.02 } = {}) {
 test('GLB kit: Box3 fit-to-span (m) + ground snap, kiosks instanced, code geometry replaced', T, async () => {
   const { THREE } = await loadArena({ quality: 'MEDIUM' });   // just to import THREE
   const r = await loadArena({ quality: 'MEDIUM', loader: fakeLoader(THREE), kitGap: 0 }); const a = r.arena;
-  a.startKit(); await wait(150);
+  a.startKit(); await until(() => Object.keys(a.kit.done).length >= 3 || Object.keys(a.kit.failed).length > 0);
   assert.deepEqual(Object.keys(a.kit.failed), [], JSON.stringify(a.kit.failed));
   assert.ok(a.kit.done.kiosk && a.kit.done.seat && a.kit.done.arch);
   const km = a.kit.group.children.filter(o => o.name.startsWith('kit-kiosk')); assert.equal(km.length, 1);
@@ -155,18 +158,18 @@ test('GLB kit: Box3 fit-to-span (m) + ground snap, kiosks instanced, code geomet
 test('GLB kit: a failing loader leaves the code geometry fully intact (arena never broken)', T, async () => {
   const { THREE } = await loadArena({ quality: 'HIGH' });
   const r = await loadArena({ quality: 'HIGH', loader: fakeLoader(THREE, { fail: true }), kitGap: 0 }); const a = r.arena;
-  a.startKit(); await wait(150);
+  a.startKit(); await until(() => Object.keys(a.kit.failed).length >= 3);
   assert.ok(Object.keys(a.kit.failed).length >= 3); assert.equal(Object.keys(a.kit.agentObjs).length, 0);
   const vis = {}; a.group.traverse(o => { if (['portals-code', 'vip-seats', 'kiosks-code'].includes(o.name)) vis[o.name] = o.visible; }); assert.deepEqual(vis, { 'portals-code': true, 'vip-seats': true, 'kiosks-code': true });
-  const codeK = []; a.group.traverse(o => { if (o.name === 'kiosks-code') codeK.push(o.count); }); assert.deepEqual(codeK, [18, 18]);   // 18 kiosks (6 south-arc removed)
+  const codeK = []; a.group.traverse(o => { if (o.name === 'kiosks-code') codeK.push(o.count); }); assert.deepEqual(codeK, [18, 18, 18, 18, 18]);   // 5 code parts (body/awning/counter/sign/plinth, detail pass 2026-11-28) x 18 kiosks (6 south-arc removed); fronts/sign-faces ride kiosk-fronts-code/kiosk-signs-code
 });
 
 test('GLB kit: agents become vendors/ushers/greeter by tier (MEDIUM 3, HIGH 7, LOW none) with idle mixers', T, async () => {
   const { THREE } = await loadArena({ quality: 'HIGH' });
-  const hi = (await loadArena({ quality: 'HIGH', loader: fakeLoader(THREE), kitGap: 0 })).arena; hi.startKit(); await wait(300);
+  const hi = (await loadArena({ quality: 'HIGH', loader: fakeLoader(THREE), kitGap: 0 })).arena; hi.startKit(); await until(() => Object.keys(hi.kit.agentObjs).length >= 7 || Object.keys(hi.kit.failed).length > 0);
   assert.equal(Object.keys(hi.kit.agentObjs).length, 7); assert.ok(hi.kit.mixers.length === 7);
   const roles = hi.vendorPosts.map(v => v.role).sort().join(','); assert.equal(roles, 'greeter,usher,usher,vendor,vendor,vendor,vendor');
-  const med = (await loadArena({ quality: 'MEDIUM', loader: fakeLoader(THREE), kitGap: 0 })).arena; med.startKit(); await wait(300); assert.equal(Object.keys(med.kit.agentObjs).length, 3);
+  const med = (await loadArena({ quality: 'MEDIUM', loader: fakeLoader(THREE), kitGap: 0 })).arena; med.startKit(); await until(() => Object.keys(med.kit.agentObjs).length >= 3 || Object.keys(med.kit.failed).length > 0); assert.equal(Object.keys(med.kit.agentObjs).length, 3);
   const low = (await loadArena({ quality: 'LOW', loader: fakeLoader(THREE), kitGap: 0 })).arena; low.startKit(); await wait(150); assert.equal(low.kit.started, false, 'LOW never loads the kit');
   ctx = null;
 });

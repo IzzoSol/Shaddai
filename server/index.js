@@ -15,10 +15,20 @@ app.use(express.json());
 // Dev-only CORS: game.html is served by the main backend on a different
 // port/origin than this standalone MMO server, so the browser needs this
 // to allow the fetch() calls in public/js/mmo-client.js.
+// OWASP: never wildcard CORS on a credentialed API. Allowlist via
+// CORS_ORIGINS env (comma-separated); default = local dev origins only.
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000').split(',').map((s) => s.trim());
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
+  const origin = req.headers.origin || '';
+  if (CORS_ORIGINS.includes(origin)) res.header('Access-Control-Allow-Origin', origin);
+  res.header('Vary', 'Origin');
   res.header('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Content-Type, x-user-id, Authorization, Idempotency-Key');
+  // Security headers (OWASP Secure Headers baseline)
+  res.header('X-Content-Type-Options', 'nosniff');
+  res.header('X-Frame-Options', 'DENY');
+  res.header('Referrer-Policy', 'no-referrer');
+  res.header('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });

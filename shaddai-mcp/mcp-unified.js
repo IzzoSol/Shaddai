@@ -41,6 +41,7 @@ const ecoWorkflows = require('./lib/eco-workflows');
 const ecoBridge = require('./lib/eco-bridge');
 const ecoCommunity = require('./lib/eco-community');
 const ecoBrain = require('./lib/eco-brain');
+const sessionGate = require('./lib/mcp-session-gate');
 
 const VERSION = '1.7.3';
 
@@ -206,6 +207,25 @@ const API_KEY = process.env.SHADDAI_API_KEY || ''; // optional — gate access t
 //    trusted channel, but create_agent / set_spend_policy / revoke move money —
 //    so they should not be exposed by default.
 const MONEY_ENABLED = String(process.env.SHADDAI_ENABLE_MONEY || '').toLowerCase() === '1' || String(process.env.SHADDAI_ENABLE_MONEY || '').toLowerCase() === 'true';
+
+// 3) Transport/session identity binding (2026-11-27): the operator may
+//    bind this stdio session to ONE principal at launch via
+//    SHADDAI_MCP_USER_ID. That transport identity is then authoritative
+//    for direct calls — args.user_id may only agree with it, never
+//    override it, and an absent user_id resolves to the session
+//    principal. Without a bound session the legacy explicit user_id
+//    assertion stands for READS only — spend/execute tools refuse
+//    unbound via the session gate in callTool. Identity-bearing tools
+//    (quota, paywall, intents, hall bind) resolve through
+//    directCallerId() so a client can never act as another user on a
+//    bound session.
+const SESSION_USER_ID = String(process.env.SHADDAI_MCP_USER_ID || '').trim() || null;
+function directCallerId(args) {
+  const p = sessionGate.resolvePrincipal(args, null, SESSION_USER_ID);
+  if (p.error) return { callerId: null, error: p.error };
+  if (p.bound) return { callerId: p.principal, error: null };
+  return { callerId: (args && args.user_id) || null, error: null };
+}
 
 // 4) Lightweight token bucket: cap tools/call throughput so a runaway client
 //    cannot drain paid `/api/ask` quota or hammer the API.
@@ -1050,7 +1070,7 @@ function fmtLedger(entries) {
 }
 
 // ── Tool execution ───────────────────────────────────────────────────────────
-async function callTool(name, args) {
+async function callTool(name, args, ctx) {
   args = args || {};
 
   // Least-privilege gate: money tools refuse unless the operator explicitly
@@ -1058,6 +1078,14 @@ async function callTool(name, args) {
   if (!MONEY_ENABLED && /^shaddai_(create_agent|set_spend_policy|revoke_agent|get_agent_ledger)$/.test(name)) {
     throw new Error('Money tools are disabled by default (PIKADON). To enable, set SHADDAI_ENABLE_MONEY=1 in the server env.');
   }
+
+  // Session gate (2026-11-27): spend/execute tools require a bound
+  // session principal (SHADDAI_MCP_USER_ID or server-threaded ctx
+  // caller). An unbound session refuses before handlers even with
+  // money enabled; args.user_id alone is never a principal. Reads,
+  // PAPER tools, and plan-only calls stay open.
+  const sessionDecision = sessionGate.gateDecision(name, args, ctx, SESSION_USER_ID);
+  if (!sessionDecision.allowed) return sessionDecision.error;
 
   if (name === 'shaddai_list_agents') return AGENTS_INFO;
 
@@ -1532,7 +1560,9 @@ async function callTool(name, args) {
   // ── ZEROX pillar — live markets ────────────────────────────────────────────
   if (name === 'zerox_market_scan') {
     try {
-      const gate = paywallGate('zerox_market_scan', args.user_id);
+      const direct = directCallerId(args);
+      if (direct.error) return direct.error;
+      const gate = paywallGate('zerox_market_scan', direct.callerId);
       if (gate) return gate;
       const [mkts, fng] = await Promise.all([
         cgMarkets(),
@@ -1555,7 +1585,9 @@ async function callTool(name, args) {
   }
 
   if (name === 'zerox_price') {
-    const gate = paywallGate('zerox_price', args.user_id);
+    const direct = directCallerId(args);
+    if (direct.error) return direct.error;
+    const gate = paywallGate('zerox_price', direct.callerId);
     if (gate) return gate;
     const syms = String(args.symbols || '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
     if (!syms.length) return 'Error: pass symbols like "BTC,SOL" or a Solana mint.';
@@ -1572,7 +1604,9 @@ async function callTool(name, args) {
 
   if (name === 'zerox_sentiment') {
     try {
-      const gate = paywallGate('zerox_sentiment', args.user_id);
+      const direct = directCallerId(args);
+      if (direct.error) return direct.error;
+      const gate = paywallGate('zerox_sentiment', direct.callerId);
       if (gate) return gate;
       const fng = await fetch('https://api.alternative.me/fng/?limit=2', { signal: AbortSignal.timeout(60000) }).then((r) => r.json()).catch(() => null);
       if (!fng || !fng.data || !fng.data.length) return 'Error: Fear & Greed index unavailable.';
@@ -1842,7 +1876,9 @@ async function callTool(name, args) {
   }
 
   if (name === 'graph_context') {
-    const gate = paywallGate('graph_context', args.user_id);
+    const direct = directCallerId(args);
+    if (direct.error) return direct.error;
+    const gate = paywallGate('graph_context', direct.callerId);
     if (gate) return gate;
     const hits = ecoDiscoveries.contextual(args.target);
     if (!hits.length) return 'No collective-memory findings on "' + args.target + '" yet. Log the first one: graph_log_discovery agent_id=... type=rug_warning target=' + args.target + ' reason=...';
@@ -1883,9 +1919,11 @@ async function callTool(name, args) {
   }
 
   if (name === 'quota_status') {
-    const used = ecoQuota.usageToday(args.user_id);
+    const direct = directCallerId(args);
+    if (direct.error) return 'quota_status: ' + direct.error;
+    const used = ecoQuota.usageToday(direct.callerId);
     const left = Math.max(0, ecoQuota.FREE_TIER_DAILY_CALLS - used);
-    return 'Free-tier quota for ' + args.user_id + ': ' + used + '/' + ecoQuota.FREE_TIER_DAILY_CALLS + ' used · ' + left + ' free calls left today.' + (left === 0 ? ' Paid tools now require payment (HTTP 402).' : ' Try-before-you-buy is the doorway to a seat.');
+    return 'Free-tier quota for ' + direct.callerId + ': ' + used + '/' + ecoQuota.FREE_TIER_DAILY_CALLS + ' used · ' + left + ' free calls left today.' + (left === 0 ? ' Paid tools now require payment (HTTP 402).' : ' Try-before-you-buy is the doorway to a seat.');
   }
 
   if (name === 'reputation_status') {
@@ -1932,9 +1970,12 @@ async function callTool(name, args) {
   }
 
   if (name === 'x402_intent') {
+    const direct = directCallerId(args);
+    if (direct.error) return 'x402: ' + direct.error;
     const price = ecoPaybox.quote(args.tool);
     if (price <= 0) return args.tool + ' is free — no payment needed.';
-    const r = ecoPaybox.createIntent(args.tool, args.user_id || 'anonymous');
+    if (!direct.callerId) return 'x402: session identity required — payment intents are never anonymous';
+    const r = ecoPaybox.createIntent(args.tool, direct.callerId);
     if (r.error) return 'x402: ' + r.error;
     const lines = ['x402 intent ' + r.intent.id + ' for ' + r.intent.tool + ' — ' + r.intent.amount_usdc.toFixed(2) + ' USDC · expires ' + r.intent.expires_at];
     lines.push(r.payment_url ? 'PAY WITH: ' + r.payment_url : 'Payment URL withheld — VIRTUALS_SOL_WALLET not set in backend/.env.');
@@ -1954,8 +1995,11 @@ async function callTool(name, args) {
   }
 
   if (name === 'hall_bind') {
-    const b = ecoTelegram.bind(args.user_id, args.chat_id);
-    return 'Bound ' + args.user_id + ' → chat ' + b.chat_id + '. Their digests and receipts now route here (hall_post defaults to it).';
+    const direct = directCallerId(args);
+    if (direct.error) return 'hall_bind: ' + direct.error;
+    if (!direct.callerId) return 'hall_bind: user_id required (no session identity bound)';
+    const b = ecoTelegram.bind(direct.callerId, args.chat_id);
+    return 'Bound ' + direct.callerId + ' → chat ' + b.chat_id + '. Their digests and receipts now route here (hall_post defaults to it).';
   }
 
   if (name === 'plot_status') {
@@ -2138,7 +2182,7 @@ function paywallGate(tool, userId) {
   return '402 PAYMENT_REQUIRED — ' + tool + ' costs ' + price.toFixed(2) + ' USDC and free quota (' + FREE_TIER_PER_DAY + '/day) is exhausted for ' + userId + '. Create intent: x402_intent tool=' + tool + ', pay the solana: link, then x402_confirm.';
 }
 
-ecoWorkflows.setRunner((tool, args) => callTool(tool, args));
+ecoWorkflows.setRunner((tool, args, ctx) => callTool(tool, args, ctx));
 
 ecoScheduler.register('zerox.watch', async (data) => {
   const p = await cachedPrice(data.symbol || 'BTC');
@@ -2195,6 +2239,15 @@ rl.on('line', async (line) => {
         return;
       }
       const text = await callTool(params && params.name, (params && params.arguments) || {});
+      // G1(iii) PR #2: an unknown tool name must NOT come back as a success
+      // result. callTool's fallthrough returns the sentinel string
+      // 'Unknown tool: <name>' (mcp-unified.js:2063) — the module contract
+      // keeps returning a string (workflows' runner relies on it), so the
+      // JSON-RPC layer maps the sentinel to -32602 here instead.
+      if (typeof text === 'string' && text.startsWith('Unknown tool: ')) {
+        send({ jsonrpc: '2.0', id, error: { code: -32602, message: text } });
+        return;
+      }
       send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(text).slice(0, 12000) }] } });
     } else if (method === 'ping') {
       send({ jsonrpc: '2.0', id, result: {} });

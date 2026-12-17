@@ -36,6 +36,32 @@ function saveChar(characterId, store) {
   fs.writeFileSync(charPath(characterId), JSON.stringify(store, null, 2), 'utf8');
 }
 
+// SEV-4 SLICE 2 (2026-11-22, transplanted 2026-11-24): identity from the
+// server only — req.userId (prod softAuth) first, x-user-id header in
+// non-prod (same rule as agentBodies.js/agentServer.js). 'local' is not
+// an identity.
+function uidOf(req) {
+  const fromAuth = String(req.userId || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const h = isProd ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+  const u = fromAuth || h;
+  return (!u || u.length > 128 || u === 'local') ? '' : u;
+}
+const CHARS_FILE = path.join(process.env.SHADDAI_MMO_DATA || path.join(__dirname, 'data'), 'characters.json');
+function loadChars() { try { return JSON.parse(fs.readFileSync(CHARS_FILE, 'utf8')); } catch (e) { return {}; } }
+
+// SEV-4 SLICE 2: session-identity gate (ownership resolved against the
+// canonical characters.json; the quest store itself is char_<id>.json).
+function ownChar(req, res, characterId) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  const char = loadChars()[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 /* --------------------------------------------------------------
    QUEST DEFINITIONS (example starter set)
    -------------------------------------------------------------- */
@@ -68,6 +94,7 @@ router.get('/active', (req, res) => {
   try {
     const { characterId } = req.query;
     if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const store = loadChar(characterId);
     const quests = loadQuests();
     const active = quests
@@ -85,6 +112,7 @@ router.post('/accepted', (req, res) => {
   try {
     const { questId, characterId } = req.body;
     if (!questId || !characterId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
 
     const quest = loadQuests().find(q => q.id === questId);
     if (!quest) return res.status(404).json({ success: false, error: 'Quest not found' });
@@ -108,6 +136,7 @@ router.post('/progress', (req, res) => {
   try {
     const { questId, characterId, amount } = req.body;
     if (!questId || !characterId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     if (typeof amount !== 'number' || amount <= 0) return res.status(400).json({ success: false, error: 'Invalid amount' });
 
     const quest = loadQuests().find(q => q.id === questId);
@@ -138,6 +167,7 @@ router.post('/complete', (req, res) => {
   try {
     const { questId, characterId } = req.body;
     if (!questId || !characterId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     completeQuest(questId, characterId, res);
   } catch (e) { console.error(e); res.status(500).json({ success: false, error: e.message }); }
 });

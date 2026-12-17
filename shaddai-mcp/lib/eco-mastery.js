@@ -18,6 +18,7 @@ function create(pack) {
   const rec = {
     id: 'pack-' + crypto.randomBytes(5).toString('hex'),
     instance_id: String(pack.instance_id),
+    creator: String(pack.creator || ''),
     name: String(pack.name).slice(0, 60),
     description: String(pack.description || '').slice(0, 300),
     price_usdc: Math.round(price * 100) / 100,

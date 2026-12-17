@@ -11,6 +11,20 @@ const sparksCore = require('./sparksCore');
 /* same rule as cloudUid() (game.html:2258): only real signed-in ids link to a server wallet */
 function uidOf(req) { const u = String((req.headers && req.headers['x-user-id']) || '').trim(); return (!u || u.length > 128 || u === 'local' || u.indexOf('guest') === 0) ? null : u; }
 
+// SEV-4 SLICE 1 (2026-11-22, transplanted 2026-11-24): session-identity gate
+// for mutations. Anon -> 401; body characterId that is not the caller's own
+// (incl. ownerless chars, which cannot be proven yours) -> 403. Returns the
+// char or null (response already sent). Uses this file's existing uidOf.
+function ownChar(req, res, characterId, db) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  const char = db[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 const DATA_DIR = process.env.SHADDAI_MMO_DATA || path.join(__dirname, 'data'); // env override = test isolation
 const CHAR_DB_PATH = path.join(DATA_DIR, 'characters.json');
 const GRAVE_DB_PATH = path.join(DATA_DIR, 'graves.json');
@@ -26,7 +40,10 @@ function saveDB(db) { fs.writeFileSync(CHAR_DB_PATH, JSON.stringify(db, null, 2)
 function loadGraves() { return JSON.parse(fs.readFileSync(GRAVE_DB_PATH, 'utf8')); }
 function saveGraves(g) { fs.writeFileSync(GRAVE_DB_PATH, JSON.stringify(g, null, 2), 'utf8'); }
 
-function genId(db) { const ids = Object.keys(db).map(i => parseInt(i.slice(1))); const m = ids.length ? Math.max(...ids) : 0; return `c${m + 1}`; }
+// SEV-4 SLICE 2: only c<N> ids carry a numeric suffix — 'char_*' ids
+// (agentBodies ensureChar, seeded fixtures) made parseInt return NaN,
+// so every anonymous spawn collided on the same 'cNaN' record.
+function genId(db) { const ids = Object.keys(db).filter(i => /^c\d+$/.test(i)).map(i => parseInt(i.slice(1), 10)); const m = ids.length ? Math.max(...ids) : 0; return `c${m + 1}`; }
 
 function addItemToChar(char, itemId, amount = 1) {
   const cur = char.inventory?.[itemId] ?? 0;
@@ -103,16 +120,22 @@ router.get('/state', (req, res) => {
     const { characterId } = req.query;
     if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-    res.json({ success: true, character: db[characterId] });
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 2: reads are per-character data too (roster precedent)
+    if (!char) return;
+    res.json({ success: true, character: char });
   } catch (e) { console.error(e); res.status(500).json({ success: false, error: e.message }); }
 });
 
 /* ---------- /spawn ---------- */
 router.post('/spawn', (req, res) => {
   try {
-    const db = loadDB();
+    // SEV-4 SLICE 2: anonymous spawn minted 100 starting Sparks per call
+    // (an infinite faucet) on an ownerless character nobody could prove
+    // theirs. Sign-in required now; the 100-Spark signup grant stays,
+    // one per signed-in user (dedup below).
     const uid = uidOf(req);
+    if (!uid) return res.status(401).json({ success: false, error: 'sign in first' });
+    const db = loadDB();
     if (uid) { const have = Object.values(db).find(c => c.userId === uid); if (have) return res.json({ success: true, characterId: have.id, character: have, existing: true }); }
     const id = genId(db);
     const char = {
@@ -138,9 +161,8 @@ router.post('/move', (req, res) => {
     const { characterId, dx, dy } = req.body;
     if (typeof dx !== 'number' || typeof dy !== 'number') return res.status(400).json({ success: false, error: 'dx,dy must be numbers' });
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-
-    const char = db[characterId];
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char) return;
     const nx = char.location.x + dx;
     const ny = char.location.y + dy;
     // Simple bound check (100x100 grid)
@@ -159,8 +181,8 @@ router.post('/inventory/add', (req, res) => {
   try {
     const { characterId, itemId, amount = 1 } = req.body;
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-    const char = db[characterId];
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char) return;
     addItemToChar(char, itemId, amount);
     saveDB(db);
     sendBridge({ type: 'inventory_update', payload: char });
@@ -173,8 +195,8 @@ router.post('/inventory/remove', (req, res) => {
   try {
     const { characterId, itemId, amount = 1 } = req.body;
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-    const char = db[characterId];
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char) return;
     removeItemFromChar(char, itemId, amount);
     saveDB(db);
     sendBridge({ type: 'inventory_update', payload: char });
@@ -196,8 +218,8 @@ router.post('/shop', (req, res) => {
   try {
     const { characterId, itemId } = req.body;
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-    const char = db[characterId];
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char) return;
     const item = SHOP_CATALOG[itemId];
     if (!item) return res.status(400).json({ success: false, error: 'Invalid item' });
     if (!char.currency?.sparks || char.currency.sparks < item.price) {
@@ -217,7 +239,8 @@ router.post('/die', (req, res) => {
   try {
     const { characterId, dangerous = false } = req.body;
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
+    const char0 = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char0) return;
     const deathLocation = { ...db[characterId].location };
     const char = handleDeath(db[characterId], !!dangerous);
     saveDB(db);
@@ -242,8 +265,8 @@ router.post('/venture', (req, res) => {
   try {
     const { characterId } = req.body;
     const db = loadDB();
-    if (!db[characterId]) return res.status(404).json({ success: false, error: 'Character not found' });
-    const char = db[characterId];
+    const char = ownChar(req, res, characterId, db); // SEV-4 SLICE 1
+    if (!char) return;
     char.stats = char.stats || { energy: 100, maxEnergy: 100 };
     if (char.stats.energy < VENTURE_ENERGY_COST) return res.status(400).json({ success: false, error: 'Not enough energy to venture' });
     char.stats.energy -= VENTURE_ENERGY_COST;
@@ -272,6 +295,10 @@ router.post('/venture', (req, res) => {
 router.get('/grave/list', (req, res) => {
   try {
     const { characterId } = req.query;
+    if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
+    const db0 = loadDB();
+    const char0 = ownChar(req, res, characterId, db0); // SEV-4 SLICE 2
+    if (!char0) return;
     const graves = loadGraves();
     const now = Date.now();
     const mine = Object.values(graves).filter(
@@ -288,10 +315,18 @@ router.get('/grave/list', (req, res) => {
 router.post('/grave/retrieve', (req, res) => {
   try {
     const { characterId, graveId } = req.body;
+    // SEV-4 SLICE 1: session identity only — the grave check below is
+    // only meaningful once characterId is bound to the session.
+    const uid = uidOf(req);
+    if (!uid) return res.status(401).json({ success: false, error: 'sign in first' });
     const graves = loadGraves();
     const grave = graves[graveId];
     if (!grave) return res.status(404).json({ success: false, error: 'Grave not found' });
     if (grave.characterId !== characterId) return res.status(403).json({ success: false, error: 'Not your grave' });
+    const db0 = loadDB();
+    const char0 = db0[characterId];
+    if (!char0) return res.status(404).json({ success: false, error: 'Character not found' });
+    if (char0.userId !== uid) return res.status(403).json({ success: false, error: 'that character is not yours' });
     if (grave.claimed) return res.status(400).json({ success: false, error: 'Already claimed' });
     if (grave.expiresAt <= Date.now()) return res.status(400).json({ success: false, error: 'Grave expired' });
 

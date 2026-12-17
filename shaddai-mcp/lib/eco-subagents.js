@@ -73,6 +73,11 @@ function queue(parentId) {
   const d = load();
   return d.work.filter((w) => w.parent_id === String(parentId) && w.status === 'queued');
 }
+// G1 2026-11-24: read-only lookups for the HTTP owner checks in
+// backend/routes/eco-routes.js (delegate/complete must verify the caller
+// owns the sub / work item before mutating it).
+function getSub(subId) { const d = load(); return d.subs[subId] || null; }
+function getWork(workId) { const d = load(); return d.work.find((w) => w.id === workId) || null; }
 function bySub(subId) { return load().work.filter((w) => w.sub_id === subId); }
 function ofParent(parentId) { return Object.values(load().subs).filter((s) => s.parent_id === String(parentId)); }
 function stats(parentId) {
@@ -82,4 +87,4 @@ function stats(parentId) {
   return { sub_count: subs.length, total_calls: totalCalls, total_earned_usd: totalEarned, queued: queue(parentId).length };
 }
 
-module.exports = { ROLES, spawnSubAgent, delegate, complete, queue, bySub, ofParent, stats };
+module.exports = { ROLES, spawnSubAgent, delegate, complete, queue, bySub, ofParent, stats, getSub, getWork };

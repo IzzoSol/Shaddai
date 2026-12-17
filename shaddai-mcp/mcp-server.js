@@ -1,19 +1,39 @@
 #!/usr/bin/env node
 'use strict';
 // ─────────────────────────────────────────────────────────────────────────────
-// SHADDAI MCP SERVER — plug the SHADDAI 7-agent team + 556 tools into any
-// MCP client (Claude Desktop, Cursor, Claude Code). Zero dependencies:
-// speaks JSON-RPC 2.0 over stdio and proxies to the SHADDAI API.
-//
-// Config (Claude Desktop / Cursor mcp settings):
-//   { "mcpServers": { "shaddai": {
-//       "command": "npx", "args": ["-y", "shaddai-mcp"],
-//       "env": { "SHADDAI_API_URL": "https://shaddai-g81x.onrender.com" } } } }
+// SHADDAI MCP SERVER (legacy minimal surface) — the 15-tool stdio proxy
+// for the SHADDAI 7-agent team. The canonical full surface is
+// mcp-unified.js in this directory; this file stays only as a small
+// standalone front door and carries the same PIKADON gates: money
+// tools OFF unless SHADDAI_ENABLE_MONEY=1, spend/execute tools require
+// a session bound via SHADDAI_MCP_USER_ID, and SHADDAI_API_URL must be
+// https or loopback. Zero dependencies: JSON-RPC 2.0 over stdio.
 // ─────────────────────────────────────────────────────────────────────────────
 const readline = require('readline');
 
-const API = (process.env.SHADDAI_API_URL || 'https://shaddai-g81x.onrender.com').replace(/\/+$/, '');
+// PIKADON guard (mirrors mcp-unified.js): reject a tampered API URL
+// before any key can be sent to it — https with a hostname, or http
+// loopback only.
+const _envApi = (process.env.SHADDAI_API_URL || 'https://shaddai-g81x.onrender.com').replace(/\/+$/, '');
+const _LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
+const _apiMatch = /^https:\/\/([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(:\d{1,5})?$/.exec(_envApi);
+if (!_apiMatch && !_LOOPBACK.test(_envApi)) {
+  throw new Error('SHADDAI_API_URL must be an https:// URL with a hostname, or a http:// loopback address (rejected by PIKADON guard): ' + _envApi);
+}
+const API = _envApi;
 const API_KEY = process.env.SHADDAI_API_KEY || ''; // optional — gate access to paying users
+
+// Money tools are OFF by default (PIKADON least-privilege, mirrors
+// mcp-unified.js): create_agent / set_spend_policy / revoke_agent /
+// get_agent_ledger refuse until the operator opts in with
+// SHADDAI_ENABLE_MONEY=1.
+const MONEY_ENABLED = String(process.env.SHADDAI_ENABLE_MONEY || '').toLowerCase() === '1' || String(process.env.SHADDAI_ENABLE_MONEY || '').toLowerCase() === 'true';
+
+// Session identity binding (2026-11-27): spend/execute tools require a
+// principal bound by the transport (SHADDAI_MCP_USER_ID). args.user_id
+// may only agree with the bound session, never create a principal.
+const sessionGate = require('./lib/mcp-session-gate');
+const SESSION_USER_ID = String(process.env.SHADDAI_MCP_USER_ID || '').trim() || null;
 
 const AGENTS_INFO =
 `SHADDAI — orchestrator; decomposes goals and coordinates the team
@@ -178,6 +198,14 @@ function fmtLedger(entries) {
 
 async function callTool(name, args) {
   args = args || {};
+  // Money gate first (fail-closed before any handler or fetch), then
+  // the session gate — same order as mcp-unified.js. Reads and
+  // plan-only calls classify null and stay open.
+  if (!MONEY_ENABLED && /^shaddai_(create_agent|set_spend_policy|revoke_agent|get_agent_ledger)$/.test(name)) {
+    return 'Error: Money tools are disabled by default (PIKADON). To enable, set SHADDAI_ENABLE_MONEY=1 in the server env.';
+  }
+  const gate = sessionGate.gateDecision(name, args, null, SESSION_USER_ID);
+  if (!gate.allowed) return 'Error: ' + gate.error;
   if (name === 'shaddai_list_agents') return AGENTS_INFO;
 
   if (name === 'shaddai_orchestrate') {
@@ -287,7 +315,11 @@ rl.on('line', async (line) => {
       send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
     } else if (method === 'tools/call') {
       const text = await callTool(params && params.name, (params && params.arguments) || {});
-      send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(text).slice(0, 12000) }] } });
+      if (String(text).startsWith('Unknown tool: ')) {
+        send({ jsonrpc: '2.0', id, error: { code: -32602, message: String(text) } });
+      } else {
+        send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(text).slice(0, 12000) }] } });
+      }
     } else if (method === 'ping') {
       send({ jsonrpc: '2.0', id, result: {} });
     } else if (id !== undefined) {
@@ -299,4 +331,4 @@ rl.on('line', async (line) => {
   }
 });
 
-process.stderr.write('shaddai-mcp ready → ' + API + '\n');
+process.stderr.write('shaddai-mcp (legacy) ready → ' + API + ' | money=' + (MONEY_ENABLED ? 'ON' : 'OFF') + ' | session=' + (SESSION_USER_ID ? 'bound' : 'unbound') + '\n');

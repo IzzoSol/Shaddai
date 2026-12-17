@@ -41,8 +41,13 @@ function auth(req, res, next) {
 }
 function amt(v, max) { const n = Math.floor(Number(v)); return isFinite(n) && n >= 1 && n <= (max || 100000) ? n : 0; }
 
-/* faucet allow-list: what a client may CLAIM from a game it just finished. Everything else must be minted by a server route. */
-const EARN_RULES = { tactics: { perCall: 100, perDay: 400 }, arena: { perCall: 200, perDay: 800 }, arcade: { perCall: 50, perDay: 300 }, soccer: { perCall: 150, perDay: 600 } };
+/* faucet allow-list: what a client may CLAIM from a game it just finished. Everything else must be minted by a server route.
+   Lane 03R7 (2026-11-29): added 'mob-kill' + 'quest', the kinds the realm client already claims
+   (world-main.js onKill, world-quests.js claim) — caps derived from the existing payout tables:
+   mob-kill perCall 87 = round(58 x 1.5) (gate_guardian loot hi at full night factor);
+   quest perCall 80 = kill12 reward, perDay 210 = 80+70+60 richest 3-quest draw;
+   mob-kill perDay 800 PROVISIONAL (arena's existing daily cap) — Israel to rule. Mirrors backend/sparks-adapter-routes.js. */
+const EARN_RULES = { tactics: { perCall: 100, perDay: 400 }, arena: { perCall: 200, perDay: 800 }, arcade: { perCall: 50, perDay: 300 }, soccer: { perCall: 150, perDay: 600 }, 'mob-kill': { perCall: 87, perDay: 800 }, quest: { perCall: 80, perDay: 210 } };
 
 /* Colosseum concessions — the ONLY place prices exist (Sparks only). vendorId 'kiosk-N' or any string; kind picks the menu. */
 const VENDOR_CATALOG = {

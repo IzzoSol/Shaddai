@@ -18,6 +18,8 @@
 
 [**𝕏 @shaddaiai**](https://x.com/shaddaiai) · [**Built by @IzzoSol**](https://x.com/IzzoSol) · [**ZEROX @zerox007**](https://x.com/zerox007)
 
+[**Live: shaddai-g81x.onrender.com**](https://shaddai-g81x.onrender.com)
+
 </div>
 
 ---
@@ -92,7 +94,7 @@ and skills and stats are real, pulled live from the backend.
 on-platform credit ledger.
 
 **🎬 Create in the Media Studio.** Turn long video into captioned vertical shorts with the
-[SHADDAI Clipper](https://github.com/IzzoSol/Shaddai-Clipper-Feature), alongside an AI writer and TTS.
+[SHADDAI Clipper](https://github.com/IzzoSol/shaddai-clipper), alongside an AI writer and TTS.
 
 **🧠 Run 200+ real tools.** Real functions wired into every agent — they fetch live data, run
 computations, hit real APIs, and return real results. Not prompt templates.
@@ -149,7 +151,7 @@ One lineage. The empire is proprietary; the tools it's built on are open.
 |------|-----------|
 | **[Shaddai](https://github.com/IzzoSol/Shaddai)** | This empire — the seven-agent platform, forge, world, and Temple |
 | **[Aura](https://github.com/IzzoSol/Aura)** | Open-source LLM token-saver · CLI + MCP server + library · MIT |
-| **[Shaddai-Clipper-Feature](https://github.com/IzzoSol/Shaddai-Clipper-Feature)** | Long video → captioned vertical shorts (ffmpeg + Whisper) |
+| **[shaddai-clipper](https://github.com/IzzoSol/shaddai-clipper)** | Long video → captioned vertical shorts (ffmpeg + Whisper) |
 | **[Shaddai Temple](https://t.me/ShaddaiTempleBot)** | The living council on Telegram — free daily, deeper onchain |
 
 ---

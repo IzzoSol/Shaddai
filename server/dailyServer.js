@@ -25,6 +25,28 @@ function loadJson(file, fallback) {
 }
 function saveJson(file, data) { fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8'); }
 
+// SEV-4 SLICE 2 (2026-11-22, transplanted 2026-11-24): identity from the
+// server only — req.userId (prod softAuth) first, x-user-id header in
+// non-prod (same rule as agentBodies.js/agentServer.js). 'local' is not
+// an identity.
+function uidOf(req) {
+  const fromAuth = String(req.userId || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const h = isProd ? '' : String((req.headers && req.headers['x-user-id']) || '').trim();
+  const u = fromAuth || h;
+  return (!u || u.length > 128 || u === 'local') ? '' : u;
+}
+// SEV-4 SLICE 2: session-identity gate.
+function ownChar(req, res, characterId) {
+  const uid = uidOf(req);
+  if (!uid) { res.status(401).json({ success: false, error: 'sign in first' }); return null; }
+  if (!characterId) { res.status(400).json({ success: false, error: 'Missing characterId' }); return null; }
+  const char = loadJson(CHARS_FILE, {})[characterId];
+  if (!char) { res.status(404).json({ success: false, error: 'Character not found' }); return null; }
+  if (char.userId !== uid) { res.status(403).json({ success: false, error: 'that character is not yours' }); return null; }
+  return char;
+}
+
 // Daily quest pool – weighted, indexes rotate per UTC day
 const POOL = [
   { id: 'd_mine',    name: 'Miner',      desc: 'Collect ore',            target: 10, reward: 60, type: 'gather'  },
@@ -40,6 +62,7 @@ router.get('/board', (req, res) => {
   try {
     const { characterId } = req.query;
     if (!characterId) return res.status(400).json({ success: false, error: 'Missing characterId' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(DAILY_FILE, {});
     const today = new Date().toISOString().slice(0, 10);
     const day = parseInt(today.replace(/\D/g, ''), 10);
@@ -60,6 +83,7 @@ router.post('/accept', (req, res) => {
   try {
     const { characterId, questId } = req.body;
     if (!characterId || !questId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(DAILY_FILE, {});
     const rec = db[characterId];
     if (!rec) return res.status(404).json({ success: false, error: 'No board – GET /daily/board first' });
@@ -76,6 +100,7 @@ router.post('/progress', (req, res) => {
   try {
     const { characterId, questId, amount = 1 } = req.body;
     if (!characterId || !questId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(DAILY_FILE, {});
     const rec = db[characterId];
     if (!rec) return res.status(404).json({ success: false, error: 'No board – GET /daily/board first' });
@@ -92,6 +117,7 @@ router.post('/claim', (req, res) => {
   try {
     const { characterId, questId } = req.body;
     if (!characterId || !questId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(DAILY_FILE, {});
     const rec = db[characterId];
     if (!rec) return res.status(404).json({ success: false, error: 'No board – GET /daily/board first' });
@@ -118,6 +144,7 @@ router.post('/drop', (req, res) => {
   try {
     const { characterId, questId } = req.body;
     if (!characterId || !questId) return res.status(400).json({ success: false, error: 'Missing fields' });
+    if (!ownChar(req, res, characterId)) return; // SEV-4 SLICE 2
     const db = loadJson(DAILY_FILE, {});
     const rec = db[characterId];
     if (!rec) return res.status(404).json({ success: false, error: 'No board – GET /daily/board first' });

@@ -11,7 +11,13 @@ http.createServer((req, res) => {
   if (p === '/SHADDAI-WORLD-3D.html') { const h = Buffer.from(require('./boot-dist-guard.cjs').worldHtml()); res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': h.length, 'Cache-Control': 'no-cache' }); return res.end(h); }   /* stale bundles -> original scripts */
   fs.stat(f, (e, st) => {
     if (e || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-cache' });
+    // LOAD 2026-12-06: mirror production cache policy locally (was no-cache on everything, so repeat local loads re-downloaded the world).
+    // Hashed boot bundles are immutable; assets 7 d; code/data 1 h; HTML stays no-cache above.
+    let cc = 'no-cache';
+    if (/[\\/]dist[\\/]boot-\d+\.[0-9a-f]+\.js$/.test(f)) cc = 'public, max-age=31536000, immutable';
+    else if (/[\\/]assets[\\/]/i.test(f)) cc = 'public, max-age=604800';
+    else if (/\.(js|css|json|wasm)$/i.test(f)) cc = 'public, max-age=3600';
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': cc });
     fs.createReadStream(f).pipe(res);
   });
 }).listen(PORT, () => console.log('serving public/ on http://localhost:' + PORT + '/SHADDAI-WORLD-3D.html'));

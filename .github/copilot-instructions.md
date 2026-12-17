@@ -25,9 +25,9 @@ Most AI products sell you a chat box. The bet here is different, and every archi
 
 | Repo | Visibility | What it is |
 |---|---|---|
-| `IzzoSol/Shaddai` | **private** | This repo. The product. Render auto-deploys `main`. |
+| `IzzoSol/Shaddai` | public | This repo. The product. Render auto-deploys `main`. |
 | `IzzoSol/aura` | public, MIT | AURA, published to npm as `shaddai-aura`. Vendored in-tree at `backend/lib/aura.js`. |
-| `IzzoSol/Shaddai-Clipper-Feature-` | public, MIT | Video clipper. |
+| `IzzoSol/shaddai-clipper` | public, MIT | Video clipper. |
 | `IzzoSol/updog-site` | public | Unrelated landing page. Live on Render. |
 | `IzzoSol/Dreamers` | public | Sister project, same 7-agent council, shared backend intent. |
 

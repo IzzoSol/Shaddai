@@ -5,11 +5,23 @@
  *   2. the deck has a height at >= 90% of its centreline samples (no holes where the deck should be)
  *   3. over 10 s of samples, the race state has no NaN and the position stays finite
  * Exit 0 on pass, 1 on fail. Refuses to start below SMOKE_MIN_MB free RAM (default 1000). */
-const puppeteer = require('puppeteer'), os = require('os'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const os = require('os'), fs = require('fs'), path = require('path'), sleep = ms => new Promise(r => setTimeout(r, ms));
+// puppeteer is not a repo dependency: resolve it from wherever it was installed
+// (tools/ual/node_modules is gitignored, so a fresh checkout may not have it).
+const puppeteer = (() => {
+  for (const c of [path.join(__dirname, 'ual', 'node_modules', 'puppeteer'), path.join(__dirname, '..', 'node_modules', 'puppeteer'), 'puppeteer']) {
+    try { return require(c); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  }
+  console.log(JSON.stringify({ pass: false, reason: 'puppeteer not installed (tried tools/ual/node_modules, ./node_modules, global)' })); process.exit(2);
+})();
+// Chrome: CHROME_PATH wins; else the platform default if it exists; else puppeteer's bundled Chromium.
+const chromePath = process.env.CHROME_PATH
+  || ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => fs.existsSync(p))
+  || undefined;
 (async () => {
   const need = +(process.env.SMOKE_MIN_MB || 1000), free = Math.round(os.freemem() / 1048576);
   if (free < need) { console.log(JSON.stringify({ refused: true, free_mb: free, need_mb: need })); process.exit(3); }
-  const b = await puppeteer.launch({ headless: 'new', protocolTimeout: 900000, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const b = await puppeteer.launch({ headless: 'new', protocolTimeout: 900000, executablePath: chromePath, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage(); await p.setViewport({ width: 900, height: 520 });
   const errs = []; p.on('pageerror', e => errs.push(String(e.message).slice(0, 160)));
   await p.goto('http://localhost:3013/SHADDAI-WORLD-3D.html?time=0.5&tracks=quarter-loop&trackcity=1', { waitUntil: 'domcontentloaded', timeout: 120000 });

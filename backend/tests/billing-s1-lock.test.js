@@ -7,10 +7,15 @@
 //   - updateSubscription() rethrows Stripe failures instead of swallowing
 //     them and granting anyway.
 //
-// Stripe is a local stub (see ~/tmp/s1-test-deps/node_modules/stripe):
-// customers.create + checkout.sessions.create succeed, subscriptions.*
-// throw. Stripe env keys are set BEFORE requiring billing-service because
+// Stripe is stubbed in-repo (tests/fixtures/stripe-stub.js, jest.mock
+// below — vendored 2026-12-16; it previously lived only in a ~/tmp deps
+// dir that disk-guard prunes): customers.create +
+// checkout.sessions.create succeed, subscriptions.* throw. The mock is
+// virtual so the suite also passes where the real stripe package is not
+// installed at all (backend/package.json has no stripe dependency).
+// Stripe env keys are set BEFORE requiring billing-service because
 // STRIPE_PRICES is read at module load.
+jest.mock('stripe', () => require('./fixtures/stripe-stub'), { virtual: true });
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

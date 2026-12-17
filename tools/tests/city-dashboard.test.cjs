@@ -87,7 +87,7 @@ test('tile formatting: home, plot lights, training done -> Forge, race entry in 
   const { by } = await loadAll(demo, demo);
   const home = by.home.html;
   assert.match(home, /Home C/); assert.match(home, /light lit/); assert.match(home, /Stall sold/);
-  assert.match(home, /PLOT-SW-00\d\d/);
+  assert.match(home, /PLOT-R1-00\d\d/); // ring plot id from /api/city-deeds/mine demo body
   const tr = by.training.html;
   assert.match(tr, /Take it to the Forge/);
   assert.ok(tr.includes('goto=forge.install'));
@@ -133,7 +133,14 @@ test('demo data is deterministic for a seed + clock', async () => {
 test('new routes that 404 or 501 render "coming soon", never an error dump', async () => {
   const routes = Object.assign({}, EXISTING_OK, { '/api/race/heats': { status: 501, body: { error: 'not implemented' } } });
   const { by } = await loadAll(fakeLive(routes));
-  for (const id of ['home', 'training', 'race']) {
+  // home is mixed since 2026-11-30: /api/home/status is still new (soon), but the
+  // city-deeds mine/catalog routes are mounted, so their 404s fall back to demo.
+  assert.strictEqual(by.home.tile.mode, 'demo');
+  assert.strictEqual(by.home.tile.from.status, 'soon');
+  assert.match(by.home.html, /Home status: coming soon/);
+  assert.match(by.home.html, /badge demo/);
+  assert.ok(!/error|not implemented|404|501/i.test(by.home.html.replace(/href="[^"]*"/g, '')));
+  for (const id of ['training', 'race']) {
     assert.strictEqual(by[id].tile.mode, 'soon', id);
     assert.match(by[id].html, /Coming soon\./);
     assert.match(by[id].html, /badge soon/);
@@ -187,7 +194,8 @@ const HOSTILE = {
   '/api/city/agent': { status: 200, body: { ok: true, agent: { name: 'Withdraw-bot', frame: 'APY frame', skills: ['yield.farm', 'payout.run'], energy: 5, energy_max: 10 } } },
   '/api/work/active': { status: 200, body: { ok: true, working: ['Withdraw-bot'] } },
   '/api/home/status': { status: 200, body: { ok: true, housed: true, home_id: 'home.b', state: 'lit', stall_sold: 1, last_pings: [{ type: 'payout', amount: 9, at: '2026-09-27T11:00:00Z' }] } },
-  '/api/plots/mine': { status: 200, body: { ok: true, plots: [{ plot_id: 'REDEEM-1', mode: 'yield', state: 'built' }] } },
+  '/api/city-deeds/mine': { status: 200, body: { ok: true, plots: [{ plotId: 'REDEEM-1', mode: 'yield', state: 'built' }] } },
+  '/api/city-deeds/catalog': { status: 200, body: { ok: true, pricing: { set: true }, plots: [{ plotId: 'PAYOUT-2', source: 'city-ring', state: 'open', claimable: true, price_sparks: 9 }] } },
   '/api/academy/queue': { status: 200, body: { ok: true, queue: [{ class_id: 'c', title: 'Cashout 101', skill: 'withdraw.fast', progress: 0.5 }] } },
   '/api/race/heats': { status: 200, body: { ok: true, heats: [{ heat_id: 'PAYOUT-1', state: 'open', entry_fee: 10, pool: 20, payouts: [{ amount: 5 }] }] } },
   '/api/economy/balance': { status: 200, body: { ok: true, sparks_balance: 50 } },
@@ -227,7 +235,16 @@ test('SPARKS tile has no button or action beyond the world link', async () => {
   const { by } = await loadAll(C.createDemoSource({ now: NOW }));
   assert.ok(!/<button|<form|<input/i.test(by.sparks.html));
   assert.strictEqual((by.sparks.html.match(/<a /g) || []).length, 1);
-  assert.ok(!/<button|<form/i.test(HTML));
+  // The only button anywhere is the dashboard-first plot Claim (2026-11-30),
+  // rendered only when pricing is set; no form/cash-out surface exists.
+  assert.ok(!/<form/i.test(HTML));
+  const buttons = HTML.match(/<button[^>]*>/g) || [];
+  assert.strictEqual(buttons.length, 1);
+  assert.match(buttons[0], /data-claim=/);
+  assert.ok(!/<button/.test(by.home.html), 'pricing unset in demo catalog -> no claim button');
+  const priced = { id: 'home', mode: 'live', parts: { status: null, plots: { plots: [] },
+    catalog: { pricing: { set: true }, plots: [{ plotId: 'PLOT-R1-002', source: 'city-ring', state: 'open', claimable: true, price_sparks: 12 }] } } };
+  assert.match(C.renderTile(C.TILES[1], priced, { now: NOW }), /<button class="cta" data-claim="PLOT-R1-002">Claim · 12 SPARKS<\/button>/);
 });
 
 // ---------- links + pings ----------
