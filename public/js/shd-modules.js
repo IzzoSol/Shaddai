@@ -61,30 +61,9 @@
      (see enter.html → TILE_GEOMETRY). `blurb` is the dwell-reveal copy. */
 
   var MODULES = [
-    {
-      // id stays 'descent' on purpose: it is the key saved in a visitor's slot
-      // arrangement (shd_enter_slots). Renaming it would silently reset their
-      // layout. Only the presentation and target changed.
-      id: 'descent',
-      name: 'ASCEND',
-      kicker: 'The cinematic entry',
-      blurb: 'The ascent — from the quantum lattice at Malkuth up through the scales of matter to the stars. Full screen, so it actually gets seen.',
-      href: '/lab-molecules.html',
-      art: '/assets/enter/descent.jpg',
-      // Rotating door art pool: every visitor is handed a different plate, so
-      // the front door never reads twice. Drop in numbered files (descent-1.jpg,
-      // descent-2.jpg, …) to grow the pool — see docs/FRONT-DOOR-MASTER-PROMPT.md.
-      // artFor() picks one deterministically per session and falls back to `art`
-      // if a variant is missing.
-      artVary: ['/assets/enter/descent.jpg'],
-      accent: C.cyan,
-      geo: 'icosa'
-    },
+
     {
       id: 'entry',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'MAIN',
       kicker: 'The main site',
       blurb: 'The main site. What SHADDAI is, how it works, the seven agents, the worlds, the arcade and the brain — the whole story, in order.',
@@ -96,9 +75,6 @@
     },
     {
       id: 'dashboard',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'DASHBOARD',
       kicker: 'Straight in',
       blurb: 'Skip the fanfare. The Command Hub, sign-in, and every tool exactly where you left them. For people who already know what they came for.',
@@ -110,15 +86,16 @@
     },
     {
       id: 'simple',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'SIMPLE',
       kicker: 'One thumb, everything',
       blurb: 'A single object you spin with your thumb. Every part of SHADDAI on one wheel — agents, games, signals, forge, worlds. Swivel, sit on a choice to read it, tap to enter.',
       href: '/simple.html',
-      art: '/assets/enter/simple.jpg',
-      artVary: ['/assets/enter/simple.jpg','/assets/enter/simple-1.jpg','/assets/enter/simple-2.jpg','/assets/enter/simple-3.jpg','/assets/enter/simple-4.jpg'],
+      /* ship gate 2026-12-16: flat purple disc/ring plates (simple.jpg,
+         simple-2, simple-3) read plain next to the other doors, and the
+         lattice (simple-4) crops mostly black — rotation now serves only
+         the rich existing plate: the gold-rimmed wheel (simple-1). */
+      art: '/assets/enter/simple-1.jpg',
+      artVary: ['/assets/enter/simple-1.jpg'],
       accent: C.violet,
       geo: 'drum'
     },
@@ -151,27 +128,7 @@
       geo: 'dodeca'
     },
     {
-      id: 'world2d',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
-      name: '2D REALM',
-      kicker: 'Walk the city',
-      blurb: 'The walkable pixel world. The seven agents live here as characters you can approach, talk to, and put to work.',
-      href: '/region-select.html',
-      art: '/assets/enter/world2d.jpg',
-      artVary: ['/assets/enter/world2d.jpg','/assets/enter/world2d-1.jpg','/assets/enter/world2d-2.jpg','/assets/enter/world2d-3.jpg','/assets/enter/world2d-4.jpg'],
-      accent: C.gold,
-      geo: 'isogrid',
-      /* Gated with a code, not open-closed. The door exists and the world
-         behind it runs — the gate is the premium threshold someone crosses
-         deliberately. unlockCode keeps working if the code ever changes. */
-    },
-    {
       id: 'world3d',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: '3D REALM',
       kicker: 'The full realm',
       blurb: 'The dimensional build of the same world — terrain, districts, interiors, and the council halls, rendered in full 3D.',
@@ -183,12 +140,9 @@
     },
     {
       id: 'market',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'MARKETPLACE',
       kicker: 'Buy and sell',
-      blurb: 'The bazaar — what the community has made. Sign in to buy, and browse what has been forged.',
+      blurb: 'The marketplace — what the community has made. Sign in to buy, and browse what has been forged.',
       href: '/marketplace-shop-v2.html',
       art: '/assets/nav/apis.jpg',
       artVary: ['/assets/nav/apis.jpg','/assets/shops/launchpad.jpg','/assets/shops/neuralforge.jpg'],
@@ -208,9 +162,6 @@
     },
     {
       id: 'agentforge',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'FORGE',
       kicker: 'Build your own agent',
       blurb: 'Name it, choose what it can really do, give it a personality or none at all, and open its wallet. Four questions and it is hireable.',
@@ -221,37 +172,30 @@
     },
     {
       id: 'connect',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'CONNECT',
       kicker: 'Your keys · your assistant',
       blurb: 'Plug in the accounts you already pay for, and point your own Claude or Grok at the council. Twenty-two connectors, and we take nothing on what you make.',
       href: '/dashboard', // was /connectors.html -- owner wants Connect landing on the dashboard directly
       art: '/assets/xto/facade-a.jpg',
-      artVary: ['/assets/xto/facade-a.jpg','/assets/shops/launchpad.jpg','/assets/shops/neuralforge.jpg'],
+      // facade set only — this pool used to share launchpad/neuralforge with
+      // MARKETPLACE, so the two doors regularly dealt the identical plate
+      artVary: ['/assets/xto/facade-a.jpg','/assets/xto/facade-b.jpg','/assets/xto/facade-c.jpg'],
       accent: C.emerald,
       geo: 'cube'
     },
     {
       id: 'manual',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'MANUAL',
       kicker: 'How all of it works',
       blurb: 'The booklet — Sparks, the council, the forge, every game and its controls, and the flywheel. Read it like a cartridge manual.',
       href: '/manual.html',
-      art: '/assets/athenaeum/quill-manuscript.jpg',
-      artVary: ['/assets/athenaeum/quill-manuscript.jpg','/assets/athenaeum/oracle-chart-1.jpg'],
+      art: '/assets/athenaeum/quill-portrait.jpg',
+      artVary: ['/assets/athenaeum/quill-portrait.jpg','/assets/athenaeum/oracle-chart-2.jpg'],
       accent: C.gold,
       geo: 'dodeca'
     },
     {
       id: 'signals',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'SIGNALS',
       kicker: 'ZEROX calls',
       blurb: 'Live market and coin intelligence from ZEROX — scored, timestamped, and tracked by hit rate rather than vibes.',
@@ -263,9 +207,6 @@
     },
     {
       id: 'emeraldvine',
-      locked: true,
-      gate: '9999',
-      lockNote: 'Enter the code',
       name: 'THE EMERALD VINE',
       kicker: 'Calls · PNL · lounge',
       blurb: 'The call room: every PNL in one place, the open Emerald Lounge, and the members-only SHADDAI bot and private channel.',
@@ -307,7 +248,7 @@
        DO          every item led to the dashboard. A menu entry that is four
                    doors into the same room is not a category.
        HUB         zero items. A dead button.
-       2D CITY     does not exist. It is the bazaar, and the bazaar is not
+       2D CITY     does not exist. It is the marketplace, and the marketplace is not
                    finished. Linking to it promised a place with no way in.
        THE COUNCIL that IS the RAG brain, which already has its own button.
        COCKPIT     a second door into the brain. One door is the point.
@@ -356,9 +297,9 @@
            desktop terminal at /signals.html (list/bubbles/heatmap/ranked,
            tokenomics + hire ZEROX). */
         { id: 'pro', name: 'SIMPLE SIGNALS', accent: C.emerald, art: '/assets/nav/markets.jpg', href: '/simple-signals.html',
-          blurb: 'One-thumb signals — heatmap, calls, top 25 DEX, ZEROX paybox. Swipe it.' },
+          blurb: 'One-thumb signals — heatmap, calls, top 25 DEX, Ask ZEROX credits. Swipe it.' },
         { id: 'tufish', name: 'TUFISH',      accent: C.emerald, art: '/assets/nav/markets.jpg', href: '/tufish.html', blurb: 'Sentiment swimmer — scan coins & topics, the fish glows green/red (fal.ai visuals).' },
-        { id: 'swarm', name: 'SWARM',       accent: C.emerald, art: '/assets/nav/markets.jpg', href: '/signals.html#swarm', blurb: 'MiroFish — the 7-agent swarm terminal, inside the Master Terminal (PIN protected).' },
+        { id: 'swarm', name: 'SWARM',       accent: C.emerald, art: '/assets/nav/markets.jpg', href: '/signals.html#swarm', blurb: 'MiroFish — the 7-agent swarm terminal, inside the Master Terminal (open).' },
       ],
     },
     {
@@ -381,7 +322,7 @@
       id: 'market', name: 'MARKETPLACE', accent: C.gold, art: '/assets/nav/apis.jpg',
       blurb: 'Buy and sell what the community has made.',
       items: [
-        { id: 'bazaar',   name: 'THE BAZAAR',     accent: C.gold,    art: '/assets/nav/apis.jpg',   href: '/marketplace-shop-v2.html', blurb: 'The store. Sign in to buy.' },
+        { id: 'bazaar',   name: 'THE MARKETPLACE',     accent: C.gold,    art: '/assets/nav/apis.jpg',   href: '/marketplace-shop-v2.html', blurb: 'The store. Sign in to buy.' },
         { id: 'market3d', name: '3D MARKETPLACE', accent: C.emerald, art: '/assets/nav/worlds.jpg', href: '/forge-gallery.html',       blurb: 'Browse what has been forged.' },
       ],
     },
@@ -389,7 +330,6 @@
       id: 'worlds', name: 'WORLDS', accent: C.emerald, art: '/assets/nav/worlds.jpg',
       blurb: 'Where the agents live.',
       items: [
-        { id: 'realms',  name: '2D REALM', accent: C.emerald, art: '/assets/nav/worlds.jpg', href: '/region-select.html', blurb: 'Pick a region and walk in.' },
         { id: 'realm3d', name: '3D REALM', accent: C.dim,     art: '/assets/nav/worlds.jpg', href: '/world3d',            blurb: 'The dimensional build. Still going up.' },
       ],
     },

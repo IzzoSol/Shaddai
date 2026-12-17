@@ -273,6 +273,9 @@
   }
 
   /* Title bar at bottom */
+  .ct-tagline{font-size:11.5px;line-height:1.45;color:#dfe7ea;opacity:0.92;display:block;margin-top:5px;text-shadow:0 1px 6px rgba(0,0,0,.85)}
+  .cover-tile:focus-visible{outline:2px solid var(--tc-accent,#00ff88);outline-offset:3px}
+  .cover-tile:focus-visible .ct-play{opacity:1;transform:translate(-50%,-50%) scale(1)}
   .ct-titlebar{
     position:absolute;
     bottom:0; left:0; right:0;
@@ -525,7 +528,7 @@
      MORE GAMES SECTION (image tiles, bottom)
   ============================================= */
   /* =============================================
-     BETA SECTION — locked, password-gated
+     MORE GAMES / ALL GAMES — open to everyone, no password (class names kept)
   ============================================= */
   .beta-section{
     width:100%;
@@ -598,7 +601,7 @@
     align-items:center; justify-content:center; background:var(--bt-grad,#111);
   }
   .beta-tile.img-loaded .ct-placeholder{ display:none; }
-  /* dark scrim so badge/lock read well */
+  /* dark scrim so badge reads well */
   .beta-tile::after{
     content:""; position:absolute; inset:0; pointer-events:none; z-index:1;
     background:linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.82) 100%);
@@ -610,13 +613,6 @@
     padding:4px 10px; border-radius:3px;
     box-shadow:0 0 16px rgba(245,224,0,0.6);
   }
-  .bt-lock{
-    position:absolute; top:50%; left:50%; transform:translate(-50%,-58%);
-    z-index:3; font-size:44px; filter:drop-shadow(0 0 14px rgba(245,224,0,0.5));
-    transition:transform .2s ease, opacity .2s ease;
-  }
-  .beta-tile:hover .bt-lock{ transform:translate(-50%,-58%) scale(1.12); }
-  .beta-tile.unlocked .bt-lock{ opacity:0; }
   .bt-titlebar{
     position:absolute; left:0; right:0; bottom:0; z-index:3;
     padding:14px 14px 16px; display:flex; flex-direction:column; gap:3px;
@@ -632,58 +628,6 @@
   }
   .beta-tile.unlocked .bt-cta{ color:var(--bt-accent,#00ff88); }
 
-  /* =============================================
-     BETA PASSWORD MODAL
-  ============================================= */
-  .beta-modal{
-    position:fixed; inset:0; z-index:10050; display:none;
-    align-items:center; justify-content:center;
-    background:rgba(0,0,0,0.82); backdrop-filter:blur(6px);
-  }
-  .beta-modal.show{ display:flex; }
-  .beta-inner{
-    position:relative; width:min(440px,92vw);
-    background:linear-gradient(160deg,#0d0d10,#14110a);
-    border:2px solid rgba(245,224,0,0.4);
-    border-radius:14px; padding:34px 30px 26px; text-align:center;
-    box-shadow:0 0 60px rgba(245,224,0,0.25), 0 30px 80px rgba(0,0,0,0.8);
-  }
-  .beta-close{
-    position:absolute; top:12px; right:14px; background:none; border:none;
-    color:var(--dim); font-size:20px; cursor:pointer;
-  }
-  .beta-close:hover{ color:#fff; }
-  .beta-lock-emblem{ font-size:40px; filter:drop-shadow(0 0 16px rgba(245,224,0,0.6)); }
-  .beta-inner h2{
-    font-family:'Chakra Petch',sans-serif; font-weight:900; letter-spacing:4px;
-    color:#f5e000; text-shadow:0 0 20px rgba(245,224,0,0.5); margin:8px 0 2px; font-size:22px;
-  }
-  .beta-target{
-    font-family:'Chakra Petch',sans-serif; font-size:13px; letter-spacing:2px;
-    color:#fff; margin:0 0 10px;
-  }
-  .beta-hint{ font-size:12px; color:var(--dim); margin:0 0 18px; line-height:1.5; }
-  .beta-input{
-    width:100%; box-sizing:border-box; padding:13px 14px;
-    background:#000; border:1px solid rgba(245,224,0,0.4); border-radius:8px;
-    color:#fff; font-family:'IBM Plex Mono',monospace; font-size:15px; letter-spacing:2px;
-    text-align:center; outline:none;
-  }
-  .beta-input:focus{ border-color:#f5e000; box-shadow:0 0 18px rgba(245,224,0,0.35); }
-  .beta-error{
-    min-height:18px; margin:8px 0 0; font-size:12px; letter-spacing:1px; color:#ff5b5b;
-  }
-  .beta-unlock{
-    width:100%; margin-top:14px; padding:13px; cursor:pointer;
-    font-family:'Chakra Petch',sans-serif; font-weight:900; letter-spacing:2px; font-size:14px;
-    color:#0a0a0a; background:linear-gradient(90deg,#f5e000,#ffd000);
-    border:none; border-radius:8px; transition:filter .15s ease, transform .1s ease;
-  }
-  .beta-unlock:hover{ filter:brightness(1.1); }
-  .beta-unlock:active{ transform:scale(0.98); }
-  .beta-dm{ font-size:11px; color:var(--dim); margin:16px 0 0; line-height:1.5; }
-  .beta-dm a{ color:#f5e000; text-decoration:none; }
-  .beta-dm a:hover{ text-decoration:underline; }
 
   .more-games-section{
     width:100%;
@@ -1034,14 +978,23 @@
     <div id="banner" class="banner"></div>
   </div>
 
-  <!-- MORE GAMES — IN BETA (locked, password-gated) -->
+  <!-- MORE GAMES — OPEN (codes off) -->
   <div class="beta-section" id="betaSection">
-    <h3 class="section-header">◆ MORE GAMES · <span class="beta-flag">IN BETA</span></h3>
-    <p class="beta-sub">Locked builds in active testing — enter the beta password to play. DM <a href="https://x.com/SHADDAIAI" target="_blank" rel="noopener noreferrer">@ShaddaiAI</a> for access.</p>
+    <h3 class="section-header">◆ MORE GAMES · <span class="beta-flag">OPEN</span></h3>
+    <p class="beta-sub">Open to everyone. No password, no access code. Click and play.</p>
     <div class="beta-grid" id="betaGrid">
       <!-- tiles injected by JS -->
     </div>
   </div>
+
+
+  <!-- ALL GAMES CATALOG (2026-12-16: every game, codes off) -->
+  <div class="beta-section" id="allGames">
+    <h3 class="section-header">◆ ALL GAMES · 74 TITLES</h3>
+    <p class="beta-sub">Every game we have made, in one place. PLAYABLE = runs on this site now. ARCADE REPO = built in the Agent Arcade repo, landing here next. No access codes anywhere.</p>
+    <div class="allgames-grid"><a class="allgame" href="/games/royale/index.html"><span>SHADDAI Royale (Blackjack)</span><em>PLAYABLE</em></a><a class="allgame" href="/games/football.html"><span>Gridiron</span><em>PLAYABLE</em></a><a class="allgame" href="/games/basketball.html"><span>Neon Hoops</span><em>PLAYABLE</em></a><a class="allgame" href="/games/shaddai-shooting.html"><span>Starfall</span><em>PLAYABLE</em></a><a class="allgame" href="/games/dodgeball.html"><span>Dodgeball</span><em>PLAYABLE</em></a><a class="allgame" href="/games/shaddai-soccer.html"><span>Soccer</span><em>PLAYABLE</em></a><a class="allgame" href="/games/dreamers-climb/index.html"><span>Dreamers Climb</span><em>PLAYABLE</em></a><a class="allgame" href="/games/xt-adventure.html"><span>XTO Adventure</span><em>PLAYABLE</em></a><a class="allgame" href="/realms/"><span>SHADDAI Realms</span><em>PLAYABLE</em></a><a class="allgame" href="/games/white-house-accord/index.html"><span>White House Accord</span><em>PLAYABLE</em></a><a class="allgame" href="/games/battle-arena.html"><span>Battle Arena</span><em>PLAYABLE</em></a><a class="allgame" href="/games/sigil-storm.html"><span>Sigil Storm</span><em>PLAYABLE</em></a><a class="allgame" href="/games/tactics.html"><span>Tactics</span><em>PLAYABLE</em></a><a class="allgame" href="/games/skate.html"><span>Skate</span><em>PLAYABLE</em></a><a class="allgame" href="/games/academy.html"><span>Academy</span><em>PLAYABLE</em></a><a class="allgame" href="/games/arena.html"><span>Arena</span><em>PLAYABLE</em></a><a class="allgame" href="/games/basketball-jam.html"><span>Basketball Jam</span><em>PLAYABLE</em></a><a class="allgame" href="/games/gridiron-prospect.html"><span>Gridiron Prospect</span><em>PLAYABLE</em></a><a class="allgame" href="/colosseum.html"><span>Colosseum</span><em>PLAYABLE</em></a><a class="allgame" href="/SHADDAI-WORLD-3D.html"><span>SHADDAI World 3D</span><em>PLAYABLE</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Apex Drift</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Blackline</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Cannonball</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Capsule Clash</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Castlebreak</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Contention</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Dash Climber</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Deepdig</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Divefall</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Dreadhold</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Emberdeep</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Embervale</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Emberwake</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>First Delve</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Fleetfall</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Gambit</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Gambit Before</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Gemshaft</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Ghostline</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Gloamdeep</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Grimvault</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Hexfront</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>High Roller</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Irongrid</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Jetstorm</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>League</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Lifepath</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Loom V1</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Maze Chase</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Minimarch</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Nightfall</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Nightfall Agent</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Orbburst</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Orbitball</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Skyduel</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Skylance</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Skyshield</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Sparkdeck</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Sparkrunner</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Spectate</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Stack Clash</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Stackbreak</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Stand Tycoon</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Starboard</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Starclash</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Swarmstand</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Tankduel</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Threadweaver</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Touchdown</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Tubestorm</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Voidwing</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Vr Room</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Wildspark</span><em>ARCADE REPO</em></a><a class="allgame" href="https://github.com/IzzoSol/shaddai-games"><span>Wordclash</span><em>ARCADE REPO</em></a></div>
+  </div>
+  <style>.allgames-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:14px}.allgame{display:flex;justify-content:space-between;gap:8px;padding:12px 14px;border:1px solid rgba(0,255,136,.25);border-radius:10px;background:rgba(0,255,136,.04);color:#e8fff2;text-decoration:none;font:600 13px/1.3 'Chakra Petch',sans-serif}.allgame:hover{background:rgba(0,255,136,.12)}.allgame em{font:700 9px/1 'IBM Plex Mono',monospace;color:#00ff88;letter-spacing:1px;white-space:nowrap;padding-top:3px}</style>
 
   <!-- PAGE FOOTER -->
   <footer class="page-footer">
@@ -1056,25 +1009,11 @@
         <span class="fl-icon">⌥</span><span>GitHub</span>
       </a>
     </div>
-    <p class="footer-dm">DM for beta testing or partnerships.</p>
+    <p class="footer-dm">DM for partnerships.</p>
     <div class="footer-sep"></div>
     <p class="footer-copy">◈ SHADDAI — Agent Arcade</p>
   </footer>
 
-  <!-- BETA PASSWORD MODAL -->
-  <div id="betaModal" class="beta-modal" role="dialog" aria-modal="true" aria-label="Beta access">
-    <div class="beta-inner">
-      <button class="beta-close" id="btnBetaClose" aria-label="Close">✕</button>
-      <div class="beta-lock-emblem">🔒</div>
-      <h2>BETA ACCESS</h2>
-      <p id="betaGameName" class="beta-target">—</p>
-      <p class="beta-hint">This build is in private beta. Enter the access password to play.</p>
-      <input id="betaPassInput" class="beta-input" type="password" placeholder="Access password" autocomplete="off" spellcheck="false" />
-      <div id="betaError" class="beta-error"></div>
-      <button id="btnBetaUnlock" class="beta-unlock">▶ UNLOCK &amp; PLAY</button>
-      <p class="beta-dm">No password? DM <a href="https://x.com/SHADDAIAI" target="_blank" rel="noopener noreferrer">@ShaddaiAI</a> or <a href="https://t.me/ShaddaiCircle" target="_blank" rel="noopener noreferrer">@ShaddaiCircle</a> for beta testing.</p>
-    </div>
-  </div>
 
   <!-- HELP MODAL -->
   <div id="helpModal" class="help-modal" role="dialog" aria-modal="true" aria-label="SHADDAI Games Help">
@@ -1096,8 +1035,8 @@
         <li><b>Results</b> — scores and outcomes post back to this page automatically when a match finishes.</li>
       </ul>
 
-      <h3>More Games — In Beta</h3>
-      <p>XTO Adventure, SHADDAI Realms, and Soccer are locked beta builds. Click a locked cover and enter the beta password (or DM us for access) to play. Beta access resets on refresh.</p>
+      <h3>More Games — Open</h3>
+      <p>XTO Adventure, SHADDAI Realms, and Soccer were beta builds. They are open now — no password, click and play.</p>
 
       <h3>Reach Out</h3>
       <p>Questions, bug reports, game ideas — find us here:</p>
@@ -1221,9 +1160,8 @@
   ];
 
   /* ============================================================
-     DATA — Beta games (locked, password-gated: SHADDAIGAMES)
+     DATA — Open games (codes off 2026-12-16)
   ============================================================ */
-  var BETA_PASSWORD = "SHADDAIGAMES";
   var BETA_GAMES = [
     {
       id:"xto-adventure",
@@ -1360,7 +1298,8 @@
     tb.className = "ct-titlebar";
     tb.innerHTML =
       '<span class="ct-game-name">'+esc(g.name)+'</span>'+
-      '<span class="ct-genre">'+esc(g.genre)+'</span>';
+      '<span class="ct-genre">'+esc(g.genre)+'</span>'+
+      (g.tagline ? '<span class="ct-tagline">'+esc(g.tagline)+'</span>' : '');
 
     /* PLAY badge */
     var pb = document.createElement("div");
@@ -1389,12 +1328,8 @@
   }
 
   /* ============================================================
-     BETA TILE BUILDER (locked, password-gated)
+     OPEN TILE BUILDER (codes off 2026-12-16)
   ============================================================ */
-  /* In-memory ONLY — intentionally NOT persisted, so a refresh re-locks. */
-  var betaUnlocked = false;
-  function isUnlocked(){ return betaUnlocked; }
-  function setUnlocked(){ betaUnlocked = true; }
 
   function buildBetaTile(g){
     var tile = document.createElement("div");
@@ -1403,7 +1338,7 @@
     tile.style.setProperty("--bt-grad",   g.grad);
     tile.setAttribute("role","button");
     tile.setAttribute("tabindex","0");
-    tile.setAttribute("aria-label", g.name + " — beta, locked");
+    tile.setAttribute("aria-label", g.name + " — open");
 
     var img = document.createElement("img");
     img.className = "ct-img";
@@ -1421,77 +1356,35 @@
 
     var badge = document.createElement("div");
     badge.className = "bt-badge";
-    badge.textContent = "BETA TEST";
+    badge.textContent = "OPEN";
 
-    var lock = document.createElement("div");
-    lock.className = "bt-lock";
-    lock.textContent = "🔒";
 
     var tb = document.createElement("div");
     tb.className = "bt-titlebar";
     tb.innerHTML =
       '<span class="bt-name">'+esc(g.name)+'</span>'+
       '<span class="bt-genre">'+esc(g.genre)+'</span>'+
-      '<span class="bt-cta">🔒 Locked · Enter password</span>';
+      '<span class="bt-cta">▶ Open · Play now</span>';
 
     tile.appendChild(img);
     tile.appendChild(ph);
     tile.appendChild(badge);
-    tile.appendChild(lock);
     tile.appendChild(tb);
 
     function reflect(){
-      if(isUnlocked()){
-        tile.classList.add("unlocked");
-        tb.querySelector(".bt-cta").textContent = "▶ Play (beta)";
-      }
+      tile.classList.add("unlocked");
+      tb.querySelector(".bt-cta").textContent = "▶ Play now";
     }
     reflect();
 
     function activate(e){
       if(e && e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
       if(e && e.type === "keydown") e.preventDefault();
-      if(isUnlocked()){ launchGame(g); return; }
-      openBetaModal(g, reflect);
+      launchGame(g);
     }
     tile.addEventListener("click", activate);
     tile.addEventListener("keydown", activate);
     return tile;
-  }
-
-  /* ============================================================
-     BETA PASSWORD MODAL
-  ============================================================ */
-  var pendingBeta = null, pendingReflect = null;
-  function openBetaModal(g, reflectCb){
-    pendingBeta = g;
-    pendingReflect = reflectCb || null;
-    $("betaGameName").textContent = g.name.toUpperCase();
-    $("betaError").textContent = "";
-    var inp = $("betaPassInput");
-    inp.value = "";
-    $("betaModal").classList.add("show");
-    setTimeout(function(){ inp.focus(); }, 40);
-  }
-  function closeBetaModal(){
-    $("betaModal").classList.remove("show");
-    pendingBeta = null; pendingReflect = null;
-  }
-  function tryUnlock(){
-    var val = ($("betaPassInput").value || "").trim();
-    if(val.toUpperCase() === BETA_PASSWORD.toUpperCase()){
-      setUnlocked();
-      /* refresh all beta tiles' locked visuals */
-      renderBeta();
-      var g = pendingBeta;
-      closeBetaModal();
-      if(g) launchGame(g);
-    } else {
-      $("betaError").textContent = "✕ Incorrect password — DM @ShaddaiAI for access.";
-      var inp = $("betaPassInput");
-      inp.value = "";
-      inp.focus();
-    }
   }
 
   /* ============================================================
@@ -1587,22 +1480,10 @@
   helpModal.addEventListener("click",function(e){ if(e.target===helpModal) closeHelp(); });
 
   /* ============================================================
-     BETA PASSWORD MODAL WIRING
-  ============================================================ */
-  var betaModal = $("betaModal");
-  $("btnBetaClose").addEventListener("click", closeBetaModal);
-  $("btnBetaUnlock").addEventListener("click", tryUnlock);
-  betaModal.addEventListener("click", function(e){ if(e.target===betaModal) closeBetaModal(); });
-  $("betaPassInput").addEventListener("keydown", function(e){
-    if(e.key === "Enter"){ e.preventDefault(); tryUnlock(); }
-  });
-
-  /* ============================================================
      GLOBAL KEY
   ============================================================ */
   document.addEventListener("keydown",function(e){
     if(e.key==="Escape"){
-      if(betaModal.classList.contains("show")){ closeBetaModal(); return; }
       if(helpModal.classList.contains("show")){ closeHelp(); return; }
       if(overlay.classList.contains("show")) closeOverlay();
     }

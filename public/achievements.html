@@ -60,8 +60,12 @@
 <div class="grid" id="grid"></div>
 <div id="status"></div>
 <script>
-const qs=new URLSearchParams(location.search);
-const OWNER = qs.get('owner') || localStorage.getItem('shaddai_user') || 'owner';
+// Lane 3/5 (2026-12-15): progress is owner-private. Identity is the bearer
+// token (shd_token, else guest JWT); the server returns THIS caller's cards.
+// shd_signed_in is a '1'/'0' flag, not a uid — never an owner. No token ->
+// catalog renders honestly locked (earned 0), no demo bucket.
+const TOKEN = localStorage.getItem('shd_token') || localStorage.getItem('shd_guest_jwt') || '';
+let OWNER = TOKEN ? 'your progress' : 'sign in to see your progress';
 const RWEIGHT={genesis:100,legendary:50,epic:25,rare:10,common:5};
 const grid=document.getElementById('grid'), sub=document.getElementById('sub'), filters=document.getElementById('filters');
 let CARDS=[], mode='ALL';
@@ -100,7 +104,7 @@ function computeStats(){
   document.getElementById('ringp').textContent=pct+'%';
   sub.textContent=`${earned.length} of ${CARDS.length} unlocked · ${OWNER}`;
 }
-fetch('/api/collectables/list?owner='+encodeURIComponent(OWNER)).then(r=>r.json()).then(d=>{
+fetch('/api/collectables/list',{headers:TOKEN?{Authorization:'Bearer '+TOKEN}:{}}).then(r=>r.json()).then(d=>{ if(d.owner) OWNER='your progress';
   CARDS=d.cards||[];
   computeStats();
   const rars=[...new Set(CARDS.map(c=>(c.rarity||'common')))];

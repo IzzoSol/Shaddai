@@ -327,9 +327,14 @@ a:hover{text-decoration:underline}
     if(!u){ showGate(); return; }
     setStatus('Generating…', true);
     try{
+      // G1 2026-11-24: /api/referral/code is signed-in only — attach the
+      // session token (same-origin shd_token) so the server sees a real
+      // session; the self-asserted x-user-id + body owner no longer mint.
+      var hdrs={'Content-Type':'application/json','x-user-id':u};
+      try{ var _tok=(window.SHD_AUTH&&window.SHD_AUTH.token)||localStorage.getItem('shd_token')||''; if(_tok) hdrs['Authorization']='Bearer '+_tok; }catch(e){}
       var r=await fetch('/api/referral/code',{
         method:'POST',
-        headers:{'Content-Type':'application/json','x-user-id':u},
+        headers:hdrs,
         body:JSON.stringify({agentId:u, ownerUserId:u})
       });
       var d=await r.json();

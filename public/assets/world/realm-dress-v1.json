@@ -9,7 +9,7 @@
     "z": 90,
     "yaw": 90,
     "h": 41.3,
-    "col": 12
+    "col": 34
    },
    {
     "file": "/assets/kits/shaddai_dist_arctic_b1_v01.glb",
@@ -241,7 +241,7 @@
     "z": 90,
     "yaw": 90,
     "h": 35.5,
-    "col": 12
+    "col": 30.2
    },
    {
     "file": "/assets/kits/shaddai_dist_desert_b1_v01.glb",
@@ -502,7 +502,7 @@
     "batch": "viewer-20261023"
    },
    {
-    "file": "/assets/models/fixed/block-chain-tower.glb",
+    "file": "/assets/models/fixed/block-chain-tower.glb?v=20261128a",
     "x": 60,
     "z": -70,
     "yaw": 0,
@@ -832,7 +832,7 @@
     "z": -110,
     "yaw": 180,
     "h": 33,
-    "col": 12
+    "col": 31
    },
    {
     "file": "/assets/kits/shaddai_dist_ocean_b1_v01.glb",
@@ -1127,7 +1127,7 @@
     "z": 90,
     "yaw": 90,
     "h": 52.3,
-    "col": 12
+    "col": 32
    },
    {
     "file": "/assets/kits/shaddai_dist_void_b1_v01.glb",
@@ -1388,7 +1388,7 @@
     "z": 92,
     "yaw": 90,
     "h": 36.3,
-    "col": 12
+    "col": 39.3
    },
    {
     "file": "/assets/kits/shaddai_dist_volcano_b1_v01.glb",

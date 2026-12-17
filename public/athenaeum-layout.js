@@ -27,7 +27,7 @@
 
   var WING_DEFS = [
     { id: 'observatory', hall: 'oracle',  angleDeg: 30,  room: 'observatory-lab',    agent: 'ORACLE',  label: 'Observatory Lab' },
-    { id: 'library',     hall: 'quill',   angleDeg: 90,  room: 'scriptorium',        agent: 'QUILL',   label: 'Scriptorium' },
+    { id: 'library',     hall: 'quill',   angleDeg: 90,  room: 'scriptorium',        agent: 'QUILL',   label: 'Library' },   // room id stays 'scriptorium' (press/faculty key); the read is Library — QUILL's Library is the Atheneum seat (2026-11-30)
     { id: 'museum',      hall: 'turtle',  angleDeg: 150, room: 'co-creation-studio', agent: 'TURTLE',  label: 'Co-Creation Studio' },
     { id: 'forge',       hall: 'forge',   angleDeg: 210, room: 'tool-foundry',       agent: 'NEXUS',   label: 'Tool Foundry' },
     { id: 'music',       hall: 'music',   angleDeg: 270, room: 'music-hall',         agent: null,      label: 'Music Hall' },

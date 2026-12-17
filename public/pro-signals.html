@@ -833,22 +833,186 @@ body::after{content:'';position:fixed;inset:0;background:var(--scan);pointer-eve
 }
 </style>
 <script src="/sw-heal.js"></script>
+<style id="sh-signals-v2">
+/* ══ SHADDAI SIGNALS TERMINAL v2 — top-to-bottom visual upgrade 2026-12-16 ══
+   Built from SH-UI v2 (shaddai-repo/public/sh-ui.css) + shaddai-design-studio
+   tokens + v61 medallion reference: obsidian ground, emerald neon rim,
+   silver/gold bevel, engraved depth. Visual layer only — no data wiring,
+   no layout structure, no functionality changed. */
+:root{
+  --sig-em:#00e5a0; --sig-em-hi:#5fffc9; --sig-neon:#00ff88;
+  --sig-gold:#e7b958; --sig-gold-hi:#ffe9a8; --sig-gold-lo:#9a742a;
+  --sig-silver:#c0c5cf; --sig-ink:#eafff3; --sig-muted:#93a89b;
+  --sig-danger:#ff6b81; --sig-warn:#ffce63;
+  --sig-glass:linear-gradient(165deg,rgba(22,34,52,.82),rgba(8,13,22,.9) 55%,rgba(6,18,16,.92));
+  --sig-face:linear-gradient(180deg,#1a2c42 0%,#101e30 45%,#0a1524 100%);
+  --sig-face-on:linear-gradient(180deg,#177a4e 0%,#0d5c3a 45%,#073d27 100%);
+  --sig-bevel:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -8px 14px rgba(0,0,0,.42),inset 1px 0 0 rgba(255,255,255,.05),inset -1px 0 0 rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.5);
+  --sig-bevel-press:inset 0 2px 8px rgba(0,0,0,.65),inset 0 -1px 0 rgba(255,255,255,.12);
+  --sig-rim:0 0 0 1px rgba(0,229,160,.28),0 0 18px rgba(0,229,160,.10),0 10px 28px rgba(0,0,0,.55);
+  --sig-conic:conic-gradient(from 210deg,rgba(0,255,170,.9),var(--sig-gold) 30%,rgba(192,197,207,.75) 55%,rgba(0,229,160,.9) 80%,rgba(0,255,170,.9));
+  --sig-display:'Syncopate','Orbitron',sans-serif;
+}
+/* ── ground: obsidian aurora + engraved grid, never flat black ── */
+html{background:#04070a!important}
+body{
+  background:
+    radial-gradient(1100px 520px at 18% -8%,rgba(0,229,160,.07),transparent 60%),
+    radial-gradient(900px 480px at 88% -10%,rgba(231,185,88,.10),transparent 58%),
+    radial-gradient(760px 620px at 55% 115%,rgba(0,120,255,.08),transparent 62%),
+    linear-gradient(180deg,#070b10 0%,#05080c 45%,#03060a 100%)!important;
+  color:var(--sig-ink)!important;
+}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    linear-gradient(rgba(0,229,160,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,229,160,.035) 1px,transparent 1px);
+  background-size:44px 44px;
+  -webkit-mask-image:radial-gradient(120% 90% at 50% 0%,#000 30%,transparent 95%);
+          mask-image:radial-gradient(120% 90% at 50% 0%,#000 30%,transparent 95%);}
+::selection{background:rgba(0,229,160,.35);color:#fff}
+*{scrollbar-width:thin;scrollbar-color:rgba(0,229,160,.45) rgba(8,13,22,.6)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:rgba(8,13,22,.65);border-left:1px solid rgba(0,229,160,.12)}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#1d7a55,#0b3d2a);border-radius:6px;border:2px solid #060a0e;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+:focus-visible{outline:2px solid var(--sig-gold)!important;outline-offset:2px}
+
+/* ── top bar: engraved command rail ── */
+#topbar,header#top,#top{
+  background:linear-gradient(180deg,rgba(24,38,54,.94),rgba(9,15,24,.96) 55%,rgba(5,10,14,.98))!important;
+  border-bottom:1px solid rgba(231,185,88,.4)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.7),0 8px 26px rgba(0,0,0,.6),0 1px 0 rgba(0,229,160,.22)!important;
+  backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);
+  position:relative;z-index:5;
+}
+.tb-logo,#brand{font-family:var(--sig-display)!important;letter-spacing:.22em!important;
+  background:linear-gradient(180deg,#fff6d8,var(--sig-gold-hi) 35%,var(--sig-gold) 62%,#8a6420);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.8)) drop-shadow(0 0 10px rgba(231,185,88,.35));}
+.tb-title{color:#d7e6dc!important;font-size:11px!important;text-shadow:0 1px 0 #000,0 0 12px rgba(0,229,160,.35)}
+#brand-ava{border-radius:50%!important;border:2px solid transparent!important;
+  background:linear-gradient(#0a141f,#0a141f) padding-box,var(--sig-conic) border-box!important;
+  box-shadow:0 0 16px rgba(0,229,160,.45),inset 0 1px 0 rgba(255,255,255,.3)!important}
+.tb-pill{border-radius:999px!important;background:var(--sig-face)!important;box-shadow:var(--sig-bevel)!important;
+  border:1px solid rgba(192,197,207,.35)!important;padding:6px 14px!important;transition:all .18s}
+.tb-pill:hover{border-color:rgba(0,229,160,.7)!important;box-shadow:var(--sig-bevel),0 0 16px rgba(0,229,160,.35)!important;transform:translateY(-1px)}
+.tb-live{color:var(--sig-neon)!important;border-color:rgba(0,255,136,.6)!important;text-shadow:0 0 10px rgba(0,255,136,.8)}
+.tb-pro{color:var(--sig-gold-hi)!important;border-color:rgba(231,185,88,.65)!important}
+.tb-clk,#clock{color:var(--sig-gold-hi)!important;text-shadow:0 0 14px rgba(231,185,88,.55),0 1px 0 #000!important;font-variant-numeric:tabular-nums}
+.th-sw{width:18px!important;height:18px!important;border-radius:50%!important;border:1px solid rgba(255,255,255,.35)!important;
+  box-shadow:inset 0 2px 3px rgba(255,255,255,.45),inset 0 -3px 5px rgba(0,0,0,.55),0 3px 8px rgba(0,0,0,.55)!important}
+.th-sw.active{box-shadow:0 0 0 2px var(--sig-gold),0 0 14px rgba(231,185,88,.6),inset 0 2px 3px rgba(255,255,255,.45)!important}
+
+/* ── buttons / tabs / chips: bevelled medallion controls, dynamic clicks ── */
+button,.fb,.ltab,.rtab,.chip,.sa,.pdbtn,.ht-btn,.tg-btn,.act-btn,.s-btn,.gate-btn,.rc-toggle,.vmb,.mwb{
+  --glow:0;position:relative;border-radius:10px!important;
+  background:var(--sig-face)!important;color:#d9e8de!important;
+  border:1px solid rgba(0,229,160,.32)!important;
+  box-shadow:var(--sig-bevel),0 0 calc(var(--glow)*20px) rgba(0,229,160,.4)!important;
+  text-shadow:0 1px 0 rgba(0,0,0,.85);
+  transition:--glow .25s,transform .12s,border-color .15s,filter .15s!important;
+}
+button:hover,.fb:hover,.ltab:hover,.rtab:hover,.chip:hover,.sa:hover,.pdbtn:hover,.ht-btn:hover,.tg-btn:hover,.act-btn:hover{
+  --glow:1;border-color:rgba(0,255,170,.75)!important;filter:brightness(1.14);transform:translateY(-1px)}
+button:active,.fb:active,.chip:active,.sa:active{transform:translateY(1px);box-shadow:var(--sig-bevel-press)!important}
+.fb.on,.ltab.on,.rtab.on,.chip.on,.sa.g,.act-btn.ask,button.on,.vmb.on{
+  background:var(--sig-face-on)!important;color:#eafff3!important;
+  border-color:rgba(95,255,201,.85)!important;
+  box-shadow:var(--sig-bevel),0 0 20px rgba(0,255,150,.45),inset 0 0 18px rgba(0,255,170,.18)!important;
+  text-shadow:0 0 10px rgba(0,255,170,.65),0 1px 0 #000}
+.fbc{color:var(--sig-gold-hi)!important;opacity:.95!important;font-variant-numeric:tabular-nums}
+#ltabs,.chips{background:linear-gradient(180deg,rgba(16,26,40,.92),rgba(7,12,18,.94))!important;
+  border-bottom:1px solid rgba(231,185,88,.28)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 18px rgba(0,0,0,.45)!important}
+#fr1,#fw{background:linear-gradient(180deg,rgba(14,24,36,.9),rgba(6,11,16,.92))!important;border-bottom:1px solid rgba(0,229,160,.25)!important}
+
+/* ── fields: inset engraved wells ── */
+input,select,textarea,.ain,.fsel,.mwinp{
+  background:linear-gradient(180deg,#05090f,#0a121c)!important;color:var(--sig-ink)!important;
+  border:1px solid rgba(0,229,160,.35)!important;border-radius:10px!important;
+  box-shadow:inset 0 3px 9px rgba(0,0,0,.75),inset 0 -1px 0 rgba(255,255,255,.09)!important;
+  caret-color:var(--sig-neon)}
+input:focus,select:focus,textarea:focus{border-color:rgba(231,185,88,.8)!important;
+  box-shadow:inset 0 3px 9px rgba(0,0,0,.75),0 0 0 3px rgba(231,185,88,.18),0 0 18px rgba(0,229,160,.25)!important;outline:none!important}
+input::placeholder{color:#5f7a6c!important;letter-spacing:.08em}
+
+/* ── panels / cards / rail: holo glass, gold hairline, conic rim ── */
+#rc,.left-col{background:transparent!important}
+.rpane,.paycard,.askcard,.tgcard,.ratecard,.almo,.window,.zx-sect,.di-sect,.s-cell,.gst-c,.heatcell,.bub,.row,.card{
+  background:var(--sig-glass)!important;
+  border:1px solid rgba(0,229,160,.26)!important;border-radius:14px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -12px 22px rgba(0,0,0,.35),0 12px 30px rgba(0,0,0,.5)!important;
+  backdrop-filter:blur(8px) saturate(1.15);-webkit-backdrop-filter:blur(8px) saturate(1.15)}
+.rpane,.paycard,.askcard{position:relative}
+.rpane::before,.paycard::before,.askcard::before{content:'';position:absolute;top:0;left:14px;right:14px;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--sig-gold),transparent);opacity:.75}
+#rc{border-left:1px solid rgba(231,185,88,.3)!important;background:linear-gradient(180deg,rgba(10,17,26,.88),rgba(5,9,13,.94))!important;
+  box-shadow:inset 1px 0 0 rgba(255,255,255,.05),-14px 0 34px rgba(0,0,0,.5)!important}
+.view-h .ti,.zx-h,.almo-hd,.ph span:first-child{font-family:var(--sig-display)!important;letter-spacing:.18em!important;
+  background:linear-gradient(180deg,#fff6d8,var(--sig-gold) 70%,#9a742a);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.85))}
+.count,.tb-stat em{color:var(--sig-gold-hi)!important;font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(231,185,88,.45)}
+
+/* ── signal rows / list: status bar, sheen sweep, tabular numbers ── */
+#slist>* ,.calls-list>*,#calls-list>*,#dex-list>*,#pnl-list>*{position:relative;overflow:hidden;
+  border-bottom:1px solid rgba(0,229,160,.13)!important;transition:background .15s,transform .15s}
+#slist>*:hover,#calls-list>*:hover,#dex-list>*:hover{background:linear-gradient(90deg,rgba(0,229,160,.1),rgba(231,185,88,.05) 55%,transparent)!important}
+.up{color:var(--sig-neon)!important;text-shadow:0 0 10px rgba(0,255,136,.45)}
+.dn{color:var(--sig-danger)!important;text-shadow:0 0 10px rgba(255,107,129,.4)}
+.mx{font-variant-numeric:tabular-nums;font-weight:800}
+.ssym,.sy,.nm{color:#f2fff7!important;text-shadow:0 1px 0 #000}
+.smeta,.hnote,.empty{color:var(--sig-muted)!important}
+.empty{letter-spacing:.14em;text-transform:uppercase;font-size:11px!important;padding:26px 14px!important;text-align:center;
+  background:radial-gradient(420px 140px at 50% 40%,rgba(0,229,160,.09),transparent 70%)!important;border-radius:14px}
+.saf-badge,.risk,.tok-safe{border-radius:999px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 9px rgba(0,0,0,.45)!important;border:1px solid rgba(255,255,255,.18)!important}
+
+/* ── heatmap bubbles: medallion orbs ── */
+.bub{border-radius:16px!important}
+.bub-ava{border-radius:50%!important;border:2px solid transparent!important;
+  background:linear-gradient(#0a141f,#0a141f) padding-box,var(--sig-conic) border-box!important;
+  box-shadow:0 0 14px rgba(0,229,160,.4),inset 0 2px 4px rgba(255,255,255,.3)!important}
+
+/* ── modals / toasts ── */
+.almo{border:1.5px solid transparent!important;
+  background:var(--sig-glass) padding-box,var(--sig-conic) border-box!important;border-radius:18px!important;
+  box-shadow:0 30px 80px rgba(0,0,0,.75),0 0 42px rgba(0,229,160,.18)!important}
+.almo-x{border-radius:50%!important;width:34px;height:34px}
+
+/* ── mobile bottom nav: floating medallion dock ── */
+#nav{background:linear-gradient(180deg,rgba(24,38,54,.96),rgba(7,12,18,.98))!important;
+  border:1px solid rgba(231,185,88,.42)!important;border-radius:20px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 18px 44px rgba(0,0,0,.7),0 0 26px rgba(0,229,160,.16)!important;
+  backdrop-filter:blur(14px) saturate(1.25);-webkit-backdrop-filter:blur(14px) saturate(1.25)}
+#nav button,#nav a{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+#nav .on{color:var(--sig-neon)!important;text-shadow:0 0 14px rgba(0,255,136,.8)}
+#mktstrip,#ticker{background:linear-gradient(90deg,rgba(6,18,16,.95),rgba(14,24,36,.95),rgba(6,18,16,.95))!important;
+  border-bottom:1px solid rgba(231,185,88,.3)!important}
+#live{color:var(--sig-neon)!important;text-shadow:0 0 12px rgba(0,255,136,.75)}
+
+/* ── emerald vine ── */
+.b{border-radius:14px!important;background:var(--sig-face)!important;border:1px solid rgba(0,229,160,.4)!important;
+  box-shadow:var(--sig-bevel)!important;transition:all .18s}
+.b:hover{transform:translateY(-2px);border-color:rgba(95,255,201,.85)!important;box-shadow:var(--sig-bevel),0 0 22px rgba(0,255,170,.35)!important}
+h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#eafff3,var(--sig-em-hi) 45%,#0a7a52);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 2px 0 rgba(0,0,0,.8)) drop-shadow(0 0 22px rgba(0,255,156,.4))}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (pointer:coarse){button,.chip,.fb{min-height:42px}}
+
+/* fix pass 1: obsidian depth in main column, rail tabs fit, heat cells bevelled */
+.left-col{background:linear-gradient(180deg,rgba(9,15,23,.96),rgba(4,8,12,.98))!important;box-shadow:inset -1px 0 0 rgba(231,185,88,.18)}
+#rc .rtab{padding:7px 8px!important;font-size:9px!important;letter-spacing:.06em;white-space:nowrap}
+#rc-tabs{display:flex;overflow-x:auto;scrollbar-width:none}
+#heat-bubbles>*{background:var(--sig-glass)!important;border:1px solid rgba(0,229,160,.22)!important;border-radius:16px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -12px 20px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.5)!important}
+.gst-c{border-radius:12px!important}
+
+</style>
 </head>
 <body>
 
-<!-- GATE -->
-<div id="gate">
-  <div class="gate-hex">⬡</div>
-  <div class="gate-logo">SHADDAI</div>
-  <div class="gate-rule"></div>
-  <div class="gate-sub">ZEROX TERMINAL — PRO SIGNALS · ENTER ACCESS CODE</div>
-  <input class="gate-pin" id="gatePin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]*" placeholder="••••" autocomplete="off" aria-label="Access code" oninput="this.value=this.value.replace(/\D/g,'')" onkeydown="if(event.key==='Enter')unlock()">
-  <button class="gate-btn" id="gateBtn" onclick="unlock()">UNLOCK</button>
-  <div class="gate-err" id="gateErr"></div>
-  <a class="gate-link" href="/index.html">← back to dashboard</a>
-</div>
-
-<!-- TOPBAR -->
+<!-- TOPBAR (access gate removed 2026-12-16) -->
 <div id="topbar" style="display:none">
   <div class="tb-logo">⬡ SHADDAI</div>
   <div class="tb-sep">//</div>
@@ -1311,12 +1475,10 @@ const BASE = CLOUD;   // live data ALWAYS via Render cloud — no localhost
 const MIRO = 'http://localhost:5001';
 
 /* AUTH */
-// The PIN is checked by the server (backend/lib/security/page-gate.js): when PAGE_GATE_PIN is set,
-// this page is only served after unlocking, so reaching this script means access was granted.
 function ok(){ return true; }
 function unlock(){ go(); }
 function go(){
-  document.getElementById('gate').style.display='none';
+  /* gate removed */
   document.getElementById('topbar').style.display='flex';
   document.getElementById('app').style.display='grid';
   applyMiroPref();
@@ -2430,7 +2592,7 @@ async function askOracle(sym,btn){
 }
 /* ══════════════════════════════════════════════════════════════════════
    ASK ZEROX — direct coin read with thesis, sentiment + entry/exit plan.
-   Free right now; gated behind txn-verify + pro access code later.
+   Free right now; credits-based.
    ══════════════════════════════════════════════════════════════════════ */
 async function askZerox(mint){
   const mod=document.getElementById('zxmodal'),body=document.getElementById('zx-body'),tt=document.getElementById('zx-title');
@@ -2497,8 +2659,7 @@ function closeZx(){const m=document.getElementById('zxmodal');if(m)m.classList.r
 
 /* ── ASK ZEROX $1 — SENTIMENT / BEST COINS (PayBox + txn-verify) ─────────────
    $1 unlocks ZEROX ranking the best few coins to size into right now + sentiment.
-   Payment: Ask-ZEROX credits on a wallet address, OR send 1 USDC to the ZEROX
-   PayBox wallet and paste the Solscan txn as proof. POSTs the new
+   Payment: Ask-ZEROX credits on your wallet address, or MoonPay checkout. POSTs the new
    /api/pro-signals/zerox/sentiment endpoint and renders the ranked picks. */
 let _zsp={wallet:null,active:false};
 function closeSentPay(){const m=document.getElementById('sentpaydl');if(m)m.classList.remove('on');_zsp.active=false;}
@@ -2507,15 +2668,10 @@ async function openSentiment(){
   if(!mod) return;
   _zsp.active=true;
   if(tt) tt.textContent='🎓 ASK ZEROX $1 — BEST COINS TO SIZE IN';
-  if(body) body.innerHTML='<div style="font-family:\'Share Tech Mono\',monospace;font-size:11px;color:var(--muted);padding:26px;text-align:center;letter-spacing:2px">LOADING WALLET…</div>';
+  if(body) body.innerHTML='<div style="font-family:\'Share Tech Mono\',monospace;font-size:11px;color:var(--muted);padding:26px;text-align:center;letter-spacing:2px">LOADING…</div>';
   mod.classList.add('on');
-  let wallet='', checkout='';
-  try{
-    const w=await fetch(BASE+'/api/paybox/wallets',{signal:AbortSignal.timeout(12000)});
-    const wj=await w.json();
-    const sol=(wj.wallets||[]).find(x=>/sol|zero|evm/i.test(x.label||'')||/^[1-9A-HJ-NP-Za-km-z]{32,44}/.test(x.address||''))||(wj.wallets||[])[0];
-    wallet=(sol&&sol.address)||'';
-  }catch(e){ /* wallet optional — checkout link still shown */ }
+  let checkout='';
+  /* ZEROX wallets removed from Signals 2026-12-16 — no wallet address displayed */
   try{
     const c=await fetch(BASE+'/api/paybox/tip-link?agent=ZEROX&amount_usd=1',{signal:AbortSignal.timeout(12000)});
     const cj=await c.json();
@@ -2527,13 +2683,8 @@ async function openSentiment(){
       '<div><div class="zxpay-title">ZEROOX READS THE BOARD — $1</div>'+
       '<div class="zxpay-sub">one dollar (or 1 Ask-ZEROX credit) → ZEROX ranks the best few coins to size into right now, each with sentiment + theses</div></div>'+
     '</div>'+
-    (wallet?('<div class="zxpay-wallet"><b>◈ SEND 1 USDC (SOL) TO ZEROX PAYBOX WALLET</b>'+
-      '<div style="font-size:9px;color:#93a49b;margin-bottom:4px">copy the address, send $1 from your wallet</div>'+
-      wallet+
-      '<div class="zxpay-row"><button class="zxpay-link" style="border:none;color:#00ff9c;background:none;cursor:pointer;padding:0;margin:0" onclick="copyTxt(\''+wallet+'\')">📋 COPY ADDRESS</button>'+
-      (checkout?'<a class="zxpay-link" href="'+escUrl(checkout)+'" target="_blank" rel="noopener noreferrer">💳 MOONPAY — PAY $1 CHECKOUT (if available)</a>':'')+
-      '</div></div>'):'')+
-    '<div style="margin-top:10px;font-size:9px;color:var(--muted)">or — if your wallet already holds Ask-ZEROX credits, paste it below and ZEROX uses 1 credit.</div>'+
+    ''+
+    '<div style="margin-top:10px;font-size:9px;color:var(--muted)">paste your wallet below and ZEROX uses 1 credit if you hold credits.</div>'+
     '<div class="zxpay-row">'+
       '<input class="zxpay-field" id="zsp-wallet" placeholder="YOUR WALLET (SOL) — spend 1 credit if you have credits" value="">'+
     '</div>'+
@@ -3290,7 +3441,7 @@ function randScenario(){
 
 /* GATE — enforced server-side; open the app straight away */
 if(ok()) go();
-else{ const gi=document.getElementById('gatePin'); if(gi) setTimeout(function(){gi.focus();},300); }
+/* access gate removed 2026-12-16 */
 
 // FULL-SCREEN TAB SYSTEM
 function openFullscreen(tabName,title,subtabs=[]) {

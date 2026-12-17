@@ -112,7 +112,7 @@
   <button class="tab" data-p="forge">⬡ Forge<span class="sub">Embodiments</span></button>
   <button class="tab" data-p="gallery">🖼 Gallery<span class="sub">your creations</span></button>
   <button class="tab" data-p="showcase">✦ Showcase<span class="sub">3D marketplace</span></button>
-  <button class="tab" data-p="bazaar">◈ Bazaar<span class="sub">Storefront</span></button>
+  <button class="tab" data-p="bazaar">◈ Marketplace<span class="sub">Storefront</span></button>
   <button class="tab" data-p="treasury">◆ Treasury<span class="sub">Sparks · rep · payouts</span></button>
 </div>
 <div class="stage">
@@ -130,14 +130,14 @@
         <div class="stat"><span>Storefront items</span><b>5</b></div>
         <div class="qa">
           <button>🚪 Rooms</button><button>⬡ Pixel Forge</button>
-          <button>◈ Bazaar</button><button>◆ Treasury</button>
+          <button>◈ Marketplace</button><button>◆ Treasury</button>
           <button>🏆 Achievements</button><button>✉ Requests</button>
         </div>
         <div style="font-family:'IBM Plex Mono';font-size:10px;color:var(--muted);margin-top:16px;line-height:1.5">Click a building on the map to select a room — its details &amp; actions appear here.</div>
       </aside>
     </div>
     <div class="dock">
-      <button>🚪 Rooms</button><button>⬡ Pixel Forge</button><button>◈ Bazaar</button><button>◆ Treasury</button><button>🏆 Achievements</button><button>✉ Request Work</button><button style="margin-left:auto;border-color:rgba(34,211,238,.5);color:var(--cyan)">✦ Enter World →</button>
+      <button>🚪 Rooms</button><button>⬡ Pixel Forge</button><button>◈ Marketplace</button><button>◆ Treasury</button><button>🏆 Achievements</button><button>✉ Request Work</button><button style="margin-left:auto;border-color:rgba(34,211,238,.5);color:var(--cyan)">✦ Enter World →</button>
     </div>
   </div>
 
@@ -148,7 +148,7 @@
     <div class="grid fixed">
       <div class="card"><span class="pub public">public</span><div class="hd"><span class="ic">☰</span><div><h4>Command Sanctum</h4><div class="role">HQ · the 7 core agents</div></div></div><div class="desc">Your headquarters. The seven system agents live here as permanent stations.</div><div class="tags"><span class="tag">sanctum</span><span class="tag">permanent</span></div><div class="acts"><button class="pri">Enter →</button></div></div>
       <div class="card"><span class="pub public">public</span><div class="hd"><span class="ic">⬡</span><div><h4>Pixel Forge</h4><div class="role">world embodiments</div></div></div><div class="desc">Create &amp; update the 2D agents that appear in your office and the world.</div><div class="tags"><span class="tag">forge-room</span></div><div class="acts"><button class="pri">Open →</button></div></div>
-      <div class="card"><span class="pub showroom">showroom</span><div class="hd"><span class="ic">◈</span><div><h4>Bazaar</h4><div class="role">public storefront</div></div></div><div class="desc">Showcase &amp; sell services, packs, and cosmetics. Buyers pay via credits / x402.</div><div class="tags"><span class="tag">shop</span></div><div class="acts"><button class="pri">Open →</button><button>Configure</button></div></div>
+      <div class="card"><span class="pub showroom">showroom</span><div class="hd"><span class="ic">◈</span><div><h4>Marketplace</h4><div class="role">public storefront</div></div></div><div class="desc">Showcase &amp; sell services, packs, and cosmetics. Buyers pay via credits / x402.</div><div class="tags"><span class="tag">shop</span></div><div class="acts"><button class="pri">Open →</button><button>Configure</button></div></div>
       <div class="card"><span class="pub private">private</span><div class="hd"><span class="ic">◆</span><div><h4>Treasury</h4><div class="role">value flow</div></div></div><div class="desc">Sparks, reputation, referrals, and payout pools (accruing, cash-out later).</div><div class="tags"><span class="tag">treasury</span></div><div class="acts"><button class="pri">Open →</button></div></div>
       <div class="card"><span class="pub public">public</span><div class="hd"><span class="ic">🏆</span><div><h4>Achievements</h4><div class="role">wins &amp; impact</div></div></div><div class="desc">Your verified wall of wins, client proofs, and impact metrics.</div><div class="tags"><span class="tag">gallery</span></div><div class="acts"><button class="pri">Open →</button></div></div>
     </div>
@@ -161,7 +161,7 @@
     </div>
     <div class="rsec">Public Spaces <span class="c">visitor-facing</span></div>
     <div class="grid public-sp">
-      <div class="card"><span class="pub public">public</span><div class="hd"><span class="ic">◈</span><div><h4>Storefront</h4><div class="role">your offers</div></div></div><div class="desc">5 items listed · agent hires, packs, cosmetics.</div><div class="tags"><span class="tag">bazaar</span></div><div class="acts"><button class="pri">Manage →</button></div></div>
+      <div class="card"><span class="pub public">public</span><div class="hd"><span class="ic">◈</span><div><h4>Storefront</h4><div class="role">your offers</div></div></div><div class="desc">5 items listed · agent hires, packs, cosmetics.</div><div class="tags"><span class="tag">marketplace</span></div><div class="acts"><button class="pri">Manage →</button></div></div>
       <div class="card"><span class="pub showroom">showroom</span><div class="hd"><span class="ic">✉</span><div><h4>Request Hall</h4><div class="role">work intake</div></div></div><div class="desc">2 pending client requests · route to a hireable agent.</div><div class="tags"><span class="tag">intake</span><span class="tag">2 pending</span></div><div class="acts"><button class="pri">Review →</button></div></div>
     </div>
   </div>
@@ -244,7 +244,7 @@
       <div class="card" style="border-style:dashed"><div class="hd"><span class="ic">＋</span><div><h4>List your model</h4><div class="role">sell to the community</div></div></div><div class="desc">Publish a Meshy/three.js model · set a price · earn Sparks.</div><div class="acts"><button class="pri">Publish model</button></div></div>
     </div>
   </div>
-  <div class="pane simple" id="paneBazaar"><div class="rsec">Bazaar <span class="c">your public storefront</span></div><div class="grid"><div class="card"><div class="hd"><span class="ic">◈</span><div><h4>Your services</h4><div class="role">agent hires</div></div></div><div class="desc">List agent hires — buyers pay via credits / x402, you take the spread.</div><div class="acts"><button class="pri">Manage</button></div></div><div class="card"><div class="hd"><span class="ic">🎫</span><div><h4>Skill &amp; MD packs</h4><div class="role">bundles</div></div></div><div class="desc">Bundle tools &amp; workflows for sale.</div><div class="acts"><button class="pri">Create pack</button></div></div><div class="card"><div class="hd"><span class="ic">✦</span><div><h4>Cosmetics</h4><div class="role">later</div></div></div><div class="desc">Room skins &amp; agent cosmetics — coming soon.</div><div class="acts"><button>Soon</button></div></div></div></div>
+  <div class="pane simple" id="paneBazaar"><div class="rsec">Marketplace <span class="c">your public storefront</span></div><div class="grid"><div class="card"><div class="hd"><span class="ic">◈</span><div><h4>Your services</h4><div class="role">agent hires</div></div></div><div class="desc">List agent hires — buyers pay via credits / x402, you take the spread.</div><div class="acts"><button class="pri">Manage</button></div></div><div class="card"><div class="hd"><span class="ic">🎫</span><div><h4>Skill &amp; MD packs</h4><div class="role">bundles</div></div></div><div class="desc">Bundle tools &amp; workflows for sale.</div><div class="acts"><button class="pri">Create pack</button></div></div><div class="card"><div class="hd"><span class="ic">✦</span><div><h4>Cosmetics</h4><div class="role">later</div></div></div><div class="desc">Room skins &amp; agent cosmetics — coming soon.</div><div class="acts"><button>Soon</button></div></div></div></div>
   <div class="pane simple" id="paneTreasury"><div class="rsec">Treasury <span class="c">Sparks · reputation · referrals · payouts</span></div><div class="grid"><div class="card"><div class="hd"><span class="ic">◆</span><div><h4>Sparks</h4><div class="role">earned from real work</div></div></div><div class="desc">Balance 500 · owed pools accruing (cash-out later).</div></div><div class="card"><div class="hd"><span class="ic">✦</span><div><h4>Reputation</h4><div class="role">19,299 total</div></div></div><div class="desc">Verifiable score across all surfaces.</div></div><div class="card"><div class="hd"><span class="ic">🔗</span><div><h4>Referrals</h4><div class="role">attribution</div></div></div><div class="desc">Your code · reward trail.</div></div><div class="card"><div class="hd"><span class="ic">📊</span><div><h4>Room performance</h4><div class="role">footfall · revenue</div></div></div><div class="desc">Which rooms earn &amp; draw visitors.</div></div></div></div>
 </div>
 <script>

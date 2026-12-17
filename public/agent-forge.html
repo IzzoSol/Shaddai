@@ -22,7 +22,7 @@
 :root{
   --shell:#06080b;
   --void:#06080b; --void2:#0b0f14; --card:#0e141a;
-  --ink:#e9efe9; --ink-soft:#93a49b; --ink-faint:#5c6b64;
+  --ink:#e9efe9; --ink-soft:#a7bab0; --ink-faint:#8fa398;
   --edge:rgba(120,150,140,.18);
   --emerald:#00ff9c; --gold:#e8c45c; --violet:#b07cff; --rose:#ff6f6f;
   --accent:var(--emerald);
@@ -59,7 +59,7 @@ header a.back{
 }
 header a.back:hover{ color:var(--ink); border-color:var(--accent); }
 /* The wordmark loses its tagline before the button loses its touch target. */
-@media(max-width:430px){ .brand span{ display:none; } }
+@media(max-width:430px){ .brand span{ display:none; } #authStatus{ max-width:34vw; overflow:hidden; text-overflow:ellipsis; } header{ gap:8px; padding-left:4vw; padding-right:4vw; } }
 
 /* ── layout ─────────────────────────────────────────────────────────────── */
 main{ max-width:900px; margin:0 auto; padding:clamp(26px,5vw,54px) 5vw 120px; }
@@ -98,6 +98,63 @@ input.bad{ border-color:var(--rose); }
 .emoji-in{ flex:0 0 84px; }
 .emoji-in input{ text-align:center; font-size:22px; }
 .err{ color:var(--rose); font-family:var(--f-mono); font-size:11px; margin-top:8px; min-height:14px; }
+.fieldmeta{ display:flex; justify-content:space-between; gap:10px; margin-top:6px; }
+.help{ color:var(--ink-faint); font-size:12.5px; line-height:1.45; }
+.count{ color:var(--ink-faint); font-family:var(--f-mono); font-size:10px; letter-spacing:.08em; white-space:nowrap; padding-top:2px; }
+.journey{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:22px; }
+.jcard,.start,.check,.costpanel,.nextcard{
+  border:1px solid color-mix(in srgb,var(--emerald) 34%,var(--edge)); border-radius:8px;
+  background:linear-gradient(160deg,rgba(0,255,156,.07),rgba(255,255,255,.025) 46%,rgba(232,196,92,.05));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 0 1px rgba(0,0,0,.18);
+}
+.jcard{ padding:13px 14px; min-height:112px; }
+.jcard .jn{ font-family:var(--f-mono); font-size:9px; letter-spacing:.22em; text-transform:uppercase; color:var(--gold); }
+.jcard b{ display:block; font-family:var(--f-display); font-size:17px; margin:5px 0 3px; }
+.jcard p{ margin:0; color:var(--ink-soft); font-size:13px; line-height:1.5; }
+.jcard .jt{ display:block; margin-top:8px; font-family:var(--f-mono); font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); }
+.start{ margin-top:18px; padding:clamp(16px,3vw,24px); }
+.start h2{ font-family:var(--f-display); font-weight:900; font-size:clamp(22px,3.4vw,32px); margin:0 0 5px; }
+.start .hint{ color:var(--ink-soft); font-size:14.5px; margin:0 0 16px; max-width:62ch; }
+.start .n{ font-family:var(--f-mono); font-size:9.5px; letter-spacing:.26em; text-transform:uppercase; color:var(--accent); display:block; margin-bottom:7px; }
+.chips{ display:flex; flex-wrap:wrap; gap:7px; margin-top:12px; }
+.chipbtn{ min-height:40px; padding:8px 11px; border-radius:999px; border:1px solid var(--edge); background:var(--void2); color:var(--ink-soft); font-family:var(--f-mono); font-size:11px; cursor:pointer; text-align:left; }
+.chipbtn:hover{ border-color:var(--accent); color:var(--ink); }
+.startacts{ display:flex; gap:9px; flex-wrap:wrap; margin-top:14px; }
+.startacts button,.startacts a{ min-height:48px; display:inline-flex; align-items:center; justify-content:center; padding:0 16px; border-radius:3px; border:1px solid var(--edge); background:none; color:var(--ink-soft); font-family:var(--f-mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; text-decoration:none; cursor:pointer; }
+.startacts .pri{ background:var(--accent); color:var(--void); border-color:var(--accent); font-weight:600; }
+.startacts button[disabled]{ opacity:.45; cursor:default; }
+.draftmsg{ margin-top:12px; color:var(--accent); font-family:var(--f-mono); font-size:11px; line-height:1.6; min-height:16px; }
+.inputstrip{ display:flex; gap:7px; flex-wrap:wrap; margin-top:12px; }
+.inputstrip span{ font-family:var(--f-mono); font-size:9.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--ink-faint); align-self:center; }
+.check{ margin-top:14px; padding:14px 16px; }
+.checkhead{ display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+.checkhead b{ font-family:var(--f-display); font-size:16px; }
+.checkhead span{ font-family:var(--f-mono); font-size:11px; color:var(--gold); letter-spacing:.14em; }
+.check ul{ list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+.check li{ display:flex; gap:10px; align-items:flex-start; color:var(--ink-soft); font-size:13.5px; line-height:1.45; }
+.check .box{ width:22px; height:22px; flex:none; display:grid; place-items:center; border:1px solid var(--edge); border-radius:4px; font-family:var(--f-mono); font-size:11px; color:var(--void); background:transparent; }
+.check li.done .box{ background:var(--accent); border-color:var(--accent); }
+.check li.done{ color:var(--ink); }
+.bodycards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:9px; margin-bottom:16px; }
+.bodycard{ text-align:left; min-height:96px; }
+.mark{ width:34px; height:34px; display:grid; place-items:center; border:1px solid color-mix(in srgb,var(--emerald) 55%,transparent); border-radius:6px; color:var(--accent); font-family:var(--f-mono); font-size:11px; letter-spacing:.08em; margin-bottom:9px; background:rgba(0,255,156,.06); }
+.costpanel{ margin-top:18px; padding:16px; border:2px solid rgba(0,229,160,.55); border-radius:14px;
+  background:linear-gradient(150deg,rgba(0,229,160,.10),rgba(255,255,255,.03) 46%,rgba(4,10,16,.88));
+  box-shadow:0 0 22px rgba(0,229,160,.14),inset 0 1px 0 rgba(255,212,94,.22); }
+.costpanel h3{ font-family:var(--f-mono); font-size:10px; letter-spacing:.22em; text-transform:uppercase; color:#00e5a0; margin:0 0 9px; }
+.costpanel ul{ margin:0; padding-left:18px; color:var(--ink-soft); font-size:13.5px; line-height:1.6; }
+.costpanel p{ margin:9px 0 0; color:var(--ink-faint); font-size:12.5px; }
+.nextgrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin-top:22px; }
+.nextcard{ padding:15px 16px; display:flex; flex-direction:column; gap:8px; min-height:168px; }
+.nextcard b{ font-family:var(--f-display); font-size:16px; }
+.nextcard p{ margin:0; color:var(--ink-soft); font-size:13.5px; line-height:1.55; flex:1; }
+.nextcard a,.nextcard button{ min-height:46px; display:inline-flex; align-items:center; justify-content:center; padding:0 14px; border-radius:3px; border:1px solid var(--accent); color:var(--accent); background:rgba(0,255,156,.06); font-family:var(--f-mono); font-size:10.5px; letter-spacing:.13em; text-transform:uppercase; text-decoration:none; cursor:pointer; }
+.nextcard .sim{ align-self:flex-start; font-family:var(--f-mono); font-size:8.5px; letter-spacing:.16em; color:var(--gold); border:1px solid color-mix(in srgb,var(--gold) 45%,transparent); padding:3px 7px; border-radius:2px; }
+.embedbox{ display:none; margin-top:14px; border:1px solid var(--edge); border-top:2px solid var(--gold); background:var(--card); padding:15px 16px; border-radius:3px; }
+.embedbox.on{ display:block; }
+.embedbox textarea{ min-height:92px; font-size:12px; }
+.mrow .mgo{ flex:none; min-height:40px; display:inline-flex; align-items:center; padding:0 12px; border:1px solid var(--edge); border-radius:2px; color:var(--accent); font-family:var(--f-mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; text-decoration:none; }
+@media(max-width:640px){ .journey{ grid-template-columns:1fr; } .jcard{ min-height:0; } }
 
 /* colour swatches — a native colour input is a different control on every
    platform, and only six choices matter here */
@@ -125,6 +182,75 @@ input.bad{ border-color:var(--rose); }
 }
 .card .cnt{ display:block; margin-top:8px; font-family:var(--f-mono); font-size:9.5px;
   letter-spacing:.14em; text-transform:uppercase; color:var(--ink-faint); }
+
+/* ── exact skill picks (inside the selected kits) ────────────────────────── */
+#skillPick{ display:none; margin-top:16px; border:1px solid var(--edge);
+  border-top:2px solid var(--accent); background:var(--card); padding:16px; border-radius:3px; }
+#skillPick.on{ display:block; }
+#skillPick h3{ font-family:var(--f-mono); font-size:10px; letter-spacing:.22em;
+  text-transform:uppercase; color:var(--ink-faint); margin:0 0 4px; }
+#skillPick .sp-hint{ color:var(--ink-soft); font-size:13.5px; margin:0 0 12px; }
+#skillPick .sp-kit{ font-family:var(--f-mono); font-size:9.5px; letter-spacing:.18em;
+  text-transform:uppercase; color:var(--accent); margin:14px 0 8px; }
+#skillPick .sp-kit:first-of-type{ margin-top:0; }
+.sp-chips{ display:flex; flex-wrap:wrap; gap:7px; }
+.sp-chip{ min-height:44px; padding:9px 12px; border-radius:12px; cursor:pointer;
+  border:2px solid rgba(0,229,160,.28); background:rgba(5,18,16,.72); color:#c7ddd2;
+  font-family:var(--f-mono); font-size:11px; letter-spacing:.04em; text-align:left; }
+.sp-chip[aria-pressed=true]{ border-color:#00e5a0; color:#eafff6;
+  background:linear-gradient(150deg,rgba(0,229,160,.18),rgba(5,18,16,.82)); }
+.sp-chip[disabled]{ opacity:.48; cursor:default; }
+.sp-chip small{ display:block; font-size:9px; letter-spacing:.1em; text-transform:uppercase;
+  color:#7fd8b8; margin-top:2px; }
+#tierNote{ margin-top:12px; font-family:var(--f-mono); font-size:10.5px;
+  letter-spacing:.06em; color:var(--ink-faint); line-height:1.6; }
+
+/* ── skill text box: describe the job, tap the skills that fit ─────────── */
+/* One-window proof finish (2026-11-30): this is the outreach window, so it
+   carries the emerald-tile frame itself — holographic glass, thick glowing
+   emerald rim, one gold inset accent, vine signature from the shared sheet. */
+#skillBox{ margin-top:16px; padding:18px 16px 20px; scroll-margin-top:176px; }
+#skillBox > *{ position:relative; z-index:1; }
+#skillBox h3{ font-family:var(--f-mono); font-size:11px; letter-spacing:.22em;
+  text-transform:uppercase; color:#00e5a0; margin:0 0 6px; }
+#skillBox .sb-hint{ color:#c7ddd2; font-size:15px; margin:0 0 12px; line-height:1.55; }
+#skillJob{ width:100%; box-sizing:border-box; min-height:64px; padding:13px 14px;
+  border:2px solid rgba(0,229,160,.42); border-radius:14px; background:rgba(3,14,12,.78); color:#eafff6;
+  font-size:16px; line-height:1.45; box-shadow:inset 0 1px 0 rgba(255,255,255,.05); }
+#skillJob:focus{ border-color:#00e5a0; box-shadow:0 0 0 3px rgba(0,229,160,.18),inset 0 1px 0 rgba(255,255,255,.05); }
+#sbSuggest{ margin-top:12px; display:grid; gap:9px; }
+.sb-chip{ display:block; width:100%; text-align:left; min-height:58px; padding:12px 14px;
+  border:2px solid rgba(0,229,160,.30); border-radius:14px; background:rgba(5,18,16,.72); cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+.sb-chip b{ display:block; font-size:16px; color:#eafff6; font-weight:650; line-height:1.3; }
+.sb-chip span{ display:block; font-size:13.5px; color:#b9d2c6; line-height:1.45; margin-top:3px; }
+.sb-chip small{ display:block; font-family:var(--f-mono); font-size:9px; letter-spacing:.12em;
+  text-transform:uppercase; color:#7fd8b8; margin-top:5px; }
+.sb-chip[aria-pressed=true]{ border-color:#00e5a0;
+  background:linear-gradient(150deg,rgba(0,229,160,.20),rgba(5,18,16,.82));
+  box-shadow:0 0 18px rgba(0,229,160,.20),inset 0 1px 0 rgba(255,255,255,.06); }
+.sb-chip:focus-visible{ outline:3px solid rgba(0,229,160,.45); outline-offset:2px; }
+.sb-chip[disabled]{ opacity:.48; cursor:default; }
+#sbPicked{ margin-top:14px; padding-top:12px; border-top:1px solid rgba(0,229,160,.28);
+  font-size:14.5px; color:#c7ddd2; line-height:1.6; }
+#sbPicked b{ color:#eafff6; }
+.sp-chip .sp-desc{ display:block; font-family:inherit; font-size:11.5px; letter-spacing:0;
+  text-transform:none; color:var(--ink-soft); margin-top:2px; line-height:1.4; }
+
+/* ── flow progress: always visible, numbered, plain words ──────────────── */
+#flowBar{ position:sticky; top:69px; z-index:6; margin:0 0 18px; padding:10px 12px;
+  border:1px solid var(--edge); border-radius:3px;
+  background:color-mix(in srgb,var(--shell) 92%,transparent); backdrop-filter:blur(6px); }
+.step,#preview{ scroll-margin-top:176px; }
+#flowSteps{ display:flex; gap:6px; flex-wrap:wrap; }
+.flow-step{ flex:1 1 0; min-width:56px; text-align:center; padding:7px 4px; border-radius:2px;
+  border:1px solid var(--edge); background:var(--void2); color:var(--ink-faint); cursor:pointer; }
+.flow-step b{ display:block; font-family:var(--f-mono); font-size:12px; }
+.flow-step span{ display:block; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; margin-top:2px; }
+.flow-step.done{ color:var(--ink); border-color:var(--accent); }
+.flow-step.current{ color:var(--void); background:var(--accent); border-color:var(--accent); font-weight:600; }
+#flowNext{ margin-top:8px; font-size:13.5px; color:var(--ink-soft); line-height:1.5; }
+#flowNext b{ color:var(--ink); }
 
 /* ── segmented control ──────────────────────────────────────────────────── */
 .seg{ display:flex; gap:0; border:1px solid var(--edge); border-radius:2px; overflow:hidden; flex-wrap:wrap; }
@@ -175,11 +301,17 @@ input.bad{ border-color:var(--rose); }
   background:linear-gradient(to top, var(--shell) 62%, transparent);
 }
 #go{
-  width:100%; min-height:60px; border:0; border-radius:2px; cursor:pointer;
-  background:var(--accent); color:var(--void);
-  font-family:var(--f-mono); font-size:12.5px; letter-spacing:.2em; text-transform:uppercase; font-weight:600;
+  width:100%; min-height:60px; border:2px solid rgba(0,229,160,.78); border-radius:14px; cursor:pointer;
+  background:linear-gradient(150deg,#19f2b0,#00c985); color:#03130d;
+  box-shadow:0 0 24px rgba(0,229,160,.22),inset 0 1px 0 rgba(255,255,255,.35);
+  font-family:var(--f-mono); font-size:12.5px; letter-spacing:.2em; text-transform:uppercase; font-weight:700;
 }
 #go[disabled]{ opacity:.4; cursor:default; }
+.goreason{ margin-top:9px; color:#c7ddd2; font-size:14px; line-height:1.55; text-align:center; }
+.goreason b{ color:#eafff6; }
+.nextcard.primary{ border-color:#00e5a0; background:linear-gradient(150deg,rgba(0,229,160,.16),rgba(255,255,255,.03) 46%,rgba(4,10,16,.9)); }
+.nextcard.primary a{ background:linear-gradient(150deg,#19f2b0,#00c985); color:#03130d; border-color:#19f2b0; font-weight:700; }
+@media(min-width:641px){ .nextcard.primary{ grid-column:span 2; } }
 
 /* ── result ─────────────────────────────────────────────────────────────── */
 #done{ display:none; }
@@ -203,10 +335,16 @@ input.bad{ border-color:var(--rose); }
 .mrow{ display:flex; align-items:center; gap:13px; border:1px solid var(--edge);
   border-left:2px solid var(--mc,var(--emerald)); padding:12px 14px; margin-bottom:8px; border-radius:2px; }
 .mrow .me{ font-size:20px; flex:none; }
-.mrow .mb{ flex:1; min-width:0; }
-.mrow .mn{ font-family:var(--f-display); font-weight:900; font-size:15.5px; letter-spacing:.03em; }
-.mrow .ms{ font-family:var(--f-mono); font-size:10px; color:var(--ink-faint); letter-spacing:.1em;
-  margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mrow .mb{ flex:1; min-width:0; display:grid; gap:2px; }
+.mrow .mn{ display:block; font-family:var(--f-display); font-weight:900; font-size:15.5px; letter-spacing:.03em; overflow-wrap:anywhere; }
+.mrow .ms{ display:block; font-family:var(--f-mono); font-size:10px; color:var(--ink-faint); letter-spacing:.1em;
+  line-height:1.55; overflow-wrap:anywhere; }
+@media(max-width:520px){
+  .mrow{ flex-wrap:wrap; }
+  .mrow .mb{ flex:1 1 calc(100% - 54px); }
+  .mrow .mgo{ flex:1 1 auto; justify-content:center; min-height:48px; }
+  .mrow .md{ min-height:48px; min-width:48px; }
+}
 .mrow .md{ background:none; border:1px solid var(--edge); color:var(--ink-faint); cursor:pointer;
   min-height:40px; min-width:40px; border-radius:2px; font-family:var(--f-mono); font-size:11px; flex:none; }
 .mrow .md:hover{ color:var(--rose); border-color:var(--rose); }
@@ -237,8 +375,77 @@ input.bad{ border-color:var(--rose); }
   color:var(--ink-faint); cursor:pointer; white-space:nowrap; }
 #authStatus.signed{ color:var(--emerald); }
 
-@media(prefers-reduced-motion:reduce){ *{ transition:none !important; animation:none !important; } }
+/* ── top-tier details: focus, press, targets, skeletons, live regions ──── */
+:focus-visible{ outline:3px solid rgba(0,229,160,.65); outline-offset:2px; }
+button:active,.card:active,.chipbtn:active,.sb-chip:active,.sp-chip:active,.flow-step:active,.sw:active{ transform:translateY(1px); }
+.chipbtn{ min-height:44px; }
+header a.back{ min-height:44px; }
+#authStatus{ min-height:44px; padding:0 6px; }
+.mrow .md{ min-height:44px; min-width:44px; }
+.mrow .mgo{ min-height:44px; }
+.flow-step{ min-height:48px; }
+.flow-step[aria-current="step"]{ box-shadow:0 0 0 2px rgba(0,229,160,.35); }
+#sbSuggest{ min-height:132px; }
+#kits{ min-height:150px; }
+.sr-only{ position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+.skel{ border:1px solid var(--edge); border-radius:14px; min-height:58px;
+  background:linear-gradient(100deg,rgba(255,255,255,.03) 40%,rgba(0,229,160,.08) 50%,rgba(255,255,255,.03) 60%);
+  background-size:200% 100%; animation:skel 1.4s ease-in-out infinite; }
+.skel.cardskel{ min-height:110px; border-radius:3px; }
+@keyframes skel{ from{ background-position:120% 0; } to{ background-position:-80% 0; } }
+.loaderr{ border:1px solid color-mix(in srgb,var(--rose) 45%,transparent); border-radius:8px;
+  padding:14px 16px; color:var(--ink-soft); font-size:14px; line-height:1.55; }
+.loaderr button{ margin-top:10px; min-height:44px; padding:0 16px; border-radius:3px; cursor:pointer;
+  border:1px solid var(--accent); background:rgba(0,255,156,.06); color:var(--accent);
+  font-family:var(--f-mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; }
+#eGo[role="alert"]{ font-size:13px; line-height:1.55; }
+input.bad,textarea.bad{ border-color:var(--rose); }
+.nextline{ margin-top:12px; padding:12px 14px; border:1px solid rgba(0,229,160,.30); border-radius:10px;
+  background:rgba(0,229,160,.05); color:#c7ddd2; font-size:14px; line-height:1.6; }
+.nextline b{ color:#eafff6; }
+
+@media(prefers-reduced-motion:reduce){ *{ transition:none !important; animation:none !important; } button:active,.card:active,.chipbtn:active,.sb-chip:active,.sp-chip:active,.flow-step:active,.sw:active{ transform:none; } }
+
+/* ── window polish pass (2026-11-30): every Forge surface reads as one
+   window family — holographic glass, emerald rim, one gold accent, big
+   readable type, clear buttons, honest loading/empty/error states. ── */
+#preview,.start,.check,#skillPick,#walletStep .wnote,.embedbox{
+  border:2px solid rgba(0,229,160,.55); border-radius:18px;
+  background:linear-gradient(150deg,rgba(0,229,160,.09),rgba(255,255,255,.03) 44%,rgba(4,10,16,.9));
+  box-shadow:0 0 26px rgba(0,229,160,.13),inset 0 1px 0 rgba(255,212,94,.22);
+}
+#preview{ padding:clamp(18px,3vw,26px); }
+#preview dd{ font-size:15px; }
+#skillPick{ border-top-width:2px; padding:18px; }
+#skillPick h3{ color:#00e5a0; font-size:11px; }
+.sp-chip{ min-height:48px; font-size:12px; }
+.card{ border-radius:14px; min-height:52px; }
+.card b{ font-size:16.5px; }
+.card i{ font-size:14px; }
+.chipbtn{ min-height:44px; font-size:12px; }
+.bar button,#go{ min-height:56px; font-size:13px; letter-spacing:.14em; border-radius:14px; }
+.loaderr{ border:2px solid rgba(255,212,94,.55); border-radius:14px; padding:16px;
+  background:linear-gradient(150deg,rgba(255,212,94,.08),rgba(4,10,16,.9)); color:var(--ink-soft);
+  font-size:14.5px; line-height:1.6; }
+.loaderr button{ min-height:48px; margin-top:10px; padding:0 18px; border-radius:12px;
+  border:2px solid #00e5a0; background:rgba(0,229,160,.1); color:#eafff6;
+  font-family:var(--f-mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; cursor:pointer; }
+.muted{ color:var(--ink-soft); font-size:14.5px; line-height:1.6; padding:6px 2px; }
+.nextcard{ border-radius:16px; }
+.nextcard a,.nextcard button{ min-height:50px; border-radius:12px; }
+:focus-visible{ outline:3px solid rgba(0,229,160,.5); outline-offset:2px; }
+@media(max-width:640px){
+  main{ padding-left:4vw; padding-right:4vw; }
+  .lede h1{ font-size:clamp(32px,9vw,44px); }
+  .step > h2{ font-size:24px; }
+  #skillBox{ padding:16px 14px 18px; }
+  .sb-chip b{ font-size:17px; }
+  .cards{ grid-template-columns:1fr; }
+  #preview dl{ grid-template-columns:1fr; gap:2px 0; }
+  .bar{ padding-bottom:env(safe-area-inset-bottom); }
+}
 </style>
+<link rel="stylesheet" href="/shd-window-standard.css?v=20261130" />
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
@@ -327,10 +534,10 @@ input.bad{ border-color:var(--rose); }
 <body>
 
 <header>
-  <div class="brand"><b>SHADDAI</b><span>Agent Forge</span></div>
+  <div class="brand"><b>SHADDAI</b><span>Forge front door</span></div>
   <div style="display:flex;align-items:center;gap:8px">
     <button id="authStatus" type="button" style="background:none;border:0" title="Sign in to save your agents">…</button>
-    <a class="back" href="/index.html#forge">&larr; Dashboard</a>
+    <a class="back" href="/dashboard?view=forge">&larr; Dashboard</a>
   </div>
 </header>
 
@@ -354,37 +561,93 @@ input.bad{ border-color:var(--rose); }
   <div id="build">
     <div class="lede">
       <h1>Forge an agent.</h1>
-      <p>Four questions. It gets a name, a set of things it can really do, a personality if you want one, and a wallet if it needs to spend. Then it is hireable.</p>
+      <p>This is the front door to the Forge, not a second forge. Describe the job, tap real skills, review the exact agent and cost, pick a body in the 3D Forge, then confirm once for the receipt. All agents are included — there is no agent pick.</p>
+      <nav id="flowBar" aria-label="Forge progress">
+        <div id="flowSteps"></div>
+        <div id="flowNext" aria-live="polite"></div>
+      </nav>
+      <section class="start" id="startFast">
+        <span class="n">Step 1 · Office &amp; job</span>
+        <h2>Describe the job. Pick skills. Review.</h2>
+        <p class="hint">One sentence fills a draft on this device. Nothing is charged to draft or review, and nothing ships until the body is chosen in the existing 3D Forge and you confirm.</p>
+        <div class="seg" id="pathSeg">
+          <button type="button" data-p="describe" aria-pressed="true">Describe it</button>
+          <button type="button" data-p="templates" aria-pressed="false">Templates</button>
+          <button type="button" data-p="manual" aria-pressed="false">Build by hand</button>
+        </div>
+        <div id="describePane" style="margin-top:16px">
+          <label class="f"><i>One sentence</i>
+            <textarea id="sentence" maxlength="280" placeholder="A market scout that watches small coins, explains risk in plain words, and never trades without approval."></textarea>
+            <span class="fieldmeta"><span class="help">Say the job and the limit. Drafting charges 0 Sparks.</span><span class="count" id="cSentence">0/280</span></span>
+          </label>
+          <div class="chips" id="exampleChips" aria-label="Example sentences"></div>
+          <div class="startacts">
+            <button class="pri" id="draftBtn" type="button">Draft it for me</button>
+            <button id="surpriseBtn" type="button">Surprise me</button>
+            <button id="sayBtn" type="button">Say it</button>
+          </div>
+          <div class="inputstrip">
+            <span>Start from</span>
+            <button class="chipbtn" id="typeBtn" type="button">Text</button>
+            <a class="chipbtn" href="/forge.html">Photo / upload portrait</a>
+            <a class="chipbtn" href="/dashboard?view=worlds">Draw in Worlds</a>
+          </div>
+          <div class="draftmsg" id="draftMsg" aria-live="polite"></div>
+        </div>
+        <div id="templatePane" style="display:none; margin-top:16px">
+          <div class="cards" id="templates"></div>
+          <div class="draftmsg">Templates fill the same review fields. Change anything before forging.</div>
+        </div>
+      </section>
     </div>
 
     <!-- 1 ── identity -->
-    <section class="step">
-      <span class="n">One</span>
-      <h2>Who is it?</h2>
-      <p class="hint">The name becomes its wallet key, so it has to be unique to you.</p>
+    <section class="step" id="stepBody">
+      <span class="n">Step 1 · Office &amp; job · about 1 minute</span>
+      <h2>Name it and say the job.</h2>
+      <p class="hint">Name it and say what it is for — both are required. The name becomes its wallet key and its PayBox codename, so it has to be unique to you. The body is not chosen here; after Review you enter the existing 3D Forge body step.</p>
+      <div class="nextline" id="bodyStepNote"><b>Body step:</b> after Review, pick one body in the 3D Forge. Glow free; GLB premium. Glow bots are front-and-centre and ready now; full 3D bodies are the premium shelf. All agents are included — no agent pick.</div>
       <div class="row">
-        <label class="f emoji-in"><i>Face</i><input type="text" id="fEmoji" value="🤖" maxlength="4" aria-label="Emoji" /></label>
-        <label class="f"><i>Name</i><input type="text" id="fName" placeholder="ATLAS" maxlength="32" autocomplete="off" /></label>
-        <label class="f"><i>Job title</i><input type="text" id="fRole" placeholder="Coin analyst" maxlength="64" autocomplete="off" /></label>
+        <label class="f emoji-in"><i>Face</i><input type="text" id="fEmoji" value="🤖" maxlength="4" aria-label="Emoji" /><span class="fieldmeta"><span class="help">Small face shown in lists.</span></span></label>
+        <label class="f"><i>Name</i><input type="text" id="fName" placeholder="ATLAS" maxlength="32" autocomplete="off" /><span class="fieldmeta"><span class="help">Short and unique. This becomes the PayBox codename.</span><span class="count" id="cName">0/32</span></span></label>
+        <label class="f"><i>Job title</i><input type="text" id="fRole" placeholder="Coin analyst" maxlength="64" autocomplete="off" /><span class="fieldmeta"><span class="help">One plain job title. People hire by this line.</span><span class="count" id="cRole">0/64</span></span></label>
       </div>
       <div class="err" id="eName"></div>
       <label class="f" style="margin-top:12px"><i>One line about it (optional)</i>
-        <input type="text" id="fDesc" placeholder="Watches small caps and says what is worth touching." maxlength="200" autocomplete="off" /></label>
+        <input type="text" id="fDesc" placeholder="Watches small caps and says what is worth touching." maxlength="280" autocomplete="off" />
+        <span class="fieldmeta"><span class="help">One or two plain sentences. Say what it does and who it helps.</span><span class="count" id="cDesc">0/280</span></span></label>
+      <label class="f" style="margin-top:12px"><i>Tags</i>
+        <input type="text" id="fTags" placeholder="markets, research, risk" autocomplete="off" />
+        <span class="fieldmeta"><span class="help">Tags help people find it. Use plain words, separated by commas.</span><span class="count" id="cTags">0/8 tags</span></span></label>
       <div style="margin-top:14px"><div class="muted" style="margin-bottom:8px">COLOUR</div>
         <div class="swatches" id="swatches"></div></div>
     </section>
 
     <!-- 2 ── abilities -->
-    <section class="step">
-      <span class="n">Two</span>
+    <section class="step" id="stepAgent">
+      <span class="n">Step 2 · Skills · about 3 minutes</span>
       <h2>What can it do?</h2>
-      <p class="hint">Pick as many as you like. Every one of these is wired to code that actually runs — nothing here is a placeholder.</p>
-      <div class="cards" id="kits"><div class="muted">Loading abilities&hellip;</div></div>
+      <p class="hint">Describe the job in plain words and tap the skills that fit — or pick a kit below. The agent gets only the skills you pick — nothing more. Every skill here is wired to code that actually runs. Suggesting skills charges 0 Sparks. Forge connects skills; it does not teach them. Later, the <b>Atheneum</b> teaches new skills and the <b>Marketplace</b> sells them.</p>
+      <div id="skillBox" class="shd-window">
+        <h3>Describe the job</h3>
+        <p class="sb-hint">Type what this agent should do. Matching skills appear below — tap one to add it, tap again to remove it.</p>
+        <textarea id="skillJob" maxlength="280" placeholder="Watches small coins, explains risk in plain words, never trades without approval" aria-describedby="sbPicked"></textarea>
+        <div id="sbSuggest" role="group" aria-label="Suggested skills"></div>
+        <div id="sbPicked"></div>
+        <div id="sbLive" class="sr-only" aria-live="polite"></div>
+      </div>
+      <div class="cards" id="kits" style="margin-top:16px" aria-busy="true"><div class="skel cardskel"></div><div class="skel cardskel"></div><div class="skel cardskel"></div><div class="skel cardskel"></div></div>
+      <div id="skillPick">
+        <h3>Exact skills</h3>
+        <p class="sp-hint">Switch off anything this agent should not have. It is forged with exactly the skills still on.</p>
+        <div id="skillPickBody"></div>
+      </div>
+      <div id="tierNote"></div>
     </section>
 
     <!-- 3 ── personality -->
-    <section class="step">
-      <span class="n">Three</span>
+    <section class="step" id="stepVoice">
+      <span class="n">Step 2 · Voice · optional</span>
       <h2>How does it talk?</h2>
       <p class="hint">Some people want a character. Some want a tool that answers and gets out of the way. Both are fine.</p>
       <div class="seg" id="pmode">
@@ -403,12 +666,14 @@ input.bad{ border-color:var(--rose); }
 
     <!-- 4 ── wallet (only when an ability needs to spend) -->
     <section class="step" id="walletStep">
-      <span class="n">Four</span>
+      <span class="n">Step 3 · Review · wallet</span>
       <h2>What may it spend?</h2>
       <div class="wnote">
-        One of the abilities you picked handles money, so this agent gets a wallet.
+        One of the abilities you picked handles money, so this agent gets a spend wallet.
         <b>It opens empty</b> — you fund it yourself, and it can never spend more than the caps below.
         Anything over the approval line stops and asks you first.
+        Separately, every forged agent is listed in the Wallet view&rsquo;s <b>PayBox</b> agent wallets
+        under its codename (its name in capitals), so you can see and fund it there.
       </div>
       <div class="row">
         <label class="f"><i>Per day (SOL)</i><input type="text" id="wDaily" value="0.05" inputmode="decimal" /></label>
@@ -419,27 +684,40 @@ input.bad{ border-color:var(--rose); }
 
     <!-- preview -->
     <div id="preview">
+      <span class="n" style="font-family:var(--f-mono);font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--accent);display:block;margin-bottom:10px">Step 3 · Review · about 1 minute</span>
       <div class="ph">
         <div class="av" id="pAv">🤖</div>
         <div><div class="pn" id="pName">Unnamed</div><div class="pr" id="pRole">Custom agent</div></div>
       </div>
       <dl>
+        <dt>3D body</dt><dd id="pBody">Not picked yet — start with a free glow bot, or choose a premium full 3D body in the 3D Forge.</dd>
         <dt>Can do</dt><dd id="pKits">Nothing yet — pick an ability.</dd>
         <dt>Voice</dt><dd id="pVoice">A character, once you pick some traits.</dd>
+        <dt>Tags</dt><dd id="pTags">No tags yet. Tags help people find it.</dd>
         <dt>Wallet</dt><dd id="pWallet">None. It does not spend money.</dd>
       </dl>
+      <div class="costpanel" id="costPanel">
+        <h3>Cost before charge</h3>
+        <ul id="costLines"></ul>
+        <p id="costToken"></p>
+      </div>
+      <p class="help" style="margin-top:12px">Review before the body step. Drafting and review charge 0 Sparks, and the agent gets only the exact skills still switched on.</p>
+      <div class="nextline" id="nextLine"><b>What happens next:</b> pick one body in the 3D Forge, then return here to confirm. Glow is free; full 3D bodies are premium, with any gate or cost shown before charge. Final confirm saves the agent to your account and gives a receipt with its exact skills and cost.</div>
     </div>
 
-    <div class="bar"><button id="go" disabled>Forge this agent</button></div>
-    <div class="err" id="eGo"></div>
+    <div class="bar"><button id="go" type="button" aria-describedby="goReason">Show me what's missing</button><div class="goreason" id="goReason" aria-live="polite"></div></div>
+    <div class="err" id="eGo" role="alert"></div>
 
     <section class="step" id="importStep">
       <div class="n">Or</div>
       <h2>Bring a bot in.</h2>
-      <p class="hint">Import a Grok bot or any agent you already run. It gets a seat in your dashboard office and the 3D realm, keeps its persona, and can use the tools you pick. Sign-in required. API keys are never stored.</p>
+      <p class="hint">Bring your Grok, Muse, Claude, MCP, or custom bot. You bring who it is — name and instructions. Shaddai adds an office seat, realm link, safe tools, workflows/N8N, Atheneum/Marketplace skill learning, prompts, Voice Lab where it fits, a PayBox listing, and receipts. Cost is shown before charge. Keys do not move — reconnect your own key in your key vault. Preview first; nothing goes live until you import. Sign-in required.</p>
       <div class="seg" id="impSrc">
         <button type="button" aria-pressed="true" data-s="grok">Grok</button>
+        <button type="button" data-s="muse">Muse</button>
+        <button type="button" data-s="claude">Claude</button>
         <button type="button" data-s="openai">OpenAI-style</button>
+        <button type="button" data-s="mcp">MCP</button>
         <button type="button" data-s="custom">Custom</button>
       </div>
       <div class="row" style="margin-top:14px">
@@ -447,15 +725,21 @@ input.bad{ border-color:var(--rose); }
         <label class="f"><i>Tools (comma separated)</i><input type="text" id="impTools" placeholder="search_web, fetch_price, wikipedia_search" autocomplete="off" /></label>
       </div>
       <label class="f" style="margin-top:12px"><i>Persona / instructions</i>
-        <textarea id="impPersona" placeholder="Paste the bot's system prompt or instructions..."></textarea></label>
-      <div class="bar"><button id="impGo" type="button">Import bot</button></div>
+        <textarea id="impPersona" placeholder="Paste the bot's instructions. Do not paste an API key here."></textarea></label>
+      <div style="margin-top:14px"><i style="font-style:normal;font-family:var(--f-mono);font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold)">Office body</i>
+      <div class="seg" id="impBody" role="radiogroup" aria-label="Pick its office body" style="margin-top:8px">
+        <button type="button" aria-pressed="true" data-b="glow-figure">Glow figure · free</button>
+        <button type="button" data-b="glow-orb">Glow orb · free</button>
+        <button type="button" data-b="glow-crystal">Glow crystal · free</button>
+        <button type="button" data-b="full-body">Full 3D body · premium</button>
+        <button type="button" disabled title="Wheel-bot free is still a proposal">Wheel-bot · proposal</button>
+      </div>
+      <p class="hint" style="margin-top:8px">Glow is the free standard body, ready now. A full 3D body is the premium shelf — pick the exact body in the 3D Forge after import; any gate or cost is shown before charge.</p></div>
+      <div class="bar"><button id="impPreview" type="button">Preview draft</button><button id="impGo" type="button">Import bot</button></div>
       <div class="err" id="impMsg"></div>
+      <div id="impPreviewOut" class="muted" style="margin-top:10px"></div>
     </section>
 
-    <section id="mine">
-      <h3>Agents you have forged</h3>
-      <div id="mineList"><div class="muted">Loading&hellip;</div></div>
-    </section>
   </div>
 
   <!-- result -->
@@ -463,15 +747,30 @@ input.bad{ border-color:var(--rose); }
     <div class="ok">Forged</div>
     <h2 id="dName"></h2>
     <div id="dBody"></div>
+    <div class="nextgrid" id="nextGrid" aria-label="Next steps"></div>
+    <div class="embedbox" id="embedBox">
+      <h3 style="font-family:var(--f-mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);margin:0 0 8px">Embed snippet · SIM</h3>
+      <textarea id="embedText" readonly></textarea>
+      <div class="startacts">
+        <button id="embedCopy" type="button">Copy snippet</button>
+      </div>
+      <div class="draftmsg" id="embedMsg">Snippet generated locally. Public hosted embeds go LIVE only after deployment and a live check.</div>
+    </div>
     <div class="acts">
-      <a class="pri" id="dHire" href="/dashboard#office">Put it to work</a>
       <a id="dWorld" href="/SHADDAI-WORLD-3D.html">See it in the realm</a>
       <button type="button" id="dAgain">Forge another</button>
       <a href="/enter.html">Back to the doors</a>
     </div>
   </div>
+
+  <section id="mine">
+    <h3>My creations</h3>
+    <p class="help" style="margin:-6px 0 14px">Agents you forged live here. Put one to work, or remove it.</p>
+    <div id="mineList"><div class="muted">Loading&hellip;</div></div>
+  </section>
 </main>
 
+<script src="/agent-forge-ux-core.js"></script>
 <script>
 /* ══ FORGE AN AGENT — client ═══════════════════════════════════════════════
    Holds one `spec` object, re-renders the preview from it after any change,
@@ -483,16 +782,187 @@ input.bad{ border-color:var(--rose); }
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
+  var UX = window.AgentForgeUX;
   var spec = {
     emoji: '🤖', name: '', role: '', description: '', color: '#00ff9c',
-    personaMode: 'authored', traits: [], persona: '', kits: [],
+    personaMode: 'authored', traits: [], persona: '', kits: [], skills: [], tags: [], body: 'glow-figure',
   };
   var KITS = [], TRAITS = [];
+  var kitButtons = {}, traitButtons = {};
+  var bodyTouched = false, bodyStepDone = false, bodyStepLabel = '', forgedOnce = false, surpriseIndex = 0, pendingDraft = null, lastAgent = null;
 
   function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
+  }
+  var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function scrollToEl(el) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+  }
+  function debounce(fn, ms) {
+    var t = null;
+    return function () { var a = arguments, self = this; clearTimeout(t); t = setTimeout(function () { fn.apply(self, a); }, ms); };
+  }
+  function announce(msg) {
+    var live = $('sbLive');
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(function () { live.textContent = msg; }, 30);
+  }
+  // Arrow keys move between chips in a group, so the full keyboard path is
+  // Tab to the group, arrows across it, Space or Enter to toggle.
+  function chipKeys(container) {
+    container.addEventListener('keydown', function (ev) {
+      if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(ev.key) === -1) return;
+      var chips = [].filter.call(container.querySelectorAll('button:not([disabled])'), function (c) { return c.offsetParent !== null; });
+      var i = chips.indexOf(document.activeElement);
+      if (i === -1) return;
+      ev.preventDefault();
+      var next = ev.key === 'Home' ? 0 : ev.key === 'End' ? chips.length - 1
+        : (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') ? Math.min(chips.length - 1, i + 1) : Math.max(0, i - 1);
+      chips[next].focus();
+    });
+  }
+  function setCount(id, value, max, suffix) {
+    var el = $(id); if (!el) return;
+    el.textContent = String(value == null ? '' : value).length + '/' + max + (suffix || '');
+  }
+  function setTagCount() {
+    var el = $('cTags'); if (!el || !UX) return;
+    el.textContent = UX.normalizeTags(spec.tags || []).tags.length + '/8 tags';
+  }
+  function renderChecklist() {
+    // The sticky flow bar is the single progress surface now. The old
+    // journey cards + checklist duplicated it and pushed the first action
+    // down the phone screen, so they are no longer rendered.
+    return;
+  }
+  function renderCost() {
+    if (!UX) return;
+    var cost = UX.costPanel(spec);
+    $('costLines').innerHTML = cost.lines.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('');
+    $('costToken').textContent = cost.tokenNote;
+  }
+  /* ── flow progress + skill text box ────────────────────────────────────── */
+  function renderFlow() {
+    if (!UX || !UX.flowSteps) return;
+    var f = UX.flowSteps(spec, { bodyStepDone: bodyStepDone, bodyLabel3d: bodyStepLabel, forged: forgedOnce, sentence: $('sentence') ? $('sentence').value : '' });
+    $('flowSteps').innerHTML = f.steps.map(function (s) {
+      return '<button type="button" class="flow-step' + (s.done ? ' done' : '') + (s.current ? ' current' : '') +
+        '" data-t="' + esc(s.target) + '"' + (s.current ? ' aria-current="step"' : '') +
+        ' aria-label="Step ' + s.n + ': ' + esc(s.title) + (s.done ? ', done' : '') + '"><b>' + (s.done ? '✓' : s.n) + '</b><span>' + esc(s.title) + '</span></button>';
+    }).join('');
+    [].forEach.call($('flowSteps').children, function (b) {
+      b.addEventListener('click', function () { scrollToEl($(b.dataset.t)); });
+    });
+    $('flowNext').innerHTML = f.canConfirm
+      ? '<b>Ready to confirm.</b> Body chosen in the 3D Forge. Confirm once below and get the receipt.'
+      : (f.ready && !forgedOnce
+        ? '<b>Review done.</b> Pick a body in the 3D Forge below. Glow is free.'
+        : '<b>Next: ' + esc(f.current.title) + '.</b> ' + esc(f.current.text));
+  }
+  function toggleSkill(sug) {
+    var i = spec.skills.indexOf(sug.id);
+    if (i === -1) {
+      if (spec.kits.indexOf(sug.kitId) === -1) spec.kits.push(sug.kitId);
+      spec.skills.push(sug.id);
+      announce('Added ' + sug.name + '. ' + spec.skills.length + ' skill' + (spec.skills.length === 1 ? '' : 's') + ' picked.');
+    } else {
+      spec.skills.splice(i, 1);
+      syncSkillsForKits();
+      // A kit with no picked skills left stays visible in the kit cards;
+      // drop it so the review never claims an ability with no skills.
+      spec.kits = spec.kits.filter(function (id) {
+        var k = KITS.find(function (x) { return x.id === id; });
+        return k && kitSkillDetails(k).some(function (s) { return spec.skills.indexOf(s.id) !== -1; });
+      });
+      announce('Removed ' + sug.name + '. ' + spec.skills.length + ' skill' + (spec.skills.length === 1 ? '' : 's') + ' picked.');
+    }
+    syncChoiceButtons(); renderSkillPick(); render();
+  }
+  function renderSkillBox() {
+    var wrap = $('sbSuggest'), picked = $('sbPicked');
+    if (!wrap || !UX || !UX.suggestSkills) return;
+    if (!KITS.length) {
+      wrap.innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+      picked.textContent = 'Loading skills…';
+      return;
+    }
+    var text = $('skillJob').value || spec.role || spec.description || '';
+    var sugs = UX.suggestSkills(text, KITS, spec.skills, 8);
+    // Re-rendering chips replaces their DOM nodes; keep keyboard focus on
+    // the same skill so toggling with Space never drops focus to the body.
+    var activeSkill = document.activeElement && wrap.contains(document.activeElement)
+      ? document.activeElement.getAttribute('data-skill') : null;
+    wrap.innerHTML = '';
+    if (!sugs.length) {
+      wrap.innerHTML = '<div class="muted">No skill matches those words yet. Try plainer words — like "watch prices" or "write posts" — or pick a kit below. Nothing is lost: your picked skills stay picked.</div>';
+    }
+    sugs.forEach(function (s) {
+      var c = document.createElement('button');
+      c.type = 'button'; c.className = 'sb-chip'; c.setAttribute('data-skill', s.id);
+      c.setAttribute('aria-pressed', String(s.selected && !s.locked));
+      c.setAttribute('aria-label', s.name + (s.selected ? ', picked. Activate to remove.' : '. Activate to add.'));
+      c.innerHTML = '<b>' + (s.selected ? '✓ ' : '') + esc(s.name) + '</b><span>' + esc(s.desc) + '</span>' +
+        '<small>' + esc(s.kitLabel) + (s.locked ? ' · needs ' + esc(s.minTier || 'a higher') + ' plan' : '') + '</small>';
+      if (s.locked) c.disabled = true;
+      c.addEventListener('click', function () { toggleSkill(s); });
+      wrap.appendChild(c);
+    });
+    if (activeSkill) {
+      var again = wrap.querySelector('[data-skill="' + activeSkill + '"]');
+      if (again && !again.disabled) again.focus();
+    }
+    picked.innerHTML = spec.skills.length
+      ? '<b>Picked (' + spec.skills.length + '):</b> ' + esc(spec.skills.map(function (id) { return UX.humanizeSkill(id); }).join(', ')) +
+        '. The agent gets exactly these skills.'
+      : 'No skills picked yet. Tap a skill above to add it.';
+  }
+  function syncChoiceButtons() {
+    Object.keys(kitButtons).forEach(function (id) { kitButtons[id].setAttribute('aria-pressed', String(spec.kits.indexOf(id) !== -1)); });
+    Object.keys(traitButtons).forEach(function (id) { traitButtons[id].setAttribute('aria-pressed', String(spec.traits.indexOf(id) !== -1)); });
+    [].forEach.call($('pmode').children, function (x) { x.setAttribute('aria-pressed', String(x.dataset.m === spec.personaMode)); });
+    $('traitWrap').style.display = spec.personaMode === 'authored' ? '' : 'none';
+    $('customWrap').style.display = spec.personaMode === 'custom' ? '' : 'none';
+    var wrap = $('swatches');
+    [].forEach.call(wrap.children, function (x) { x.setAttribute('aria-pressed', String(x.dataset.c === spec.color)); });
+  }
+  function skillsForKits(kits) {
+    var out = [];
+    kits.forEach(function (id) {
+      var k = KITS.find(function (x) { return x.id === id; });
+      if (k) kitSkillDetails(k).forEach(function (s) { if (!s.locked && out.indexOf(s.id) === -1) out.push(s.id); });
+    });
+    return out;
+  }
+  function applyDraft(draft) {
+    if (!draft) return;
+    if (!KITS.length) pendingDraft = draft;
+    spec.name = draft.name || spec.name;
+    spec.role = draft.role || spec.role;
+    spec.description = draft.description || '';
+    spec.kits = (draft.kits || []).slice();
+    spec.skills = KITS.length ? skillsForKits(spec.kits) : [];
+    spec.traits = (draft.traits || []).slice();
+    spec.tags = UX ? UX.normalizeTags(draft.tags || []).tags : (draft.tags || []);
+    // A new draft is a new agent: do not carry a previous body pick into it.
+    bodyStepDone = false;
+    bodyStepLabel = '';
+    bodyTouched = false;
+    forgedOnce = false;
+    spec.body = draft.body || 'glow-figure';
+    spec.color = draft.color || spec.color;
+    spec.personaMode = draft.personaMode || 'authored';
+    $('fName').value = spec.name; $('fRole').value = spec.role; $('fDesc').value = spec.description;
+    $('fTags').value = spec.tags.join(', ');
+    if (draft.sentence) $('sentence').value = draft.sentence;
+    if ($('skillJob')) $('skillJob').value = draft.sentence || spec.description || spec.role || '';
+    document.documentElement.style.setProperty('--accent', spec.color);
+    $('draftMsg').textContent = (draft.note || 'Draft filled.') + ' Next: check the skills below — tap any skill to remove it.';
+    syncChoiceButtons(); renderSkillPick(); render();
+    scrollToEl(spec.skills.length ? $('stepAgent') : $('stepBody'));
   }
 
   /* ── colour ────────────────────────────────────────────────────────────── */
@@ -501,7 +971,7 @@ input.bad{ border-color:var(--rose); }
     var wrap = $('swatches');
     COLORS.forEach(function (c) {
       var b = document.createElement('button');
-      b.type = 'button'; b.className = 'sw'; b.style.background = c; b.style.color = c;
+      b.type = 'button'; b.className = 'sw'; b.style.background = c; b.style.color = c; b.dataset.c = c;
       b.setAttribute('aria-label', 'Colour ' + c);
       b.setAttribute('aria-pressed', String(c === spec.color));
       b.addEventListener('click', function () {
@@ -516,10 +986,133 @@ input.bad{ border-color:var(--rose); }
     });
   })();
 
+  /* ── start fast: sentence, templates, body ─────────────────────────────── */
+  (function () {
+    if (!UX) return;
+    var chips = $('exampleChips');
+    UX.EXAMPLES.forEach(function (ex) {
+      var c = document.createElement('button');
+      c.type = 'button'; c.className = 'chipbtn'; c.textContent = ex;
+      c.addEventListener('click', function () { $('sentence').value = ex; setCount('cSentence', ex, 280); applyDraft(UX.draftFromSentence(ex)); });
+      chips.appendChild(c);
+    });
+    var twrap = $('templates');
+    UX.TEMPLATES.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'card';
+      b.innerHTML = '<span class="mark">' + esc(t.mark) + '</span><b>' + esc(t.label) + '</b><i>' + esc(t.text) + '</i><span class="cnt">Review before forging</span>';
+      b.addEventListener('click', function () { applyDraft(UX.draftFromTemplate(t.id)); });
+      twrap.appendChild(b);
+    });
+    [].forEach.call($('pathSeg').children, function (b) {
+      b.addEventListener('click', function () {
+        [].forEach.call($('pathSeg').children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        $('describePane').style.display = b.dataset.p === 'describe' ? '' : 'none';
+        $('templatePane').style.display = b.dataset.p === 'templates' ? '' : 'none';
+        if (b.dataset.p === 'manual') { scrollToEl($('stepBody')); $('fName').focus(); }
+      });
+    });
+    $('sentence').addEventListener('input', function () { setCount('cSentence', $('sentence').value, 280); renderFlow(); saveDraft(); });
+    var skillBoxSoon = debounce(function () { renderSkillBox(); saveDraft(); }, 120);
+    $('skillJob').addEventListener('input', skillBoxSoon);
+    chipKeys($('sbSuggest'));
+    chipKeys($('skillPickBody'));
+    $('draftBtn').addEventListener('click', function () {
+      var s = $('sentence').value.trim();
+      if (!s) { $('draftMsg').textContent = 'Write one sentence first, or use Surprise me.'; $('sentence').focus(); return; }
+      applyDraft(UX.draftFromSentence(s));
+    });
+    $('surpriseBtn').addEventListener('click', function () { applyDraft(UX.surpriseDraft(surpriseIndex++)); });
+    $('typeBtn').addEventListener('click', function () { $('sentence').focus(); });
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var say = $('sayBtn');
+    if (!SR) { say.disabled = true; say.title = 'Voice dictation is not available in this browser. Type the sentence instead.'; }
+    else say.addEventListener('click', function () {
+      var rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false;
+      say.disabled = true; say.textContent = 'Listening…';
+      rec.onresult = function (ev) {
+        var text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+        if (text) { $('sentence').value = text.slice(0, 280); setCount('cSentence', $('sentence').value, 280); applyDraft(UX.draftFromSentence(text)); }
+      };
+      rec.onend = function () { say.disabled = false; say.textContent = 'Say it'; };
+      rec.onerror = function () { say.disabled = false; say.textContent = 'Say it'; $('draftMsg').textContent = 'Voice dictation did not finish. Type the sentence instead.'; };
+      rec.start();
+    });
+  })();
+
   /* ── abilities ─────────────────────────────────────────────────────────── */
-  fetch('/api/agent-forge/kits').then(function (r) { return r.json(); }).then(function (d) {
-    KITS = (d.kits || []).filter(function (k) { return k.available; });
+  function kitSkillDetails(k) {
+    if (k.skillDetails && k.skillDetails.length) return k.skillDetails;
+    return (k.skills || []).map(function (s) { return { id: s, desc: s, minTier: null, locked: false }; });
+  }
+  function syncSkillsForKits() {
+    // Keep only skills still inside a selected kit; kit-on adds its unlocked
+    // skills, kit-off drops skills no other selected kit still covers.
+    var allowed = {};
+    spec.kits.forEach(function (id) {
+      var k = KITS.find(function (x) { return x.id === id; });
+      if (k) kitSkillDetails(k).forEach(function (s) { if (!s.locked) allowed[s.id] = 1; });
+    });
+    spec.skills = spec.skills.filter(function (s) { return allowed[s]; });
+  }
+  function renderSkillPick() {
+    var panel = $('skillPick'), body = $('skillPickBody');
+    if (!spec.kits.length) { panel.classList.remove('on'); body.innerHTML = ''; return; }
+    panel.classList.add('on');
+    body.innerHTML = '';
+    spec.kits.forEach(function (id) {
+      var k = KITS.find(function (x) { return x.id === id; });
+      if (!k) return;
+      var h = document.createElement('div'); h.className = 'sp-kit'; h.textContent = k.label;
+      body.appendChild(h);
+      var chips = document.createElement('div'); chips.className = 'sp-chips';
+      kitSkillDetails(k).forEach(function (s) {
+        var on = spec.skills.indexOf(s.id) !== -1;
+        var c = document.createElement('button');
+        c.type = 'button'; c.className = 'sp-chip';
+        c.setAttribute('aria-pressed', String(on && !s.locked));
+        c.title = s.desc || s.id;
+        c.innerHTML = esc(UX ? UX.humanizeSkill(s.id) : s.id) +
+          '<span class="sp-desc">' + esc(s.desc || '') + '</span>' +
+          (s.locked ? '<small>needs ' + esc(s.minTier || 'a higher') + ' plan</small>' : '');
+        if (s.locked) c.disabled = true;
+        c.addEventListener('click', function () {
+          var i = spec.skills.indexOf(s.id);
+          if (i === -1) spec.skills.push(s.id); else spec.skills.splice(i, 1);
+          renderSkillPick(); render();
+        });
+        chips.appendChild(c);
+      });
+      body.appendChild(chips);
+    });
+  }
+  // Catalog is cached in-session (5 minutes) so back-navigation and
+  // re-renders never refetch or flash skeletons again.
+  function fetchJSONCached(url, key) {
+    try {
+      var raw = sessionStorage.getItem(key);
+      if (raw) {
+        var hit = JSON.parse(raw);
+        if (hit && Date.now() - hit.at < 5 * 60 * 1000) return Promise.resolve(hit.data);
+      }
+    } catch (e) {}
+    return fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data: d })); } catch (e) {}
+      return d;
+    });
+  }
+  function loadKits() {
     var wrap = $('kits');
+    wrap.setAttribute('aria-busy', 'true');
+    return fetchJSONCached('/api/agent-forge/kits', 'shd_forge_kits_v1').then(function (d) {
+    wrap.setAttribute('aria-busy', 'false');
+    KITS = (d.kits || []).filter(function (k) { return k.available; });
+    var tn = $('tierNote');
+    if (tn) {
+      tn.textContent = d.tierMappingSet
+        ? 'Your plan: ' + (d.entitledTier || 'free') + '. Skills above your plan are locked and name the plan that unlocks them.'
+        : 'Plan limits for Forge skills are not set yet, so no skill is plan-locked right now. Your agent still gets only the exact skills you pick above.';
+    }
     if (!KITS.length) { wrap.innerHTML = '<div class="muted">No abilities available right now.</div>'; return; }
     wrap.innerHTML = '';
     KITS.forEach(function (k) {
@@ -528,27 +1121,50 @@ input.bad{ border-color:var(--rose); }
       b.innerHTML = '<b>' + esc(k.label) + '</b><i>' + esc(k.blurb) + '</i>' +
         (k.needsWallet ? '<span class="tag">needs a wallet</span>' : '') +
         '<span class="cnt">' + k.skills.length + ' real skill' + (k.skills.length === 1 ? '' : 's') + '</span>';
+      kitButtons[k.id] = b;
       b.addEventListener('click', function () {
         var i = spec.kits.indexOf(k.id);
-        if (i === -1) spec.kits.push(k.id); else spec.kits.splice(i, 1);
+        if (i === -1) {
+          spec.kits.push(k.id);
+          kitSkillDetails(k).forEach(function (s) {
+            if (!s.locked && spec.skills.indexOf(s.id) === -1) spec.skills.push(s.id);
+          });
+        } else {
+          spec.kits.splice(i, 1);
+          syncSkillsForKits();
+        }
         b.setAttribute('aria-pressed', String(i === -1));
-        render();
+        renderSkillPick(); render();
       });
       wrap.appendChild(b);
     });
-  }).catch(function () {
-    $('kits').innerHTML = '<div class="muted">Could not reach the forge. Is the server running?</div>';
-  });
+    if (pendingDraft) { var d = pendingDraft; pendingDraft = null; applyDraft(d); }
+    else { syncChoiceButtons(); renderSkillPick(); render(); }
+    }).catch(function () {
+      wrap.setAttribute('aria-busy', 'false');
+      wrap.innerHTML = '<div class="loaderr">The skill list did not load. Your name, job and picks so far are still here — nothing is lost.<br><button type="button" id="kitsRetry">Try loading skills again</button></div>';
+      var retry = $('kitsRetry');
+      if (retry) retry.addEventListener('click', function () {
+        try { sessionStorage.removeItem('shd_forge_kits_v1'); } catch (e) {}
+        wrap.innerHTML = '<div class="skel cardskel"></div><div class="skel cardskel"></div>';
+        loadKits();
+      });
+      renderSkillBox();
+    });
+  }
+  loadKits();
 
   /* ── traits ────────────────────────────────────────────────────────────── */
-  fetch('/api/agent-forge/traits').then(function (r) { return r.json(); }).then(function (d) {
+  function loadTraits() {
+  fetchJSONCached('/api/agent-forge/traits', 'shd_forge_traits_v1').then(function (d) {
     TRAITS = d.traits || [];
     var wrap = $('traits');
     wrap.innerHTML = '';
     TRAITS.forEach(function (t) {
       var b = document.createElement('button');
-      b.type = 'button'; b.className = 'card'; b.setAttribute('aria-pressed', 'false');
+      b.type = 'button'; b.className = 'card'; b.setAttribute('aria-pressed', String(spec.traits.indexOf(t.id) !== -1));
       b.innerHTML = '<b>' + esc(t.id) + '</b><i>' + esc(t.effect) + '</i>';
+      traitButtons[t.id] = b;
       b.addEventListener('click', function () {
         var i = spec.traits.indexOf(t.id);
         if (i === -1) spec.traits.push(t.id); else spec.traits.splice(i, 1);
@@ -557,7 +1173,16 @@ input.bad{ border-color:var(--rose); }
       });
       wrap.appendChild(b);
     });
-  }).catch(function () {});
+  }).catch(function () {
+    $('traits').innerHTML = '<div class="loaderr">Voice choices did not load. You can still forge with no personality, or try again.<br><button type="button" id="traitsRetry">Try loading voices again</button></div>';
+    var retry = $('traitsRetry');
+    if (retry) retry.addEventListener('click', function () {
+      try { sessionStorage.removeItem('shd_forge_traits_v1'); } catch (e) {}
+      loadTraits();
+    });
+  });
+  }
+  loadTraits();
 
   /* ── persona mode ──────────────────────────────────────────────────────── */
   [].forEach.call($('pmode').children, function (b) {
@@ -578,6 +1203,10 @@ input.bad{ border-color:var(--rose); }
       var el = $(p[0]);
       el.addEventListener('input', function () { spec[p[1]] = el.value; render(); });
     });
+  $('fTags').addEventListener('input', function () {
+    spec.tags = UX ? UX.normalizeTags($('fTags').value).tags : [];
+    render();
+  });
 
   /* ── preview + gating ──────────────────────────────────────────────────── */
   function needsWallet() {
@@ -593,22 +1222,105 @@ input.bad{ border-color:var(--rose); }
     });
   }
   function skillCount() {
-    var seen = {};
-    spec.kits.forEach(function (id) {
-      var k = KITS.find(function (x) { return x.id === id; });
-      if (k) k.skills.forEach(function (s) { seen[s] = 1; });
-    });
-    return Object.keys(seen).length;
+    return spec.skills.length;
   }
 
+  /* ── draft persistence: leaving and coming back keeps every pick ─────── */
+  function saveDraftNow() {
+    try {
+      sessionStorage.setItem('shd_forge_draft_v1', JSON.stringify({
+        spec: spec, bodyTouched: bodyStepDone, bodyStepDone: bodyStepDone, bodyStepLabel: bodyStepLabel,
+        sentence: $('sentence') ? $('sentence').value : '',
+        skillJob: $('skillJob') ? $('skillJob').value : '',
+      }));
+    } catch (e) {}
+  }
+  var saveSoon = debounce(saveDraftNow, 250);
+  function saveDraft() { saveSoon(); }
+  function consume3dBodyReturn() {
+    try {
+      var key = UX && UX.BODY_STEP ? UX.BODY_STEP.storageKey : 'shd_agent_forge_3d_body_v1';
+      var raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      var choice = JSON.parse(raw);
+      var normalized = UX && UX.normalize3dBody ? UX.normalize3dBody(choice) : { body: choice.body || 'glow-figure', label: choice.label || 'Glow figure' };
+      spec.body = normalized.body;
+      bodyStepDone = true;
+      bodyTouched = true;
+      bodyStepLabel = normalized.label;
+      sessionStorage.removeItem(key);
+    } catch (e) {}
+  }
+  function enter3dBodyStep() {
+    saveDraftNow();
+    var href = UX && UX.BODY_STEP ? UX.BODY_STEP.href : '/forge-demo.html?from=agent-forge-review&step=body&return=%2Fagent-forge.html%23preview';
+    location.href = href;
+  }
+  function restoreDraft() {
+    try {
+      var raw = sessionStorage.getItem('shd_forge_draft_v1');
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (!d || !d.spec) return;
+      ['emoji', 'name', 'role', 'description', 'color', 'personaMode', 'persona', 'body'].forEach(function (k) {
+        if (typeof d.spec[k] === 'string') spec[k] = d.spec[k];
+      });
+      ['traits', 'kits', 'skills', 'tags'].forEach(function (k) {
+        if (Array.isArray(d.spec[k])) spec[k] = d.spec[k].filter(function (x) { return typeof x === 'string'; });
+      });
+      bodyStepDone = !!d.bodyStepDone;
+      bodyStepLabel = typeof d.bodyStepLabel === 'string' ? d.bodyStepLabel : '';
+      bodyTouched = bodyStepDone;
+      $('fEmoji').value = spec.emoji; $('fName').value = spec.name; $('fRole').value = spec.role;
+      $('fDesc').value = spec.description; $('fTags').value = spec.tags.join(', ');
+      $('fPersona').value = spec.persona || '';
+      if (d.sentence) { $('sentence').value = d.sentence; setCount('cSentence', d.sentence, 280); }
+      if (d.skillJob) $('skillJob').value = d.skillJob;
+      document.documentElement.style.setProperty('--accent', spec.color);
+    } catch (e) {}
+  }
+
+  function firstMissing() {
+    var errs = UX && UX.draftErrors ? UX.draftErrors(spec) : [];
+    if (!errs.length) return null;
+    var e = errs[0];
+    if (/^name/.test(e)) return { message: 'Add a name first.', field: 'fName' };
+    if (/purpose|job title/.test(e)) return { message: 'Add a job title first — one plain line for what this agent does.', field: 'fRole' };
+    if (/skill|kit/.test(e)) return { message: 'Pick at least one skill first. Describe the job, then tap a skill that fits.', field: 'skillJob' };
+    if (/persona/.test(e)) return { message: 'Write its persona, or switch to a character instead.', field: 'fPersona' };
+    if (/tags/.test(e)) return { message: 'Fix the tags: letters, numbers and hyphens, up to 8.', field: 'fTags' };
+    if (/description/.test(e)) return { message: 'Shorten the one-line description to 280 characters or fewer.', field: 'fDesc' };
+    return { message: e, field: 'preview' };
+  }
+  function showMissing() {
+    var miss = firstMissing();
+    if (!miss) return false;
+    $('eGo').textContent = miss.message;
+    var el = $(miss.field);
+    if (el) {
+      if (el.classList) el.classList.add('bad');
+      scrollToEl(el);
+      setTimeout(function () { try { el.focus(); } catch (e) {} }, REDUCED ? 0 : 350);
+    }
+    return true;
+  }
   function render() {
+    saveDraft();
+    setCount('cName', spec.name, 32); setCount('cRole', spec.role, 64); setCount('cDesc', spec.description, 280); setTagCount();
     $('pAv').textContent = spec.emoji || '🤖';
     $('pName').textContent = spec.name.trim() || 'Unnamed';
     $('pRole').textContent = spec.role.trim() || 'Custom agent';
+    $('pBody').textContent = UX && UX.bodyStepState
+      ? UX.bodyStepState(spec, { bodyStepDone: bodyStepDone, bodyLabel3d: bodyStepLabel, forged: forgedOnce }).text
+      : (UX ? UX.bodyLabel(spec.body) : spec.body);
+    $('pTags').textContent = spec.tags.length ? spec.tags.join(', ') : 'No tags yet. Tags help people find it.';
 
     var labels = kitLabels();
     $('pKits').innerHTML = labels.length
-      ? '<b>' + esc(labels.join(', ')) + '</b> &mdash; ' + skillCount() + ' skills'
+      ? '<b>' + esc(labels.join(', ')) + '</b> &mdash; ' + skillCount() + ' exact skill' + (skillCount() === 1 ? '' : 's') +
+        (spec.skills.length
+          ? '<br>' + esc(spec.skills.map(function (id) { return UX ? UX.humanizeSkill(id) : id; }).join(', '))
+          : '<br>Switch on at least one exact skill.')
       : 'Nothing yet — pick an ability.';
 
     if (spec.personaMode === 'none') {
@@ -625,33 +1337,133 @@ input.bad{ border-color:var(--rose); }
 
     var w = needsWallet();
     $('walletStep').classList.toggle('on', w);
+    var codename = spec.name.trim() ? spec.name.trim().toUpperCase() : '';
     $('pWallet').innerHTML = w
-      ? 'Opens empty, capped at <b>' + esc($('wDaily').value) + ' SOL</b> a day.'
-      : 'None. It does not spend money.';
+      ? 'Spend wallet opens empty, capped at <b>' + esc($('wDaily').value) + ' SOL</b> a day.' +
+        (codename ? ' PayBox listing: <b>' + esc(codename) + '</b> in the Wallet view.' : '')
+      : 'No spend wallet. It does not spend money.' +
+        (codename ? ' PayBox listing: <b>' + esc(codename) + '</b> in the Wallet view.' : '');
 
-    // Enabled only when the agent would actually be able to do something.
-    // A named agent with no abilities is the empty shell this page exists to avoid.
-    var ready = !!spec.name.trim() && spec.kits.length > 0
-      && (spec.personaMode !== 'custom' || !!spec.persona.trim());
-    $('go').disabled = !ready;
+    renderCost(); renderChecklist(); renderFlow(); renderSkillBox();
+
+    // Enabled only when the agent would actually be able to do something:
+    // a name, a purpose, and at least one exact skill switched on. A named
+    // agent with no purpose or no skills is the empty shell this page
+    // exists to avoid (the server enforces the same rules).
+    var ready = UX ? UX.isReady(spec) : (!!spec.name.trim() && !!spec.role.trim() && spec.kits.length > 0 && spec.skills.length > 0
+      && (spec.personaMode !== 'custom' || !!spec.persona.trim()));
+    var canConfirm = ready && bodyStepDone;
+    var goBtn = $('go');
+    goBtn.disabled = false;
+    goBtn.textContent = canConfirm ? 'Confirm and forge' : (ready ? 'Enter 3D Forge body step' : "Show me what's missing");
+    var reason = $('goReason');
+    if (reason) {
+      var miss = ready ? null : firstMissing();
+      reason.innerHTML = canConfirm
+        ? '<b>Ready.</b> Confirm once and get the receipt.'
+        : (ready
+          ? '<b>Next:</b> pick one body. Glow bots are free; full 3D bodies are premium.'
+          : '<b>Next:</b> ' + esc(miss ? miss.message : 'Finish the missing step.'));
+    }
+    var nextLine = $('nextLine');
+    if (nextLine) {
+      nextLine.innerHTML = canConfirm
+        ? '<b>What happens next:</b> confirm once and this agent is saved to your account with the body picked in the 3D Forge. You get a receipt with its exact skills and cost.'
+        : '<b>What happens next:</b> pick one body in the 3D Forge, then return here to confirm. Glow is free; full 3D bodies are premium, with any gate or cost shown before charge. Final confirm saves the agent to your account and gives a receipt with its exact skills and cost.';
+    }
   }
   ['wDaily', 'wTx', 'wAsk'].forEach(function (id) { $(id).addEventListener('input', render); });
+  restoreDraft();
+  consume3dBodyReturn();
+  syncChoiceButtons();
   render();
+  if (bodyStepDone && location.hash === '#preview') setTimeout(function () { scrollToEl($('preview')); }, 80);
+
+  /* ── post-build next steps ─────────────────────────────────────────────── */
+  function renderNext(a, n) {
+    n = n || {};
+    var steps = UX ? UX.nextSteps(a) : [];
+    $('nextGrid').innerHTML = steps.map(function (s) {
+      var href = s.href || '#';
+      if (s.id === 'work') href = n.dashboard || href;
+      if (s.id === 'skills') href = (n.learn && n.learn.atheneum) || n.skills || href;
+      if (s.id === 'bazaar') href = (n.learn && n.learn.bazaar) || href;
+      if (s.id === 'sell') href = n.sellSkill || href;
+      if (s.id === 'creations') href = '#mine';
+      var action = s.action === 'embed'
+        ? '<button type="button" data-next="embed">Make snippet</button>'
+        : '<a href="' + esc(href) + '">' + esc(s.label) + '</a>';
+      return '<article class="nextcard' + (s.id === 'work' ? ' primary' : '') + '"><span class="mark">' + esc(s.mark) + '</span>' +
+        (s.labelChip ? '<span class="sim">' + esc(s.labelChip) + '</span>' : '') +
+        '<b>' + esc(s.label) + '</b><p>' + esc(s.text) + '</p>' + action + '</article>';
+    }).join('');
+    var eb = $('nextGrid').querySelector('[data-next="embed"]');
+    if (eb) eb.addEventListener('click', function () { makeEmbed(a); });
+  }
+  function makeEmbed(a) {
+    var box = $('embedBox'), msg = $('embedMsg');
+    box.classList.add('on'); msg.textContent = 'Making a local SIM snippet…';
+    fetch('/api/agent-proof/embed-snippet', {
+      method: 'POST', headers: window.shdAuthHeaders(),
+      body: JSON.stringify({ agentId: a.id, origin: location.origin, mode: 'agent' }),
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) { msg.textContent = d.error || 'Could not make the snippet.'; return; }
+      $('embedText').value = d.snippet || '';
+      msg.textContent = (d.label || 'SIM') + ' — ' + (d.note || 'Snippet generated locally.');
+    }).catch(function () { msg.textContent = 'Could not reach the embed maker.'; });
+  }
+  $('embedCopy').addEventListener('click', function () {
+    var t = $('embedText'); t.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.value);
+    $('embedMsg').textContent = 'SIM snippet copied. Public hosting goes LIVE only after deployment and a live check.';
+  });
 
   /* ── forge ─────────────────────────────────────────────────────────────── */
+  var forgeKey = null, forgeKeyHash = null, forging = false;
+  function idempotencyKeyFor() {
+    // One key per exact spec: double-taps and retries of the same agent
+    // return the agent already forged; changing any field mints a new key.
+    var hash = UX && UX.specHash ? UX.specHash(spec) : 'x';
+    if (!forgeKey || forgeKeyHash !== hash) {
+      forgeKey = 'forge-' + hash + '-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      forgeKeyHash = hash;
+    }
+    return forgeKey;
+  }
+  function showForgeError(result) {
+    var plain = UX && UX.plainForgeError ? UX.plainForgeError(result) : { message: (result && result.error) || 'Could not forge.', field: null };
+    $('eGo').textContent = plain.message;
+    ['fName', 'fRole', 'fTags', 'fPersona'].forEach(function (id) { var el = $(id); if (el) el.classList.remove('bad'); });
+    $('eName').textContent = '';
+    if (plain.field) {
+      var el = $(plain.field);
+      if (el) {
+        if (el.classList) el.classList.add('bad');
+        scrollToEl(el);
+        setTimeout(function () { el.focus(); }, REDUCED ? 0 : 350);
+      }
+      if (plain.field === 'fName') $('eName').textContent = plain.message;
+    }
+  }
   $('go').addEventListener('click', function () {
+    if (showMissing()) return;
     // Sign-in is the point: an agent is only worth forging if it saves to YOUR
     // account (name = wallet key, unique to you). Guests get parked at the gate.
     if (!window.shdSignedIn()) { window.openForgeGate(); return; }
+    if (!bodyStepDone) { enter3dBodyStep(); return; }
+    if (forging) return;
+    forging = true;
     var btn = $('go');
-    btn.disabled = true; btn.textContent = 'Forging…';
+    btn.disabled = true; btn.textContent = 'Confirming…';
     $('eGo').textContent = '';
 
     var body = {
       emoji: spec.emoji, name: spec.name.trim(), role: spec.role.trim(),
       description: spec.description.trim(), color: spec.color,
       personaMode: spec.personaMode, traits: spec.traits,
-      persona: spec.persona, kits: spec.kits,
+      persona: spec.persona, kits: spec.kits, skills: spec.skills.slice(),
+      tags: spec.tags.slice(), body: spec.body,
+      idempotencyKey: idempotencyKeyFor(),
     };
     if (needsWallet()) {
       body.wallet = {
@@ -668,15 +1480,20 @@ input.bad{ border-color:var(--rose); }
     })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (res) {
+        forging = false;
         if (!res.ok || !res.d.ok) {
-          // The server's own reason, not a generic failure — "a wallet already
-          // exists for that name" is actionable; "something went wrong" is not.
-          var msg = (res.d.details && res.d.details.join('; ')) || res.d.error || 'could not forge';
-          $('eGo').textContent = msg;
-          btn.disabled = false; btn.textContent = 'Forge this agent';
+          // Typed server errors become plain words with the field to fix —
+          // "you already have an agent with that name" beats "something
+          // went wrong", and the picks stay put either way.
+          showForgeError(res.d);
+          btn.disabled = false; btn.textContent = 'Confirm and forge';
           return;
         }
-        var a = res.d.agent, n = res.d.next || {};
+        var a = res.d.agent, n = res.d.next || {}, receipt = res.d.receipt || null;
+        lastAgent = a; forgedOnce = true; renderChecklist();
+        try { sessionStorage.removeItem('shd_forge_draft_v1'); if (UX && UX.BODY_STEP) sessionStorage.removeItem(UX.BODY_STEP.storageKey); } catch (e) {}
+        forgeKey = null; forgeKeyHash = null;
+        try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'shd:forged', id: a.id, name: a.name }, location.origin); } catch (e) {}
         $('build').style.display = 'none';
         $('done').classList.add('on');
         $('dName').textContent = (a.emoji || '') + ' ' + a.name;
@@ -684,17 +1501,25 @@ input.bad{ border-color:var(--rose); }
         $('dBody').innerHTML =
           '<p>' + esc(a.role || 'Custom agent') + ' — it can do <b>' + a.skills.length +
           ' things</b>, and it is hireable now.</p>' +
+          '<p class="muted">3D body: ' + esc(bodyStepLabel || (UX ? UX.bodyLabel(a.body || spec.body) : (a.body || spec.body))) + ' · Tags: ' + esc((a.tags || []).join(', ') || 'none') + '</p>' +
+          '<p class="muted">Skills: ' + esc((a.skills || []).map(function (id) { return UX ? UX.humanizeSkill(id) : id; }).join(', ') || 'none') + '</p>' +
+          (receipt ? '<p class="muted">Receipt: forged for ' + esc(receipt.chargedSparks) + ' Sparks (1 Spark = $1). ' +
+            (receipt.deduped ? 'This was a retry — the agent already existed, so nothing was created twice.' : 'Saved to your account.') + '</p>' : '') +
           '<p class="muted" style="margin-top:10px">Persona written to ' + esc(a.personaFile || '—') +
           ' — edit that file to change how it talks.</p>' +
-          (a.walletKey ? '<p class="muted">Wallet <b>' + esc(a.walletKey) + '</b>. ' + esc(n.note || '') + '</p>' : '');
-        $('dHire').href = n.dashboard || '/dashboard#office';
+          (a.walletKey ? '<p class="muted">Spend wallet <b>' + esc(a.walletKey) + '</b>. ' + esc(n.note || '') + '</p>' : '') +
+          (res.d.operative && a.payboxCodename
+            ? '<p class="muted">PayBox wallet: <b>' + esc(a.payboxCodename) + '</b> — listed in the <a href="' + esc(n.walletView || '/dashboard?view=wallet') + '">Wallet view</a>.</p>'
+            : '<p class="muted">PayBox listing pending: the world-roster link did not complete, so this agent may not appear in the Wallet view yet.</p>');
+        renderNext(a, n);
         var w = document.getElementById('dWorld'); if (w) w.href = n.world || '/SHADDAI-WORLD-3D.html';
         window.scrollTo(0, 0);
         loadMine();
       })
       .catch(function () {
-        $('eGo').textContent = 'Could not reach the forge — try again.';
-        btn.disabled = false; btn.textContent = 'Forge this agent';
+        forging = false;
+        $('eGo').textContent = 'Could not reach the forge. Your picks are still here — check your connection and try again. Retrying is safe: the same agent will not be created twice.';
+        btn.disabled = false; btn.textContent = 'Confirm and forge';
       });
   });
 
@@ -708,7 +1533,8 @@ input.bad{ border-color:var(--rose); }
     if (!window.shdSignedIn()) { list.innerHTML = '<div class="muted">Sign in to see the agents you have forged.</div>'; return; }
     fetch('/api/agent-forge/mine', { headers: window.shdAuthHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
       var agents = d.agents || [];
-      if (!agents.length) { list.innerHTML = '<div class="muted">None yet.</div>'; return; }
+      renderChecklist();
+      if (!agents.length) { list.innerHTML = '<div class="muted">None yet. Forge your first agent above.</div>'; return; }
       list.innerHTML = '';
       agents.forEach(function (a) {
         var row = document.createElement('div');
@@ -716,14 +1542,16 @@ input.bad{ border-color:var(--rose); }
         row.innerHTML =
           '<span class="me">' + esc(a.emoji || '🤖') + '</span>' +
           '<span class="mb"><span class="mn">' + esc(a.name) + '</span>' +
-          '<span class="ms">' + a.skills.length + ' skills' +
-          (a.walletKey ? ' · wallet ' + esc(a.walletKey) : '') + '</span></span>';
+          '<span class="ms">' + esc(a.role || 'Custom agent') + ' · ' + a.skills.length + ' skills · ' + esc(UX ? UX.bodyLabel(a.body || 'glow-figure') : (a.body || 'glow-figure')) +
+          ((a.tags && a.tags.length) ? ' · ' + esc(a.tags.join(', ')) : '') +
+          (a.walletKey ? ' · spend wallet ' + esc(a.walletKey) : '') +
+          (a.payboxCodename ? ' · PayBox ' + esc(a.payboxCodename) : '') + '</span></span>' +
+          '<a class="mgo" href="/dashboard?view=office">Put it to work</a>';
         var del = document.createElement('button');
         del.className = 'md'; del.type = 'button'; del.textContent = '✕';
         del.setAttribute('aria-label', 'Delete ' + a.name);
-        // No confirm() — a modal dialog is a blunt instrument and the row is
-        // small. One tap deletes; the agent is cheap to make again.
         del.addEventListener('click', function () {
+          if (!confirm('Delete ' + a.name + '? This removes the agent for good.')) return;
           del.disabled = true;
           fetch('/api/agent-forge/' + encodeURIComponent(a.id), { method: 'DELETE', headers: window.shdAuthHeaders() })
             .then(loadMine).catch(function () { del.disabled = false; });
@@ -736,13 +1564,48 @@ input.bad{ border-color:var(--rose); }
 
   /* ── import a bot ──────────────────────────────────────────────────────── */
   (function () {
-    var src = 'grok';
+    var src = 'grok', impBody = 'glow-figure';
+    Array.prototype.forEach.call(document.querySelectorAll('#impBody button[data-b]'), function (b) {
+      b.addEventListener('click', function () {
+        impBody = b.getAttribute('data-b');
+        Array.prototype.forEach.call(document.querySelectorAll('#impBody button[data-b]'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      });
+    });
     var btns = document.querySelectorAll('#impSrc button');
     Array.prototype.forEach.call(btns, function (b) {
       b.addEventListener('click', function () {
         src = b.getAttribute('data-s');
         Array.prototype.forEach.call(btns, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       });
+    });
+    // Preview draft: server-side draft review (granted vs dropped tools,
+    // BYOK reconnect note) — registers nothing.
+    $('impPreview').addEventListener('click', function () {
+      var msg = $('impMsg'); msg.textContent = '';
+      var out = $('impPreviewOut'); out.textContent = '';
+      if (!window.shdSignedIn()) { window.openForgeGate(); return; }
+      var name = $('impName').value.trim();
+      if (!name) { msg.textContent = 'Give the bot a name.'; return; }
+      var tools = $('impTools').value.split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+      var btn = $('impPreview'); btn.disabled = true; btn.textContent = 'Previewing…';
+      fetch('/api/agent-forge/import/preview', {
+        method: 'POST', headers: window.shdAuthHeaders(),
+        body: JSON.stringify({ source: src, name: name, persona: $('impPersona').value, tools: tools.length ? tools : undefined, body: impBody }),
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        btn.disabled = false; btn.textContent = 'Preview draft';
+        if (!d.ok) { msg.textContent = d.error || 'Could not preview.'; return; }
+        var p = d.preview || {};
+        var granted = ((p.tools && p.tools.granted) || []).map(function (t) { return t.name || t; });
+        var dropped = ((p.tools && p.tools.dropped) || []).map(function (t) { return t.name || t; });
+        var gains = (p.gains && p.gains.shaddaiAdds) || p.shaddaiAdds || [];
+        out.innerHTML = '<b>Draft:</b> ' + esc(p.name || name) + ' (' + esc(p.sourceLabel || p.source || src) + ')<br>' +
+          '<b>You bring:</b> who it is — name and instructions.<br>' +
+          '<b>Shaddai adds:</b> ' + esc(gains.join(' · ')) + '<br>' +
+          '<b>Tools granted:</b> ' + esc(granted.join(', ') || 'none') +
+          (dropped.length ? '<br><b>Skipped with reasons in receipt:</b> ' + esc(dropped.join(', ')) : '') +
+          '<br><b>Office body:</b> ' + esc(d.body || impBody) + (impBody === 'full-body' ? ' (premium shelf — pick the exact body in the 3D Forge)' : ' (free glow standard)') +
+          '<br><b>Cost:</b> drafting 0 Sparks; cost quoted before any paid run. Nothing is imported yet — use Import bot to finish.';
+      }).catch(function () { btn.disabled = false; btn.textContent = 'Preview draft'; msg.textContent = 'Could not reach the forge.'; });
     });
     $('impGo').addEventListener('click', function () {
       var msg = $('impMsg'); msg.textContent = '';
@@ -753,14 +1616,16 @@ input.bad{ border-color:var(--rose); }
       var go = $('impGo'); go.disabled = true; go.textContent = 'Importing…';
       fetch('/api/agent-forge/import', {
         method: 'POST', headers: window.shdAuthHeaders(),
-        body: JSON.stringify({ source: src, name: name, persona: $('impPersona').value, tools: tools.length ? tools : undefined }),
+        body: JSON.stringify({ source: src, name: name, persona: $('impPersona').value, tools: tools.length ? tools : undefined, body: impBody }),
       }).then(function (r) { return r.json(); }).then(function (d) {
         go.disabled = false; go.textContent = 'Import bot';
         if (!d.ok) { msg.textContent = d.error || 'Could not import.'; return; }
+        forgedOnce = true; renderChecklist();
         msg.style.color = 'var(--accent)';
-        msg.innerHTML = esc(d.agent.name) + ' is in. Tools: ' + esc((d.agent.tools || []).join(', ') || 'none') +
-          (d.dropped && d.dropped.length ? ' (unknown, skipped: ' + esc(d.dropped.join(', ')) + ')' : '') +
-          ' &middot; <a href="/dashboard#office">open in office</a> &middot; <a href="/SHADDAI-WORLD-3D.html">see in the realm</a>';
+        msg.innerHTML = esc(d.agent.name) + ' is in — who it is stayed, Shaddai added the office layer. Body: ' + esc(d.agent.body || impBody) + '. Tools: ' + esc((d.agent.tools || []).join(', ') || 'none') +
+          (d.dropped && d.dropped.length ? ' (skipped with reasons: ' + esc(d.dropped.join(', ')) + ')' : '') +
+          '<br>Gains: workflows/N8N · Atheneum/Marketplace skills · prompts · Voice Lab · PayBox listing · receipts.' +
+          ' &middot; <a href="/dashboard?view=office">open in office</a> &middot; <a href="/dashboard?view=workflows">workflows</a> &middot; <a href="/dashboard?view=skills">Atheneum</a> &middot; <a href="/dashboard?view=marketplace">Marketplace</a> &middot; <a href="/dashboard?view=voice">Voice Lab</a> &middot; <a href="/dashboard?view=wallet">PayBox</a>';
       }).catch(function () { go.disabled = false; go.textContent = 'Import bot'; msg.textContent = 'Could not reach the forge.'; });
     });
   })();

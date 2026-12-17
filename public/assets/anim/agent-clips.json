@@ -231,7 +231,19 @@
    "Head",
    "head_end",
    "headfront"
-  ]
+  ],
+  "palmLocal": {
+   "LeftHand": [
+    0.23,
+    0.07,
+    0.97
+   ],
+   "RightHand": [
+    -0.18,
+    0.11,
+    0.98
+   ]
+  }
  },
  "locomotion": {
   "idle": "Idle_No_Loop",
@@ -254,7 +266,15 @@
   "death": "Lie_Down",
   "getUp": "LayToIdle",
   "sit": "Sit_Chair_Loop",
-  "block": "Sword_Block"
+  "block": "Sword_Block",
+  "pickup": "Farm_Harvest",
+  "harvest": "Farm_Harvest",
+  "storageOpen": "Chest_Open",
+  "forgeWork": "TreeChopping_Loop",
+  "plant": "Farm_PlantSeed",
+  "water": "Farm_Watering",
+  "carry": "Walk_Carry_Loop",
+  "consume": "Consume"
  },
  "clips": [
   {
@@ -285,6 +305,37 @@
     1.967
    ],
    "source": "meshy:enforcer"
+  },
+  {
+   "name": "Aim_Fire",
+   "duration": 4.3333,
+   "frames": 131,
+   "loop": false,
+   "inPlace": true,
+   "excursionM": 0.857,
+   "speedMps": 0,
+   "rootMotionM": [
+    0,
+    0
+   ],
+   "groundFixM": 0,
+   "tags": [
+    "attack"
+   ],
+   "hitFrames": [
+    20,
+    40,
+    60,
+    77
+   ],
+   "hitTimes": [
+    0.667,
+    1.333,
+    2,
+    2.567
+   ],
+   "upperOk": true,
+   "source": "shaddai:procedural"
   },
   {
    "name": "Backflip",

@@ -1,42 +1,42 @@
 {
   "archetypes": {
     "vanguard": {
-      "glb": "/assets/forge-models/vanguard.glb",
+      "glb": "/assets/forge-models/vanguard-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/vanguard.png",
       "name": "Vanguard"
     },
     "ghost": {
-      "glb": "/assets/forge-models/ghost.glb",
+      "glb": "/assets/forge-models/ghost-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/ghost.png",
       "name": "Ghost"
     },
     "artisan": {
-      "glb": "/assets/forge-models/artisan.glb",
+      "glb": "/assets/forge-models/artisan-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/artisan.png",
       "name": "Artisan"
     },
     "oracle": {
-      "glb": "/assets/forge-models/oracle.glb",
+      "glb": "/assets/forge-models/oracle-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/oracle.png",
       "name": "Oracle"
     },
     "street-deity": {
-      "glb": "/assets/forge-models/street-deity.glb",
+      "glb": "/assets/forge-models/street-deity-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/street-deity.png",
       "name": "Street-Deity"
     },
     "gaia-link": {
-      "glb": "/assets/forge-models/gaia-link.glb",
+      "glb": "/assets/forge-models/gaia-link-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/gaia-link.png",
       "name": "Gaia-Link"
     },
     "psionic": {
-      "glb": "/assets/forge-models/psionic.glb",
+      "glb": "/assets/forge-models/psionic-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/psionic.png",
       "name": "Psionic"
     },
     "harvester": {
-      "glb": "/assets/forge-models/harvester.glb",
+      "glb": "/assets/forge-models/harvester-final.glb?v=20261128b",
       "thumb": "/assets/forge-models/harvester.png",
       "name": "Harvester"
     }
