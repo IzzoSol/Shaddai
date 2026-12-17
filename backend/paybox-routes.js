@@ -22,15 +22,9 @@ const AGENT_RE = /^[A-Z][A-Z0-9_]{1,23}$/;
 
 const WALLETS_PATH = path.join(__dirname, 'data', 'paybox-wallets.json');
 
-// GET /api/paybox/wallets — public addresses to show/QR on the front door.
-// Deliberately file-backed and empty-by-default (see paybox-wallets.json) rather than
-// pulling live from Paybox — showing a wallet before it's actually funded-and-ready is
-// worse than showing nothing.
+// GET /api/paybox/wallets: wallet display removed (owner order) -- always empty.
 router.get('/wallets', (req, res) => {
-  try {
-    const data = JSON.parse(fs.readFileSync(WALLETS_PATH, 'utf8'));
-    res.json({ ok: true, wallets: Array.isArray(data.wallets) ? data.wallets : [] });
-  } catch (e) { res.json({ ok: true, wallets: [] }); }
+  res.json({ ok: true, wallets: [] });
 });
 
 // GET /api/paybox/tip-link?agent=ZEROX&amount_usd=5

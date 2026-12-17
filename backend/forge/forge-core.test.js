@@ -7,9 +7,9 @@ const COMMON = { archetype:'artisan', organic:true, slots:{
   body:'humanoid', headwear:'mage-hood', outfit:'hoodie', aura:'neon',
   handheld:'coffee-cup', hair:'natural', eyes:'normal', background:'void', accent:'azure' } };
 
-test('catalog: 9 slots, 8 archetypes, every preset slot valid', () => {
+test('catalog: 9 slots, 15 archetypes, every preset slot valid', () => {
   assert.equal(core.SLOTS.length, 9);
-  assert.equal(Object.keys(core.ARCHETYPES).length, 8);
+  assert.equal(Object.keys(core.ARCHETYPES).length, 15);
   for (const a of Object.keys(core.ARCHETYPES))
     assert.deepEqual(core.validateBuild(core.loadoutFor(a)), []);
 });

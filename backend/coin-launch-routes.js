@@ -25,6 +25,9 @@ let callLLM = null;
 try { ({ callLLM } = require('./llm-client')); } catch (_) {}
 let xAlgoPromptBlock = () => '';
 try { ({ xAlgoPromptBlock } = require('./lib/x-algo-playbook')); } catch (_) {}
+const { llmAllowedForPreview } = require('./lib/preview-llm-binding');
+let previewLimit = (req, res, next) => next();
+try { previewLimit = require('./auth-guard').rateLimit({ windowMs: 60000, max: 10 }); } catch (_) {}
 
 // ─── Style presets → color palettes (drive the SVG banner + prompt) ──────────
 const STYLES = {
@@ -54,8 +57,8 @@ function extractArray(text) {
   catch { return null; }
 }
 
-async function askList(agentName, prompt, want, fallbackFn, coin) {
-  if (callLLM) {
+async function askList(agentName, prompt, want, fallbackFn, coin, allowLlm) {
+  if (callLLM && allowLlm) {
     try {
       const r = await Promise.race([
         callLLM([
@@ -87,7 +90,7 @@ function postTemplates(c) {
     `If ${t} hits, remember who was early.\nIf it doesn't, we still had the best memes. either way we win. 🟣🚀`,
   ];
 }
-async function write_coin_posts(c, want) {
+async function write_coin_posts(c, want, allowLlm) {
   const prompt = `Write ${want} short, punchy crypto-Twitter (X) launch posts for a memecoin.
 Coin: ${c.name}  Ticker: $${c.ticker}
 Vibe/idea: ${c.desc || 'a fun degen memecoin'}
@@ -95,7 +98,7 @@ Style: ${c.styleName}.
 Rules: each under 240 chars, native crypto-Twitter voice, emojis ok, NO financial advice, NO hashtag spam (max 1). Return a JSON array of ${want} strings.
 
 ${xAlgoPromptBlock()}`;
-  return askList('QUILL', prompt, want, postTemplates, c);
+  return askList('QUILL', prompt, want, postTemplates, c, allowLlm);
 }
 
 // ─── Tool 2: generate_meme_ideas ─────────────────────────────────────────────
@@ -112,11 +115,11 @@ function memeTemplates(c) {
     `Pixel-cat/mascot reaction sheet — 4 faces of ${n}: comfy / greedy / rekt / ATH — for community replies`,
   ];
 }
-async function generate_meme_ideas(c, want) {
+async function generate_meme_ideas(c, want, allowLlm) {
   const prompt = `Give ${want} concrete meme CONCEPTS for a memecoin launch.
 Coin: ${c.name}  Ticker: $${c.ticker}  Idea: ${c.desc || 'fun degen coin'}  Style: ${c.styleName}.
 Each concept = the meme format/template + the exact top/bottom text. Keep each to one line. Return a JSON array of ${want} strings.`;
-  return askList('TURTLE', prompt, want, memeTemplates, c);
+  return askList('TURTLE', prompt, want, memeTemplates, c, allowLlm);
 }
 
 // ─── Tool 3: generate_banner_prompt (cheap text; seeds a future paid image) ───
@@ -178,7 +181,10 @@ function render_svg_banner(c, opts) {
 }
 
 // ─── The workflow: coin_launch_kit ───────────────────────────────────────────
-async function coin_launch_kit(input, tier) {
+async function coin_launch_kit(input, tier, opts) {
+  // HTTP previews pass opts.allowLlm from the preview binding; trusted
+  // server-side callers that omit opts keep the LLM path.
+  const allowLlm = !opts || opts.allowLlm !== false;
   const style = styleOf(input.style);
   const c = { name: coinName(input.name), ticker: cleanTicker(input.ticker), desc: String(input.desc || '').slice(0, 200), style, styleName: style.name };
   const free = tier !== 'full';
@@ -188,8 +194,8 @@ async function coin_launch_kit(input, tier) {
   const receipt = [];
   const step = async (tool, fn) => { const t0 = Date.now(); try { const out = await fn(); receipt.push({ tool, ok: true, ms: Date.now() - t0, source: out.source }); return out; } catch (e) { receipt.push({ tool, ok: false, ms: Date.now() - t0, error: e.message }); throw e; } };
 
-  const posts = await step('write_coin_posts', () => write_coin_posts(c, wantPosts));
-  const memes = await step('generate_meme_ideas', () => generate_meme_ideas(c, wantMemes));
+  const posts = await step('write_coin_posts', () => write_coin_posts(c, wantPosts, allowLlm));
+  const memes = await step('generate_meme_ideas', () => generate_meme_ideas(c, wantMemes, allowLlm));
   const bprompt = await step('generate_banner_prompt', async () => ({ ...generate_banner_prompt(c), source: 'template' }));
   const banner = await step('render_svg_banner', async () => ({ ...render_svg_banner(c, { watermark: free }), source: 'svg' }));
 
@@ -211,12 +217,15 @@ router.get('/styles', (_req, res) => {
   res.json({ ok: true, styles: Object.entries(STYLES).map(([id, s]) => ({ id, name: s.name })) });
 });
 
-// FREE preview — text + SVG only, no paid APIs.
-router.post('/preview', express.json({ limit: '16kb' }), async (req, res) => {
+// FREE preview — text + SVG. No-signup callers get the template engine;
+// server LLM calls require a verified session (preview-llm-binding).
+router.post('/preview', previewLimit, express.json({ limit: '16kb' }), async (req, res) => {
   try {
     const { name, ticker, desc, style } = req.body || {};
     if (!name && !ticker) return res.status(400).json({ ok: false, error: 'Give your coin a name or ticker.' });
-    const pack = await coin_launch_kit({ name, ticker, desc, style }, 'free');
+    const allowLlm = llmAllowedForPreview(req);
+    const pack = await coin_launch_kit({ name, ticker, desc, style }, 'free', { allowLlm });
+    pack.previewLlm = allowLlm;
     res.json(pack);
   } catch (e) {
     res.status(500).json({ ok: false, error: 'Kit engine hiccup — try again.' });
@@ -232,10 +241,9 @@ router.post('/checkout', express.json({ limit: '4kb' }), (req, res) => {
     link = (cfg.links && (cfg.links.coin_launch_9 || cfg.links.coin_launch)) || '';
   } catch (_) {}
   if (link) return res.json({ ok: true, enabled: true, url: link });
-  // Fallback: capture interest so the $9 demand is measured before we wire Stripe.
-  const email = (req.body && String(req.body.email || '')).trim();
-  return res.json({ ok: true, enabled: false, captured: !!email,
-    message: 'Full Pack checkout is being wired — drop your email and you get it first (and 50% off launch).' });
+  // No waitlist store exists yet — never claim an email was captured.
+  return res.json({ ok: true, enabled: false, captured: false,
+    message: 'Full Pack checkout is not open yet — your email was not saved. Check back soon.' });
 });
 
 module.exports = router;

@@ -17,7 +17,7 @@ async function trySend(label, chatId, text) {
 }
 
 (async () => {
-  console.log('token prefix:', t.slice(0, 8) + '...');
+  console.log('token prefix:', 'present (len ' + t.length + ')');
   await trySend('signals-channel', '@ShaddaiSignals', 'PROBE via SHADDAI signals');
   await trySend('sig-num-id', '-1004433718662', 'PROBE via SHADDAI signals (numeric)');
   await trySend('temple-bot', '@ShaddaiTempleBot', 'PROBE');

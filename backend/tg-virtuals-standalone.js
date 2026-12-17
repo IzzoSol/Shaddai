@@ -1,17 +1,12 @@
-// Standalone launcher for the ZEROX Virtuals Telegram bot (@ZeroxVirtualsBot).
-// Mirrors tg-signals-standalone.js: chdir to the backend, load .env, start,
-// keep the process alive so the getUpdates poll loop keeps running.
+// Retired 2026-12-04: Virtuals folds into the main Shaddai bot (/virtuals
+// card lives there). This launcher now starts the main bot so old process
+// entries keep working without a separate Virtuals bot.
 process.chdir(__dirname);
 require('dotenv').config();
 try {
-  const vb = require('./telegram-virtuals');
-  if (typeof vb.startTelegramVirtualsBot === 'function') {
-    vb.startTelegramVirtualsBot();
-    console.log('[tg-virtuals-launcher] started. Keeping process alive.');
-  } else {
-    console.log('[tg-virtuals-launcher] ERROR: startTelegramVirtualsBot not exported');
-    process.exit(1);
-  }
+  const bot = require('./telegram-bot');
+  bot.startTelegramBot();
+  console.log('[tg-virtuals-launcher] folded into main Shaddai bot. Keeping process alive.');
 } catch (e) {
   console.error('[tg-virtuals-launcher] FAILED:', e && e.stack || e);
   process.exit(1);

@@ -88,21 +88,13 @@ router.get('/api/city/offices', (req, res) => {
   res.json({ ok: true, region: 'shaddai-city', offices: office.cityOffices() });
 });
 
-// ── IDENTITY: Player Code (your save) · fixed beta code (tester entry) · email ──
+// ── IDENTITY: Player Code (your save) · email ──
 // A Player Code IS your identity — character, office, gallery, level all key to it
-// (it becomes shd_userid). Fixed beta codes just grant entry. Email sign-in (Firebase)
+// (it becomes shd_userid). Email sign-in (Firebase)
 // links to the same id, unified across the whole dashboard.
 const PLAYERS = path.join(__dirname, 'data', 'player-codes.json');
 function readPlayers() { try { return JSON.parse(fs.readFileSync(PLAYERS, 'utf8')); } catch (e) { return { codes: {} }; } }
 function writePlayers(d) { try { fs.writeFileSync(PLAYERS, JSON.stringify(d, null, 2)); } catch (e) {} }
-function betaCodes() {
-  let codes = [];
-  try { codes = (JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'world-beta-codes.json'), 'utf8')).codes || []); } catch (e) {}
-  const env = String(process.env.WORLD_BETA_CODES || '').split(',');
-  const all = codes.concat(env).map(c => String(c).trim().toUpperCase()).filter(Boolean);
-  if (!all.length) all.push('SHADDAI-BETA');
-  return all;
-}
 // Ambiguous letters/numbers dropped so codes are easy to read back.
 function genCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -131,13 +123,12 @@ router.post('/api/player/link-email', json, (req, res) => {
   res.json({ ok: true });
 });
 
-// Enter with a code — a personal Player Code (restores identity) OR a fixed beta code.
+// Enter with a Player Code (restores identity).
 router.post('/api/world/redeem', json, (req, res) => {
   const code = String((req.body && req.body.code) || '').trim().toUpperCase();
   if (!code) return res.status(400).json({ ok: false, error: 'code required' });
   const db = readPlayers();
   if (db.codes[code]) return res.json({ ok: true, pass: code, userId: code });  // player code → identity
-  if (betaCodes().includes(code)) return res.json({ ok: true, pass: code });     // tester entry (no identity)
   return res.status(403).json({ ok: false, error: 'invalid code' });
 });
 

@@ -43,8 +43,12 @@ function llmTool(def) {
           { maxTokens: def.maxTokens || 700, temperature: def.temp ?? 0.7, agentName: (def.agents && def.agents[0]) || 'QUILL' }
         );
         const out = (r && r.content ? String(r.content) : '').trim();
+        // RUN-METER: settle this tool's own model call (engine injects
+        // __userId server-side; absent identity = honestly unmetered).
+        try { await require('./lib/run-meter').settleRun({ userId: params.__userId, agent: (def.agents && def.agents[0]) || 'QUILL', provider: r.provider, model: r.model, usage: { inputTokens: r.tokens?.input || 0, outputTokens: r.tokens?.output || 0 }, byok: r.byok === true, ok: !!out }); } catch (_) {}
         return out || JSON.stringify({ error: 'empty model output' });
       } catch (e) {
+        try { await require('./lib/run-meter').settleRun({ userId: params.__userId, agent: (def.agents && def.agents[0]) || 'QUILL', provider: 'none', model: 'none', usage: {}, byok: false, ok: false }); } catch (_) {}
         return JSON.stringify({ error: (e && e.message) || String(e) });
       }
     },

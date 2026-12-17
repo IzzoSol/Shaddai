@@ -64,6 +64,10 @@ const GAME_RESULTS = Object.freeze({
     win: '{agent} makes the final GRID DODGEBALL dodge, spinning past a stray ball as the arena flashes victory colors and the ref signals the win.',
     lose: '{agent} is caught by a last GRID DODGEBALL shot, knocked back toward the pads as the exit lights come on.',
   }),
+  soccer: Object.freeze({
+    win: '{agent} curls the final SHADDAI SOCCER strike inside the far post as the stadium lights blaze and the crowd surges to its feet.',
+    lose: '{agent} watches a last SHADDAI SOCCER chance slide wide of the post as the final whistle cuts through the quiet stadium.',
+  }),
   'sigil-storm': Object.freeze({
     win: '{agent} plants the final sigil as the SIGIL STORM sky splits into gold. Ancient glyphs flare and fuse into a victory seal overhead.',
     lose: '{agent} braces as a SIGIL STORM wave crashes past, glyphs flickering out one by one while the storm closes overhead.',

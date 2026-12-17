@@ -65,7 +65,7 @@ function auth(req, res, next) {
 
 /* faucet allow-list: what a client may CLAIM from a game it just finished.
    Unchanged from server/sparksRoutes.js (whole Sparks). */
-const EARN_RULES = { tactics: { perCall: 100, perDay: 400 }, arena: { perCall: 200, perDay: 800 }, arcade: { perCall: 50, perDay: 300 }, soccer: { perCall: 150, perDay: 600 } };
+const EARN_RULES = { tactics: { perCall: 100, perDay: 400 }, arena: { perCall: 200, perDay: 800 }, arcade: { perCall: 50, perDay: 300 }, soccer: { perCall: 150, perDay: 600 }, 'mob-kill': { perCall: 87, perDay: 800 }, quest: { perCall: 80, perDay: 210 } };
 
 /* Colosseum concessions — the ONLY place prices exist (Sparks only).
    Unchanged from server/sparksRoutes.js. */

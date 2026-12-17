@@ -2,16 +2,15 @@
 /*
  * virtuals-discovery.js — read-only MCP discovery manifest for ZEROX's Virtuals
  * ACP identity. Served at GET /.well-known/mcp.json so Virtuals and other ACP
- * clients can discover the agent's tool surface, wallets, and pricing without a
+ * clients can discover the agent's tool surface and pricing without a
  * hand-written manifest.
  *
- * SECURITY: identity + PUBLIC wallet addresses + tool schema only. The
+ * SECURITY: identity + tool schema only, no wallet addresses (owner order
+ * 2026-12-16: wallets off everywhere). The
  * VIRTUALS_API_KEY is NEVER included here. Tools are the same read-only /
  * non-money-moving set the terminal already exposes.
  */
 
-const SOL_WALLET = () => String(process.env.VIRTUALS_SOL_WALLET || '').trim();
-const BASE_WALLET = () => String(process.env.VIRTUALS_BASE_WALLET || '').trim().toLowerCase();
 const AGENT_ID = () => String(process.env.VIRTUALS_AGENT_ID || 'shaddai-zerox-001').trim();
 const AGENT_NAME = () => String(process.env.VIRTUALS_AGENT_NAME || 'ZEROX').trim();
 
@@ -24,7 +23,7 @@ const OFFERINGS = [
   { name: 'Market scan',       tool: 'zerox_market_scan',     usdc: 0.50, kind: 'tool', description: 'Top 24h movers, biggest volume, Fear & Greed climate.' },
   { name: 'Live price',        tool: 'zerox_price',           usdc: 0.10, kind: 'tool', description: 'Price + 24h change for BTC/ETH/SOL/WIF or any Solana mint.' },
   { name: 'Fear & Greed',      tool: 'zerox_sentiment',       usdc: 0.25, kind: 'tool', description: 'Current crypto Fear & Greed index + read.' },
-  { name: 'Wallet check',      tool: 'zerox_wallet_status',   usdc: 0.10, kind: 'tool', description: 'Live balance of the ZEROX Base + Solana agent wallets.' },
+  { name: 'Wallet check',      tool: 'zerox_wallet_status',   usdc: 0.10, kind: 'tool', description: 'Wallet display disabled — returns no addresses.' },
   { name: 'Web search',        tool: 'web_search',            usdc: 0.25, kind: 'tool', description: 'Open-web search (Google News RSS → DuckDuckGo).' },
   { name: 'Deep analysis',     tool: 'zerox_task',            usdc: 2.00, kind: 'task', description: 'Ask ZEROX anything markets/crypto — a real multi-agent inference run with live tools, not a cached read.' },
 ];
@@ -41,10 +40,7 @@ function manifest() {
       description: 'Live crypto pricing, market scans, Fear & Greed, wallet checks, paper trading.',
       tags: ['trading', 'crypto', 'markets', 'solana', 'analysis'],
     },
-    wallets: {
-      base: BASE_WALLET(),
-      solana: SOL_WALLET(),
-    },
+    wallets: {}, // wallets off everywhere (owner order 2026-12-16)
     tools: OFFERINGS.map((o) => ({
       name: o.tool,
       description: o.description,

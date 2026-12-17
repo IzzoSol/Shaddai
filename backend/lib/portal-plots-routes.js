@@ -2,16 +2,22 @@
 // NEXUS build — SHADDAI World 3D
 //
 // Mount in server-production.js:
-//   app.use('/api/portal-plots', require('./lib/portal-plots-routes'));
+//   app.use('/api/portal-plots', softAuth, require('./lib/portal-plots-routes'));
 //
 // Data file: backend/data/portal-plots.json
 //   { "plots": { "<id>": { ...plotRecord } } }
 //
 // Endpoints:
 //   GET  /api/portal-plots              — list all plots with current status
-//   POST /api/portal-plots/:id/rent     — body { owner, months } → mark rented
-//   POST /api/portal-plots/:id/buy      — body { owner }         → mark sold
+//   POST /api/portal-plots/:id/rent     — body { months } → mark rented (session owner)
+//   POST /api/portal-plots/:id/buy      — mark sold (session owner)
 //   POST /api/portal-plots/:id/release  — (admin/testing)        → back to available
+//
+// Rent/buy bind to the verified session (portal-plot-owner-binding):
+// the plot owner is stamped from the session, never from a
+// caller-named body field, so nobody can claim a plot in another
+// account's name. A body.owner that disagrees with the session is
+// refused (403); anonymous callers get 401.
 //
 // Beta note: no real payment processing here. The route records *intent* and
 // price so the dashboard can gate on the stored record. Wire Stripe separately.
@@ -22,13 +28,13 @@ const express = require('express');
 const fs      = require('fs');
 const path    = require('path');
 const { requireAdmin } = require('../auth-guard');
+const { resolvePlotActor } = require('./portal-plot-owner-binding');
 
 const router   = express.Router();
 const DATA_DIR  = path.join(__dirname, '..', 'data');
 const DATA_FILE = path.join(DATA_DIR, 'portal-plots.json');
 
 // ── Input limits ──────────────────────────────────────────────────────────────
-const MAX_OWNER  = 80;    // display name / wallet address length cap
 const MAX_MONTHS = 24;    // max rental term in months
 const MIN_MONTHS = 1;
 
@@ -82,10 +88,18 @@ function _save(store) {
   fs.renameSync(tmp, DATA_FILE);
 }
 
-/** Strip HTML and trim; cap to maxLen. Returns '' for non-strings. */
-function sanitize(val, maxLen) {
-  if (typeof val !== 'string') return '';
-  return val.replace(/<[^>]*>/g, '').trim().slice(0, maxLen);
+/** Public copy of a plot record: ownerId stays server-side. */
+function publicPlot(plot) {
+  const out = Object.assign({}, plot);
+  delete out.ownerId;
+  return out;
+}
+
+/** Public copy of the whole plots map. */
+function publicPlots(plots) {
+  const out = {};
+  for (const id of Object.keys(plots || {})) out[id] = publicPlot(plots[id]);
+  return out;
 }
 
 /** Clamp a number to [min, max]; returns fallback if not a finite number. */
@@ -110,18 +124,25 @@ function expiryFromNow(months) {
 router.get('/', function (req, res) {
   try {
     const store = load();
-    res.json({ ok: true, plots: store.plots });
+    res.json({ ok: true, plots: publicPlots(store.plots) });
   } catch (e) {
     res.status(500).json({ ok: false, error: String(e && e.message || e) });
   }
 });
 
 // POST /api/portal-plots/:id/rent
-// body: { owner: string, months: number }
-// Marks the plot as rented by owner for N months.
-// Returns 409 if already rented/sold; 404 if id unknown.
+// body: { months: number }
+// Marks the plot as rented by the signed-in account for N months.
+// Returns 401 anonymous, 403 naming another owner, 409 if already
+// rented/sold; 404 if id unknown.
 router.post('/:id/rent', express.json({ limit: '8kb' }), function (req, res) {
   try {
+    const b     = req.body || {};
+    const actor = resolvePlotActor(req, b.owner);
+    if (!actor.ok) {
+      return res.status(actor.status).json({ ok: false, error: actor.message });
+    }
+
     const id    = String(req.params.id || '').slice(0, 64);
     const store = load();
 
@@ -142,12 +163,12 @@ router.post('/:id/rent', express.json({ limit: '8kb' }), function (req, res) {
       });
     }
 
-    const b      = req.body || {};
-    const owner  = sanitize(b.owner, MAX_OWNER) || 'anonymous';
+    const owner  = actor.userId;
     const months = clampInt(b.months, MIN_MONTHS, MAX_MONTHS, 1);
 
     plot.status    = 'rented';
     plot.owner     = owner;
+    plot.ownerId   = owner;
     plot.rentedAt  = new Date().toISOString();
     plot.expiresAt = expiryFromNow(months);
     plot.soldAt    = null;
@@ -158,7 +179,7 @@ router.post('/:id/rent', express.json({ limit: '8kb' }), function (req, res) {
     res.status(201).json({
       ok:     true,
       action: 'rented',
-      plot:   plot,
+      plot:   publicPlot(plot),
       months: months,
       message: owner + ' has rented ' + plot.name + ' for ' + months +
                ' month(s) until ' + plot.expiresAt +
@@ -170,11 +191,17 @@ router.post('/:id/rent', express.json({ limit: '8kb' }), function (req, res) {
 });
 
 // POST /api/portal-plots/:id/buy
-// body: { owner: string }
-// Marks the plot as sold to owner.
-// Returns 409 if already sold; 404 if id unknown.
+// Marks the plot as sold to the signed-in account.
+// Returns 401 anonymous, 403 naming another owner, 409 if already
+// rented/sold; 404 if id unknown.
 router.post('/:id/buy', express.json({ limit: '8kb' }), function (req, res) {
   try {
+    const b     = req.body || {};
+    const actor = resolvePlotActor(req, b.owner);
+    if (!actor.ok) {
+      return res.status(actor.status).json({ ok: false, error: actor.message });
+    }
+
     const id    = String(req.params.id || '').slice(0, 64);
     const store = load();
 
@@ -190,12 +217,19 @@ router.post('/:id/buy', express.json({ limit: '8kb' }), function (req, res) {
         error: 'plot is already sold to ' + (plot.owner || 'another user'),
       });
     }
+    if (plot.status === 'rented') {
+      return res.status(409).json({
+        ok: false,
+        error: 'plot is currently rented by ' + (plot.owner || 'another user') +
+               ' until ' + (plot.expiresAt || 'unknown') + '; cannot buy a rented plot',
+      });
+    }
 
-    const b     = req.body || {};
-    const owner = sanitize(b.owner, MAX_OWNER) || 'anonymous';
+    const owner = actor.userId;
 
     plot.status    = 'sold';
     plot.owner     = owner;
+    plot.ownerId   = owner;
     plot.soldAt    = new Date().toISOString();
     plot.rentedAt  = null;
     plot.expiresAt = null;
@@ -206,7 +240,7 @@ router.post('/:id/buy', express.json({ limit: '8kb' }), function (req, res) {
     res.status(201).json({
       ok:     true,
       action: 'sold',
-      plot:   plot,
+      plot:   publicPlot(plot),
       message: owner + ' has purchased ' + plot.name +
                ' ($' + plot.buyPrice + ' beta intent recorded)',
     });
@@ -236,6 +270,7 @@ router.post('/:id/release', requireAdmin, express.json({ limit: '2kb' }), functi
 
     plot.status    = 'available';
     plot.owner     = null;
+    plot.ownerId   = null;
     plot.rentedAt  = null;
     plot.expiresAt = null;
     plot.soldAt    = null;
@@ -246,7 +281,7 @@ router.post('/:id/release', requireAdmin, express.json({ limit: '2kb' }), functi
     res.json({
       ok:          true,
       action:      'released',
-      plot:        plot,
+      plot:        publicPlot(plot),
       wasStatus:   prevStatus,
       wasOwner:    prevOwner,
     });

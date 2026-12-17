@@ -3,6 +3,15 @@
 // renders a procedural themed SVG scene so the feature never goes dark.
 const express = require('express');
 const router = express.Router();
+const { softAuth } = require('./auth-guard');
+
+// G1 SEV-5(b) (iv) — transplanted 2026-11-24: /generate renders on the server
+// AceDataCloud Flux key when configured (else local SVG) — a generation
+// surface, signed-in only.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const THEMES = [
   { id: 'luxury', label: 'LUXURY', accent: '#f0c060', bg: ['#0d1a24', '#061018', '#01070c'],
@@ -376,7 +385,7 @@ const SVG_SCENES = {
 THEMES.forEach(t => { t.scene = SVG_SCENES[t.id]; t.bg = t.bg || ['#0a0f14', '#05080c', '#02040a']; });
 
 /* ── Route ─────────────────────────────────────────────────── */
-router.post('/generate', express.json({ limit: '64kb' }), async (req, res) => {
+router.post('/generate', softAuth, _requireSignedIn, express.json({ limit: '64kb' }), async (req, res) => {
   try {
     const b = req.body || {};
     const symbol = String(b.symbol || '?').replace(/[^a-zA-Z0-9$.\-]/g, '').slice(0, 12) || '?';

@@ -23,6 +23,9 @@ fs.writeFileSync(path.join(tmpDir, 'portal-registry.json'), JSON.stringify(seed,
 const routerSrc = fs.readFileSync(path.join(__dirname, 'portal-admin-routes.js'), 'utf8');
 const routerTmpPath = path.join(tmpDir, 'portal-admin-routes.js');
 fs.writeFileSync(routerTmpPath, routerSrc);
+// router requires ./lib/portal-admin-binding — copy it beside the temp router
+fs.mkdirSync(path.join(tmpDir, 'lib'));
+fs.copyFileSync(path.join(__dirname, 'lib', 'portal-admin-binding.js'), path.join(tmpDir, 'lib', 'portal-admin-binding.js'));
 
 const ADMIN_TOKEN = 'test-secret-123';
 process.env.ADMIN_TOKEN = ADMIN_TOKEN;
@@ -62,12 +65,10 @@ function req(server, method, urlPath, { body, token } = {}) {
     assert.strictEqual(res.body.portals.length, 1, 'seed portal present');
     ok('GET /api/portals lists seed');
 
-    // 2) OPEN TESTING MODE: create WITHOUT token is allowed
+    // 2) FAIL-CLOSED (G1(iii)): create WITHOUT token is denied
     res = await req(server, 'POST', '/api/portals', { body: { name: 'No Auth' } });
-    assert.strictEqual(res.status, 201, 'create without token → 201 (open mode)');
-    ok('POST without token allowed (open testing mode)');
-    // clean up the no-auth portal so later counts stay predictable
-    await req(server, 'DELETE', '/api/portals/' + res.body.portal.id);
+    assert.strictEqual(res.status, 403, 'create without token → 403 (admin token required)');
+    ok('POST without token denied (fail-closed)');
 
     // 3) create WITH token
     res = await req(server, 'POST', '/api/portals', { token: ADMIN_TOKEN, body: { name: 'My Portal', url: 'https://example.com', type: 'game', access: 'credits', doc: 'hello' } });
@@ -99,9 +100,12 @@ function req(server, method, urlPath, { body, token } = {}) {
     assert.strictEqual(res.status, 404, 'update missing → 404');
     ok('PUT unknown id → 404');
 
-    // 7) OPEN TESTING MODE: delete without token is allowed
+    // 7) FAIL-CLOSED: delete without token denied, with token allowed
     res = await req(server, 'DELETE', '/api/portals/' + newId);
-    assert.strictEqual(res.status, 200, 'delete without token → 200 (open mode)');
+    assert.strictEqual(res.status, 403, 'delete without token → 403 (admin token required)');
+    ok('DELETE without token denied (fail-closed)');
+    res = await req(server, 'DELETE', '/api/portals/' + newId, { token: ADMIN_TOKEN });
+    assert.strictEqual(res.status, 200, 'delete with token → 200');
     assert.strictEqual(res.body.removed.id, newId, 'removed correct portal');
     ok('DELETE removes portal');
 

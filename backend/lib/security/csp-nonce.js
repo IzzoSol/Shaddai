@@ -71,6 +71,10 @@ function cspNonce(req, res, next) {
     if (body.length && res.statusCode !== 304 && req.method !== 'HEAD') body = Buffer.from(addNonce(body.toString('utf8'), nonce), 'utf8');
     if (!res.headersSent) {
       res.removeHeader('ETag');
+      // Last-Modified too: HTML is no-cache (stored, revalidated), and a 304
+      // would pair the cached body's old nonce with this response's new CSP
+      // nonce and block its inline scripts. Revalidation must be a full 200.
+      res.removeHeader('Last-Modified');
       if (res.statusCode !== 304) res.setHeader('Content-Length', body.length);
     }
     if (pendingHead && !res.headersSent) origWriteHead.call(res, res.statusCode);

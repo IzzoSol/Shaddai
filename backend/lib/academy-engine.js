@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { lessonBadgeAllowed } = require('./academy-lesson-binding');
 
 // ---- Rail config (constitution §10) ---------------------------------------
 const PAY_SANDBOX = process.env.PAY_SANDBOX !== '0';          // sandbox by default
@@ -142,6 +143,8 @@ function newTab(provider, maxUsdc, ttlHours) {
     sandbox: PAY_SANDBOX,
     escrowTx: PAY_SANDBOX ? 'sandbox_escrow_' + crypto.randomBytes(6).toString('hex') : 'PENDING_ONCHAIN_SETTLE',
     sessionId: null,
+    ownerId: null,
+    ownerVerified: false,
     calls: 0,
   };
   tabs[tabId] = tab;
@@ -215,6 +218,11 @@ function academyOpenTab(args) {
   const ttlHours = clampNum(args && args.ttl_hours, 1, 720);
   const tab = newTab(provider, maxUsdc, ttlHours);
   tab.sessionId = args && args.sessionId;
+  // ownerId is server-set by the routes from the verified session
+  // (academy-tab-binding); a caller-named body owner never reaches here.
+  const ownerId = args && typeof args.ownerId === 'string' ? args.ownerId.trim() : '';
+  tab.ownerId = ownerId || null;
+  tab.ownerVerified = !!ownerId;
   saveJSON(TABS_FILE, tabs);
   emit({ type: 'tab.opened', sessionId: tab.sessionId, tabId: tab.tabId, provider, maxUsdc, ttlHours });
   return tab;
@@ -257,16 +265,16 @@ function academySpend(args) {
     return { error: 'Insufficient tab balance. Open a new tab or use PayBox.' };
   }
 
-  // 4) perform the call (sandbox: deterministic response; real: @x402/fetch wrapped)
-  let response;
-  if (PAY_SANDBOX) {
-    response = sandboxCall(endpoint, method, args && args.body);
-  } else if (realFetchPay) {
-    // TODO(real): realFetchPay(endpoint, { method, body }) — needs a configured capped agent wallet signer
-    response = { sandbox: true, note: 'PAY_SANDBOX=0 but no real signer configured — refusing real spend.' };
-  } else {
-    response = sandboxCall(endpoint, method, args && args.body);
+  // 4) perform the call. FAIL CLOSED: outside the sandbox there is no
+  // configured real signer — realFetchPay is never constructed (SHADDAI
+  // never holds keys; a capped agent wallet or PayBox approval must
+  // supply one) — so a non-sandbox spend is REFUSED here, before any
+  // debit, and no voucher id is minted.
+  if (!PAY_SANDBOX) {
+    emit({ type: 'error', sessionId: tab.sessionId, tabId, reason: 'PAY_SANDBOX=0 but no real signer configured — refusing real spend. No charge made.' });
+    return { success: false, error: 'Real spend refused: PAY_SANDBOX=0 but no real signer is configured. No charge was made.', voucherTx: null };
   }
+  const response = sandboxCall(endpoint, method, args && args.body);
 
   // 5) debit + record
   tab.spentUsdc = round6(tab.spentUsdc + est);
@@ -336,11 +344,11 @@ function academyCloseTab(args) {
 // ---- Lesson 01: Channel Opener ----------------------------------------------
 // whoami -> catalog "solana rpc" -> quote -> open_tab 0.50/24h ->
 // one spend -> close_tab -> receipt + badge "channel-opener"
-async function runLesson01(sessionId) {
+async function runLesson01(sessionId, opts = {}) {
   emit({ type: 'session.hello', sessionId, lesson: 'academy-pay-lab' });
   const catalog = academyCatalog({ query: 'solana rpc', sessionId });
   const quote = academyQuote({ provider: 'helius', endpoint: 'https://api.helius-rpc.com/', method: 'POST', body: '{}', sessionId });
-  const tab = academyOpenTab({ provider: 'helius', max_usdc: 0.50, ttl_hours: 24, sessionId });
+  const tab = academyOpenTab({ provider: 'helius', max_usdc: 0.50, ttl_hours: 24, sessionId, ownerId: opts.ownerId || null });
   const spend = academySpend({
     tabId: tab.tabId,
     endpoint: 'https://api.helius-rpc.com/',
@@ -349,18 +357,20 @@ async function runLesson01(sessionId) {
     sessionId,
   });
   const closed = academyCloseTab({ tabId: tab.tabId, sessionId });
-  const badge = grantBadge(sessionId, 'channel-opener');
-  return { catalog, quote, tab, spend, closed, badge, memo: '402 is not a trade. Channels are loops. PayBox is the vault.' };
+  const badge = lessonBadgeAllowed({ spend, closed }) ? grantBadge(sessionId, 'channel-opener') : null;
+  return { catalog, quote, tab, spend, closed, badge, badgeGranted: !!badge, memo: '402 is not a trade. Channels are loops. PayBox is the vault.' };
 }
 
 function grantBadge(sessionId, badgeId) {
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!sid) return null;
   const map = { 'channel-opener': { id: 'channel-opener', name: 'Channel Opener', desc: 'Proof you can open a Solana payment channel.' } };
   const b = map[badgeId] || { id: badgeId, name: badgeId };
-  badges[sessionId] = badges[sessionId] || [];
-  if (!badges[sessionId].find(x => x.id === b.id)) {
-    badges[sessionId].push(b);
+  badges[sid] = badges[sid] || [];
+  if (!badges[sid].find(x => x.id === b.id)) {
+    badges[sid].push(b);
     saveJSON(BADGES_FILE, badges);
-    emit({ type: 'badge.granted', sessionId, badge: b });
+    emit({ type: 'badge.granted', sessionId: sid, badge: b });
   }
   return b;
 }

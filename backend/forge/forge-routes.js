@@ -283,4 +283,13 @@ router.get('/3d/:taskId', async (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: String(e && e.message || e) }); }
 });
 
+// ── Mesh generation (merged 2026-12-15 lane 2) ──────────────────────────────
+// POST /generate-mesh, GET /mesh-status/:jobId, POST /flux-image,
+// GET /agent-bodies, POST /agent-body/:id[/complete] — formerly the unmounted
+// backend/forge-mesh-routes.js (frontend calls 404'd). Now behind
+// softAuth+requireRealUser + rate limit + Sparks metering (fail-closed);
+// see forge-mesh.js. Its /list-model + /models/:id/buy were dropped
+// (duplicate marketplace, body-uid trust); GET /models above stays the manifest.
+router.use(require('./forge-mesh').makeForgeMeshRouter());
+
 module.exports = router;

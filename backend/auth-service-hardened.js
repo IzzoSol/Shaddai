@@ -342,9 +342,12 @@ const login = async (email, password, ipAddress = null, auditLogger = null) => {
       });
     }
 
-    // Verify with Firebase (this validates password)
-    const firebaseUser = await auth.getUser(uid);
-    if (!firebaseUser) {
+    // SECURITY FIX (2026-12-15, Lane B): auth.getUser(uid) does NOT validate
+    // the password. Verify via Identity Toolkit; fail closed (see
+    // lib/firebase-password-verify).
+    const { verifyFirebasePassword } = require('./lib/firebase-password-verify');
+    const verified = await verifyFirebasePassword(email, password);
+    if (!verified.ok || verified.uid !== uid) {
       throw new Error('Invalid email or password');
     }
 

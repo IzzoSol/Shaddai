@@ -19,7 +19,7 @@ async function q(label, value) {
 }
 
 (async () => {
-  console.log('token:', t ? t.slice(0, 8) + '...' : 'NONE');
+  console.log('token:', t ? 'present (len ' + t.length + ')' : 'NONE');
   const a = await q('channel', '@ShaddaiSignals');
   await q('channel', '-1004433718662');
   await q('botme', '@ShaddaiTempleBot');

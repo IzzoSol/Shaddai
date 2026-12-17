@@ -13,6 +13,8 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const { softAuth } = require('./auth-guard');
+const { resolveDemoCreditActor, planDemoCredit } = require('./lib/x402-money-binding');
 
 const router = express.Router();
 const json = express.json();
@@ -90,34 +92,43 @@ router.get('/api/shop/paybox/:agent', (req, res) => {
   res.json({ ok: true, agent, balance, currency: CURRENCY });
 });
 
-// POST /api/shop/demo-credit {user} — safe dev top-up consistent with the
-// existing "/api/x402/grant" demo pattern. Ensures the user has at least the
-// START_CREDITS starting balance (sets to exactly 100 if missing or below),
-// and writes back atomically. Never decreases an established balance.
-router.post('/api/shop/demo-credit', json, (req, res) => {
-  const user = String((req.body && req.body.user) || 'guest').slice(0, 80);
+// POST /api/shop/demo-credit — initial demo funding for the signed-in
+// session's OWN account. Money-write binding (2026-11-26 democlean;
+// transplanted 2026-11-27): this route carried no auth and reset any
+// named spent-down account back to START_CREDITS (an unauthenticated
+// mint). Now the actor is the verified session only (anon/guest 401,
+// foreign body.user 403) and the credit is initial-funding only — a
+// missing account is funded once at START_CREDITS; an existing balance
+// is never raised.
+router.post('/api/shop/demo-credit', softAuth, json, (req, res) => {
+  const actor = resolveDemoCreditActor(req, req.body && req.body.user);
+  if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+  const user = actor.userId;
   const db = readLedger();
-  const current = balanceFor(db, user);
+  const exists = user in db.balances;
+  const plan = planDemoCredit({ exists, balance: exists ? db.balances[user] : 0, startCredits: START_CREDITS });
 
-  if (current >= START_CREDITS) {
-    // Already funded — no-op (mirrors idempotent grant semantics).
-    return res.json({ ok: true, user, balance: current, granted: 0, topup: false });
+  if (!plan.topup) {
+    // Existing account — demo credit never raises a spent-down balance.
+    return res.json({ ok: true, user, balance: plan.balance, granted: 0, topup: false });
   }
 
-  db.balances[user] = START_CREDITS;
+  db.balances[user] = plan.balance;
   const ok = saveJSON(LEDGER, db);
   if (!ok) {
     const retry = loadJSON(LEDGER, null);
     return res.json({
       ok: true,
       user,
-      balance: (retry && retry.balances && user in retry.balances) ? retry.balances[user] : START_CREDITS,
-      granted: START_CREDITS - current,
+      balance: (retry && retry.balances && user in retry.balances) ? retry.balances[user] : plan.balance,
+      granted: plan.granted,
       topup: true,
       persist: 'deferred'
     });
   }
-  res.json({ ok: true, user, balance: START_CREDITS, granted: START_CREDITS - current, topup: true });
+  res.json({ ok: true, user, balance: plan.balance, granted: plan.granted, topup: true });
 });
 
+router.resolveDemoCreditActor = resolveDemoCreditActor;
+router.planDemoCredit = planDemoCredit;
 module.exports = router;

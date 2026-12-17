@@ -97,10 +97,14 @@ function fromCustom(a) {
  * List every agent available to run a Quick Start job — council first, then forged.
  * Shape is safe to send to the client (it is identity, not prompt engineering).
  */
-function listAgents() {
+function listAgents(opts) {
   const council = Object.values(COUNCIL).map((a) => ({
     id: a.id, name: a.name, emoji: a.emoji, role: a.role, accent: a.accent, isCustom: false,
   }));
+  // Forged-agent identities are per-user data: callers serving the
+  // public pass includeCustom:false for anonymous requests. Internal
+  // server callers keep the default (full list).
+  if (opts && opts.includeCustom === false) return council;
   const custom = loadCustomAgents().map(fromCustom).map((a) => ({
     id: a.id, name: a.name, emoji: a.emoji, role: a.role, accent: a.accent, isCustom: true,
   }));

@@ -14,6 +14,15 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
+const { softAuth } = require('./auth-guard');
+
+// G1 X-USER-ID (2026-11-23): softAuth runs first so POST / writes under
+// the verified session uid, never a caller-supplied body uid — an
+// anonymous caller could otherwise create and overwrite ANY user's profile
+// (live-proven 2026-11-23: anon POST created the victim's profile, anon
+// POST overwrote it to displayName 'PWNED'). GET /:uid stays a public
+// read by design. softAuth never 401s while REQUIRE_AUTH is unset.
+router.use(softAuth);
 
 // fire-store is best-effort; if it can't load we just use local JSON.
 let store = null;
@@ -35,7 +44,7 @@ function readLocal() {
 function writeLocal(all) {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(LOCAL_FILE, JSON.stringify(all, null, 2));
+    fs.writeFileSync(LOCAL_FILE, JSON.stringify(all, null, 2), { mode: 0o600 });
     return true;
   } catch (_) { return false; }
 }
@@ -61,7 +70,21 @@ function buildProfile(uid, body) {
 router.post('/', async (req, res) => {
   try {
     const body = req.body || {};
-    const uid = str(body.uid, 128);
+    // G1 X-USER-ID (2026-11-23): the written profile belongs to the verified
+    // session. A signed-in user's session uid IS their Firebase uid, so the
+    // dashboard's signed-in save flow keeps working unchanged; the client
+    // still sends its uid in the body, but the server no longer trusts it.
+    // Unsigned callers (no verified session) cannot write a profile — guests
+    // hold a server-signed guest token (POST /api/auth/guest) for a distinct
+    // verifiable identity instead. In dev the body uid still works.
+    let uid;
+    if (req.isAuthenticated && req.userId && req.userId !== 'local') {
+      uid = String(req.userId);
+    } else if (process.env.NODE_ENV === 'production') {
+      return res.status(401).json({ ok: false, error: 'sign in required' });
+    } else {
+      uid = str(body.uid, 128);
+    }
     if (!uid) return res.status(400).json({ ok: false, error: 'uid required' });
 
     // Beta capacity gate — only blocks BRAND-NEW accounts once BETA_USER_CAP is hit.

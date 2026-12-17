@@ -53,12 +53,20 @@ const { JsonStore } = require('../lib/json-store');
 
 const POOLS = ['treasury', 'owner', 'referrer', 'eco', 'partner', 'asimovLiquidity'];
 
+// SHAD-Credits fee-routing units: 1 SHAD-Credit = 100 credit units, so a
+// 40/40/20 split of a 1-credit fee lands exactly on 40/40/20 units.
+const CREDIT_UNIT_SCALE = 100;
+const CREDIT_FEE_ROUTING_NOTE =
+  'Credit fee-routing allocations are denominated in SHAD-Credits, NOT cents, '
+  + 'and are excluded from every real-money (cents) total in this report.';
+
 const EMPTY = {
   settlements: [],   // RevenueSettlement[]
   pools: { treasury: 0, owner: 0, referrer: 0, eco: 0, partner: 0, asimovLiquidity: 0 }, // cents accrued (owed)
   ownerPayouts: {},  // ownerUserId -> cents owed (pending)
   treePayments: [],  // TreePayment[] — payments for real planting work
   onchainIntents: [],// OnchainIntent[] — recorded intent to move money on-chain
+  creditFeeAllocations: [], // CreditFeeAllocation[] — SHAD-Credits fee splits (NOT cents, NOT real money)
   _seq: 0,
 };
 
@@ -102,6 +110,7 @@ class TreasuryService {
     if (!Array.isArray(db.settlements)) db.settlements = [];
     if (!Array.isArray(db.treePayments)) db.treePayments = [];
     if (!Array.isArray(db.onchainIntents)) db.onchainIntents = [];
+    if (!Array.isArray(db.creditFeeAllocations)) db.creditFeeAllocations = [];
     if (!db.ownerPayouts || typeof db.ownerPayouts !== 'object') db.ownerPayouts = {};
     if (typeof db._seq !== 'number') db._seq = 0;
     return db;
@@ -368,6 +377,114 @@ class TreasuryService {
     return list.slice().reverse().map((x) => ({ ...x }));
   }
 
+  /**
+   * Record a SHAD-Credits fee allocation (x402 marketplace fee split).
+   *
+   * This is an ACCOUNTING record in closed-loop soft currency, NOT real money:
+   * it never touches the cents pools, never creates a settlement, a tree
+   * payment, or an on-chain intent. The fee was already taken in the credits
+   * ledger by the caller; this records how the fee is earmarked (tree fund /
+   * $ASIMOV liquidity / platform) under the shared SAP policy.
+   *
+   * Invariants (both enforced here, so a bad record can never land):
+   *   - the three allocation units MUST sum exactly to grossCreditUnits
+   *   - the policy MUST sum to exactly 10000 bps
+   * Idempotent on allocationId — a replayed allocation returns the original
+   * with replayed: true and is never double-counted.
+   *
+   * @param {object} a
+   * @param {string} a.allocationId      idempotency key for this allocation
+   * @param {string} [a.source]          'x402_fee' (default)
+   * @param {number} a.grossCreditUnits  integer credit units (1 credit = 100 units)
+   * @param {number} [a.grossCredits]    credits (default grossCreditUnits / 100)
+   * @param {object} a.allocation        { treeFund, asimovLiquidity, platform } in credit units
+   * @param {object} [a.allocationCredits] { treeFund, asimovLiquidity, platform } in credits
+   * @param {object} a.policy            { treeFundBps, asimovLiquidityBps, platformBps }
+   * @returns {Promise<object>} the persisted CreditFeeAllocation
+   */
+  async recordCreditFeeAllocation(a) {
+    if (!a || !a.allocationId) throw new TreasuryError('allocationId required', 'VALIDATION');
+    if (!Number.isInteger(a.grossCreditUnits) || a.grossCreditUnits < 0) {
+      throw new TreasuryError('grossCreditUnits must be a non-negative integer', 'VALIDATION');
+    }
+    const alloc = a.allocation || {};
+    for (const k of ['treeFund', 'asimovLiquidity', 'platform']) {
+      if (!Number.isInteger(alloc[k] || 0) || (alloc[k] || 0) < 0) {
+        throw new TreasuryError(`allocation.${k} must be a non-negative integer (credit units)`, 'VALIDATION');
+      }
+    }
+    const allocation = {
+      treeFund: alloc.treeFund || 0,
+      asimovLiquidity: alloc.asimovLiquidity || 0,
+      platform: alloc.platform || 0,
+    };
+    const sum = allocation.treeFund + allocation.asimovLiquidity + allocation.platform;
+    if (sum !== a.grossCreditUnits) {
+      throw new TreasuryError(`sum ${sum} != grossCreditUnits ${a.grossCreditUnits}`, 'SPLIT_MISMATCH');
+    }
+    const policy = a.policy || {};
+    const policySum = (policy.treeFundBps || 0) + (policy.asimovLiquidityBps || 0) + (policy.platformBps || 0);
+    if (policySum !== 10000) {
+      throw new TreasuryError(`policy must sum to 10000 bps (got ${policySum})`, 'BAD_POLICY');
+    }
+
+    return this.store.withLock(async (db) => {
+      this._normalize(db);
+      const prior = db.creditFeeAllocations.find((x) => x.allocationId === a.allocationId);
+      if (prior) return { ...prior, replayed: true };
+
+      db._seq = (db._seq || 0) + 1;
+      const grossCredits = typeof a.grossCredits === 'number'
+        ? a.grossCredits
+        : a.grossCreditUnits / CREDIT_UNIT_SCALE;
+      const allocationCredits = a.allocationCredits || {
+        treeFund: allocation.treeFund / CREDIT_UNIT_SCALE,
+        asimovLiquidity: allocation.asimovLiquidity / CREDIT_UNIT_SCALE,
+        platform: allocation.platform / CREDIT_UNIT_SCALE,
+      };
+      const record = {
+        id: `cfa_${Date.now().toString(36)}_${db._seq}`,
+        allocationId: a.allocationId,
+        source: a.source || 'x402_fee',
+        grossCreditUnits: a.grossCreditUnits,
+        grossCredits,
+        allocation,
+        allocationCredits,
+        policy: {
+          treeFundBps: policy.treeFundBps,
+          asimovLiquidityBps: policy.asimovLiquidityBps,
+          platformBps: policy.platformBps,
+        },
+        unit: 'SHAD-Credits',
+        currency: 'SHAD-Credits',
+        creditUnitScale: CREDIT_UNIT_SCALE,
+        realMoneyValue: null,   // credits carry NO real-money value
+        status: 'pending',      // earmarked only — nothing moves, nothing settles
+        settlement: 'not_applicable',
+        onchainIntentId: null,
+        settledAt: null,
+        treeFundPayment: {
+          note: TREE_PAYMENT_NOTE,
+          serviceType: a.serviceType || 'tree_planting',
+        },
+        createdAt: new Date().toISOString(),
+      };
+      db.creditFeeAllocations.push(record);
+      // Deliberately NO pool accrual, NO settlement, NO tree payment, NO
+      // on-chain intent: credits are not cents and must never leak into the
+      // real-money totals.
+      return { ...record, replayed: false };
+    });
+  }
+
+  /** List credit fee allocations, newest first, optionally filtered by source. */
+  async listCreditFeeAllocations(filter = {}) {
+    const db = this._normalize(await this.store.read());
+    let list = db.creditFeeAllocations;
+    if (filter.source) list = list.filter((x) => x.source === filter.source);
+    return list.slice().reverse().map((x) => ({ ...x }));
+  }
+
   /** Pool balances snapshot (cents owed per pool) — for the admin treasury dashboard. */
   async getPools() {
     const db = this._normalize(await this.store.read());
@@ -409,9 +526,31 @@ class TreasuryService {
       treeFundTotal += tp.allocation.treeFund;
       liquidityTotal += tp.allocation.asimovLiquidity;
     }
+    // Credit fee-routing totals — SHAD-Credits, kept strictly separate from
+    // the cents totals above. Rounded to 10dp so unit/100 splits never show
+    // float dust in the report.
+    const round10 = (n) => Math.round(n * 1e10) / 1e10;
+    const creditFeeRouting = {
+      unit: 'SHAD-Credits',
+      currency: 'SHAD-Credits',
+      creditUnitScale: CREDIT_UNIT_SCALE,
+      count: db.creditFeeAllocations.length,
+      grossCredits: round10(db.creditFeeAllocations.reduce((s, x) => s + x.grossCredits, 0)),
+      treeFundCredits: round10(db.creditFeeAllocations.reduce((s, x) => s + x.allocationCredits.treeFund, 0)),
+      asimovLiquidityCredits: round10(db.creditFeeAllocations.reduce((s, x) => s + x.allocationCredits.asimovLiquidity, 0)),
+      platformCredits: round10(db.creditFeeAllocations.reduce((s, x) => s + x.allocationCredits.platform, 0)),
+      excludedFromRealMoneyTotals: true,
+      realMoneyValue: null,
+      note: CREDIT_FEE_ROUTING_NOTE,
+      entries: db.creditFeeAllocations.map((x) => ({ ...x })),
+    };
     return {
       generatedAt: new Date().toISOString(),
       currency: 'cents',
+      currencies: {
+        realMoney: 'cents',
+        creditFeeRouting: 'SHAD-Credits',
+      },
       pools: { ...db.pools },
       poolMeanings: {
         treasury: 'platform operating revenue',
@@ -436,11 +575,13 @@ class TreasuryService {
         total: db.settlements.length,
         pending: db.settlements.filter((s) => s.status === 'pending').length,
       },
+      creditFeeRouting,
       caveats: [
         'Amounts are what the platform OWES, not what has been paid out.',
         'This ledger records settlement INTENT for on-chain transfers; it does not move money.',
         'Illustrative averages, not site-specific predictions.',
         'Tree payments are payment for planting and verification services already rendered.',
+        CREDIT_FEE_ROUTING_NOTE,
       ],
     };
   }

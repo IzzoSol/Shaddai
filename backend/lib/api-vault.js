@@ -277,6 +277,10 @@ async function registerCustom({ user, password, name, baseUrl, customApiKey, aut
   name = String(name || '').trim(); if (!name) throw new Error('name required');
   if (!baseUrl) throw new Error('baseUrl required');
   const svcList = Array.isArray(services) ? services : [];
+  // KEY-SAFETY 2026-11-22 (ported from wt): a custom API secret is only
+  // stored encrypted under a caller password — refuse secret without one.
+  const _hasSecret = !!(customApiKey || (Array.isArray(services) && services.some(sv => typeof (sv && sv.customApiKey) === 'string' && sv.customApiKey)));
+  if (_hasSecret && !password) throw new Error('password required to store a custom API secret (secrets are only stored encrypted)');
   if (!svcList.length) throw new Error('at least one service required');
   if (svcList.length > 50) throw new Error('too many services (max 50)');
   // SECURITY (sweep H6): the base URL must be a PUBLIC http(s) host (DNS-checked).

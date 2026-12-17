@@ -6,6 +6,8 @@ const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const json = express.json();
+const { softAuth } = require('./auth-guard');
+const { resolveAinlRunActor } = require('./lib/ainl-run-binding');
 
 const WORKFLOWS_DIR = path.join(__dirname, '..', 'workflows');
 let exec = null; try { exec = require('./lib/ainl-executor'); } catch (e) {}
@@ -29,7 +31,12 @@ router.get('/api/ainl/list', (req, res) => {
   res.json({ ok: true, count: workflows.length, workflows });
 });
 
-router.post('/api/ainl/run', json, async (req, res) => {
+router.post('/api/ainl/run', softAuth, json, async (req, res) => {
+  // Execution spends agent-engine skills (search/LLM/summarize), so it
+  // binds to the verified session before any workflow work. The list
+  // route above stays a public catalog read.
+  const actor = resolveAinlRunActor(req);
+  if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
   const { workflow, inputs } = req.body || {};
   if (!workflow) return res.status(400).json({ error: 'workflow required' });
   if (!exec) return res.status(500).json({ error: 'AINL executor unavailable' });

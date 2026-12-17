@@ -22,7 +22,8 @@ const path    = require('path');
 const crypto  = require('crypto');
 
 const { scan } = require('./pikadon-scan');
-const { requireAdmin } = require('../auth-guard');
+const { requireAdmin, softAuth, rateLimit } = require('../auth-guard');
+const { resolveSecurityReporter, admitSecurityReport } = require('./security-report-binding');
 
 const router   = express.Router();
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -32,8 +33,12 @@ const QUEUE_FILE = path.join(DATA_DIR, 'security-queue.json');
 const MAX_QUEUE      = 500;
 const MAX_VALUE_LEN  = 2048;
 const MAX_REASON_LEN = 500;
-const MAX_BY_LEN     = 128;
 const MAX_KIND_LEN   = 64;
+
+// Report writes are rate-limited per IP: reporting stays open to
+// guests, but a flood must not churn the queue file or crowd out
+// real reports (security-report-binding).
+const reportLimit = rateLimit({ windowMs: 60000, max: 10 });
 
 // ─── Queue persistence helpers ────────────────────────────────────────────────
 
@@ -97,11 +102,15 @@ router.post('/scan', (req, res) => {
 
 // ─── POST /report ─────────────────────────────────────────────────────────────
 //
-// Body: { kind: string, value: string, reason?: string, by?: string }
-// Appends a flagged item to security-queue.json (newest last, capped at MAX_QUEUE).
+// Body: { kind: string, value: string, reason?: string }
+// Appends a flagged item to security-queue.json (newest last). The
+// reporter is stamped from the verified session (guests labelled
+// 'guest'); a body `by` is never an identity. Pending reports are
+// never evicted — at the pending cap, new reports get 503 until
+// the queue is reviewed (security-report-binding).
 
-router.post('/report', (req, res) => {
-  const { kind, value, reason, by } = req.body || {};
+router.post('/report', softAuth, reportLimit, (req, res) => {
+  const { kind, value, reason } = req.body || {};
 
   if (!kind || !value) {
     return res.status(400).json({ error: 'Missing required fields: kind, value' });
@@ -111,7 +120,7 @@ router.post('/report', (req, res) => {
   const safeValue = cap(String(value), MAX_VALUE_LEN);
   const safeKind  = cap(String(kind),  MAX_KIND_LEN);
   const safeReason = reason ? cap(String(reason), MAX_REASON_LEN) : '';
-  const safeBy    = by     ? cap(String(by),     MAX_BY_LEN)     : 'anonymous';
+  const reporter   = resolveSecurityReporter(req);
 
   // Detect if this looks like a URL or text for auto-scan
   let autoVerdict = null;
@@ -127,7 +136,8 @@ router.post('/report', (req, res) => {
     kind:      safeKind,
     value:     safeValue,
     reason:    safeReason,
-    by:        safeBy,
+    by:        reporter.by,
+    verified:  reporter.verified,
     autoScan:  autoVerdict,
     status:    'pending',   // pending | allowed | blocked
     resolvedBy: null,
@@ -138,17 +148,18 @@ router.post('/report', (req, res) => {
   let queue;
   try {
     queue = readQueue();
-    queue.push(item);
-    // Enforce cap — drop oldest if over limit
-    if (queue.length > MAX_QUEUE) {
-      queue = queue.slice(queue.length - MAX_QUEUE);
+    // Pending reports are never evicted: at the pending cap the
+    // report is refused; trimming removes resolved items only.
+    const admission = admitSecurityReport(queue, item, MAX_QUEUE);
+    if (!admission.ok) {
+      return res.status(admission.status).json({ ok: false, error: admission.error });
     }
-    writeQueue(queue);
+    writeQueue(admission.queue);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to save report', detail: String(err.message) });
   }
 
-  return res.status(201).json({ ok: true, id: item.id, autoScan: autoVerdict });
+  return res.status(201).json({ ok: true, id: item.id, autoScan: autoVerdict, verified: reporter.verified });
 });
 
 // ─── GET /queue ───────────────────────────────────────────────────────────────

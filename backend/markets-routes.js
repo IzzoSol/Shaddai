@@ -4,6 +4,7 @@
 // Source: CoinGecko free API (no key). Server-side cached to respect rate limits.
 const express = require('express');
 const router = express.Router();
+const { agentMarketPrep } = require('./lib/agent-market-prep');
 
 // Deterministic revalidation for polled GETs (BACKEND_PERF §7 item 4):
 // Express already emits an ETag for these JSON responses; adding
@@ -19,16 +20,24 @@ const SYMBOLS = {
   btc: 'bitcoin', eth: 'ethereum', sol: 'solana', bnb: 'binancecoin',
   xrp: 'ripple', doge: 'dogecoin', ada: 'cardano', avax: 'avalanche-2', link: 'chainlink',
 };
-async function cached(key, url, ttl) {
+async function cachedMeta(key, url, ttl) {
   const ms = ttl || TTL;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ms) return hit.data;
-  const r = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json', 'user-agent': 'SHADDAI/2.0' } });
-  if (!r.ok) { if (hit) return hit.data; throw new Error('upstream ' + r.status); }
-  const data = await r.json();
-  cache.set(key, { at: Date.now(), data });
-  return data;
+  if (hit && Date.now() - hit.at < ms) return { data: hit.data, stale: false, cachedAt: hit.at };
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json', 'user-agent': 'SHADDAI/2.0' } });
+    if (!r.ok) throw new Error('upstream ' + r.status);
+    const data = await r.json();
+    const at = Date.now();
+    cache.set(key, { at, data });
+    return { data, stale: false, cachedAt: at };
+  } catch (e) {
+    // A cache fallback is last-good data, never a fresh read: label it stale with its fetch time.
+    if (hit) return { data: hit.data, stale: true, cachedAt: hit.at };
+    throw e;
+  }
 }
+async function cached(key, url, ttl) { return (await cachedMeta(key, url, ttl)).data; }
 
 // ── candlesticks ──
 router.get('/api/markets/ohlc', async (req, res) => {
@@ -40,8 +49,8 @@ router.get('/api/markets/ohlc', async (req, res) => {
     const candles = (raw || []).map(c => ({ t: c[0], o: c[1], h: c[2], l: c[3], c: c[4] }));
     const last = candles[candles.length - 1] || {};
     const first = candles[0] || {};
-    const change = first.o ? ((last.c - first.o) / first.o) * 100 : 0;
-    res.json({ ok: true, symbol: sym.toUpperCase(), id, price: last.c || null, change24h: Math.round(change * 100) / 100, count: candles.length, candles });
+    const change = (Number.isFinite(first.o) && first.o > 0 && Number.isFinite(last.c)) ? ((last.c - first.o) / first.o) * 100 : null;
+    res.json({ ok: true, symbol: sym.toUpperCase(), id, price: last.c || null, change24h: change == null ? null : Math.round(change * 100) / 100, count: candles.length, candles });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
@@ -50,9 +59,9 @@ router.get('/api/markets/tickers', async (req, res) => {
   polledJson(res);
   const ids = (req.query.ids ? String(req.query.ids).split(',').map(s => SYMBOLS[s.toLowerCase()] || s) : Object.values(SYMBOLS)).slice(0, 12).join(',');
   try {
-    const raw = await cached('tickers:' + ids, `${CG}/coins/markets?vs_currency=usd&ids=${ids}&price_change_percentage=24h`);
-    const tickers = (raw || []).map(c => ({ symbol: (c.symbol || '').toUpperCase(), name: c.name, price: c.current_price, change24h: Math.round((c.price_change_percentage_24h || 0) * 100) / 100, marketCap: c.market_cap, image: c.image }));
-    res.json({ ok: true, count: tickers.length, tickers });
+    const got = await cachedMeta('tickers:' + ids, `${CG}/coins/markets?vs_currency=usd&ids=${ids}&price_change_percentage=24h`);
+    const tickers = (got.data || []).map(c => ({ symbol: (c.symbol || '').toUpperCase(), name: c.name, price: c.current_price, change24h: Number.isFinite(c.price_change_percentage_24h) ? Math.round(c.price_change_percentage_24h * 100) / 100 : null, marketCap: c.market_cap, image: c.image }));
+    res.json({ ok: true, count: tickers.length, tickers, stale: got.stale, cachedAt: got.cachedAt });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
@@ -74,16 +83,22 @@ function rssItems(xml) {
 router.get('/api/news/crypto', async (req, res) => {
   polledJson(res);
   try {
-    const data = await (async () => {
+    const got = await (async () => {
       const hit = cache.get('news');
-      if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
-      const r = await fetch('https://cointelegraph.com/rss', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'SHADDAI/1.0' } });
-      if (!r.ok) { if (hit) return hit.data; throw new Error('rss ' + r.status); }
-      const items = rssItems(await r.text());
-      cache.set('news', { at: Date.now(), data: items });
-      return items;
+      if (hit && Date.now() - hit.at < 5 * 60 * 1000) return { data: hit.data, stale: false, cachedAt: hit.at };
+      try {
+        const r = await fetch('https://cointelegraph.com/rss', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'SHADDAI/1.0' } });
+        if (!r.ok) throw new Error('rss ' + r.status);
+        const items = rssItems(await r.text());
+        const at = Date.now();
+        cache.set('news', { at, data: items });
+        return { data: items, stale: false, cachedAt: at };
+      } catch (e) {
+        if (hit) return { data: hit.data, stale: true, cachedAt: hit.at };
+        throw e;
+      }
     })();
-    res.json({ ok: true, count: data.length, source: 'Cointelegraph', news: data.slice(0, 15) });
+    res.json({ ok: true, count: got.data.length, source: 'Cointelegraph', news: got.data.slice(0, 15), stale: got.stale, cachedAt: got.cachedAt });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
@@ -91,8 +106,8 @@ router.get('/api/news/crypto', async (req, res) => {
 // Fear & Greed (alternative.me) — { ok, data:[{value,value_classification,timestamp}] } newest first
 router.get('/api/markets/fear-greed', async (req, res) => {
   try {
-    const raw = await cached('fng', 'https://api.alternative.me/fng/?limit=7&format=json', 10 * 60 * 1000);
-    res.json({ ok: true, data: (raw && raw.data) || [] });
+    const got = await cachedMeta('fng', 'https://api.alternative.me/fng/?limit=7&format=json', 10 * 60 * 1000);
+    res.json({ ok: true, data: (got.data && got.data.data) || [], stale: got.stale, cachedAt: got.cachedAt });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
@@ -107,8 +122,8 @@ router.get('/api/markets/global', async (req, res) => {
 // Trending coins (CoinGecko /search/trending) — { ok, data:{coins:[{item:{...}}]} }
 router.get('/api/markets/trending', async (req, res) => {
   try {
-    const raw = await cached('cg:trending', `${CG}/search/trending`, 5 * 60 * 1000);
-    res.json({ ok: true, data: raw || { coins: [] } });
+    const got = await cachedMeta('cg:trending', `${CG}/search/trending`, 5 * 60 * 1000);
+    res.json({ ok: true, data: got.data || { coins: [] }, stale: got.stale, cachedAt: got.cachedAt });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
@@ -190,8 +205,8 @@ router.get('/api/markets/stocks', async (req, res) => {
       const closes = (quote && quote.close || []).filter(v => v != null);
       const price = meta.regularMarketPrice || closes[closes.length - 1] || null;
       const prev = meta.previousClose || closes[closes.length - 2] || null;
-      const changePct = (price && prev) ? ((price - prev) / prev) * 100 : 0;
-      data.push({ symbol: s.symbol, name: s.name, type: s.type, price, changePct: Math.round(changePct * 100) / 100, marketState: meta.marketState || '' });
+      const changePct = (price != null && prev != null && isFinite(+price) && isFinite(+prev) && +prev > 0) ? ((price - prev) / prev) * 100 : null;
+      data.push({ symbol: s.symbol, name: s.name, type: s.type, price, changePct: changePct == null ? null : Math.round(changePct * 100) / 100, marketState: meta.marketState || '' });
     } catch (_) { /* skip failing symbol */ }
   }));
   res.json({ ok: true, count: data.length, data });
@@ -218,6 +233,15 @@ router.get('/api/network/solana', async (req, res) => {
     } catch (_) { /* optional extras */ }
     res.json({ ok: true, data: { tps, slot, circulatingSupply } });
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
+});
+
+// ── agent market prep (PAPER only; feeds Markets/ProSignals agent prep) ──
+// POST /api/markets/agent-prep { items:[{id,name,history:[...],volume?}], spendSparks?, approval? }
+// Supplied-history screening only — no orders, no forecasts. Any spend needs
+// PayBox approval + a Sparks cost quote shown before charge.
+router.post('/api/markets/agent-prep', express.json({ limit: '64kb' }), (req, res) => {
+  const out = agentMarketPrep(req.body || {});
+  res.status(out.ok ? 200 : 400).json(out);
 });
 
 module.exports = router;

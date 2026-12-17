@@ -13,6 +13,7 @@ const router = express.Router();
 const json = express.json();
 
 const { verifyFirebaseToken, rateLimit } = require('./auth-guard');
+const { resolveQuickstartUser } = require('./lib/quickstart-user-binding');
 const { USE_CASES, CATEGORIES, publicCatalog } = require('./quickstart-usecases');
 const { renderWebsite, slugify } = require('./lib/website-generator');
 const { listAgents, resolveAgent, systemPromptFor } = require('./lib/agent-registry');
@@ -20,7 +21,12 @@ const { listAgents, resolveAgent, systemPromptFor } = require('./lib/agent-regis
 let callLLM = null;
 try { ({ callLLM } = require('./llm-client')); } catch (_) {}
 
-const SITES_DIR = path.join(__dirname, '..', 'public', 'sites');
+// SHADDAI_SITES_DIR lets tests point generated-site output at a scratch
+// dir (e.g. under os.tmpdir()) instead of the real public/sites tree.
+// Unset, the default is unchanged. Added 2026-11-23 (G3 test-hygiene
+// fix 2 of 6) so the gate no longer fails on disk-quota writes to
+// public/sites.
+const SITES_DIR = process.env.SHADDAI_SITES_DIR ? path.resolve(process.env.SHADDAI_SITES_DIR) : path.join(__dirname, '..', 'public', 'sites');
 const LLM_TIMEOUT_MS = 30000;
 
 function findUseCase(id) {
@@ -118,24 +124,39 @@ router.get('/api/quickstart/usecases', (req, res) => {
   res.json({ ok: true, useCases: publicCatalog(), categories: CATEGORIES });
 });
 
-// Who can run a job — the council plus the caller's forged agents.
-router.get('/api/quickstart/agents', (req, res) => {
-  res.json({ ok: true, agents: listAgents() });
+// Who can run a job — the council plus, for a verified caller, forged
+// agents. Forged-agent identities are per-user data, so an anonymous
+// caller sees the council only (the runner itself 401s anonymously).
+router.get('/api/quickstart/agents', verifyFirebaseToken, (req, res) => {
+  const actor = resolveQuickstartUser(req);
+  res.json({ ok: true, agents: listAgents({ includeCustom: actor.ok }) });
 });
 
 // ── Runner ─────────────────────────────────────────────────────────────────────
 // Writes files and spends LLM tokens, so it is both identified and rate limited.
-// verifyFirebaseToken sets req.userId from a verified Firebase ID token and hard-blocks
-// unidentified callers when REQUIRE_AUTH=true (production); locally, with REQUIRE_AUTH
-// unset, it falls back to the x-user-id header so dev tooling keeps working.
+// verifyFirebaseToken sets req.userId from a verified token; the runner
+// additionally binds via resolveQuickstartUser so the anonymous 'local'
+// sentinel the dev fallback leaves behind can never spend tokens or
+// write sites. The x-user-id fallback only exists outside production.
+// Auth refusal runs before the rate limiter so an anonymous caller gets
+// a clean 401 (the limiter still bounds every verified run).
+function requireQuickstartUser(req, res, next) {
+  const actor = resolveQuickstartUser(req);
+  if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
+  req.quickstartUserId = actor.userId;
+  return next();
+}
+
 router.post('/api/quickstart/run/:id',
-  rateLimit({ windowMs: 60000, max: 10 }),
   verifyFirebaseToken,
+  requireQuickstartUser,
+  rateLimit({ windowMs: 60000, max: 10, keyFn: (req) => req.quickstartUserId || '' }), // per-account, not shared-IP
   json,
   async (req, res) => {
     const useCase = findUseCase(req.params.id);
     if (!useCase) return res.status(404).json({ ok: false, error: 'Unknown use case' });
 
+    const actor = { userId: req.quickstartUserId };
     const answers = (req.body && req.body.answers) || {};
     const agent = resolveAgent(req.body && req.body.agentId);
     const agentStamp = { id: agent.id, name: agent.name, emoji: agent.emoji, accent: agent.accent };
@@ -145,7 +166,7 @@ router.post('/api/quickstart/run/:id',
         const siteName = String(answers.siteName || '').trim();
         if (!siteName) return res.status(400).json({ ok: false, error: 'siteName is required' });
 
-        const dirName = siteDirName(siteName, req.userId);
+        const dirName = siteDirName(siteName, actor.userId);
         const sections = await expandSections(answers.about, siteName, agent);
         const html = renderWebsite({ ...answers, siteName, sections, agent });
 

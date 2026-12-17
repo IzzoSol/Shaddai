@@ -149,22 +149,30 @@ let router;
 try {
   const express = require('express');
   const { softAuth } = require('../auth-guard');
+  const { resolveAgentMemoryActor } = require('./agent-memory-actor-binding');
   router = express.Router();
   // SECURITY: identity must come from the authenticated session, never a
   // plain query/body field — otherwise anyone could read or pollute another
   // user's per-agent memory just by passing a different ?user=/body.user id.
+  // softAuth alone is not enough: it leaves anonymous callers as the shared
+  // 'local' sentinel, so the actor binding below requires a verified
+  // session before any store work (agent-memory-actor-binding).
   router.use(softAuth);
 
   // GET /:agent?q=<query> -> { facts: [...] }
   router.get('/:agent', (req, res) => {
+    const actor = resolveAgentMemoryActor(req);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
     const q = req.query.q || req.query.query || '';
-    res.json({ facts: recall(req.userId, req.params.agent, q) });
+    res.json({ facts: recall(actor.userId, req.params.agent, q) });
   });
 
   // POST /:agent  body { fact } -> { ok: true }
   router.post('/:agent', (req, res) => {
+    const actor = resolveAgentMemoryActor(req);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
     const body = req.body || {};
-    const ok = remember(req.userId, req.params.agent, body.fact);
+    const ok = remember(actor.userId, req.params.agent, body.fact);
     res.json({ ok: !!ok });
   });
 } catch (_) {

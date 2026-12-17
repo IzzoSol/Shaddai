@@ -14,7 +14,7 @@ const isStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
 
 function publicSkill(s) {
   return {
-    id: s.id, name: s.name, version: s.version, track: s.track, tier: s.tier, teacher: s.teacher, summary: s.summary,
+    id: s.id, name: s.name, version: s.version, track: s.track, tier: s.tier, teacher: s.teacher, summary: s.summary, delta: s.delta || null,
     price_sparks: s.price_sparks, license: s.license, requires: s.requires, allows: s.allows, hash: s.hash,
     benchmark: s.benchmark, homework: s.homework ? { brief: s.homework.brief } : null
   };

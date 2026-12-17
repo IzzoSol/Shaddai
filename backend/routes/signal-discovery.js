@@ -9,6 +9,15 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const { softAuth } = require('../auth-guard');
+
+// G1 SEV-5(b) (iii) — transplanted 2026-11-24: this router is mounted WITHOUT
+// softAuth in prod — the gate is applied per route. /run triggers a live
+// discovery cycle anon.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 
 const DATA_DIR = path.join(__dirname, '../data');
 
@@ -271,24 +280,26 @@ router.get('/status', (req, res) => {
 /**
  * POST /api/signal-discovery/call-candidate
  * Manually call an early candidate
+ * G1 SEV-5(b) (v) — transplanted 2026-11-24: gated behind _requireSignedIn,
+ * and the internal call to the signal engine is now IN-PROCESS
+ * (signal-engine-v2.evaluateCoin) — the old HTTP fetch to
+ * http://localhost:3000/api/signal-engine/evaluate carried no auth, so
+ * gating /evaluate would have broken this route (and it failed outright
+ * whenever nothing listened on :3000). No dashboard or server caller exists
+ * for this route; runDiscoveryCycle never called /evaluate over HTTP (it
+ * scores in-process via evaluateForEarlyCall), so nothing else degrades.
  */
-router.post('/call-candidate', async (req, res) => {
+router.post('/call-candidate', softAuth, _requireSignedIn, async (req, res) => {
   const { mint, symbol } = req.body;
   if (!mint || !symbol) {
     return res.json({ error: 'Missing mint or symbol' });
   }
 
   try {
-    // Trigger signal call via main engine
-    const callRes = await fetch('http://localhost:3000/api/signal-engine/evaluate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        coin: { mint, symbol, ts: Date.now() },
-      }),
-    });
-
-    const result = await callRes.json();
+    // In-process evaluate — same logic as POST /api/signal-engine/evaluate,
+    // no HTTP hop, no auth bypass.
+    const signalEngine = require('./signal-engine-v2');
+    const result = await signalEngine.evaluateCoin({ mint, symbol, ts: Date.now() });
     res.json({ called: true, result });
   } catch (e) {
     res.json({ error: e.message });
@@ -299,7 +310,7 @@ router.post('/call-candidate', async (req, res) => {
  * GET /api/signal-discovery/run
  * Manually trigger a discovery cycle
  */
-router.get('/run', async (req, res) => {
+router.get('/run', softAuth, _requireSignedIn, async (req, res) => {
   const result = await runDiscoveryCycle();
   res.json(result);
 });

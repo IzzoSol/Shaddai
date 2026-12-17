@@ -164,7 +164,6 @@ const PUBLIC_PATHS = [
   /^\/api\/billing\/webhook\//,
   /^\/api\/v1(\/|$)/,
   /^\/api\/x402(\/|$)/,
-  /^\/api\/page-gate\/(unlock|lock)$/,   // anonymous by design: the PIN is the credential (rate limited)
 ];
 function _extraPublic() {
   return String(process.env.PUBLIC_API_PATHS || '').split(',').map((s) => s.trim()).filter(Boolean)

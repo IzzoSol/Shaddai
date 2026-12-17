@@ -956,7 +956,11 @@ function getMoonpayStatus() {
 // ── INIT ──────────────────────────────────────────────────────────────────────
 loadPersistentData();
 // Restore from the free Firestore backup shortly after boot (survives redeploys).
-setTimeout(() => { hydrateFromFirestore().then(r => logger.info('[persist] hydrate ' + JSON.stringify(r))).catch(() => {}); }, 2000);
+// unref: a long-running server stays alive anyway, so the timer still fires;
+// it must not keep a short-lived process (tests, CLI) alive past its work —
+// same pattern as _scheduleSave above.
+const _hydrateTimer = setTimeout(() => { hydrateFromFirestore().then(r => logger.info('[persist] hydrate ' + JSON.stringify(r))).catch(() => {}); }, 2000);
+if (_hydrateTimer.unref) _hydrateTimer.unref();
 
 // ── EXPORTS ───────────────────────────────────────────────────────────────────
 module.exports = {

@@ -61,9 +61,14 @@ function grantCosmetic(op, accessoryId, price) {
     };
   }
 
+  // Lane L 2026-12-15: debit FIRST, grant only on success. The old order
+  // pushed the accessory into owned/equipped before debiting, and the route
+  // saved that inventory even when the debit failed — a free accessory
+  // whenever the balance check and the debit disagreed (race, ledger error).
+  const r = billing.debit(op.owner, price, 'cosmetic-accessory ' + accessoryId);
+  if (!r.ok) return { inventory: inv, balance: r.balance, ok: false, alreadyOwned };
   inv.ownedCosmetics.push(accessoryId);
   inv.cosmetics.push(accessoryId);
-  const r = billing.debit(op.owner, price, 'cosmetic-accessory ' + accessoryId);
 
   return { inventory: inv, balance: r.balance, ok: r.ok, alreadyOwned };
 }
@@ -96,13 +101,15 @@ router.post('/purchase', express.json({ limit: '64kb' }), (req, res) => {
   const op = operatives.get(operativeId);
   if (!op) return res.status(404).json({ ok: false, error: 'operative not found' });
 
-  // Ownership: verified caller must be the owner of a named operative.
-  const caller = req.userId || 'local';
-  const isGuestOperative = !op.owner || op.owner === 'anon' || op.owner === 'me' || op.owner === 'local';
-  if (!isGuestOperative && caller === 'local') {
-    return res.status(401).json({ ok: false, error: 'log in to equip a named operative' });
+  // Ownership (Lane K, 2026-12-15): only the verified owner may buy/equip.
+  // The old shared guest bucket ('anon'/'me'/'local' operatives equipable by
+  // ANY anonymous or guest session, debiting the shared wallet) is closed:
+  // a guest session owns only operatives stamped with its own guest uid.
+  const caller = req.isAuthenticated && req.userId ? String(req.userId) : null;
+  if (!caller) {
+    return res.status(401).json({ ok: false, error: 'sign in to equip an operative' });
   }
-  if (!isGuestOperative && caller !== op.owner) {
+  if (!op.owner || op.owner === 'anon' || op.owner === 'me' || op.owner === 'local' || caller !== op.owner) {
     return res.status(403).json({ ok: false, error: 'not your operative' });
   }
 
@@ -118,6 +125,9 @@ router.post('/purchase', express.json({ limit: '64kb' }), (req, res) => {
   }
 
   const granted = grantCosmetic(op, accessoryId, item.sparksPrice);
+  if (!granted.ok && !granted.alreadyOwned) {
+    return res.status(429).json({ ok: false, error: 'insufficient sparks', sparks: granted.balance, price: item.sparksPrice });
+  }
 
   let saved;
   try { saved = operatives.update(operativeId, { inventory: granted.inventory }); }

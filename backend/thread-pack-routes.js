@@ -16,6 +16,9 @@ let callLLM = null;
 try { ({ callLLM } = require('./llm-client')); } catch (_) {}
 let xAlgoPromptBlock = () => '';
 try { ({ xAlgoPromptBlock } = require('./lib/x-algo-playbook')); } catch (_) {}
+const { llmAllowedForPreview } = require('./lib/preview-llm-binding');
+let previewLimit = (req, res, next) => next();
+try { previewLimit = require('./auth-guard').rateLimit({ windowMs: 60000, max: 10 }); } catch (_) {}
 
 const TONES = {
   bold:      'bold, punchy, confident',
@@ -36,8 +39,8 @@ function extractArray(text) {
   try { const a = JSON.parse(m[0]); return Array.isArray(a) ? a.map(x => String(x)).filter(Boolean) : null; }
   catch { return null; }
 }
-async function askList(prompt, want, fallbackFn, ctx) {
-  if (callLLM) {
+async function askList(prompt, want, fallbackFn, ctx, allowLlm) {
+  if (callLLM && allowLlm) {
     try {
       const r = await Promise.race([
         callLLM([
@@ -71,7 +74,7 @@ function threadTemplates(c) {
     `12/ Save this thread. Come back to it the next time you feel busy but not productive.`,
   ];
 }
-async function write_thread(c, want) {
+async function write_thread(c, want, allowLlm) {
   const prompt = `Write a ${want}-tweet Twitter/X thread.
 Topic: ${c.topic}
 Angle: ${c.angle || 'the non-obvious truth about it'}
@@ -80,7 +83,7 @@ Tone: ${c.toneName}.
 Rules: tweet 1 = a scroll-stopping hook. Number each tweet "n/". Each under 270 chars. No hashtag spam. End with a soft CTA. Return a JSON array of ${want} strings.
 
 ${xAlgoPromptBlock()}`;
-  return askList(prompt, want, threadTemplates, c);
+  return askList(prompt, want, threadTemplates, c, allowLlm);
 }
 
 // ─── Tool 2: hook_variants ───────────────────────────────────────────────────
@@ -95,11 +98,11 @@ function hookTemplates(c) {
     `Nobody talks about the boring part of ${t} that actually works:`,
   ];
 }
-async function hook_variants(c, want) {
+async function hook_variants(c, want, allowLlm) {
   const prompt = `Give ${want} alternative opening-hook tweets for a thread about "${c.topic}" (angle: ${c.angle || 'non-obvious truth'}, audience: ${c.audience || 'builders'}, tone: ${c.toneName}). Each is a standalone scroll-stopper under 220 chars. Return a JSON array of ${want} strings.
 
 ${xAlgoPromptBlock()}`;
-  return askList(prompt, want, hookTemplates, c);
+  return askList(prompt, want, hookTemplates, c, allowLlm);
 }
 
 // ─── Tool 3: thread_cta (cheap) ──────────────────────────────────────────────
@@ -111,7 +114,10 @@ function thread_cta(c) {
 }
 
 // ─── Workflow: thread_pack ───────────────────────────────────────────────────
-async function thread_pack(input, tier) {
+async function thread_pack(input, tier, opts) {
+  // HTTP previews pass opts.allowLlm from the preview binding; trusted
+  // server-side callers that omit opts keep the LLM path.
+  const allowLlm = !opts || opts.allowLlm !== false;
   const c = {
     topic: clip(input.topic, 90) || 'growing on Twitter',
     angle: clip(input.angle, 120),
@@ -126,8 +132,8 @@ async function thread_pack(input, tier) {
   const receipt = [];
   const step = async (tool, fn) => { const t0 = Date.now(); try { const out = await fn(); receipt.push({ tool, ok: true, ms: Date.now() - t0, source: out.source }); return out; } catch (e) { receipt.push({ tool, ok: false, ms: Date.now() - t0, error: e.message }); throw e; } };
 
-  const thread = await step('write_thread', () => write_thread(c, wantTweets));
-  const hooks = await step('hook_variants', () => hook_variants(c, wantHooks));
+  const thread = await step('write_thread', () => write_thread(c, wantTweets, allowLlm));
+  const hooks = await step('hook_variants', () => hook_variants(c, wantHooks, allowLlm));
   const cta = await step('thread_cta', async () => ({ ...thread_cta(c), source: 'template' }));
 
   return {
@@ -146,11 +152,16 @@ async function thread_pack(input, tier) {
 router.get('/tones', (_req, res) => {
   res.json({ ok: true, tones: Object.entries(TONES).map(([id, v]) => ({ id, name: v })) });
 });
-router.post('/preview', express.json({ limit: '16kb' }), async (req, res) => {
+// FREE preview — no-signup callers get the template engine; server LLM
+// calls require a verified session (preview-llm-binding).
+router.post('/preview', previewLimit, express.json({ limit: '16kb' }), async (req, res) => {
   try {
     const { topic, angle, audience, tone } = req.body || {};
     if (!topic) return res.status(400).json({ ok: false, error: 'Give the thread a topic.' });
-    res.json(await thread_pack({ topic, angle, audience, tone }, 'free'));
+    const allowLlm = llmAllowedForPreview(req);
+    const pack = await thread_pack({ topic, angle, audience, tone }, 'free', { allowLlm });
+    pack.previewLlm = allowLlm;
+    res.json(pack);
   } catch (e) {
     res.status(500).json({ ok: false, error: 'Thread engine hiccup — try again.' });
   }
@@ -162,9 +173,9 @@ router.post('/checkout', express.json({ limit: '4kb' }), (req, res) => {
     link = (cfg.links && (cfg.links.thread_pack_9 || cfg.links.thread_pack)) || '';
   } catch (_) {}
   if (link) return res.json({ ok: true, enabled: true, url: link });
-  const email = (req.body && String(req.body.email || '')).trim();
-  return res.json({ ok: true, enabled: false, captured: !!email,
-    message: 'Full Thread Pack checkout is being wired — drop your email and you get it first.' });
+  // No waitlist store exists yet — never claim an email was captured.
+  return res.json({ ok: true, enabled: false, captured: false,
+    message: 'Full Thread Pack checkout is not open yet — your email was not saved. Check back soon.' });
 });
 
 module.exports = router;

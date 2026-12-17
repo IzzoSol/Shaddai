@@ -24,7 +24,18 @@ function gate() {
   try {
     const g = require('../lib/pikadon-gate');
     return g.premiumGate('agent.hire', { agent: AGENT });
-  } catch (_) { return (req, res, next) => next(); }
+  } catch (_) {
+    // Fail closed: a payment gate that cannot load must never wave paid work
+    // through as free (house standard: failed call = unknown, never SAFE).
+    return (req, res) => res.status(503).json({ ok: false, error: 'payment gate unavailable' });
+  }
+}
+
+// Settlement may be recorded ONLY when the gate verified a real payment.
+// Free-funnel calls (X402 disabled) run the task but settle nothing —
+// crediting the ledger for them would mint money from nothing.
+function shouldRecordSettlement(req) {
+  return !!(req && req.x402Settled === true);
 }
 
 async function runTask(task, agent) {
@@ -67,7 +78,9 @@ router.post('/api/zerox/task', gate(), express.json({ limit: '32kb' }), async (r
     return res.status(502).json({ ok: false, agent, error: out.error });
   }
 
-  const settledAccount = recordSettlement(agent, out.model || out.provider);
+  const settledAccount = shouldRecordSettlement(req)
+    ? recordSettlement(agent, out.model || out.provider)
+    : null;
   res.json({
     ok: true,
     agent,
@@ -77,8 +90,10 @@ router.post('/api/zerox/task', gate(), express.json({ limit: '32kb' }), async (r
     provider: out.provider || null,
     cached: !!out.cached,
     priceUsd: OFFER_USD,
+    settled: !!settledAccount,
     settledAccount,
   });
 });
 
 module.exports = router;
+module.exports.shouldRecordSettlement = shouldRecordSettlement;

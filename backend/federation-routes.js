@@ -23,6 +23,8 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const json = express.json();
+const { softAuth } = require('./auth-guard');
+const { resolvePortalRegistrationActor, publicPortalView } = require('./lib/federation-portal-binding');
 let toolRun = null; try { toolRun = require('./lib/agent-tool-run'); } catch (e) { console.warn('[federation] agent-tool-run unavailable:', e.message); }
 // 2026-08-29: the pricing page sells "point Claude, Grok or a local model straight at
 // the council's knowledge... on your own key" — a REMOTE MCP connection. mcp-server-rag.js
@@ -198,6 +200,14 @@ router.post('/mcp/tools/call', requireExternalKey, dispatchLimiter, json, async 
 // Curated native portals live in portal-registry.json (never mutated here).
 // Community portals — the ones users "connect" behind NEXUS — live in community-portals.json.
 const COMMUNITY_FILE = path.join(__dirname, 'community-portals.json');
+const PROFILES_FILE = path.join(__dirname, 'data', 'profiles.json');
+function lookupDisplayName(uid) {
+  try {
+    const all = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
+    const p = all && all[uid];
+    return (p && typeof p.displayName === 'string') ? p.displayName : '';
+  } catch (_) { return ''; }
+}
 function readCommunity() {
   try { const d = JSON.parse(fs.readFileSync(COMMUNITY_FILE, 'utf8')); return Array.isArray(d.portals) ? d.portals : []; }
   catch (e) { return []; }
@@ -207,15 +217,21 @@ function slugId(s) { return String(s || 'portal').toLowerCase().replace(/[^a-z0-
 router.get('/api/grid/portals', (req, res) => {
   let base = { portals: [] };
   try { base = JSON.parse(fs.readFileSync(path.join(__dirname, 'portal-registry.json'), 'utf8')); } catch (e) {}
-  const community = readCommunity();
+  const community = readCommunity().map(publicPortalView);
   res.json({ portals: (base.portals || []).concat(community) });
 });
 
-// POST /api/grid/portals/register — a user connects their own portal (shows in the ring behind NEXUS).
-// Body: { name, url, owner?, color?, tags? }  → appended to community-portals.json (capped, sanitized).
-router.post('/api/grid/portals/register', json, (req, res) => {
+// POST /api/grid/portals/register — a signed-in user connects their own portal (shows in the ring behind NEXUS).
+// Body: { name, url, color?, tags? }  → appended to community-portals.json (capped, sanitized).
+// Registration binds to the verified session (softAuth on this route only —
+// the A2A/MCP execution routes above stay external-key gated); a caller-named
+// owner is never an identity. The stored record keeps ownerId; responses use
+// the public view (ownerId stripped).
+router.post('/api/grid/portals/register', softAuth, json, (req, res) => {
   try {
     const b = req.body || {};
+    const actor = resolvePortalRegistrationActor(req, b.owner, lookupDisplayName);
+    if (!actor.ok) return res.status(actor.status).json({ ok: false, error: actor.message });
     const name = String(b.name || '').trim().slice(0, 48);
     let url = String(b.url || '').trim().slice(0, 300);
     if (!name || !url) return res.status(400).json({ ok: false, error: 'name and url are required' });
@@ -226,11 +242,11 @@ router.post('/api/grid/portals/register', json, (req, res) => {
     const list = readCommunity();
     if (list.length >= 60) return res.status(429).json({ ok: false, error: 'community portal limit reached' });
     let id = slugId(name); if (list.find(p => p.id === id)) id = id + '-' + Math.random().toString(36).slice(2, 6);
-    const portal = { id, name, operator: String(b.owner || 'a SHADDAI user').slice(0, 40), url,
+    const portal = { id, name, operator: actor.operator, ownerId: actor.userId, url,
       position: [0, 0, 0], color, entry_fee_usdc: 0, type: 'community', tags, created: Date.now() };
     list.push(portal);
     fs.writeFileSync(COMMUNITY_FILE, JSON.stringify({ portals: list }, null, 2));
-    res.json({ ok: true, portal });
+    res.json({ ok: true, portal: publicPortalView(portal) });
   } catch (e) { res.status(500).json({ ok: false, error: String(e && e.message || e) }); }
 });
 

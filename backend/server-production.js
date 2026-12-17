@@ -14,6 +14,7 @@ const express = require('express');
 const http = require('http');
 const WebSocket = require('ws');
 const compression = require('compression');
+const staticCache = require('./lib/static-cache'); // Cache-Control policy (see lib/static-cache.js)
 const helmet = require('helmet');
 const cors = require('cors');
 const path = require('path');
@@ -488,34 +489,20 @@ app.use(express.urlencoded({ limit: '2mb', extended: true }));
 // Phase 0 · DID identity — attach req.did/req.didDocument when a did:key is presented
 // (X-DID header / Authorization: DID <did> / ?did= / body.did). Never blocks a request.
 try { app.use(require('./middleware/did-resolver').didResolverMiddleware); } catch (e) { console.warn('[did] resolver not mounted:', e.message); }
-// Never let browsers cache HTML pages — they must always fetch the latest build. (Static assets like
-// JS/images still cache normally; those are cache-busted with ?v= query strings.) This stops the
-// recurring "it's still broken / showing the old version" problem where a stale cached page is served.
-app.use((req, res, next) => {
-  if (req.method === 'GET' && (req.path === '/' || req.path.endsWith('.html'))) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-  }
-  next();
-});
+// Cache policy (lib/static-cache.js): HTML revalidates (no-cache, so new builds
+// always land but bfcache still works), ?v=-versioned static URLs are immutable
+// for a year, /assets/* and media get 7d + stale-while-revalidate, unversioned
+// code gets 1h + SWR. Previously everything outside /assets/ defaulted to
+// serve-static's max-age=0 and revalidated against the origin on every visit.
+app.use(staticCache.middleware());
 
 // World page: if the boot bundles are stale (someone forgot node tools/build-dist.cjs), serve the original scripts instead, never old code
 app.get('/SHADDAI-WORLD-3D.html', (req, res, next) => { try { res.type('html').send(require('../tools/boot-dist-guard.cjs').worldHtml()); } catch (e) { next(); } });
 
-// DEMO BAR (owner 2026-10-24): the private channel link + tracked-wallet list are handed out only after the members code (9999); 8 tries per IP per 10 min
-const _demoTries = new Map();
-function _demoGate(req, res) {
-  const ip = req.ip || 'x', now = Date.now(), t = _demoTries.get(ip) || { n: 0, at: now };
-  if (now - t.at > 600000) { t.n = 0; t.at = now; }
-  if (++t.n > 8) { _demoTries.set(ip, t); res.status(429).json({ ok: false }); return false; }
-  _demoTries.set(ip, t); if (_demoTries.size > 5000) _demoTries.clear();
-  res.set('Cache-Control', 'no-store');
-  if (String((req.body && req.body.code) || '') === (process.env.DEMO_CHANNEL_CODE || '9999')) return true;
-  res.status(403).json({ ok: false }); return false;
-}
-app.post('/api/demo/unlock', express.json({ limit: '1kb' }), (req, res) => { if (_demoGate(req, res)) res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || 'https://t.me/+jiuVgyyQK6ZkY2Rh', bot: process.env.DEMO_BOT_URL || 'https://t.me/+RvXnjjRax6hjMTlh' }); });
-app.post('/api/demo/wallets', express.json({ limit: '1kb' }), (req, res) => { if (!_demoGate(req, res)) return;
+// Emerald links: open (no members code). Env-only, no hardcoded fallback.
+app.all('/api/demo/unlock', express.json({ limit: '1kb' }), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || '', bot: process.env.DEMO_BOT_URL || '' }); });
+app.all('/api/demo/links', express.json({ limit: '1kb' }), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || '', bot: process.env.DEMO_BOT_URL || '' }); });
+app.all('/api/demo/wallets', express.json({ limit: '1kb' }), (req, res) => {
   res.set('Content-Disposition', 'attachment; filename="shaddai-tracked-wallets.json"'); res.sendFile(path.join(__dirname, 'data', 'tracked-wallets.json')); });
 
 // Security headers + CSP. Mounted BEFORE every static router so static HTML gets them too
@@ -612,45 +599,19 @@ app.use(require('./routes/worlds-routes').staticGuards());
 // Serve MiroFish React app
 app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), {
   index: 'index.html',
-  setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    }
-  }
+  setHeaders: staticCache.setHeaders
 }));
 
-// Server-side PIN gate (PAGE_GATE_PIN) for the ZEROX / Pro Signals / Brain pages and their data APIs. Off when unset.
-app.use(require('./lib/security/page-gate').middleware());
 app.use(express.static(path.join(__dirname, '../public'), {
   index: false,   // don't auto-serve index.html for '/' — the '/' route serves the landing (home.html); '/dashboard' serves the app
-  setHeaders: (res, filePath) => {
-    // HTML + the service worker must never be cached, so new builds + the kill-switch
-    // always reach the browser (a stale sw.js would let a stale worker survive updates).
-    if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    } else if (/[\\/]dist[\\/]boot-\d+\.[0-9a-f]+\.js$/.test(filePath)) {
-      // world boot bundles carry a content hash in the name (tools/build-dist.cjs), so they never go stale
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    } else if (/[\\/]assets[\\/]/i.test(filePath)) {
-      // P2-4 / wave3 job 1: asset filenames are NOT content-hashed and the
-      // client references them by plain path (only a handful carry a manual
-      // ?v=), so `immutable` would serve stale models after a re-export.
-      // 7-day cache + ETag revalidation instead (Express sends a weak ETag
-      // by default; no app.set('etag') override exists in this file).
-      // Covers every asset type under /assets/ — previously only
-      // glb/webp/png/jpg got a header at max-age=86400, and the terrain
-      // height16.bin files (8 MB each) got NO Cache-Control at all, so
-      // browsers fell back to heuristic caching on every repeat visit.
-      res.setHeader('Cache-Control', 'public, max-age=604800');
-    }
-  }
+  setHeaders: staticCache.setHeaders
 }));
 
 // ATHENAEUM lives at athenaeum.html; also exposed at the friendly /academy path
 // (and its trailing-slash form) so the academy is easy to link and remember.
 // Must sit AFTER the static router so it only catches the bare /academy route.
 app.get(['/academy', '/academy/'], (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/athenaeum.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/athenaeum.html'));
 });
 
 // SHADDAI Clipper — same-origin gateway to the video-processing engine.
@@ -711,11 +672,7 @@ app.use('/api/clipper', require('./auth-guard').softAuth, require('./auth-guard'
 // catch-all and returns the dashboard instead of the generated page.
 app.use('/sites', express.static(path.join(__dirname, '../public/sites'), {
     index: 'index.html',
-    setHeaders: (res, filePath) => {
-      if (filePath.endsWith('.html')) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      }
-    }
+    setHeaders: staticCache.setHeaders
   }));
 // Request tracking middleware
 app.use((req, res, next) => {
@@ -1890,7 +1847,7 @@ app.post('/api/signals/validate', (req, res) => {
 // middleware chain so an exact GET /api serves the HTML (not the API router).
 // Public API developer docs + "get a free key" page (audited — PIKADON sign-off 2026-07-19).
 {
-  const apiDocsPage = (req, res) => { res.set('X-Frame-Options', 'DENY'); res.sendFile(path.join(__dirname, '../public/api.html')); };
+  const apiDocsPage = (req, res) => { res.set('X-Frame-Options', 'DENY'); staticCache.sendHtml(res, path.join(__dirname, '../public/api.html')); };
   app.get('/api', apiDocsPage);
   app.get('/developers', apiDocsPage);
 }
@@ -1958,7 +1915,6 @@ console.log('[prod] SHADDAI clipper engine ensured (:8787 sidecar — FFmpeg cli
 app.use('/api/telegram', require('./telegram-routes'));   // dashboard control for the TG bot/signals
 app.use('/api/social', require('./routes/social-routes'));      // Social media posting (Telegram, Discord)
 app.use('/api/pro-signals', require('./routes/pro-signals')); // PRO signals dashboard — live feed, filtering, bid recommendations
-app.use('/api/page-gate', require('./lib/security/page-gate').router(express));   // status / unlock / lock (PIN checked here, never in the browser)
 app.use('/api/signal-engine', require('./routes/signal-engine-v2')); // ZEROX Signal Engine v2 — meta-based calling, real-time evaluation
 app.use('/api/signal-analysis', require('./routes/signal-analysis')); // Signal history analysis — winners, patterns, recommendations
 app.use('/api/signal-levels', require('./routes/signal-levels')); // Entry/Exit/SL calculator — real-time levels from DexScreener
@@ -2182,31 +2138,9 @@ try {
   } catch (e) { console.warn('[prod] Helius boot watchers failed:', e.message); }
 } catch (e) { console.warn('[prod] Helius listener failed:', e.message); }
 
-/* GET /api/paybox/wallets — the ZEROX FOMO wallets shown on the front door.
-   Read from data/paybox-wallets.json every call (not cached) so rotating an
-   address takes effect immediately. Returns an empty list rather than an error
-   when unset: the UI then says "not configured" instead of rendering a
-   placeholder somebody might send funds to. */
+/* GET /api/paybox/wallets: wallet display removed (owner order) -- always empty. */
 app.get('/api/paybox/wallets', (req, res) => {
-  try {
-    /* `pathx` is declared inside another function further up this file, so it
-       is NOT in scope here — referencing it threw a ReferenceError that the
-       catch below swallowed into an empty list. The wallets were configured
-       correctly the whole time and the endpoint reported "none". Requiring
-       locally removes the dependency on where an outer alias happens to live. */
-    const pathMod = require('path');
-    const p = pathMod.join(__dirname, 'data', 'paybox-wallets.json');
-    const cfg = JSON.parse(require('fs').readFileSync(p, 'utf8'));
-    const wallets = (cfg.wallets || [])
-      .filter((w) => w && w.address)
-      .map((w) => ({ label: w.label || 'Wallet', address: w.address, chain: w.chain || null }));
-    res.json({ ok: true, wallets });
-  } catch (e) {
-    // Log it. A silently empty wallet list is indistinguishable from "not
-    // configured yet", which is exactly how the ReferenceError above hid.
-    console.warn('[paybox] wallets unavailable:', e && e.message);
-    res.json({ ok: true, wallets: [] });
-  }
+  res.json({ ok: true, wallets: [] });
 });
 // Collectables — 100 NFT cards + REAL unlock-by-dashboard-action tracking (mint = later phase)
 app.use('/api/collectables', require('./collectables/collectables-routes'));
@@ -2248,7 +2182,7 @@ app.use('/api/mp', require('./multiplayer'));                         // multipl
 app.use('/api/navi', softAuth, require('./navi-routes').makeRouter());
 app.use('/api/home-deeds', softAuth, require('./home-deed-routes').makeRouter());   // buy a realm-town home with Sparks (server-side deed; no NFT, no cash)   // Navi backend: tiered ZEROX signals, server-side name / event signup / class enrolment (2026-10-16)
 app.use('/api/home', softAuth, require('./home-routes')());   // HUB_HOME_A..F homes (status/inhabit/rent/checkin/vacate/stall-sale) — module existed + tested but was never mounted, so every /api/home/* call 404'd (BACKEND_CONNECTION_MAP G-3)
-app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
+app.use('/api/city-deeds', softAuth, require('./city-deed-routes').makeCityDeedRouter());   // buy a city plot (plots-v4) with Sparks (server-side deed)
 app.use('/api/worlds', (() => { const r = require('./routes/worlds-routes')(); require('./routes/worlds-routes').startHousekeeping(r); return r; })());   // user-made worlds: create, publish, feed, free/paid join (Spark ledger; payouts disabled)
 app.use('/api/credits', require('./routes/credits-routes')());   // paid Sparks (integer micro-Sparks) for model usage — separate from the in-game economy
 // Paid-ledger housekeeping: one-time legacy-credit migration + expiring stale holds.
@@ -2311,6 +2245,11 @@ try {
   }));
   console.log('[prod] school mounted (/api/school)');
 } catch (e) { console.warn('[prod] school NOT mounted:', e && e.message); }
+try {
+  const _athInst = require('./lib/academy/academy-instance');
+  app.use('/api/athenaeum', softAuth, require('./athenaeum-routes').createAthenaeumRouter({ academy: _athInst.getAcademy() }));
+  console.log('[prod] athenaeum mounted (/api/athenaeum)');
+} catch (e) { console.warn('[prod] athenaeum NOT mounted:', e && e.message); }
 // ZEROX live market data scan (GET /api/zerox/scan?symbol=<mint_or_symbol>). The
 // underlying module exports a bare helper function, so wire it as a real route
 // instead of an app.use mount (mounting the object crashed startup with
@@ -2357,8 +2296,15 @@ app.get('/api/market/file', async (req, res) => {
   const buyer = req.session?.shd_userid || 'guest';
   const purchased = receipts.some(r => r.user === buyer && r.txId === tx && r.itemId.startsWith('3d:') && r.itemId.endsWith(arch));
   if (!purchased) return res.status(403).end();
-  const glbPath = path.join(__dirname, '..', 'public', 'assets', 'forge-models', arch + '.glb');
+  // Serve the -final body (full 23-clip set) when one exists: the manifest and
+  // every Forge loader point at <arch>-final.glb, so a purchased download must
+  // not hand back the 1-clip <arch>.glb. Uploaded custom models have no -final
+  // variant and fall through to their own file.
+  const modelsDir = path.join(__dirname, '..', 'public', 'assets', 'forge-models');
+  const finalPath = path.join(modelsDir, arch + '-final.glb');
+  const glbPath = fs.existsSync(finalPath) ? finalPath : path.join(modelsDir, arch + '.glb');
   if (!fs.existsSync(glbPath)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'private, no-store'); // purchased file — never shared-cache it
   res.sendFile(glbPath);
 });
 // POST /api/forge/upload — save a GLB model file (open for now; gating can be added later)
@@ -3391,11 +3337,11 @@ app.post('/api/pikadon/audit', async (req, res) => {
 // ============================================
 
 // ── Shaddai Worlds + Federation (MUST be before the catch-all) ──
-app.get('/world',           (req, res) => res.sendFile(path.join(__dirname, '../public/SHADDAI-WORLD-3D.html')));
-app.get('/shop',            (req, res) => res.sendFile(path.join(__dirname, '../public/shop.html')));
-app.get('/shop.html',       (req, res) => res.sendFile(path.join(__dirname, '../public/shop.html')));
-app.get('/world3d',         (req, res) => res.sendFile(path.join(__dirname, '../public/SHADDAI-WORLD-3D.html')));
-app.get('/world-complete',  (req, res) => res.sendFile(path.join(__dirname, '../public/SHADDAI-WORLD-COMPLETE.html')));
+app.get('/world',           (req, res) => staticCache.sendHtml(res, path.join(__dirname, '../public/SHADDAI-WORLD-3D.html')));
+app.get('/shop',            (req, res) => staticCache.sendHtml(res, path.join(__dirname, '../public/shop.html')));
+app.get('/shop.html',       (req, res) => staticCache.sendHtml(res, path.join(__dirname, '../public/shop.html')));
+app.get('/world3d',         (req, res) => staticCache.sendHtml(res, path.join(__dirname, '../public/SHADDAI-WORLD-3D.html')));
+app.get('/world-complete',  (req, res) => staticCache.sendHtml(res, path.join(__dirname, '../public/SHADDAI-WORLD-COMPLETE.html')));
 // legacy world aliases — their HTML files were archived; redirect to the canonical world (no more 500s)
 ['/world-master', '/world-api', '/world-new', '/world-build'].forEach(p => app.get(p, (req, res) => res.redirect('/world')));
 try { app.use(require('./federation-routes')); console.log('[prod] federation (A2A + MCP + portals) mounted'); }
@@ -3427,7 +3373,7 @@ try {
   const _sapDir = process.env.SAP_CANOPY_DIR
     || path.join(__dirname, '..', 'sap-canopy');
   if (_fs.existsSync(path.join(_sapDir, 'showcase.html'))) {
-    app.use('/sap', express.static(_sapDir, { maxAge: '1h', index: 'showcase.html' }));
+    app.use('/sap', express.static(_sapDir, { index: 'showcase.html', setHeaders: staticCache.setHeaders }));
     console.log('[prod] SAP showcase mounted at /sap/ (' + _sapDir + ')');
   } else {
     console.log('[prod] SAP showcase not found - set SAP_CANOPY_DIR to the sap-canopy folder');
@@ -3488,13 +3434,13 @@ try { app.use('/api/thread-pack', require('./thread-pack-routes')); console.log(
 catch (e) { console.warn('[prod] thread-pack failed:', e.message); }
 try { app.use(require('./quickstart-routes')); console.log('[prod] quickstart wizard mounted'); }
 catch (e) { console.warn('[prod] quickstart failed:', e.message); }
-app.use('/games', express.static(path.join(__dirname, '..', 'public', 'games')));
+app.use('/games', express.static(path.join(__dirname, '..', 'public', 'games'), { setHeaders: staticCache.setHeaders }));
 
 // ── Shaddai Realms — 2.5D isometric RPG (Vite/Phaser SPA), served static (MUST be before the catch-all) ──
 const REALMS_DIST = path.join(__dirname, '../public/realms');
-app.use('/realms', express.static(REALMS_DIST, { maxAge: '1d', index: 'index.html' }));
+app.use('/realms', express.static(REALMS_DIST, { index: 'index.html', setHeaders: staticCache.setHeaders })); // hashed Vite assets immutable; index.html revalidates (was maxAge 1d for both)
 // SPA fallback: any /realms/* sub-path that isn't a static asset resolves to index.html.
-app.get('/realms/*', (req, res) => res.sendFile(path.join(REALMS_DIST, 'index.html')));
+app.get('/realms/*', (req, res) => staticCache.sendHtml(res, path.join(REALMS_DIST, 'index.html')));
 // Self-heal the 7 council character images on boot (forge-art is gitignored → regenerate from HF env keys)
 try { require('./lib/char-gen').ensureCouncilChars(); } catch (e) { console.warn('[prod] council self-heal skipped:', e.message); }
 
@@ -3503,22 +3449,22 @@ try { require('./lib/char-gen').ensureCouncilChars(); } catch (e) { console.warn
 // Mode. home.html is NOT retired: it is module 2, still served at /home.html.
 // The Codex almanac lives at /codex, the full dashboard app at /dashboard.
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/enter.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/enter.html'));
 });
 app.get('/codex', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/codex.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/codex.html'));
 });
 app.get('/dashboard', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/index.html'));
 });
 // RAG brain — the 7-agent knowledge system UI (knowledge bases + live cloud search).
 app.get('/brain', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/brain.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/brain.html'));
 });
 // Flat RAG brain — the mobile-friendly read view (no 3D): agents, tools, wallets,
 // accurate routed + grounded ask. Same backend, single shared connection.
 app.get('/rag', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/rag.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/rag.html'));
 });
 
 // API 404 GUARD — any unmatched /api/* path returns JSON, never the SPA HTML.
@@ -3530,7 +3476,7 @@ app.all('/api/*', (req, res) => {
 });
 
 app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
+  staticCache.sendHtml(res, path.join(__dirname, '../public/index.html'));
 });
 
 // ============================================

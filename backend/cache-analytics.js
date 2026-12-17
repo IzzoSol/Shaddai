@@ -6,6 +6,11 @@
 const fs = require('fs');
 const path = require('path');
 
+// Tool-cache exclusion policy (Lane 1, 2026-11-27): LLM-generation tools and
+// failure/error results are never cached — same rule as lib/tool-cache, so
+// the extractAndRunTools cache-first path cannot replay them either.
+const { isLlmGenerationTool, isFailureResult } = require('./lib/tool-cache');
+
 const STORE_PATH = path.join(__dirname, 'data', 'cache-analytics.json');
 const TOOL_CACHE = new Map(); // key → {value, hits, createdAt, lastHit, ttlMs}
 
@@ -34,6 +39,7 @@ function getCategory(toolName) {
 
 function get(toolName, params) {
   const key = getCacheKey(toolName, params);
+  if (isLlmGenerationTool(toolName)) { _stats.misses++; return null; }
   const entry = TOOL_CACHE.get(key);
   if (!entry) { _stats.misses++; return null; }
   if (Date.now() - entry.createdAt > entry.ttlMs) {
@@ -42,6 +48,7 @@ function get(toolName, params) {
     _stats.misses++;
     return null;
   }
+  if (isFailureResult(entry.value)) { TOOL_CACHE.delete(key); _stats.evictions++; _stats.misses++; return null; }
   entry.hits++;
   entry.lastHit = Date.now();
   _stats.hits++;
@@ -50,6 +57,7 @@ function get(toolName, params) {
 
 function set(toolName, params, value) {
   const key = getCacheKey(toolName, params);
+  if (isLlmGenerationTool(toolName) || isFailureResult(value)) { TOOL_CACHE.delete(key); return; }
   const cat = getCategory(toolName);
   TOOL_CACHE.set(key, {
     value,
@@ -99,6 +107,12 @@ function clearExpired() {
 }
 
 // Auto-clear expired every 5 minutes
-setInterval(clearExpired, 5 * 60 * 1000);
+// .unref(): production server holds many other handles so behaviour is
+// unchanged there; in tests this was the handle that kept the process
+// alive after every assertion passed (agent-engine timeout hunt,
+// 2026-11-20 — the interval is the ONE long-lived timer in the
+// agent-engine require graph; the 2026-11-12 "two Timeouts" count
+// included the observer's own timer).
+setInterval(clearExpired, 5 * 60 * 1000).unref();
 
 module.exports = { get, set, getStats, clearExpired, getCacheKey };

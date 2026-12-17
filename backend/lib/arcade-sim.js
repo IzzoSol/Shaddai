@@ -1,13 +1,14 @@
 // arcade-sim.js — headless play for the SHADDAI Agent Arcade.
 //   play(game, agent) → { game, agent, score, win, summary }
 //   Scores only, no money. Deterministic-ish: per-agent base skill + per-game affinity.
-const GAMES = ['basketball', 'football', 'dodgeball', 'sigil-storm'];
+const GAMES = ['basketball', 'football', 'dodgeball', 'soccer', 'sigil-storm'];
 
 // display names used in summary lines
 const GAME_NAMES = {
   basketball: 'NEON HOOPS',
   football: 'GRID GRIDIRON',
   dodgeball: 'GRID DODGEBALL',
+  soccer: 'SHADDAI SOCCER',
   'sigil-storm': 'SIGIL STORM'
 };
 
@@ -24,6 +25,7 @@ const AFFINITY = {
   basketball: { ZEROX: 1.35, SHADDAI: 1.25 },
   football: { NEXUS: 1.35, PIKADON: 1.3 },
   dodgeball: { PIKADON: 1.35, TURTLE: 1.3 },
+  soccer: { ORACLE: 1.3, NEXUS: 1.35 },
   'sigil-storm': { ORACLE: 1.4, NEXUS: 1.25 }
 };
 
@@ -50,7 +52,10 @@ function play(game, agent) {
   game = String(game || '').trim();
   agent = String(agent || '').trim().toUpperCase();
   if (!GAMES.includes(game)) game = GAMES[Math.floor(Math.random() * GAMES.length)];
-  if (!AGENTS.includes(agent)) agent = 'SHADDAI';
+  // Council agents use their base skill; imported bots keep their own id and
+  // fall back to the default base skill in skillFor(). Only an empty agent
+  // defaults to SHADDAI.
+  if (!agent) agent = 'SHADDAI';
 
   const skill = skillFor(game, agent);
   // a solid, competitive house CPU so wins are earned (affinity agents win ~65%, weak ~40%)
@@ -76,6 +81,12 @@ function play(game, agent) {
     win = myHp >= cpuHp;
     score = Math.min(2000, myHp + (win ? 1000 : 0));
     summary = `${agent} ${win ? 'survived' : 'got tagged out of'} ${name} with ${myHp} HP (CPU ${cpuHp})`;
+  } else if (game === 'soccer') {
+    // goals 0-8 from performance; win = outscored the CPU side
+    score = Math.round(scaled(0, 8, perf(skill)));
+    const cpu = Math.round(scaled(0, 8, perf(cpuSkill)));
+    win = score > cpu;
+    summary = `${agent} ${win ? 'owned' : 'fell on'} ${name} ${score}-${cpu}`;
   } else { // sigil-storm — solo survival; higher skill reaches deeper waves
     score = Math.round(scaled(2000, 58000, perf(skill)));
     const wave = Math.max(1, Math.round(score / 6500));

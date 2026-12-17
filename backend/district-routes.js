@@ -13,6 +13,7 @@ let ae = null;    try { ae = require('./agent-engine'); } catch (e) {}
 let cache = null; try { cache = require('./cache-analytics'); } catch (e) {}
 let auraLib = null; try { auraLib = require('./lib/aura'); } catch (e) {}
 let billing = null; try { billing = require('./billing-service'); } catch (e) {}
+const { loadLibrary, persistLibrary } = require('./lib/library-store');
 
 // SECURITY (2026-09-11): every "premium-gated" check below used to trust a
 // caller-supplied body/query `tier` field directly -- anyone could pass
@@ -28,6 +29,17 @@ function realTier(req) {
     const customer = billing.getCustomer(req.userId);
     return (customer && customer.tier) ? String(customer.tier).toLowerCase() : '';
   } catch (e) { return ''; }
+}
+
+// Owner binding (2026-11-26): per-user library surfaces (notes,
+// borrows, returns, loans) key on the VERIFIED session only
+// (softAuth at this router's mount). A caller-named body/query
+// user is never identity, and the anonymous 'local' sentinel
+// never counts as an owner. Returns '' for anonymous callers.
+function libraryActor(req) {
+  if (!req || !req.isAuthenticated || !req.userId) return '';
+  const uid = String(req.userId);
+  return uid !== 'local' ? uid : '';
 }
 
 // ── NEXUS — The Navigator (help desk + AURA token tracker) ──
@@ -86,20 +98,35 @@ router.post('/api/aegis/scan', json, async (req, res) => {
 });
 
 // ── QUILL — The Library ──
-const LIB = path.join(__dirname, 'data', 'library.json');
-const readLib = () => { try { return JSON.parse(fs.readFileSync(LIB, 'utf8')); } catch (e) { return { notes: [] }; } };
-const writeLib = (d) => { try { fs.writeFileSync(LIB, JSON.stringify(d, null, 2)); } catch (e) {} };
+// Persist honesty (2026-11-27): readLib used to reseed {notes: []} on
+// ANY read failure, so a corrupt library.json was silently replaced
+// by the next write (books/loans/notes wiped behind 200), and
+// writeLib swallowed write failures. The store now fails closed:
+// load failure is null (-> 503, nothing recorded), persist failure
+// is false (-> 503, no false 200). SHADDAI_LIBRARY_FILE is a test seam.
+const LIB = process.env.SHADDAI_LIBRARY_FILE || path.join(__dirname, 'data', 'library.json');
+const readLib = () => { const r = loadLibrary(LIB); return r.ok ? r.data : null; };
+const writeLib = (d) => persistLibrary(LIB, d);
+const libUnavailable = (res) => res.status(503).json({ error: 'library store unavailable' });
 router.post('/api/library/note', json, (req, res) => {
-  const { title, body, owner } = req.body || {};
+  const actor = libraryActor(req);
+  if (!actor) return res.status(401).json({ error: 'sign in to add a note' });
+  const { title, body } = req.body || {};
   if (!body) return res.status(400).json({ error: 'body required' });
   const db = readLib();
-  const note = { id: Date.now().toString(36), title: title || '(untitled)', body: String(body).slice(0, 20000), owner: owner || 'guest', at: Date.now() };
-  db.notes.unshift(note); db.notes = db.notes.slice(0, 500); writeLib(db);
+  if (!db) return libUnavailable(res);
+  const note = { id: Date.now().toString(36), title: title || '(untitled)', body: String(body).slice(0, 20000), owner: actor, at: Date.now() };
+  db.notes.unshift(note); db.notes = db.notes.slice(0, 500);
+  if (!writeLib(db)) return libUnavailable(res);
   res.json({ ok: true, note: { id: note.id, title: note.title }, total: db.notes.length });
 });
 router.get('/api/library/search', (req, res) => {
+  const actor = libraryActor(req);
+  if (!actor) return res.status(401).json({ error: 'sign in to search your notes' });
   const q = String(req.query.q || '').toLowerCase(); const db = readLib();
-  const hits = q ? db.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(q)) : db.notes.slice(0, 20);
+  if (!db) return libUnavailable(res);
+  const mine = db.notes.filter(n => n.owner === actor);
+  const hits = q ? mine.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(q)) : mine.slice(0, 20);
   res.json({ ok: true, count: hits.length, notes: hits.slice(0, 30).map(n => ({ id: n.id, title: n.title, snippet: String(n.body).slice(0, 160), at: n.at })) });
 });
 
@@ -121,7 +148,7 @@ router.post('/api/oracle/esoteric', json, (req, res) => {
 //   QUILL greets at the entrance (general stacks).
 //   ORACLE seals the Esoteric Wing (premium-gated: Builder / Pro / Alpha).
 //   Shares the same library.json store as QUILL's notes.
-const readBooks = () => { const d = readLib(); if (!Array.isArray(d.books)) d.books = []; if (!Array.isArray(d.loans)) d.loans = []; if (!d.notes) d.notes = []; return d; };
+const readBooks = () => readLib(); // store guarantees notes/books/loans arrays, or null on failure
 const LOAN_MS = 14 * 24 * 60 * 60 * 1000; // 14-day loan
 const isEso = (s) => String(s || 'general').toLowerCase() === 'esoteric';
 // Takes req (not a raw tier string) so it always checks the verified session's
@@ -136,27 +163,32 @@ router.get('/api/library/books', (req, res) => {
     return res.status(402).json({ error: 'The Esoteric Wing is sealed by ORACLE. Enter with Builder / Pro / Alpha.', gated: true, section: 'esoteric' });
   }
   const db = readBooks();
+  if (!db) return libUnavailable(res);
   const books = db.books.filter(b => (isEso(b.section) ? 'esoteric' : 'general') === section).map(pubBook);
   res.json({ ok: true, section, count: books.length, books });
 });
 
 // add a book to the stacks (esoteric requires ORACLE access)
 router.post('/api/library/books', json, (req, res) => {
-  const { title, author, section, cover, body, url, addedBy } = req.body || {};
+  const { title, author, section, cover, body, url } = req.body || {};
   if (!title) return res.status(400).json({ error: 'title required' });
   const sec = isEso(section) ? 'esoteric' : 'general';
   if (sec === 'esoteric' && !hasOracleAccess(req)) {
     return res.status(402).json({ error: 'Only ORACLE-bonded scholars (Builder / Pro / Alpha) may shelve esoteric works.', gated: true });
   }
   const db = readBooks();
-  const book = { id: 'bk_' + Date.now().toString(36), title: String(title).slice(0, 200), author: String(author || 'Anonymous').slice(0, 120), section: sec, cover: cover || null, body: String(body || '').slice(0, 200000), url: url || null, addedBy: addedBy || 'guest', at: Date.now(), borrowedBy: null, dueAt: null };
-  db.books.unshift(book); db.books = db.books.slice(0, 2000); writeLib(db);
+  if (!db) return libUnavailable(res);
+  const book = { id: 'bk_' + Date.now().toString(36), title: String(title).slice(0, 200), author: String(author || 'Anonymous').slice(0, 120), section: sec, cover: cover || null, body: String(body || '').slice(0, 200000), url: url || null, addedBy: libraryActor(req) || 'guest', at: Date.now(), borrowedBy: null, dueAt: null };
+  db.books.unshift(book); db.books = db.books.slice(0, 2000);
+  if (!writeLib(db)) return libUnavailable(res);
   res.json({ ok: true, book: pubBook(book), total: db.books.length });
 });
 
 // read one book's content — esoteric gated
 router.get('/api/library/book/:id', (req, res) => {
-  const db = readBooks(); const book = db.books.find(b => b.id === req.params.id);
+  const db = readBooks();
+  if (!db) return libUnavailable(res);
+  const book = db.books.find(b => b.id === req.params.id);
   if (!book) return res.status(404).json({ error: 'book not found' });
   if (isEso(book.section) && !hasOracleAccess(req)) {
     return res.status(402).json({ error: 'This esoteric work is sealed by ORACLE.', gated: true });
@@ -166,30 +198,44 @@ router.get('/api/library/book/:id', (req, res) => {
 
 // borrow a book (14-day loan)
 router.post('/api/library/borrow', json, (req, res) => {
-  const { bookId, user } = req.body || {};
-  if (!bookId || !user) return res.status(400).json({ error: 'bookId and user required' });
-  const db = readBooks(); const book = db.books.find(b => b.id === bookId);
+  const actor = libraryActor(req);
+  if (!actor) return res.status(401).json({ error: 'sign in to borrow' });
+  const { bookId } = req.body || {};
+  if (!bookId) return res.status(400).json({ error: 'bookId required' });
+  const db = readBooks();
+  if (!db) return libUnavailable(res);
+  const book = db.books.find(b => b.id === bookId);
   if (!book) return res.status(404).json({ error: 'book not found' });
-  if (book.borrowedBy && book.borrowedBy !== user) return res.status(409).json({ error: `Already borrowed by ${book.borrowedBy}`, dueAt: book.dueAt });
-  book.borrowedBy = user; book.dueAt = Date.now() + LOAN_MS;
-  db.loans.unshift({ bookId, user, at: Date.now(), dueAt: book.dueAt }); db.loans = db.loans.slice(0, 4000); writeLib(db);
-  res.json({ ok: true, bookId, title: book.title, borrowedBy: user, dueAt: book.dueAt, dueDate: new Date(book.dueAt).toISOString().slice(0, 10) });
+  if (book.borrowedBy && book.borrowedBy !== actor) return res.status(409).json({ error: 'Already borrowed by another reader', dueAt: book.dueAt });
+  book.borrowedBy = actor; book.dueAt = Date.now() + LOAN_MS;
+  db.loans.unshift({ bookId, user: actor, at: Date.now(), dueAt: book.dueAt }); db.loans = db.loans.slice(0, 4000);
+  if (!writeLib(db)) return libUnavailable(res);
+  res.json({ ok: true, bookId, title: book.title, borrowedBy: actor, dueAt: book.dueAt, dueDate: new Date(book.dueAt).toISOString().slice(0, 10) });
 });
 
 // return a book
 router.post('/api/library/return', json, (req, res) => {
+  const actor = libraryActor(req);
+  if (!actor) return res.status(401).json({ error: 'sign in to return a book' });
   const { bookId } = req.body || {};
   if (!bookId) return res.status(400).json({ error: 'bookId required' });
-  const db = readBooks(); const book = db.books.find(b => b.id === bookId);
+  const db = readBooks();
+  if (!db) return libUnavailable(res);
+  const book = db.books.find(b => b.id === bookId);
   if (!book) return res.status(404).json({ error: 'book not found' });
-  const was = book.borrowedBy; book.borrowedBy = null; book.dueAt = null; writeLib(db);
+  if (book.borrowedBy && book.borrowedBy !== actor) return res.status(403).json({ error: 'only the borrower can return this book' });
+  const was = book.borrowedBy; book.borrowedBy = null; book.dueAt = null;
+  if (!writeLib(db)) return libUnavailable(res);
   res.json({ ok: true, bookId, returnedFrom: was });
 });
 
 // my current loans
 router.get('/api/library/loans', (req, res) => {
-  const user = String(req.query.user || '').trim(); const db = readBooks();
-  const mine = db.books.filter(b => b.borrowedBy && (!user || b.borrowedBy === user)).map(b => ({ id: b.id, title: b.title, borrowedBy: b.borrowedBy, dueAt: b.dueAt, dueDate: b.dueAt ? new Date(b.dueAt).toISOString().slice(0, 10) : null }));
+  const actor = libraryActor(req);
+  if (!actor) return res.status(401).json({ error: 'sign in to see your loans' });
+  const db = readBooks();
+  if (!db) return libUnavailable(res);
+  const mine = db.books.filter(b => b.borrowedBy === actor).map(b => ({ id: b.id, title: b.title, borrowedBy: b.borrowedBy, dueAt: b.dueAt, dueDate: b.dueAt ? new Date(b.dueAt).toISOString().slice(0, 10) : null }));
   res.json({ ok: true, count: mine.length, loans: mine });
 });
 

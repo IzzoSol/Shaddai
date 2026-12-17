@@ -22,6 +22,7 @@ function _read(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
 function _write(f, o) { try { _ensure(); fs.writeFileSync(f, JSON.stringify(o, null, 2)); } catch (e) {} }
 
 function token() { return process.env.TELEGRAM_BOT_TOKEN || ''; }
+function signalsToken() { return process.env.TELEGRAM_SIGNALS_BOT_TOKEN || token(); }
 function channel() { return process.env.TELEGRAM_CHANNEL || ''; }
 
 // ── chat registry ──────────────────────────────────────────────────────────
@@ -205,8 +206,8 @@ function activePresetKey() {
 }
 
 // ── send / broadcast ────────────────────────────────────────────────────────
-async function send(chatId, html, extra) {
-  const t = token(); if (!t || chatId == null) return false;
+async function send(chatId, html, extra, tok) {
+  const t = tok || token(); if (!t || chatId == null) return false;
   try {
     const r = await fetch(TG(t, 'sendMessage'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -279,8 +280,8 @@ async function getGameHighScores(userId, messageId, chatId) {
 }
 
 // Send a photo (local file path → uploaded bytes, or a public URL) with an HTML caption.
-async function sendPhoto(chatId, photo, caption, buttons) {
-  const t = token(); if (!t || chatId == null || !photo) return false;
+async function sendPhoto(chatId, photo, caption, buttons, tok) {
+  const t = tok || token(); if (!t || chatId == null || !photo) return false;
   try {
     if (!/^https?:/i.test(photo) && fs.existsSync(photo)) {
       const fd = new FormData();
@@ -324,8 +325,8 @@ async function sendAudio(chatId, audio, filename, caption, title) {
 // Send an MP4 video (local path or Buffer) with an HTML caption — multipart
 // for local files (Telegram bot API accepts up to 50MB), JSON body for URLs.
 // Used for the big milestone WIN drops (assets/bot/video/win-*.mp4).
-async function sendVideo(chatId, video, caption, buttons) {
-  const t = token(); if (!t || chatId == null || !video) return false;
+async function sendVideo(chatId, video, caption, buttons, tok) {
+  const t = tok || token(); if (!t || chatId == null || !video) return false;
   try {
     if (!/^https?:/i.test(video) && fs.existsSync(video)) {
       const fd = new FormData();
@@ -349,14 +350,14 @@ async function sendVideo(chatId, video, caption, buttons) {
   } catch (e) { return false; }
 }
 async function broadcastVideo(video, caption, buttons) {
-  const t = token(); if (!t) return 0;
+  const t = signalsToken(); if (!t) return 0;
   const targets = new Set(); const ch = channel(); if (ch) targets.add(ch);
   chats().forEach(c => targets.add(c.id));
-  let ok = 0; for (const id of targets) { if (await sendVideo(id, video, caption, buttons)) ok++; }
+  let ok = 0; for (const id of targets) { if (await sendVideo(id, video, caption, buttons, t)) ok++; }
   return ok;
 }
 async function broadcastPhoto(photo, caption, buttons) {
-  const t = token(); if (!t) return 0;
+  const t = signalsToken(); if (!t) return 0;
   const targets = new Set(); const ch = channel(); if (ch) targets.add(ch);
   chats().forEach(c => targets.add(c.id));
   let ok = 0; for (const id of targets) { if (await sendPhoto(id, photo, caption, buttons)) ok++; }
@@ -366,13 +367,14 @@ async function broadcastPhoto(photo, caption, buttons) {
 // Broadcast to the main channel + every registered chat. Returns count delivered.
 // opts.buttons = a reply_markup inline_keyboard (from buildButtons) attached to each message.
 async function broadcast(html, opts) {
-  const t = token(); if (!t) return 0;
+  // Signals broadcasts go out on the Signals bot token (Emerald Lounge).
+  const t = signalsToken(); if (!t) return 0;
   const targets = new Set();
   const ch = channel(); if (ch && !(opts && opts.skipChannel)) targets.add(ch);
   chats().forEach(c => targets.add(c.id));
   const extra = (opts && opts.buttons) ? { reply_markup: opts.buttons } : undefined;
   let ok = 0;
-  for (const id of targets) { if (await send(id, html, extra)) ok++; }
+  for (const id of targets) { if (await send(id, html, extra, t)) ok++; }
   return ok;
 }
 
@@ -392,6 +394,6 @@ function buildButtons(mint, chain, chartUrl, opts) {
   return { inline_keyboard: rows };
 }
 
-module.exports = { token, channel, addChat, removeChat, chats, getConfig, setConfig, send, broadcast, sendPhoto, sendAudio,
+module.exports = { token, signalsToken, channel, addChat, removeChat, chats, getConfig, setConfig, send, broadcast, sendPhoto, sendAudio,
   sendDice, sendGame, setGameScore, getGameHighScores, broadcastPhoto, sendVideo, broadcastVideo, buildButtons, wasAlerted, markAlerted, resetAlerted, acquireBroadcastLock, listPresets, applyPreset,
   getPreset, activePresetKey };

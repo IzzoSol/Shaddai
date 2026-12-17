@@ -228,12 +228,17 @@ const ACHIEVEMENTS = [
 ];
 
 // Public-facing definition (strips the function so it's JSON-safe).
+// image: these 15 XP badges have NO medallion art yet (audit 2026-12-15) —
+// null is the honest value until real per-achievement images are generated.
+// Do not substitute emoji/vector placeholders and call them achievement images;
+// the 100 collectable cards (backend/collectables) are the imaged set.
 function _publicDef(a) {
   return {
     id: a.id,
     name: a.name,
     description: a.description,
     icon: a.icon,
+    image: a.image || null,
     tier: a.tier,
     xpBonus: a.xpBonus || 0
   };
@@ -500,10 +505,35 @@ router.get('/all/definitions', (req, res) => {
   }
 });
 
-router.get('/leaderboard', (req, res) => {
+// Lane 5 isolation (2026-12-15): progress reads are NOT public. Council-agent
+// subjects (the seven dashboard agents, whose badges the chamber/levels tabs
+// render for any signed-in viewer) are readable by any authenticated session;
+// every other subject (a user's own uid) is self-only (or admin). Anonymous
+// gets 401. Leaderboard: authenticated only, council + caller's own row, and
+// dollarsEarned is never exposed (earnings are private, not a public stat).
+const COUNCIL_SUBJECTS = new Set(['SHADDAI', 'ZEROX', 'NEXUS', 'ORACLE', 'TURTLE', 'QUILL', 'PIKADON', 'ASIMOV']);
+const _auth = require('./auth-guard');
+function _callerUid(req) {
+  return String(req._verifiedUid || (req.isAuthenticated ? req.userId : '') || '');
+}
+async function _canReadSubject(req, subject) {
+  const uid = _callerUid(req);
+  if (!uid) return false;
+  if (uid === String(subject)) return true;
+  if (COUNCIL_SUBJECTS.has(String(subject).toUpperCase())) return true;
+  try { return await _auth.isAdminUser(req); } catch (_) { return false; }
+}
+
+router.get('/leaderboard', _auth.softAuth, (req, res) => {
   try {
+    const uid = _callerUid(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'sign in first' });
     const limit = Number(req.query.limit) || 20;
-    res.json({ ok: true, leaderboard: getLeaderboard(limit) });
+    const rows = getLeaderboard(200)
+      .filter((r) => COUNCIL_SUBJECTS.has(String(r.subject).toUpperCase()) || String(r.subject) === uid)
+      .slice(0, Math.max(1, Math.min(200, limit)))
+      .map(({ dollarsEarned, ...rest }) => rest);
+    res.json({ ok: true, leaderboard: rows });
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err && err.message || err) });
   }
@@ -526,9 +556,21 @@ router.post('/event', require('./auth-guard').requireAdmin, express.json({ limit
   }
 });
 
-router.get('/:subject', (req, res) => {
+router.get('/:subject', _auth.softAuth, async (req, res) => {
   try {
-    res.json(getProgress(req.params.subject));
+    if (!_callerUid(req)) return res.status(401).json({ ok: false, error: 'sign in first' });
+    if (!(await _canReadSubject(req, req.params.subject))) {
+      return res.status(403).json({ ok: false, error: 'achievement progress is private to its owner' });
+    }
+    const progress = getProgress(req.params.subject);
+    // Counters carry dollarsEarned: only the owner (or admin) sees counters;
+    // council-badge viewers get level/xp/unlocked only.
+    if (_callerUid(req) !== String(req.params.subject)) {
+      let admin = false;
+      try { admin = await _auth.isAdminUser(req); } catch (_) {}
+      if (!admin) delete progress.counters;
+    }
+    res.json(progress);
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err && err.message || err) });
   }

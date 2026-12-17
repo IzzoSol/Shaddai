@@ -2,20 +2,20 @@
    FOUNDERS REGISTER — who bought a founding seat, and which one.
 
    WHY: the webhook's founder grant set tier 'pro' and nothing else, which made
-   a founder indistinguishable from a $30 subscriber. pricing.html promises
-   three things that a tier alone cannot deliver — "a founder mark never minted
-   again", "your name in the build", and "first claim on land" — and every one
-   of them needs a durable record with a SEAT NUMBER.
+   a founder indistinguishable from a Pro subscriber. Founder canon is
+   from $250 one-time, Pro first year + founder accessories/early/beta;
+   every founder needs a durable record with an ordinal.
 
    The cap is enforced here rather than in Stripe. A Payment Link has no
-   inventory, so seat 21 can absolutely be sold; when that happens the money is
+   inventory, so seat 101 can absolutely be sold; when that happens the money is
    already taken and refusing the record would be the worst possible outcome.
    Instead an over-cap purchase is recorded as `overflow: true` with its real
    ordinal — the buyer still gets everything, and the owner gets an explicit
    signal to either honour it or refund, rather than a silent scarcity break.
 
-   Scarcity you later break costs you the people who trusted it first, so the
-   number here is the number on the page.
+   Seat count is Izzo's undecided PROPOSAL: SEATS below is an INTERNAL
+   overflow alarm only, never marketed — status() serves no seat count,
+   remaining count, or sold-out claim.
    ══════════════════════════════════════════════════════════════════════════ */
 'use strict';
 
@@ -24,8 +24,8 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'data', 'founders.json');
 
-/** The promise on pricing.html. Changing this changes what was sold. */
-const SEATS = 20;
+/** Internal overflow alarm only (PROPOSAL, undecided) — never a marketed seat count. */
+const SEATS = 100;
 
 function read() {
   try {
@@ -83,12 +83,12 @@ function claim(uid, meta) {
 
   if (record.overflow) {
     console.warn(
-      `[founders] SEAT ${seat} SOLD BEYOND THE ${SEATS}-SEAT CAP (uid ${uid}). ` +
+      `[founders] FOUNDER ORDINAL ${seat} BEYOND INTERNAL ALARM ${SEATS} (uid ${uid}). ` +
       'They have been granted everything. Decide deliberately: honour it, or refund. ' +
       'Take the link down in Stripe to stop further sales.'
     );
   } else {
-    console.log(`[founders] seat ${seat} of ${SEATS} claimed by ${uid}`);
+    console.log(`[founders] founder ordinal ${seat} claimed by ${uid}`);
   }
   return { seat, overflow: record.overflow, alreadyRecorded: false };
 }
@@ -102,11 +102,9 @@ function get(uid) {
 
 function isFounder(uid) { return !!get(uid); }
 
-/** Public scarcity counter for the pricing page. Carries no personal data. */
+/** Public founder status: from-$250, no seat/scarcity claim (canon). */
 function status() {
-  const list = read();
-  const claimed = list.filter((f) => !f.overflow).length;
-  return { seats: SEATS, claimed, remaining: Math.max(0, SEATS - claimed), soldOut: claimed >= SEATS };
+  return { priceFrom: 250, seats: null, claimed: null, remaining: null, soldOut: false };
 }
 
 /** The wall — ordered, and deliberately without emails or Stripe ids. */

@@ -17,7 +17,7 @@ let affinity = null;
 try { affinity = require('./battle-affinity'); } catch (_) { affinity = null; }
 
 const DATA_DIR = path.join(__dirname, 'data');
-const RESULTS_FILE = path.join(DATA_DIR, 'battle-results.json');
+const RESULTS_FILE = process.env.BATTLE_RESULTS_FILE || path.join(DATA_DIR, 'battle-results.json');
 const MAX_RESULTS = 5000;
 
 // ── GAME STATS ───────────────────────────────────────────────────────────────
@@ -506,7 +506,7 @@ function simulateTimeline(A, B, opts = {}) {
 function _load() { try { return JSON.parse(fs.readFileSync(RESULTS_FILE, 'utf8')); } catch (_) { return []; } }
 function _save(arr) {
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(path.dirname(RESULTS_FILE), { recursive: true });
     const tmp = RESULTS_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(arr.slice(-MAX_RESULTS))); fs.renameSync(tmp, RESULTS_FILE);
     try { require('./lib/fire-store').saveDoc('shaddai_battles', 'results', arr.slice(-1500)); } catch (_) {}
   } catch (_) {}

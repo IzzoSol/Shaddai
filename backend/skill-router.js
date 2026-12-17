@@ -7,6 +7,10 @@
  * Executes actual skills instead of generic Ollama
  */
 
+// Ollama base URL — honours OLLAMA_API_URL (same env var every other
+// Ollama leg in the backend uses); localhost is only the local-dev default.
+const OLLAMA_URL = process.env.OLLAMA_API_URL || 'http://localhost:11434';
+
 // ═══════════════════════════════════════════════════════════════
 // AGENT SKILL MAPPINGS — What each agent ACTUALLY does
 // ═══════════════════════════════════════════════════════════════
@@ -1301,7 +1305,7 @@ Be thorough and paranoid about security.`
   const enrichedPrompt = `[${skill.name.toUpperCase()}] ${message}`;
 
   try {
-    const response = await axios.post('http://localhost:11434/api/chat', {
+    const response = await axios.post(`${OLLAMA_URL}/api/chat`, {
       model: 'llama3.2:1b',
       messages: [
         { role: 'system', content: system },
@@ -1369,5 +1373,6 @@ module.exports = {
   addToMemory,
   getMemoryForAgent,
   executeSkill,
+  callOllamaWithAgentPersona,
   routeAndExecute
 };

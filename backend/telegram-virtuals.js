@@ -103,8 +103,8 @@ async function baseBalance() {
       signal: AbortSignal.timeout(20000),
     });
     const j = await r.json();
-    return { chain: 'base', address: w, balance: j.result ? parseInt(j.result, 16) / 1e18 : 0 };
-  } catch (e) { return { chain: 'base', address: w, balance: null, error: String((e && e.message) || e) }; }
+    return { chain: 'base', balance: j.result ? parseInt(j.result, 16) / 1e18 : 0 };
+  } catch (e) { return { chain: 'base', balance: null, error: String((e && e.message) || e) }; }
 }
 async function solBalance() {
   const w = String(process.env.VIRTUALS_SOL_WALLET || '').trim();
@@ -116,8 +116,8 @@ async function solBalance() {
       signal: AbortSignal.timeout(20000),
     });
     const j = await r.json();
-    return { chain: 'solana', address: w, balance: (j.result && j.result.value != null) ? j.result.value / 1e9 : 0 };
-  } catch (e) { return { chain: 'solana', address: w, balance: null, error: String((e && e.message) || e) }; }
+    return { chain: 'solana', balance: (j.result && j.result.value != null) ? j.result.value / 1e9 : 0 };
+  } catch (e) { return { chain: 'solana', balance: null, error: String((e && e.message) || e) }; }
 }
 
 // ── /price — CoinGecko public (free, no key; same source the signals engine doctors) ──

@@ -9,6 +9,14 @@ const router = express.Router();
 const { fail, ok, asyncHandler } = require('./lib/respond'); // shared response/error contract
 const { softAuth, requireAdmin, requireAdminUser, requireRealUser, isAdminUser, rateLimit: _routeRateLimit } = require('./auth-guard');
 router.use(softAuth); // dev-permissive; enforces identity when REQUIRE_AUTH=true
+// KEY-SAFETY 2026-11-22 (ported from wt): shared signed-in gate for mutation
+// routes that store credentials. softAuth already ran, so a real signed-in
+// identity means req.isAuthenticated + a userId other than the anonymous
+// 'local' bucket. Anonymous callers get 401.
+function _requireSignedIn(req, res, next) {
+  if (req.isAuthenticated && req.userId && req.userId !== 'local') return next();
+  return res.status(401).json({ ok: false, error: 'sign in required' });
+}
 // Tag the current run's owner so agent tools (save_to_inbox) write per-user entries.
 router.use((req, res, next) => { try { require('./agent-engine').setInboxOwner(req.userId || ''); } catch (_) {} next(); });
 const axios = require('axios');
@@ -1853,12 +1861,15 @@ async function broadcastSystemStatus() {
 }
 
 // Start periodic broadcasts after 5s delay (let server fully start)
-setTimeout(() => {
+// unref: background timers must not hold short-lived processes (tests/CLI)
+// open; a long-running server stays alive anyway, so broadcasts still run.
+const _broadcastTimer = setTimeout(() => {
   fetchAndBroadcastMarket();
   broadcastSystemStatus();
-  setInterval(fetchAndBroadcastMarket, 60000);
-  setInterval(broadcastSystemStatus, 30000);
+  setInterval(fetchAndBroadcastMarket, 60000).unref?.();
+  setInterval(broadcastSystemStatus, 30000).unref?.();
 }, 5000);
+_broadcastTimer.unref?.();
 
 // ─────────────────────────────────────────────────────────────
 // HELIUS SOLANA RPC PROXY
@@ -3738,7 +3749,7 @@ router.get('/user-apis', (req, res) => {
   res.json({ apis: safe, count: apis.length });
 });
 
-router.post('/user-apis', (req, res) => {
+router.post('/user-apis', _requireSignedIn, (req, res) => {
   const { name, url, method = 'GET', authType = 'none', authHeader = 'Authorization', authValue = '', description = '', tags = [] } = req.body;
   if (!name || !url) return res.status(400).json({ error: 'name and url required' });
   if (!url.startsWith('https://') && !url.startsWith('http://')) return res.status(400).json({ error: 'URL must start with http:// or https://' });
@@ -3763,7 +3774,7 @@ router.post('/user-apis', (req, res) => {
   res.json({ success: true, api: { ...api, authValue: api.authValue ? '***' : '' } });
 });
 
-router.delete('/user-apis/:id', (req, res) => {
+router.delete('/user-apis/:id', _requireSignedIn, (req, res) => {
   const all = loadUserApis().filter(a => a.id !== req.params.id);
   saveUserApis(all);
   res.json({ success: true });
@@ -4556,7 +4567,7 @@ function cleanExpiredSessions() {
   }
   if (changed) saveSessions();
 }
-setInterval(cleanExpiredSessions, 60 * 60 * 1000); // clean every hour
+setInterval(cleanExpiredSessions, 60 * 60 * 1000).unref?.(); // clean every hour; unref so tests/CLI can exit
 
 function generateToken() {
   return require('crypto').randomBytes(32).toString('hex');
@@ -8446,7 +8457,7 @@ function maskKey(k) {
 }
 
 // POST /api/byok/set — store BYOK key with tier validation
-router.post('/byok/set', (req, res) => {
+router.post('/byok/set', _requireSignedIn, (req, res) => {
   try {
     // SECURITY: never trust a client-supplied `tier` to decide permissions —
     // derive it server-side from the customer record, defaulting to the lowest
@@ -8486,8 +8497,8 @@ router.post('/byok/set', (req, res) => {
     const store = loadJSON(BYOK_FILE, {});
     store[`${tier}:${provider}`] = { key, provider, tier, updatedAt: new Date().toISOString() };
     saveJSON(BYOK_FILE, store);
-    let masked = ''; try { masked = maskKey(key); } catch (_) { masked = '***'; }
-    console.log(`[BYOK] Set ${provider} key for tier=${tier} (key=${masked})`);
+    // KEY-SAFETY: never log any part of a key value.
+    console.log(`[BYOK] Set ${provider} key for tier=${tier}`);
     return res.json({ ok: true, message: `Key set for ${provider}` });
   } catch (e) {
     console.error('[BYOK] set error:', (e && e.stack) || e);   // full stack surfaces the real cause in Render logs

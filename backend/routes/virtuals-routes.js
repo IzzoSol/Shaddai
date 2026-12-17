@@ -1,10 +1,10 @@
 'use strict';
 // virtuals-routes.js — read-only REST surface for ZEROX's Virtuals ACP identity.
 // Mirrors the MCP tools (zerox_virtuals_me, zerox_virtuals_agent, zerox_wallet_status)
-// so the browser terminals (simple-signals, signals) can show the ACP identity,
-// marketplace listing, and live gas/wallet status without needing an MCP client.
-// These endpoints are GET-only and NEVER echo the VIRTUALS_API_KEY — identity
-// fields (agent id/name/wallet) are fine to expose; the secret stays server-side.
+// so the browser terminals (simple-signals, signals) can show the ACP identity
+// and marketplace listing without needing an MCP client.
+// These endpoints are GET-only and NEVER echo the VIRTUALS_API_KEY or any
+// wallet address (owner order 2026-12-16: wallets off everywhere).
 
 const express = require('express');
 const router = express.Router({ mergeParams: true });
@@ -12,8 +12,6 @@ const router = express.Router({ mergeParams: true });
 const KEY = () => String(process.env.VIRTUALS_API_KEY || process.env.VIRTUALS_ACP_KEY || '').trim();
 const ACS_BASE = () => (process.env.VIRTUALS_ACP_BASE || 'https://claw-api.virtuals.io').replace(/\/+$/, '');
 const ACPX_BASE = () => (process.env.VIRTUALS_ACPX_BASE || 'https://acpx.virtuals.io').replace(/\/+$/, '');
-const SOL_WALLET = () => String(process.env.VIRTUALS_SOL_WALLET || '').trim();
-const BASE_WALLET = () => String(process.env.VIRTUALS_BASE_WALLET || '').trim().toLowerCase();
 
 async function vApi(p) {
   const k = KEY();
@@ -40,8 +38,6 @@ router.get('/api/virtuals/status', async (req, res) => {
     ok: true,
     keySet: !!KEY(),
     base: ACS_BASE(),
-    solWallet: SOL_WALLET(),
-    baseWallet: BASE_WALLET(),
     identity: null,
     registered: null,
   };
@@ -60,7 +56,7 @@ router.get('/api/virtuals/status', async (req, res) => {
         agent,
         name: info.name || info.agent || null,
         id: info.id || info.agentId || null,
-        walletAddress: info.walletAddress || info.wallet || null,
+        walletAddress: null, // wallets off everywhere (owner order 2026-12-16)
         status: info.status || 'ok',
         tokenSymbol: info.tokenSymbol || null,
       };
@@ -91,7 +87,7 @@ router.get('/api/virtuals/agent/:id', async (req, res) => {
       name: info.name || info.agent || null,
       description: info.description || null,
       tokenSymbol: info.tokenSymbol || null,
-      walletAddress: info.walletAddress || info.wallet || null,
+      walletAddress: null, // wallets off everywhere (owner order 2026-12-16)
       offerings: Array.isArray(info.offerings) ? info.offerings.map((o) => ({
         name: o.name || o.jobOfferingName || o.title || '?',
         feeUsd: o.feeUsd || null,
@@ -103,38 +99,10 @@ router.get('/api/virtuals/agent/:id', async (req, res) => {
   }
 });
 
-// GET /api/virtuals/wallets — live gas/balance of the ZEROX agent wallets (public RPCs, read-only)
-router.get('/api/virtuals/wallets', async (req, res) => {
-  const resOut = { ok: true, wallets: [] };
-
-  if (BASE_WALLET()) {
-    try {
-      const r = await fetch('https://mainnet.base.org', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [BASE_WALLET(), 'latest'] }),
-        signal: AbortSignal.timeout(60000),
-      });
-      const j = await r.json().catch(() => ({}));
-      const eth = j.result ? parseInt(j.result, 16) / 1e18 : 0;
-      resOut.wallets.push({ chain: 'base', label: 'ZEROX Base (ACP provider)', address: BASE_WALLET(), balance: eth, funded: eth >= 0.001 });
-    } catch (e) { resOut.wallets.push({ chain: 'base', label: 'ZEROX Base (ACP provider)', address: BASE_WALLET(), balance: null, funded: null, error: String((e && e.message) || e) }); }
-  }
-
-  if (SOL_WALLET()) {
-    try {
-      const r = await fetch('https://api.mainnet-beta.solana.com', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [SOL_WALLET()] }),
-        signal: AbortSignal.timeout(60000),
-      });
-      const j = await r.json().catch(() => ({}));
-      const sol = j.result && j.result.value != null ? j.result.value / 1e9 : 0;
-      resOut.wallets.push({ chain: 'solana', label: 'ZEROX Solana agent', address: SOL_WALLET(), balance: sol, funded: sol >= 0.001 });
-    } catch (e) { resOut.wallets.push({ chain: 'solana', label: 'ZEROX Solana agent', address: SOL_WALLET(), balance: null, funded: null, error: String((e && e.message) || e) }); }
-  }
-
-  if (!resOut.wallets.length) resOut.detail = 'No agent wallets configured (VIRTUALS_BASE_WALLET / VIRTUALS_SOL_WALLET).';
-  res.json(resOut);
+// GET /api/virtuals/wallets — wallets off everywhere (owner order 2026-12-16):
+// always empty, no addresses, no balance lookups.
+router.get('/api/virtuals/wallets', (req, res) => {
+  res.json({ ok: true, wallets: [] });
 });
 
 module.exports = router;

@@ -33,8 +33,9 @@ function llmTool(def) {
       try {
         const r = await callLLM([{ role: 'system', content: DESIGN_SYS }, { role: 'user', content: def.prompt(p || {}) }], { maxTokens: def.maxTokens || 600, temperature: def.temp ?? 0.8, agentName: 'TURTLE' });
         const out = (r && r.content ? String(r.content) : '').trim();
+        try { await require('./lib/run-meter').settleRun({ userId: p && p.__userId, agent: 'TURTLE', provider: r.provider, model: r.model, usage: { inputTokens: r.tokens?.input || 0, outputTokens: r.tokens?.output || 0 }, byok: r.byok === true, ok: !!out }); } catch (_) {}
         return out || err('empty model output');
-      } catch (e) { return err(e); }
+      } catch (e) { try { await require('./lib/run-meter').settleRun({ userId: p && p.__userId, agent: 'TURTLE', provider: 'none', model: 'none', usage: {}, byok: false, ok: false }); } catch (_) {} return err(e); }
     },
   };
 }
