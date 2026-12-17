@@ -158,6 +158,7 @@
     var _skyAng     = 0;      // accumulated orbit angle (eased ramp-in, no jitter)
     var _descT      = 0;
     var _targetCode = null;
+    var _lastSpawn  = null;   // resolved safe landing from the last pickPortal (probe/tests)
 
     // Pre-allocated vectors / quaternions — NEVER create new objects inside update()
     var _lookAt   = new THREE.Vector3();
@@ -903,7 +904,6 @@
       if (_pickerEl) _pickerEl.style.display = 'none';
 
       var px = portal.pos[0], pz = portal.pos[1];
-      var gy = groundAt(px, pz);
 
       var _cd  = Math.hypot(px, pz);
       // Pull-back distance toward world-centre so the player lands IN FRONT OF the
@@ -922,10 +922,22 @@
       // the central stage/monument.
       if (_cd < 1) { landX = 0; landZ = -100; }
       else { landX = px - (px / _cd) * _off; landZ = pz - (pz / _cd) * _off; }
-      var eyeY = gy + 2.2;
+      // Resolve the landing itself (not the portal marker): grounded at the landing point,
+      // clear of colliders, off steep slopes, outside camp aggro, facing the portal.
+      var _spawn = { x: landX, z: landZ, y: groundAt(landX, landZ), groundY: groundAt(landX, landZ), ok: true };
+      if (global.WorldSpawnPoints && global.WorldSpawnPoints.resolve) {
+        _spawn = global.WorldSpawnPoints.resolve(
+          { x: landX, z: landZ, face: { x: px, z: pz }, kind: 'portal' },
+          { heightAt: groundAt, collides: global.WORLD_COLLIDES, camps: function () { var m = global.__mobs; try { return m && m.camps ? m.camps() : []; } catch (e) { return []; } } }
+        );
+        landX = _spawn.x; landZ = _spawn.z;
+      }
+      _lastSpawn = _spawn;
+      var eyeY = (_spawn.groundY != null ? _spawn.groundY : groundAt(landX, landZ)) + 2.2;
 
       playerPos.x = landX;
       playerPos.z = landZ;
+      if (_spawn.y != null && isFinite(_spawn.y)) playerPos.y = _spawn.y;
 
       _camStart.copy(camera.position);
       _rotFrom.copy(camera.quaternion);
@@ -1110,6 +1122,7 @@
       update:        update,
       isAnimating:   isAnimating,
       state:         function () { return _state; },   // debug/probe
+      lastSpawn:     function () { return _lastSpawn; },
       portalMarkers: portalMarkers,
     };
   };

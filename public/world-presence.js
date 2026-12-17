@@ -129,6 +129,73 @@
     return worst;
   }
 
+  /* ── spectate follow (dashboard "watch, nothing saved") ──
+   * In spectate mode the camera follows live presence: nearest online player,
+   * smoothed; with nobody online it slow-orbits the realm centre and the
+   * banner says so plainly. Drives window.__probeCam (the override world-main
+   * already honors every frame). Colosseum broadcast cams (?spectate=colosseum)
+   * own the camera there — this follow stands down for them. */
+  var SPEC_TAU_MS = 900, SPEC_BACK = 14, SPEC_UP = 7, ORBIT_R = 150, ORBIT_H = 70;
+  var specCam = null, specBanner = null, specOrbitA = 0;
+  function spectating() {
+    try { if (/[?&]spectate=colosseum\b/.test((root.location && root.location.search) || '')) return false; } catch (e) {}
+    try { if (/[?&]spectate=1\b/.test((root.location && root.location.search) || '')) return true; } catch (e) {}
+    try { return !!(root.localStorage && root.localStorage.getItem('shaddai.mode') === 'spectate'); } catch (e) { return false; }
+  }
+  function fin(v, fb) { v = +v; return isFinite(v) ? v : fb; }
+  // Nearest live record to a point, or null. Pure over the records map (testable).
+  function nearestLive(recs, px, pz, tNow) {
+    var best = null, bd = Infinity;
+    for (var id in recs) {
+      var r = recs[id]; if (!r || tNow - r.lastSeen > TTL_MS) continue;
+      var x = fin(r.cur && r.cur.x, NaN), z = fin(r.cur && r.cur.z, NaN);
+      if (!isFinite(x) || !isFinite(z)) continue;
+      var d = dist2(x, z, fin(px, 0), fin(pz, 0));
+      if (d < bd) { bd = d; best = r; }
+    }
+    return best;
+  }
+  // One smoothed camera step toward (tx,ty,tz) looking at (lx,ly,lz); finite in, finite out.
+  function camStep(cam, tx, ty, tz, lx, ly, lz, dtMs) {
+    tx = fin(tx, 0); ty = fin(ty, 0); tz = fin(tz, 0); lx = fin(lx, 0); ly = fin(ly, 0); lz = fin(lz, 0);
+    var k = 1 - Math.exp(-Math.min(250, Math.max(0, fin(dtMs, 16))) / SPEC_TAU_MS);
+    var c = cam || { pos: [tx, ty, tz], look: [lx, ly, lz] };
+    c.pos = [fin(c.pos[0], tx) + (tx - fin(c.pos[0], tx)) * k, fin(c.pos[1], ty) + (ty - fin(c.pos[1], ty)) * k, fin(c.pos[2], tz) + (tz - fin(c.pos[2], tz)) * k];
+    c.look = [fin(c.look[0], lx) + (lx - fin(c.look[0], lx)) * k, fin(c.look[1], ly) + (ly - fin(c.look[1], ly)) * k, fin(c.look[2], lz) + (lz - fin(c.look[2], lz)) * k];
+    return c;
+  }
+  function specBannerEl() {
+    if (specBanner) return specBanner;
+    if (typeof document === 'undefined' || !document.body) return null;
+    var el = document.createElement('div');
+    el.id = 'shdSpectateBanner';
+    el.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:4000;padding:6px 14px;border-radius:999px;background:rgba(4,20,16,.82);border:1px solid rgba(0,229,160,.5);color:#dff7ec;font:600 12px system-ui,sans-serif;letter-spacing:.4px;pointer-events:none';
+    document.body.appendChild(el);
+    specBanner = el;
+    return el;
+  }
+  function spectateTick(t, dt) {
+    // world-spectate.js owns the camera + overlay on ?spectate=1 (mob targets,
+    // event feed). This follow covers the dashboard-mode path it doesn't boot
+    // for, and stands down whenever its host is live so the two never fight.
+    if (root.__spectate) { if (specCam) { specCam = null; root.__probeCam = null; } if (specBanner) { specBanner.remove(); specBanner = null; } return; }
+    if (!spectating()) { if (specCam) { specCam = null; root.__probeCam = null; } if (specBanner) { specBanner.remove(); specBanner = null; } return; }
+    var anchor = specCam ? { x: specCam.look[0], z: specCam.look[2] } : { x: 0, z: 0 };
+    var tNow = now();
+    var target = nearestLive(records, anchor.x, anchor.z, tNow);
+    var online = 0; for (var id in records) { if (tNow - records[id].lastSeen <= TTL_MS) online++; }
+    if (target) {
+      var tx = target.cur.x, tz = target.cur.z, gy = groundY(tx, tz);
+      specCam = camStep(specCam, tx - SPEC_BACK * 0.7, gy + SPEC_UP, tz - SPEC_BACK * 0.7, tx, gy + 1.6, tz, dt);
+    } else {
+      specOrbitA += dt * 0.00004;
+      specCam = camStep(specCam, Math.sin(specOrbitA) * ORBIT_R, ORBIT_H, Math.cos(specOrbitA) * ORBIT_R, 0, 8, 0, dt);
+    }
+    root.__probeCam = { pos: specCam.pos.slice(), look: specCam.look.slice() };
+    var b = specBannerEl();
+    if (b) b.textContent = target ? 'Spectating · following ' + String(target.name || 'a player').slice(0, 24) + ' · ' + online + ' online' : 'Spectating · no players online — realm view';
+  }
+
   function update(players, opts) {
     if (OFF || !players || !players.length) { if (!OFF) startLoop(); return; }
     opts = opts || {};
@@ -170,10 +237,10 @@
     ensureStage();
     var dt = Math.min(100, Math.max(0, t - (lastTick || t))); lastTick = t;
     var k = 1 - Math.exp(-dt / TAU_MS);
-    var empty = true;
+    var empty = true, tNow = now();   // lastSeen is epoch ms (Date.now) — expiry must use the same clock, not the raf timestamp
     for (var id in records) {
       var rec = records[id];
-      if (t - rec.lastSeen > TTL_MS) { removeAvatar(id); continue; }     // absent > 8 s -> gone (server TTL)
+      if (tNow - rec.lastSeen > TTL_MS) { removeAvatar(id); continue; }     // absent > 8 s -> gone (server TTL)
       empty = false;
       var dx = rec.tgt.x - rec.cur.x, dz = rec.tgt.z - rec.cur.z, d2 = dx * dx + dz * dz;
       if (d2 > SNAP_DIST * SNAP_DIST) { rec.cur.x = rec.tgt.x; rec.cur.z = rec.tgt.z; }   // teleport/respawn: snap, don't glide
@@ -187,7 +254,8 @@
       if (rec.group) rec.group.position.set(rec.cur.x, groundY(rec.cur.x, rec.cur.z), rec.cur.z);
       else if (stage) buildAvatar(rec);
     }
-    if (!empty || count > 0) startLoop();
+    spectateTick(t, dt);
+    if (!empty || count > 0 || spectating()) startLoop();
   }
 
   function startLoop() {
@@ -199,11 +267,17 @@
     if (rafId != null && typeof root.cancelAnimationFrame === 'function') root.cancelAnimationFrame(rafId);
     rafId = null;
     for (var id in records) removeAvatar(id);
+    specCam = null; root.__probeCam = null;
+    if (specBanner) { specBanner.remove(); specBanner = null; }
   }
 
   root.WorldPresence = {
     update: update, stop: stop,
     MAX_AVATARS: MAX_AVATARS, TTL_MS: TTL_MS,
-    _records: records, _count: function () { return count; }, _tick: tick, _off: OFF
+    spectating: spectating,
+    spectateState: function () { var t = nearestLive(records, specCam ? specCam.look[0] : 0, specCam ? specCam.look[2] : 0, now()); return { spectating: spectating(), following: t ? t.id : null, cam: specCam ? { pos: specCam.pos.slice(), look: specCam.look.slice() } : null }; },
+    _records: records, _count: function () { return count; }, _tick: tick, _off: OFF,
+    _nearestLive: nearestLive, _camStep: camStep
   };
+  if (!OFF && spectating()) startLoop();   // spectate camera runs even before the first sync lands
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,7 +3,7 @@
  *   castle() -> { castle:{x,y,z}, pitCentre:{x,z} } | null   (world-void-castle anchors; gas around the keep, purple lava in the pit below the lip)
  *   .update(dt)   per frame (cheap: one biome lookup, throttled to 4 Hz)
  *   .state()      { realm, zone, warn, drain, forcedFight }
- * Zones: the VOID CASTLE keep = poison gas; the pit below the bridge = purple lava; Arctic realm = deep cold; Volcano realm = scorching air; the Void realm forces FIGHT mode.
+ * Zones: the VOID CASTLE keep = poison gas; the pit below the bridge = purple lava; Arctic realm = deep cold; Volcano realm = scorching air; Void realm = void drain (world-realm-hazards ZONES 'void-drain', owner 2026-10-22: the void needs a gas mask) and forces FIGHT mode. Castle sub-zones override the realm zone.
  * Realm membership is STRICT (inside the realm's wedge and radius band); the layout's nearest-realm fallback is never used for hazards.
  * Gear comes from perks (world-inventory ShdInv): mask-gas / mask-lava / mask-arctic (level numbers) and resist-fire / resist-cold / resist-poison / resist-void (0..1).
  * SAFETY: until the gear shop exists, hazards only weaken you: HP never drops below FLOOR (25) from a hazard.
@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var FLOOR = 25, TICK = 0.25, GAS_R_M = 120, PIT_R_M = 165, LAVA_BELOW_M = 25;
-  var REALM_ZONE = { arctic: 'arctic-cold', volcano: 'ember-heat', desert: 'desert-sun' };
+  var REALM_ZONE = { arctic: 'arctic-cold', volcano: 'ember-heat', desert: 'desert-sun', void: 'void-drain' };
   function create(o) {
     var H = o.hazards || root.WorldRealmHazards, M = o.mode || root.WorldCombatMode, U = 7 / 1.8, acc = 0, st = { realm: null, zone: null, warn: null, drain: 1, forcedFight: false }, warnT = -99, now = o.clock || function () { return Date.now() / 1000; };
     function bf(el) { var B = o.buffs || root.WorldBuffs; return B ? B.resist(el) : 0; }   // food and drink buffs add to clothing resistance
@@ -50,7 +50,8 @@
       if (r.hp > 0) {
         var hp = o.getHP(); if (hp > FLOOR) { var nhp = Math.max(FLOOR, hp - r.hp); o.setHP(nhp); if (o.onHurt && hp - nhp > 0.5) o.onHurt(hp - nhp); }
       }
-      if (st.warn && o.toast && now() - warnT > 12) { warnT = now(); o.toast(H.ZONES[zid].name + ' - ' + st.warn); }
+      // P1-12 (2026-11-20): zone channel — the warn replaces any live zone toast instead of stacking with it.
+      if (st.warn && o.toast && now() - warnT > 12) { warnT = now(); o.toast(H.ZONES[zid].name + ' - ' + st.warn, { tag: 'zone', life: 2000 }); }
       return st;
     }
     return { update: update, state: function () { return st; }, gear: gear };

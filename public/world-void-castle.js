@@ -258,6 +258,21 @@
     function octXY(B, X, Y, h0, h1, r, hex, rTop) { B.add(oct(rTop == null ? 1 : rTop / r, 1), M(X, (h0 + h1) / 2, -Y, r, h1 - h0, r), hex); }
 
     var stone = new Builder(), glow = new Builder();
+    /* door/window/trim pass (2026-11-30): every lit window gains a finished
+     * frame — lintel, sill, jambs, mullion cross — so panes read as windows,
+     * not glow slits (modular-building bay technique; merged builders, so
+     * zero new draw calls). Centre (cx,cz) is local (X,-Y); th = face yaw. */
+    function framedWin(cx, cy, cz, w, hgt, th, hex) {
+      var tx = Math.cos(th), tz = -Math.sin(th), nx = Math.sin(th), nz = Math.cos(th);
+      glow.add(BOX, M(cx, cy, cz, w, hgt, 0.06, 0, th, 0), hex);
+      stone.add(BOX, M(cx, cy + hgt / 2 + 0.1, cz, w + 0.38, 0.2, 0.12, 0, th, 0), PAL.stoneTrim);
+      stone.add(BOX, M(cx, cy - hgt / 2 - 0.1, cz, w + 0.38, 0.2, 0.12, 0, th, 0), PAL.stoneTrim);
+      [-1, 1].forEach(function (sg) {
+        stone.add(BOX, M(cx + tx * sg * (w / 2 + 0.1), cy, cz + tz * sg * (w / 2 + 0.1), 0.2, hgt + 0.2, 0.12, 0, th, 0), PAL.stoneTrim);
+      });
+      stone.add(BOX, M(cx + nx * 0.03, cy, cz + nz * 0.03, 0.07, hgt, 0.07, 0, th, 0), PAL.seam);
+      stone.add(BOX, M(cx + nx * 0.03, cy, cz + nz * 0.03, w, 0.07, 0.07, 0, th, 0), PAL.seam);
+    }
     var colliders = [], tops = [];
     function addObb(X, Y, hx, hz, rot, top, label, deckOnly) {
       var r = { x: X * UU, z: -Y * UU, hx: hx * UU, hz: hz * UU, rot: rot || 0, top: top * UU, label: 'void-castle:' + label };
@@ -272,8 +287,8 @@
 
     // ════════ PLINTH (the rise) ════════
     var baseMin = Infinity;
-    for (var gi = -4; gi <= 4; gi++) for (var gj = -4; gj <= 4; gj++) baseMin = Math.min(baseMin, hM(CX + gi * PLB / 4, CY + gj * PLB / 4));
-    var PB = Math.min(baseMin - 2, TOP - 4);
+    for (var gi = -20; gi <= 20; gi++) for (var gj = -20; gj <= 20; gj++) baseMin = Math.min(baseMin, hM(CX + gi * PLB / 20, CY + gj * PLB / 20));
+    var PB = Math.min(baseMin - 10, TOP - 4);   // skirt buried below the lowest sampled ground: seals the undercroft (2026-12-05 audit)
     stone.add(tpl('plinth', function () { return new THREE.CylinderGeometry(PL * Math.SQRT2, PLB * Math.SQRT2, 1, 4, 1, false, Math.PI / 4); }),
       M(CX, (PB + TOP) / 2, -CY, 1, TOP - PB, 1), PAL.plinth);
     for (var e4 = 0; e4 < 4; e4++) {                          // cyan top-edge inlays + a dark panel seam band
@@ -281,6 +296,56 @@
       glow.add(BOX, M(CX + ex, TOP - 0.18, -CY + ez, 2 * PL + 0.1, 0.12, 0.12, 0, ang, 0), PAL.cyan);
       glow.add(BOX, M(CX + ex * 1.03, TOP - 3.2, -CY + ez * 1.03, 2 * PL * 1.02, 0.1, 0.1, 0, ang, 0), PAL.violet);
     }
+    /* PLINTH FINISH (2026-12-04 round 4): the close frame read plinth-heavy
+     * — a blank dark mass under the walls. Stepped stone bands, vertical
+     * panel seams, corner buttresses and a gate terrace break the mass so
+     * the gate and towers read. Merged builders only: no new draw calls,
+     * colliders/tops unchanged. */
+    var plinthH = TOP - PB;
+    function plinthHalf(h) { return PL + (PLB - PL) * ((TOP - h) / Math.max(1, plinthH)); }
+    [PB + 2.2, (PB + TOP) / 2, TOP - 2.4].forEach(function (bh) {
+      if (bh <= PB + 0.6 || bh >= TOP - 0.6) return;
+      var hf = plinthHalf(bh);
+      for (var bf = 0; bf < 4; bf++) {
+        var ba = bf * Math.PI / 2, bx = Math.sin(ba) * (hf + 0.05), bz = Math.cos(ba) * (hf + 0.05);
+        stone.add(BOX, M(CX + bx, bh, -CY + bz, 2 * hf + 0.2, 0.4, 0.16, 0, ba, 0), PAL.stoneTrim);
+        glow.add(BOX, M(CX + bx, bh + 0.34, -CY + bz, 2 * hf + 0.2, 0.09, 0.1, 0, ba, 0), PAL.cyan);
+      }
+    });
+    for (var sf = 0; sf < 4; sf++) {
+      var sa2 = sf * Math.PI / 2, snx = Math.sin(sa2), snz = Math.cos(sa2), stx = Math.cos(sa2), stz = -Math.sin(sa2);
+      for (var sd2 = -30; sd2 <= 30; sd2 += 10) {
+        var shf = plinthHalf((PB + TOP) / 2);
+        stone.add(BOX, M(CX + snx * (shf + 0.05) + stx * sd2, (PB + TOP) / 2, -CY + snz * (shf + 0.05) + stz * sd2, 0.22, Math.max(1, plinthH - 2), 0.14, 0, sa2, 0), PAL.stoneTrim);
+      }
+    }
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (cn) {
+      boxXY(stone, CX + cn[0] * PL, CY + cn[1] * PL, PB - 2, TOP - 0.5, 3.4, 3.4, Math.PI / 4, PAL.stoneTrim);
+      boxXY(glow, CX + cn[0] * PL, CY + cn[1] * PL, TOP - 0.5, TOP - 0.15, 3.7, 3.7, Math.PI / 4, PAL.cyan);   // buttress cap light
+    });
+    /* LOWER PLINTH FINISH (2026-12-05 K8): the side frame still read a blank
+     * dark mass below the mid band. Base course, lower ribs and dark panel
+     * insets break the lower half on the same merged builders. */
+    for (var bf2 = 0; bf2 < 4; bf2++) {
+      var ba2 = bf2 * Math.PI / 2, snx2 = Math.sin(ba2), snz2 = Math.cos(ba2), stx2 = Math.cos(ba2), stz2 = -Math.sin(ba2);
+      var hfB = plinthHalf(PB + 0.9);
+      stone.add(BOX, M(CX + snx2 * (hfB + 0.12), PB + 0.9, -CY + snz2 * (hfB + 0.12), 2 * hfB + 0.4, 1.5, 0.3, 0, ba2, 0), PAL.stoneTrim);   // base course
+      var midH = (PB + TOP) / 2;
+      for (var rd = -33.75; rd <= 33.75; rd += 7.5) {
+        var hfR = plinthHalf((PB + midH) / 2);
+        stone.add(BOX, M(CX + snx2 * (hfR + 0.06) + stx2 * rd, (PB + midH) / 2 + 0.4, -CY + snz2 * (hfR + 0.06) + stz2 * rd, 0.3, Math.max(1, midH - PB - 2.2), 0.18, 0, ba2, 0), PAL.stoneTrim);   // lower ribs
+        if (rd < 33) stone.add(BOX, M(CX + snx2 * (hfR + 0.03) + stx2 * (rd + 3.75), (PB + midH) / 2 + 0.4, -CY + snz2 * (hfR + 0.03) + stz2 * (rd + 3.75), 5.6, Math.max(1, midH - PB - 3.4), 0.08, 0, ba2, 0), PAL.seam);   // dark panel insets
+      }
+    }
+    var gt = cv(0, -38.6);
+    boxXY(stone, gt[0], gt[1], TOP - 0.05, TOP + 0.28, 20, 3.2, castleRot, PAL.cobble);   // gate-terrace
+    var ge = cv(0, -40.1);
+    boxXY(glow, ge[0], ge[1], TOP + 0.28, TOP + 0.4, 20, 0.3, castleRot, PAL.cyan);        // gate-terrace edge light
+    [-8, 8].forEach(function (gu) {
+      var gc2 = cv(gu, -38.6);
+      boxXY(stone, gc2[0], gc2[1], TOP, TOP + 3.4, 0.7, 0.7, castleRot, PAL.stoneTrim);    // gate light column
+      boxXY(glow, gc2[0], gc2[1], TOP + 3.4, TOP + 4.0, 0.55, 0.55, castleRot, PAL.magenta);
+    });
     addObb(CX, CY, PL + 2, PL + 2, 0, TOP, 'plinth');
 
     // ════════ CURTAIN WALLS + MERLONS + INLAYS ════════
@@ -294,8 +359,36 @@
         boxXY(stone, a[0] + tx * d + nx * 0.7, a[1] + ty * d + ny * 0.7, TOP + WH, TOP + WH + 1.5, 1.6, 1.2, rot, PAL.stoneTrim, 0.2);
       }
       for (var sd = 7.5; sd < len - 1; sd += 7.5) boxXY(stone, a[0] + tx * sd + nx * (WT / 2 + 0.02), a[1] + ty * sd + ny * (WT / 2 + 0.02), H0 + 0.5, TOP + WH - 0.3, 0.18, 0.1, rot, PAL.seam);
+      /* trim pass: framed arrow slits on the seam rhythm + cornice band under the merlons */
+      for (var wd = 3.75; wd < len - 1; wd += 7.5) {
+        var wx = a[0] + tx * wd + nx * (WT / 2 + 0.05), wy = a[1] + ty * wd + ny * (WT / 2 + 0.05);
+        framedWin(wx, TOP + 6.8, -wy, 0.3, 1.7, rot, PAL.magenta);
+      }
+      boxXY(stone, mx + nx * (WT / 2 + 0.05), my + ny * (WT / 2 + 0.05), TOP + WH - 0.6, TOP + WH - 0.18, len - 0.4, 0.14, rot, PAL.stoneTrim);
       boxXY(glow, mx + nx * (WT / 2 + 0.04), my + ny * (WT / 2 + 0.04), TOP + 10.4, TOP + 10.55, len - 1, 0.08, rot, PAL.cyan);
       boxXY(glow, mx + nx * (WT / 2 + 0.04), my + ny * (WT / 2 + 0.04), TOP + 2.0, TOP + 2.1, len - 1, 0.08, rot, PAL.violet);
+      /* building-detail pass (2026-12-05): wall-foot skirting courses, a
+       * pilaster rhythm on the seam lines, and framed panel insets between
+       * pilasters so the curtain wall reads panelled at eye level. Merged
+       * builders only; colliders unchanged. */
+      boxXY(stone, mx + nx * (WT / 2 + 0.10), my + ny * (WT / 2 + 0.10), H0, TOP + 0.75, len - 0.2, 0.24, rot, PAL.stoneTrim);
+      boxXY(stone, mx + nx * (WT / 2 + 0.07), my + ny * (WT / 2 + 0.07), TOP + 0.75, TOP + 1.15, len - 0.3, 0.16, rot, PAL.cobble);
+      /* final bottoms finish: a grounded cobble toe + bottom rail so the
+       * wall foot reads seated on the plinth at close zoom, not a dark merge */
+      boxXY(stone, mx + nx * (WT / 2 + 0.13), my + ny * (WT / 2 + 0.13), H0, TOP + 0.30, len - 0.1, 0.34, rot, PAL.cobble);
+      boxXY(stone, mx + nx * (WT / 2 + 0.08), my + ny * (WT / 2 + 0.08), TOP + 1.15, TOP + 1.34, len - 0.3, 0.18, rot, PAL.stoneTrim);
+      for (var pd2 = 7.5; pd2 < len - 1; pd2 += 7.5) {
+        var px3 = a[0] + tx * pd2 + nx * (WT / 2 + 0.09), py3 = a[1] + ty * pd2 + ny * (WT / 2 + 0.09);
+        boxXY(stone, px3, py3, H0, TOP + WH - 0.7, 0.55, 0.22, rot, PAL.stoneTrim, 0.12);
+        boxXY(stone, px3, py3, H0, TOP + 1.3, 0.85, 0.3, rot, PAL.cobble);
+        boxXY(stone, px3, py3, TOP + WH - 1.15, TOP + WH - 0.7, 0.8, 0.28, rot, PAL.stoneDark);
+      }
+      for (var wd2 = 3.75; wd2 < len - 1; wd2 += 7.5) {
+        var qx = a[0] + tx * wd2 + nx * (WT / 2 + 0.03), qy = a[1] + ty * wd2 + ny * (WT / 2 + 0.03);
+        boxXY(stone, qx, qy, TOP + 1.7, TOP + 5.1, 5.4, 0.07, rot, PAL.stoneDark);
+        boxXY(stone, qx, qy, TOP + 5.1, TOP + 5.32, 5.7, 0.12, rot, PAL.stoneTrim);
+        boxXY(stone, qx, qy, TOP + 1.48, TOP + 1.7, 5.7, 0.12, rot, PAL.stoneTrim);
+      }
       addObb(mx, my, len / 2, WT / 2, rot, TOP + WH, label);
     }
     // counter-clockwise seen from above (Y north) so the right-hand normal (ty, -tx) points outward
@@ -312,10 +405,25 @@
       octXY(stone, p[0], p[1], H0, TOP + h, r, PAL.stone);
       octXY(stone, p[0], p[1], TOP + h - 0.8, TOP + h + 0.8, r * 1.15, PAL.stoneTrim, r * 1.15 * 1.08);   // crown flare
       octXY(stone, p[0], p[1], TOP + h + 0.8, TOP + h + 1.2, r * 0.82, PAL.stoneDark);
+      /* building-detail pass: base plinth ring + stone string courses so
+       * the shaft reads in storeys, not one plain tube */
+      octXY(stone, p[0], p[1], H0, TOP + 0.34, r * 1.19, PAL.cobble, r * 1.10);
+      octXY(stone, p[0], p[1], H0, TOP + 1.1, r * 1.14, PAL.stoneTrim, r * 1.06);
+      /* building-detail pass (2026-12-05): stepped second base ring, lower +
+       * mid string bands, and alternating corner stones on the lower shaft */
+      octXY(stone, p[0], p[1], TOP + 1.1, TOP + 1.75, r * 1.08, PAL.cobble, r * 1.04);
+      [0.12, 0.5].forEach(function (f) { stone.add(oct(1, 1, true), M(p[0], TOP + h * f, -p[1], r * 1.025, 0.26, r * 1.025), PAL.cobble); });
+      for (var qk = 0; qk < 8; qk++) {
+        var qth = qk * Math.PI / 4 + Math.PI / 8 + castleRot, qap = r * 1.01;
+        for (var qq = 0; qq < 3; qq++) {
+          stone.add(BOX, M(p[0] + Math.sin(qth) * qap, TOP + 2.2 + qq * 1.15, -p[1] + Math.cos(qth) * qap, qq % 2 ? 0.55 : 0.75, 0.85, 0.22, 0, qth, 0), qq % 2 ? PAL.cobble : PAL.stoneTrim, 0.1);
+        }
+      }
+      [0.28, 0.72].forEach(function (f) { stone.add(oct(1, 1, true), M(p[0], TOP + h * f, -p[1], r * 1.03, 0.34, r * 1.03), PAL.stoneTrim); });
       [0.33, 0.66].forEach(function (f) { glow.add(oct(1, 1, true), M(p[0], TOP + h * f, -p[1], r * 1.012, 0.16, r * 1.012), PAL.violet); });
-      for (var k = 0; k < 8; k += 2) {                       // slit windows on alternating faces
+      for (var k = 0; k < 8; k += 2) {                       // slit windows on alternating faces (framed, trim pass)
         var th = k * Math.PI / 4 + castleRot, ap = r * Math.cos(Math.PI / 8) + 0.03;
-        glow.add(BOX, M(p[0] + Math.sin(th) * ap, TOP + h * 0.5, -p[1] + Math.cos(th) * ap, 0.35, 2.6, 0.06, 0, th, 0), PAL.magenta);
+        framedWin(p[0] + Math.sin(th) * ap, TOP + h * 0.5, -p[1] + Math.cos(th) * ap, 0.35, 2.6, th, PAL.magenta);
       }
       spireSpots.push({ X: p[0], Y: p[1], h: TOP + h + 1.2, len: spireLen });
       addCircle(p[0], p[1], r * 1.02, TOP + h, label);
@@ -336,11 +444,60 @@
       // portcullis: glowing bars just inside the front face, backlit passage behind
       var pv = v0 + 0.6;
       for (var bu = -2.8; bu <= 2.81; bu += 0.8) { var bc = cv(bu, pv); boxXY(glow, bc[0], bc[1], TOP, TOP + OH - 0.2, 0.14, 0.14, castleRot, PAL.portcullis); }
-      for (var bh = 1.2; bh < OH - 0.5; bh += 1.6) { var hc = cv(0, pv); boxXY(glow, hc[0], hc[1], TOP + bh, TOP + bh + 0.14, 2 * OW - 0.2, 0.12, castleRot, PAL.portcullis); }
+      for (var bh = 1.2; bh < OH - 0.5; bh += 1.6) { var hc = cv(0, pv); boxXY(glow, hc[0], hc[1], TOP + bh, TOP + bh + 0.14, 2 * OW - 0.6, 0.12, castleRot, PAL.portcullis); }
+      /* trim pass: portcullis teeth, gate surround, quoins, keystone, bands,
+       * threshold, sconces — the gate reads as a finished door, not a grille */
+      for (var tu = -2.8; tu <= 2.81; tu += 0.8) { var tc = cv(tu, pv);
+        glow.add(BOX, M(tc[0], TOP + 0.18, -tc[1], 0.24, 0.24, 0.14, 0, castleRot, Math.PI / 4 * dirY), PAL.portcullis); }
+      [-1, 1].forEach(function (sg) { var jc = cv(sg * (OW + 0.35), v0 + 0.1);
+        boxXY(stone, jc[0], jc[1], TOP - 0.2, TOP + OH + 0.3, 0.7, 0.35, castleRot, PAL.stoneTrim); });
+      var lc = cv(0, v0 + 0.1); boxXY(stone, lc[0], lc[1], TOP + OH + 0.15, TOP + OH + 0.75, 2 * OW + 1.6, 0.35, castleRot, PAL.stoneTrim);
+      var kc = cv(0, v0 + 0.05); boxXY(stone, kc[0], kc[1], TOP + OH + 0.1, TOP + OH + 1.7, 1.0, 0.45, castleRot, PAL.stoneTrim, 0.1);
+      [-1, 1].forEach(function (sg) {
+        for (var qh = 0.8; qh < GH - 0.5; qh += 1.7) { var qc = cv(sg * (7.85 + ((qh / 1.7 | 0) % 2) * 0.18), v0 + 0.06);
+          boxXY(stone, qc[0], qc[1], TOP + qh, TOP + qh + 0.85, 0.75, 0.16, castleRot, PAL.stoneTrim, 0.15); }
+        var sc = cv(sg * 4.7, v0 - 0.25);
+        boxXY(stone, sc[0], sc[1], TOP + 5.1, TOP + 5.35, 0.5, 0.5, castleRot, PAL.stoneTrim);
+        glow.add(tpl('octa', function () { return new THREE.OctahedronGeometry(0.35, 0); }), M(sc[0], TOP + 5.75, -sc[1], 1, 1.5, 1), PAL.cyan);
+      });
+      var bc2 = cv(0, v0 + 0.06); boxXY(stone, bc2[0], bc2[1], TOP + 13.4, TOP + 13.85, 16.2, 0.14, castleRot, PAL.stoneTrim);
+      var th2 = cv(0, v0 - 0.7); boxXY(stone, th2[0], th2[1], TOP - 0.15, TOP + 0.22, 7.6, 1.7, castleRot, PAL.cobble);
+      /* building-detail pass (2026-12-05): lower threshold step + base course
+       * bands flanking the portal so the gate foot reads finished */
+      var th3 = cv(0, v0 - 1.9); boxXY(stone, th3[0], th3[1], TOP - 0.35, TOP + 0.02, 8.6, 1.1, castleRot, PAL.stoneTrim);
+      [-1, 1].forEach(function (sg) { var gb2 = cv(sg * 5.6, v0 - 0.12);
+        boxXY(stone, gb2[0], gb2[1], TOP - 0.1, TOP + 0.85, 4.6, 0.3, castleRot, PAL.cobble);
+        boxXY(stone, gb2[0], gb2[1], TOP + 0.85, TOP + 1.1, 4.8, 0.36, castleRot, PAL.stoneTrim); });
+      /* building-detail pass: roof coping band + corner finials */
+      var cp2 = cv(0, v0 + 0.4); boxXY(stone, cp2[0], cp2[1], TOP + GH - 0.35, TOP + GH + 0.05, 16.4, 0.9, castleRot, PAL.stoneTrim);
+      [-7.6, 7.6].forEach(function (fu) { var fc3 = cv(fu, v0 + 0.6);
+        glow.add(tpl('octa', function () { return new THREE.OctahedronGeometry(0.35, 0); }), M(fc3[0], TOP + GH + 0.85, -fc3[1], 1, 1.6, 1), PAL.cyan); });
+      /* Loop 2 interior finish: the gate passage itself reads finished from
+       * inside — recessed side panels with lit slits, floor inlay lines,
+       * ceiling beam bands, an inner arch frame at the courtyard end and
+       * wall sconces (merged builders, zero new draw calls) */
+      [-1, 1].forEach(function (sg) {
+        var pc = cv(sg * (OW - 0.06), vm);
+        boxXY(stone, pc[0], pc[1], TOP + 1.1, TOP + OH - 1.1, 0.12, depth - 1.4, castleRot, PAL.stoneTrim, 0.08);
+        boxXY(stone, pc[0], pc[1], TOP + 1.5, TOP + OH - 1.5, 0.16, depth - 2.2, castleRot, PAL.stoneDark);
+        [-2.2, 0, 2.2].forEach(function (vo) { var vc2 = cv(sg * (OW - 0.16), vm + vo);
+          boxXY(glow, vc2[0], vc2[1], TOP + 2.2, TOP + OH - 2.2, 0.06, 0.22, castleRot, PAL.cyan); });
+        var sc2 = cv(sg * (OW - 0.35), vm);
+        boxXY(stone, sc2[0], sc2[1], TOP + 5.6, TOP + 5.8, 0.4, 0.4, castleRot, PAL.stoneTrim);
+        glow.add(tpl('octa', function () { return new THREE.OctahedronGeometry(0.35, 0); }), M(sc2[0], TOP + 6.15, -sc2[1], 0.8, 1.3, 0.8), PAL.cyan);
+        var fl2 = cv(sg * 1.7, vm);
+        boxXY(glow, fl2[0], fl2[1], TOP + 0.01, TOP + 0.09, 0.2, depth - 0.6, castleRot, PAL.cyan);
+      });
+      [-2.6, 0, 2.6].forEach(function (vo) { var bc3 = cv(0, vm + vo);
+        boxXY(stone, bc3[0], bc3[1], TOP + OH - 0.55, TOP + OH, 2 * OW + 0.3, 0.55, castleRot, PAL.stoneTrim); });
+      [-1, 1].forEach(function (sg) { var ij = cv(sg * (OW + 0.3), v1 - 0.15);
+        boxXY(stone, ij[0], ij[1], TOP - 0.2, TOP + OH + 0.25, 0.65, 0.35, castleRot, PAL.stoneTrim); });
+      var il = cv(0, v1 - 0.15); boxXY(stone, il[0], il[1], TOP + OH + 0.1, TOP + OH + 0.7, 2 * OW + 1.5, 0.35, castleRot, PAL.stoneTrim);
+      var ik = cv(0, v1 - 0.1); boxXY(stone, ik[0], ik[1], TOP + OH + 0.05, TOP + OH + 1.5, 0.95, 0.42, castleRot, PAL.stoneTrim, 0.1);
       var bl = cv(0, v1 - 0.5); boxXY(glow, bl[0], bl[1], TOP, TOP + OH, 2 * OW, 0.1, castleRot, PAL.backlight);
-      var ff = cv(0, v0 - 0.02);                                     // frame inlays + sigil ring above the gate
+      var ff = cv(0, v0 - 0.02);                                     // frame inlays + plain halo ring above the gate
       [-1, 1].forEach(function (sg) { var fc = cv(sg * (OW + 0.1), v0 - 0.03); boxXY(glow, fc[0], fc[1], TOP, TOP + OH - 1.4, 0.12, 0.06, castleRot, PAL.cyan); });
-      glow.add(tpl('sigil', function () { return new THREE.TorusGeometry(1.6, 0.12, 6, 24); }), M(ff[0], TOP + 12.6, -ff[1] + 0.04 * dirY, 1, 1, 1, 0, castleRot, 0), PAL.magenta);
+      glow.add(tpl('halo-ring', function () { return new THREE.TorusGeometry(1.6, 0.12, 6, 24); }), M(ff[0], TOP + 12.6, -ff[1] + 0.04 * dirY, 1, 1, 1, 0, castleRot, 0), PAL.magenta);
       var gc = cv(0, vm);
       addObb(gc[0], gc[1], 8, depth / 2, castleRot, TOP + GH, 'gatehouse');   // closed portcullis → solid (remove to open)
     })();
@@ -365,13 +522,41 @@
         glow.add(BOX, M(X + Math.sin(co) * 8.85, TOP + 28, -Y + Math.cos(co) * 8.85, 0.1, 19, 0.1, 0, co, 0), PAL.cyan);
         [24, 31, 43, 47].forEach(function (hh) {
           var ap = (hh < 38 ? 8.8 : 7.35) * Math.cos(Math.PI / 8) + 0.04;
-          glow.add(BOX, M(X + Math.sin(th) * ap, TOP + hh, -Y + Math.cos(th) * ap, 0.45, 2.8, 0.06, 0, th, 0), k % 2 ? PAL.violet : PAL.magenta);
+          framedWin(X + Math.sin(th) * ap, TOP + hh, -Y + Math.cos(th) * ap, 0.45, 2.8, th, k % 2 ? PAL.violet : PAL.magenta);
         });
         if (k % 2 === 1) {                                     // antenna masts on the 38 m shoulder
           var mx = X + Math.sin(co) * 8.9, my = -Y + Math.cos(co) * 8.9;
           stone.add(hex6(0.12, 0.28), M(mx, TOP + 43, my, 1, 8.4, 1), PAL.stoneTrim);
           glow.add(tpl('octa', function () { return new THREE.OctahedronGeometry(0.35, 0); }), M(mx, TOP + 47.5, my, 1, 1.6, 1), PAL.cyan);
         }
+      }
+      /* keep-base lit windows (2026-11-30 castle finish): warm/cool lit rows on all four faces (framed, trim pass) */
+      for (var kf = 0; kf < 4; kf++) { var af = kf * Math.PI / 2 + castleRot;
+        for (var kw = -8; kw <= 8; kw += 4) { [6, 11, 15].forEach(function (kh) {
+          framedWin(X + Math.sin(af) * 12.03 + Math.cos(af) * kw, TOP + kh, -Y + Math.cos(af) * 12.03 - Math.sin(af) * kw, 0.7, 1.8, af, (kw + kh) % 8 ? PAL.violet : PAL.cyan);
+        }); }
+      }
+      /* building-detail pass: keep-base corner pilasters + string courses
+       * at each window row so the base reads in finished storeys */
+      [[-12, -10], [12, -10], [-12, 14], [12, 14]].forEach(function (cp) {
+        var cc = cv(cp[0], cp[1]);
+        boxXY(stone, cc[0], cc[1], H0, TOP + 18, 1.1, 1.1, castleRot, PAL.stoneTrim, 0.12);
+        boxXY(stone, cc[0], cc[1], TOP + 17.6, TOP + 18.2, 1.5, 1.5, castleRot, PAL.stoneDark);
+      });
+      for (var kf2 = 0; kf2 < 4; kf2++) { var af2 = kf2 * Math.PI / 2 + castleRot;
+        [4.2, 9.2, 13.2, 17.2].forEach(function (ch) {
+          stone.add(BOX, M(X + Math.sin(af2) * 12.06, TOP + ch, -Y + Math.cos(af2) * 12.06, 24.4, 0.32, 0.14, 0, af2, 0), PAL.stoneTrim);
+        });
+      }
+      /* building-detail pass (2026-12-05): keep base course + framed panel
+       * insets in the lower storey between the window columns */
+      for (var kf3 = 0; kf3 < 4; kf3++) { var af3 = kf3 * Math.PI / 2 + castleRot;
+        stone.add(BOX, M(X + Math.sin(af3) * 12.08, TOP + 0.55, -Y + Math.cos(af3) * 12.08, 24.5, 1.1, 0.2, 0, af3, 0), PAL.cobble);
+        [-6, -2, 2, 6].forEach(function (kw2) {
+          stone.add(BOX, M(X + Math.sin(af3) * 12.04 + Math.cos(af3) * kw2, TOP + 2.45, -Y + Math.cos(af3) * 12.04 - Math.sin(af3) * kw2, 2.7, 2.3, 0.08, 0, af3, 0), PAL.stoneDark);
+          stone.add(BOX, M(X + Math.sin(af3) * 12.06 + Math.cos(af3) * kw2, TOP + 3.68, -Y + Math.cos(af3) * 12.06 - Math.sin(af3) * kw2, 3.0, 0.18, 0.12, 0, af3, 0), PAL.stoneTrim);
+          stone.add(BOX, M(X + Math.sin(af3) * 12.06 + Math.cos(af3) * kw2, TOP + 1.22, -Y + Math.cos(af3) * 12.06 - Math.sin(af3) * kw2, 3.0, 0.18, 0.12, 0, af3, 0), PAL.stoneTrim);
+        });
       }
       var fc = cv(0, 2 - 12.05);                               // main conduit: gate-facing magenta line feeding the dome
       boxXY(glow, fc[0], fc[1], TOP + 1, TOP + 17.5, 0.3, 0.06, castleRot, PAL.magenta);
@@ -381,6 +566,13 @@
       for (var rb = 0; rb < 3; rb++) glow.add(tpl('rib', function () { return new THREE.TorusGeometry(DOME_R * 1.06, 0.1, 5, 32, Math.PI); }),
         M(X, DOME_H, -Y, 1, 0.9, 1.15, 0, rb * Math.PI / 3 + castleRot, 0), PAL.cyan);
       addObb(X, Y, 12, 12, castleRot, TOP + 18, 'keep');
+      /* Loop 4 upper-keep seal audit: the central tower tiers above the keep
+       * roof carried no collider (every corner/gate tower has one), so a
+       * flying mount could clip through the sealed tower. Tier circles match
+       * the octagon tiers (r 9 → shoulder trim at 38.8, r 7.5 → crown at 50);
+       * the dome and spires stay visual-only, same as the corner spires. */
+      addCircle(X, Y, 9 * 1.02, TOP + 38.8, 'keep-tower');
+      addCircle(X, Y, 7.5 * 1.02, TOP + 50, 'keep-crown');
     })();
 
     // ════════ CAUSEWAY (void bridge): arc-length resample, deck ribbon, slab, beds, parapets, pylons, braziers ════════
@@ -461,7 +653,11 @@
     // pylons into the void (wherever the ground drops > 3 m under the deck)
     for (var ps = 10; ps < LEN - 10; ps += 16) {
       var pm = at(ps); if (pm.g > pm.y - 3) continue;
-      var prot = Math.atan2(pm.ty, pm.tx), pb = pm.g - 1.5, ptop = pm.y - SLAB_T;
+      var prot = Math.atan2(pm.ty, pm.tx), ptop = pm.y - SLAB_T;
+      var pb = pm.g;   // foot to the LOWEST ground across the pylon footprint, never centreline only (2026-12-05 audit)
+      [-4.75, 0, 4.75].forEach(function (lat) { [-1.3, 1.3].forEach(function (lon) {
+        pb = Math.min(pb, hM(pm.X + pm.nx * lat + pm.tx * lon, pm.Y + pm.ny * lat + pm.ty * lon)); }); });
+      pb -= 6;
       boxXY(stone, pm.X, pm.Y, pb, ptop, 2.6, 9.5, prot, PAL.stone);
       boxXY(stone, pm.X, pm.Y, ptop - 1.2, ptop, 3.4, 11.5, prot, PAL.stoneTrim);
       [-1, 1].forEach(function (sg) { boxXY(glow, pm.X + pm.tx * sg * 1.32, pm.Y + pm.ty * sg * 1.32, pb + 1, ptop - 1.4, 0.06, 0.18, prot, PAL.violet); });
@@ -473,13 +669,70 @@
       addObb(dm.X, dm.Y, (de - ds) / 2 + 0.3, SLAB, Math.atan2(dm.ty, dm.tx), dm.y, 'causeway', true);
     }
 
+    /* EXTERIOR FINISH (2026-12-06 Lane L): plinth-top crystal gardens, gate
+     * approach pylons, wall-crown conduit nodes, tower crown crystals,
+     * plinth-face conduit strips and causeway pylon finials. Merged builders
+     * only — no new draw calls, colliders/tops unchanged, triangle budget
+     * guarded by the castle test. */
+    (function () {
+      var octa = tpl('octa', function () { return new THREE.OctahedronGeometry(0.35, 0); });
+      function crystalAt(X, Y, h, s, hex) {
+        glow.add(octa, M(X, h, -Y, s, s * 1.7, s), hex);
+        stone.add(octa, M(X, h - 0.55 * s, -Y, s * 1.25, s * 0.55, s * 1.25), PAL.stoneTrim);
+      }
+      // plinth-top corner gardens (outside the curtain walls, on the terrace)
+      [[-36, -36], [36, -36], [-36, 36], [36, 36]].forEach(function (cn, ci) {
+        var c = cv(cn[0], cn[1]);
+        boxXY(stone, c[0], c[1], TOP, TOP + 0.5, 4.6, 4.6, castleRot + Math.PI / 4, PAL.cobble);
+        crystalAt(c[0], c[1], TOP + 1.5, 1.15, ci % 2 ? PAL.magenta : PAL.cyan);
+        crystalAt(c[0] + (ci % 2 ? 1.3 : -1.3), c[1] + (ci < 2 ? 1.1 : -1.1), TOP + 1.0, 0.65, PAL.violet);
+      });
+      // gate approach pylons flanking the terrace
+      [-14.5, 14.5].forEach(function (gu) {
+        var c = cv(gu, -39.2);
+        boxXY(stone, c[0], c[1], TOP, TOP + 4.6, 1.15, 1.15, castleRot, PAL.stoneTrim);
+        boxXY(stone, c[0], c[1], TOP + 4.6, TOP + 5.0, 1.45, 1.45, castleRot, PAL.cobble);
+        crystalAt(c[0], c[1], TOP + 5.75, 0.8, gu < 0 ? PAL.cyan : PAL.magenta);
+      });
+      // wall-crown conduit nodes on the merlon rhythm
+      for (var wd3 = -25; wd3 <= 25; wd3 += 10) {
+        [[wd3, W], [wd3, -W], [W, wd3], [-W, wd3]].forEach(function (p) {
+          if (p[1] === -W && Math.abs(p[0]) < 9) return; // keep the gate opening clear
+          var c = cv(p[0], p[1]);
+          glow.add(octa, M(c[0], TOP + WH + 1.85, -c[1], 0.55, 0.85, 0.55), PAL.cyan);
+        });
+      }
+      // tower crown crystal clusters at each spire base
+      spireSpots.forEach(function (sp, i) {
+        for (var k2 = 0; k2 < 3; k2++) {
+          var a2 = i * 0.7 + k2 * Math.PI * 2 / 3;
+          glow.add(octa, M(sp.X + Math.sin(a2) * 3.1, sp.h + 0.35, -sp.Y + Math.cos(a2) * 3.1, 0.5, 0.8, 0.5), k2 === 1 ? PAL.magenta : PAL.violet);
+        }
+      });
+      // plinth-face vertical conduit strips breaking the side mass
+      for (var pf = 0; pf < 4; pf++) {
+        var pa2 = pf * Math.PI / 2, pnx = Math.sin(pa2), pnz = Math.cos(pa2), ptx = Math.cos(pa2), ptz = -Math.sin(pa2);
+        var phf = plinthHalf((PB + TOP) / 2);
+        [-24, -12, 0, 12, 24].forEach(function (off) {
+          glow.add(BOX, M(CX + pnx * (phf + 0.09) + ptx * off, (PB + TOP) / 2, -CY + pnz * (phf + 0.09) + ptz * off, 0.16, Math.max(1, plinthH - 3), 0.1, 0, pa2, 0), PAL.violet);
+        });
+      }
+      // causeway pylon finials where the deck rides on pylons
+      for (var fs = 10; fs < LEN - 10; fs += 16) {
+        var fm = at(fs); if (fm.g > fm.y - 3) continue;
+        [-1, 1].forEach(function (sg) {
+          glow.add(octa, M(fm.X + fm.nx * sg * 5.9, fm.y - SLAB_T + 0.45, -(fm.Y + fm.ny * sg * 5.9), 0.45, 0.7, 0.45), PAL.cyan);
+        });
+      }
+    })();
+
     // ════════ MESHES ════════
     var meshes = [], materials = [], geometries = [];
     function keep(mesh) { meshes.push(mesh); geo.add(mesh); if (mesh.geometry && geometries.indexOf(mesh.geometry) < 0) geometries.push(mesh.geometry); if (materials.indexOf(mesh.material) < 0) materials.push(mesh.material); return mesh; }
     function col3(h) { return new THREE.Color(h); }
     var fogU = (THREE.UniformsLib && THREE.UniformsLib.fog) ? THREE.UniformsLib.fog : {};
 
-    var stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.38, emissive: new THREE.Color(0x0c0620), emissiveIntensity: 0.6 });
+    var stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.38, emissive: new THREE.Color(0x0c0620), emissiveIntensity: 0.6, side: THREE.DoubleSide });
     var stoneMesh = keep(new THREE.Mesh(stone.geometry(), stoneMat)); stoneMesh.name = 'void-castle-stone'; stoneMesh.castShadow = true; stoneMesh.receiveShadow = true;
     var glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     var glowMesh = keep(new THREE.Mesh(glow.geometry(), glowMat)); glowMesh.name = 'void-castle-inlays';

@@ -44,12 +44,206 @@
   function nightFactor(e) { return 1 - smoothstep(-0.16, 0.04, e); }    // 1 = full night · 0 = day (e = sunElevation)
   function dayFactor(e) { return smoothstep(-0.04, 0.25, e); }
   function nightRamp(nf, dayValue, nightValue) { return dayValue + (nightValue - dayValue) * clamp(nf, 0, 1); }
+  // A global theme tints the cycle; it must not replace daylight. At full day the sky rig carries
+  // 88% of the result (the theme remains a visible tint), while at night the theme value is exact.
+  function themeDayBlend(day, themeValue, skyValue) { return lerp(themeValue, skyValue, clamp(day, 0, 1) * 0.88); }
+  function themeDayColor(day, themeColor, skyColor) {
+    return [themeDayBlend(day, themeColor[0], skyColor[0]), themeDayBlend(day, themeColor[1], skyColor[1]), themeDayBlend(day, themeColor[2], skyColor[2])];
+  }
   function phaseFor(t) {
     t = ((t % 1) + 1) % 1;
     var e = sunElevation(t);
     if (e > 0.12) return 'day';
     if (e < -0.12) return 'night';
     return t < 0.5 ? 'dawn' : 'dusk';
+  }
+  // LIGHTING DEPTH 2026-11-30: one cycle-clock snapshot every system can read (presentation only —
+  // NPCs/enemies may key behaviour off phase later; nothing here moves balance numbers).
+  // golden: 1 at the warm horizon band (sun just up / just setting), 0 at noon and deep night.
+  function clockState(t) {
+    t = ((t % 1) + 1) % 1;
+    var e = sunElevation(t);
+    return {
+      t: t, hour: t * 24, phase: phaseFor(t), sunElev: e,
+      night: nightFactor(e), day: dayFactor(e), isNight: nightFactor(e) >= 0.5,
+      golden: smoothstep(-0.06, 0.02, e) * (1 - smoothstep(0.08, 0.3, e))
+    };
+  }
+  // Shared fire/lantern flicker curve: bounded, seed-stable, depth 0..1 (0 = steady). One curve so
+  // campfires, lanterns and interior fire pools breathe alike instead of each inventing a wobble.
+  function flicker(t, seed, depth) {
+    var d = depth == null ? 0.12 : clamp(depth, 0, 1), s = seed || 0;
+    return 1 + d * (0.7 * Math.sin(t * 17 + s) * Math.sin(t * 7.3 + s * 2) + 0.3 * Math.sin(t * 31 + s));
+  }
+  // Aurora rig lift (finish loop 2, raised loop 3): how strongly the aurora level raises each
+  // existing rig light at night. Bounded multipliers on the SAME three lights
+  // (directional/hemi/ambient) — no new light is ever added, so the night floor rises without
+  // an unbounded light count. Loop 3 raised the bounds after the loop-2 ground-level frame
+  // still read as silhouette in context: flat ground is carried by hemi+moon, path edges and
+  // slopes by the ground bounce below, so both terms rose together. The aurora stays the main
+  // night light (its level drives every multiplier; al = 0 by day → day is untouched).
+  function auroraRigLift(al) {
+    al = clamp(al || 0, 0, 1);
+    return { hemi: 1 + 1.25 * al, ambient: 1 + 0.8 * al, dir: 0.85 + 0.95 * al };
+  }
+  // Aurora ground bounce (finish loop 2, raised loop 3): the hemisphere GROUND colour catches
+  // the aurora the way real ground bounce would — terrain slopes and path edges facing away
+  // from the sky stop reading as black silhouette, while up-facing ground keeps the hemi sky
+  // colour. Target is the aurora mid dimmed by the theme glow (bounce stays dimmer than the
+  // sky it came from). Loop 3: k 0.35+0.45al → 0.55+0.4al and target mid·0.55+glow·0.45 →
+  // mid·0.7+glow·0.4, so slope/edge irradiance rises ~80% at emerald midnight while the
+  // bounce colour stays below the aurora mid luminance.
+  // k = 0 by day (night 0) → the palette ground colour is returned exactly, day is untouched.
+  function groundBounce(gnd, mid, glow, al, night, out) {
+    out = out || [0, 0, 0];
+    var k = clamp(night || 0, 0, 1) * (0.55 + 0.4 * clamp(al || 0, 0, 1));
+    for (var i = 0; i < 3; i++) out[i] = lerp(gnd[i], mid[i] * 0.7 + glow[i] * 0.4, k);
+    return out;
+  }
+  // Theme-locked night readability (finish loop 3): the same luminance estimate as readability()
+  // but for a WAVE2 theme palette (world-themes.js skyPalette() shape: hex colours + intensities).
+  // Theme nights are theme-exact by contract (no aurora lift on top), so the floor has to live
+  // in the authored palette itself — this helper is the testable floor every shipped theme's
+  // palette must clear (hemi + ambient by colour luminance, sun at half weight, ground bounce
+  // slope term at 0.35). Pure; returns 0 for a missing palette.
+  function themeNightReadability(pal) {
+    if (!pal || !pal.hemi || !pal.sun || !pal.ambient) return 0;
+    function lum(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+    var hemiI = pal.hemi.intensity || 0;
+    return lum(hexToLinear(pal.hemi.color || 0)) * hemiI
+      + lum(hexToLinear(pal.ambient.color || 0)) * (pal.ambient.intensity || 0)
+      + lum(hexToLinear(pal.sun.color || 0)) * (pal.sun.intensity || 0) * 0.5
+      + lum(hexToLinear(pal.hemi.groundColor || 0)) * hemiI * 0.35;
+  }
+  // Night readability estimate: combined linear luminance of hemisphere + ambient + directional
+  // + ground bounce at time t under tunables T. Used to prove the night floor never collapses
+  // to black. With a night theme, the aurora is the MAIN night light: its colours drive
+  // hemi/ambient/moon and its level lifts night intensity via auroraRigLift (fire/lanterns
+  // stay warm accents on top). The ground-bounce term (0.35 weight = a slope-facing read)
+  // is what finish loop 2 raised: slopes/edges, not just up-facing ground, stay readable.
+  function readability(t, T, theme) {
+    var ls = lightState(t, T), pal = samplePalette(ls.e);
+    function lum(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+    var hemiC = pal.hSky, hemiI = ls.hemi, dirC = ls.color, dirI = ls.intensity, ambI = ls.ambient, gndC = pal.hGnd;
+    if (theme) {
+      var al = auroraLevel(ls.night, theme.auroraStrength), mid = hexToLinear(theme.aurora[1]), low = hexToLinear(theme.aurora[0]), glow = hexToLinear(theme.glow), k = ls.night * theme.tint, lift = auroraRigLift(al);
+      hemiC = [lerp(pal.hSky[0], mid[0], k), lerp(pal.hSky[1], mid[1], k), lerp(pal.hSky[2], mid[2], k)];
+      hemiI = ls.hemi * lift.hemi; ambI = ls.ambient * lift.ambient;
+      gndC = groundBounce(pal.hGnd, mid, glow, al, ls.night);
+      if (ls.moon) { dirC = [lerp(ls.color[0], low[0], 0.65 * al), lerp(ls.color[1], low[1], 0.65 * al), lerp(ls.color[2], low[2], 0.65 * al)]; dirI = ls.intensity * lift.dir; }
+    }
+    return lum(hemiC) * hemiI + 0.35 * ambI + lum(dirC) * dirI * 0.5 + lum(gndC) * hemiI * 0.35;
+  }
+  // PLANET NIGHT THEMES 2026-11-30 (Israel: "different planets at night… aurora borealis looking
+  // lights"): each realm carries its own night glow family. glow = horizon/aurora base colour,
+  // aurora = [low, mid, high] curtain colours (sRGB hex), tint = how strongly the theme colours
+  // the hemisphere light at full night, auroraStrength = curtain visibility at full night.
+  // SKY PATTERNS (finish loop 4): colour alone left three realm groups reading identical at
+  // night (grid/forest/darkforest, desert/volcano, suburb/meadow shared one family each), and
+  // every curtain/starfield had the same shape. Each theme now also carries a pattern —
+  // rays = curtain ray frequency, sway = curtain sway amount, falloff = curtain vertical
+  // falloff exponent, stars = starfield density multiplier, band = galactic-band strength —
+  // blended through the same theme ease as the colours, so a realm crossing cross-fades the
+  // pattern instead of popping it. Split families (canopy/deepwood/ember/bloom) keep the
+  // emerald home glow for the inner city exactly as before.
+  // PLANET EMPHASIS (finish loop 5): the three night-sky planets (ringed gas giant, violet-teal
+  // ice world, ember world — world-nightsky-extras.js) stay at their global positions, but each
+  // realm family now emphasises the planet that matches its sky: multipliers in [0.55, 1] so no
+  // planet ever vanishes from any night sky. Emerald is 1/1/1 — the home sky is unchanged.
+  // Emphasis rides the same theme ease as the pattern, so realm crossings cross-fade it.
+  var NIGHT_THEMES = {
+    emerald: { glow: 0x0b3d2a, aurora: [0x2affa8, 0x12d98a, 0x0a7a5c], tint: 0.55, auroraStrength: 0.9, pattern: { rays: 140, sway: 1.0, falloff: 1.6, stars: 1.0, band: 1.0 }, planets: { gas: 1, ice: 1, ember: 1 } },
+    canopy: { glow: 0x0a2e1e, aurora: [0x4dff9e, 0x0fae6e, 0x075c3a], tint: 0.55, auroraStrength: 0.8, pattern: { rays: 190, sway: 0.7, falloff: 1.9, stars: 0.8, band: 0.7 }, planets: { gas: 1, ice: 0.7, ember: 0.6 } },
+    deepwood: { glow: 0x140f2e, aurora: [0x7a6aff, 0x2a8a6e, 0x123a2e], tint: 0.5, auroraStrength: 0.55, pattern: { rays: 90, sway: 0.5, falloff: 2.3, stars: 1.5, band: 1.4 }, planets: { gas: 0.65, ice: 1, ember: 0.55 } },
+    violet: { glow: 0x2a1445, aurora: [0xc09aff, 0x8a5cff, 0x4a2a9a], tint: 0.55, auroraStrength: 0.85, pattern: { rays: 110, sway: 1.3, falloff: 1.4, stars: 1.3, band: 1.6 }, planets: { gas: 0.7, ice: 1, ember: 0.6 } },
+    amber: { glow: 0x40240a, aurora: [0xffd88a, 0xffa63c, 0xc96a1a], tint: 0.5, auroraStrength: 0.7, pattern: { rays: 80, sway: 1.2, falloff: 1.3, stars: 1.1, band: 0.8 }, planets: { gas: 0.85, ice: 0.6, ember: 1 } },
+    ember: { glow: 0x3d1408, aurora: [0xffb066, 0xff6a2a, 0x9a2a10], tint: 0.55, auroraStrength: 0.75, pattern: { rays: 170, sway: 0.8, falloff: 1.8, stars: 0.7, band: 0.5 }, planets: { gas: 0.6, ice: 0.55, ember: 1 } },
+    teal: { glow: 0x07303d, aurora: [0x7ae8ff, 0x2ab8d9, 0x0f6a8a], tint: 0.55, auroraStrength: 0.9, pattern: { rays: 160, sway: 1.1, falloff: 1.5, stars: 1.0, band: 1.1 }, planets: { gas: 0.8, ice: 1, ember: 0.6 } },
+    rose: { glow: 0x3d1226, aurora: [0xff9ac8, 0xe85c9a, 0x8a2a5c], tint: 0.5, auroraStrength: 0.75, pattern: { rays: 120, sway: 1.0, falloff: 1.6, stars: 0.9, band: 0.9 }, planets: { gas: 1, ice: 0.75, ember: 0.7 } },
+    bloom: { glow: 0x2e1a2e, aurora: [0xffc8a8, 0xe88ab0, 0x5c8a4a], tint: 0.5, auroraStrength: 0.7, pattern: { rays: 100, sway: 1.4, falloff: 1.2, stars: 1.2, band: 1.0 }, planets: { gas: 1, ice: 0.8, ember: 0.75 } },
+    frost: { glow: 0x14283d, aurora: [0xcfe8ff, 0x8ac8ff, 0x3a7ab8], tint: 0.5, auroraStrength: 0.95, pattern: { rays: 200, sway: 0.9, falloff: 1.7, stars: 1.2, band: 1.2 }, planets: { gas: 0.75, ice: 1, ember: 0.55 } }
+  };
+  // realm/area name → night theme (unknown areas fall back to emerald, the SHADDAI home glow).
+  // Finish loop 4: every biome biomeAt() can return maps to its OWN family — forest (canopy),
+  // darkforest (deepwood), volcano (ember) and meadow (bloom) no longer share the grid/desert/
+  // suburb sky verbatim.
+  var REALM_NIGHT_THEMES = {
+    forest: 'canopy', swamp: 'canopy', city: 'emerald', home: 'emerald',
+    grid: 'emerald', darkforest: 'deepwood',
+    reef: 'teal', water: 'teal', ocean: 'teal',
+    snow: 'frost', ice: 'frost', mountain: 'frost', arctic: 'frost',
+    desert: 'amber', sand: 'amber', volcano: 'ember', lava: 'ember',
+    void: 'violet', storm: 'violet', suburb: 'rose', meadow: 'bloom'
+  };
+  function nightThemeFor(realm) {
+    var key = REALM_NIGHT_THEMES[String(realm || '').toLowerCase()] || 'emerald';
+    return { key: key, theme: NIGHT_THEMES[key] };
+  }
+  // Aurora curtain visibility: fades in as night deepens, strongest in deep night, gone by dawn.
+  function auroraLevel(night, strength) {
+    return smoothstep(0.35, 0.85, clamp(night, 0, 1)) * clamp(strength == null ? 0.85 : strength, 0, 1);
+  }
+  // Lamp/window ramp factor (2026-11-30 finish loop): exterior lamps and window emissive start
+  // warming during the golden band and reach full just after sunset, instead of waiting for the
+  // deep-night factor — the same golden-aware curve the interior cycle uses, so inside and
+  // outside light up together at dusk (and fade together at dawn). e = sunElevation.
+  function lampFactor(e) { return 1 - smoothstep(-0.05, 0.18, e); }
+  // Smooth per-realm theme transition: one eased step of a blended theme state toward its target.
+  // cur/tgt: { aurora: [[r,g,b] x3] (linear), glow: [r,g,b], tint, strength, dayZen: [r,g,b],
+  // dayHor: [r,g,b], dayTintK, cloud }. k is clamped 0..1; k=1 lands exactly on the target.
+  function blendThemeStep(cur, tgt, k) {
+    k = clamp(k, 0, 1);
+    function c3(a, b) { a[0] = lerp(a[0], b[0], k); a[1] = lerp(a[1], b[1], k); a[2] = lerp(a[2], b[2], k); }
+    for (var i = 0; i < 3; i++) c3(cur.aurora[i], tgt.aurora[i]);
+    c3(cur.glow, tgt.glow); c3(cur.dayZen, tgt.dayZen); c3(cur.dayHor, tgt.dayHor);
+    cur.tint = lerp(cur.tint, tgt.tint, k); cur.strength = lerp(cur.strength, tgt.strength, k);
+    cur.dayTintK = lerp(cur.dayTintK, tgt.dayTintK, k); cur.cloud = lerp(cur.cloud, tgt.cloud, k);
+    // Sky pattern rides the same ease (loop 4): curtain shape and starfield density cross-fade
+    // with the colours, so no pattern value ever jumps at a realm boundary.
+    if (cur.pattern && tgt.pattern) {
+      cur.pattern.rays = lerp(cur.pattern.rays, tgt.pattern.rays, k);
+      cur.pattern.sway = lerp(cur.pattern.sway, tgt.pattern.sway, k);
+      cur.pattern.falloff = lerp(cur.pattern.falloff, tgt.pattern.falloff, k);
+      cur.pattern.stars = lerp(cur.pattern.stars, tgt.pattern.stars, k);
+      cur.pattern.band = lerp(cur.pattern.band, tgt.pattern.band, k);
+    }
+    // Planet emphasis rides the same ease (loop 5): emphasis cross-fades at realm boundaries.
+    if (cur.planets && tgt.planets) {
+      cur.planets.gas = lerp(cur.planets.gas, tgt.planets.gas, k);
+      cur.planets.ice = lerp(cur.planets.ice, tgt.planets.ice, k);
+      cur.planets.ember = lerp(cur.planets.ember, tgt.planets.ember, k);
+    }
+    return cur;
+  }
+  var DEFAULT_PATTERN = { rays: 140, sway: 1.0, falloff: 1.6, stars: 1.0, band: 1.0 };
+  var DEFAULT_PLANETS = { gas: 1, ice: 1, ember: 1 };
+  function themeStateOf(theme, dayPattern) {
+    var p = theme.pattern || DEFAULT_PATTERN;
+    var pl = theme.planets || DEFAULT_PLANETS;
+    return {
+      aurora: theme.aurora.map(hexToLinear), glow: hexToLinear(theme.glow),
+      tint: theme.tint, strength: theme.auroraStrength,
+      dayZen: hexToLinear(dayPattern.zenTint), dayHor: hexToLinear(dayPattern.horTint),
+      dayTintK: dayPattern.tintK, cloud: dayPattern.cloud,
+      pattern: { rays: p.rays, sway: p.sway, falloff: p.falloff, stars: p.stars, band: p.band },
+      planets: { gas: pl.gas, ice: pl.ice, ember: pl.ember }
+    };
+  }
+  // DAY PATTERNS 2026-11-30 (Israel: "different days can feel like different planets"): each realm
+  // rotates through day-sky patterns by day index — same realm, different-feeling days. A pattern
+  // tints the day zenith/horizon and sets cloud cover; night stays with the realm's aurora theme.
+  var DAY_PATTERNS = [
+    { key: 'clear', zenTint: 0x1f5cbc, horTint: 0x80b0e4, tintK: 0.25, cloud: 0.12 },
+    { key: 'gold-morning', zenTint: 0x3a5a9a, horTint: 0xe8c48a, tintK: 0.35, cloud: 0.3 },
+    { key: 'cool-bright', zenTint: 0x2a7ad9, horTint: 0xbfe0f4, tintK: 0.3, cloud: 0.2 },
+    { key: 'soft-haze', zenTint: 0x5a7ab0, horTint: 0xd8cdb4, tintK: 0.35, cloud: 0.45 },
+    { key: 'deep-blue', zenTint: 0x143a8a, horTint: 0x6a9ad0, tintK: 0.3, cloud: 0.08 }
+  ];
+  function dayPatternFor(realm, dayIndex) {
+    var seed = 0, s = String(realm || 'home');
+    for (var i = 0; i < s.length; i++) seed = (seed * 31 + s.charCodeAt(i)) >>> 0;
+    var idx = ((seed + (dayIndex || 0)) % DAY_PATTERNS.length + DAY_PATTERNS.length) % DAY_PATTERNS.length;
+    return DAY_PATTERNS[idx];
   }
 
   // Sky palette keyed by sun elevation (sRGB hex authored, converted to linear once). Obsidian night,
@@ -155,15 +349,19 @@
   var QUALITY = {   // per host quality tier (SHADDAI-WORLD-3D.html _Q.tiers names)
     POTATO: { map: 1024, every: 3, oct: 2, stars2: 0 },
     LOW: { map: 1024, every: 2, oct: 3, stars2: 0 },
-    MEDIUM: { map: 2048, every: 2, oct: 4, stars2: 1 },   // C-8 (FPS_RESEARCH_2.md): MEDIUM shadow cadence 1 → 2 — halves the opt-in shadow-pass cost; the 60 m texel-snapped follow frustum moves slowly, and the moved-override in apply() still forces an update on big moves. ?shadowevery=1 restores every-frame.
+    MEDIUM: { map: 2048, every: 1, oct: 4, stars2: 1 },
     HIGH: { map: 2048, every: 1, oct: 4, stars2: 1 },
     ULTRA: { map: 2048, every: 1, oct: 5, stars2: 1 }
   };
 
   var PURE = {
     clamp: clamp, smoothstep: smoothstep, hexToLinear: hexToLinear, sunDirection: sunDirection, sunElevation: sunElevation,
-    nightFactor: nightFactor, dayFactor: dayFactor, nightRamp: nightRamp, phaseFor: phaseFor, samplePalette: samplePalette, PALETTE: PALETTE,
+    nightFactor: nightFactor, dayFactor: dayFactor, nightRamp: nightRamp, themeDayBlend: themeDayBlend, themeDayColor: themeDayColor, phaseFor: phaseFor, samplePalette: samplePalette, PALETTE: PALETTE,
     kelvinToLinear: kelvinToLinear, lightState: lightState, snapShadowCenter: snapShadowCenter,
+    clockState: clockState, flicker: flicker, readability: readability, auroraRigLift: auroraRigLift, groundBounce: groundBounce, themeNightReadability: themeNightReadability,
+    NIGHT_THEMES: NIGHT_THEMES, REALM_NIGHT_THEMES: REALM_NIGHT_THEMES, nightThemeFor: nightThemeFor, auroraLevel: auroraLevel, DEFAULT_PATTERN: DEFAULT_PATTERN, DEFAULT_PLANETS: DEFAULT_PLANETS,
+    lampFactor: lampFactor, blendThemeStep: blendThemeStep, themeStateOf: themeStateOf,
+    DAY_PATTERNS: DAY_PATTERNS, dayPatternFor: dayPatternFor,
     parseUrlOverrides: parseUrlOverrides, QUALITY: QUALITY
   };
 
@@ -180,7 +378,7 @@
 
   var FRAG = [
     'uniform vec3 uZenith, uHorizon, uGround, uGlow, uCloudLit, uCloudDark, uEmeraldCol, uSunDir, uMoonDir, uSunColor;',
-    'uniform float uTime, uWarm, uEmerald, uStars, uSunVis, uMoonVis, uMoonPhase, uCloudCover, uCloudOct, uStars2, uSunSize, uMoonSize;',
+    'uniform float uTime, uWarm, uEmerald, uStars, uSunVis, uMoonVis, uMoonPhase, uCloudCover, uCloudOct, uStars2, uSunSize, uMoonSize, uStarDensity, uBandStrength;',
     'uniform vec2 uWind;',
     'uniform mat3 uStarRot;',
     'varying vec3 vDir;',
@@ -219,9 +417,9 @@
     // night sky: rotating hashed stars + a faint violet/emerald galactic band
     '  if (uStars > 0.001 && h > -0.02){',
     '    vec3 sd = uStarRot * d;',
-    '    vec3 st = starLayer(sd, 150.0, 0.10, 0.0);',
-    '    if (uStars2 > 0.5) st += 0.55 * starLayer(sd, 330.0, 0.06, 11.0);',
-    '    float band = exp(-abs(dot(sd, vec3(0.28, 0.2, 0.939))) * 7.0) * (0.35 + 0.65 * vnoise(sd.xz * 9.0 + sd.y * 5.0));',
+    '    vec3 st = starLayer(sd, 150.0, 0.10 * uStarDensity, 0.0);',
+    '    if (uStars2 > 0.5) st += 0.55 * starLayer(sd, 330.0, 0.06 * uStarDensity, 11.0);',
+    '    float band = exp(-abs(dot(sd, vec3(0.28, 0.2, 0.939))) * 7.0) * (0.35 + 0.65 * vnoise(sd.xz * 9.0 + sd.y * 5.0)) * uBandStrength;',
     '    vec3 mw = mix(vec3(0.020, 0.012, 0.045), vec3(0.004, 0.030, 0.022), vnoise(sd.zx * 3.0));',
     '    col += (st + mw * band) * uStars * smoothstep(-0.02, 0.2, h);',
     '  }',
@@ -271,14 +469,14 @@
     var T = {
       sunMax: opts.sunIntensity != null ? opts.sunIntensity : 2.4,
       moonFrac: opts.moonFrac != null ? opts.moonFrac : 0.15,
-      hemiDay: opts.hemiDay != null ? opts.hemiDay : 1.05, hemiNight: opts.hemiNight != null ? opts.hemiNight : 0.35,
-      ambDay: opts.ambientDay != null ? opts.ambientDay : 0.25, ambNight: opts.ambientNight != null ? opts.ambientNight : 0.12,
-      nightExposure: opts.nightExposure != null ? opts.nightExposure : 0.8, moonIllum: 1
+      hemiDay: opts.hemiDay != null ? opts.hemiDay : 1.05, hemiNight: opts.hemiNight != null ? opts.hemiNight : 0.5,
+      ambDay: opts.ambientDay != null ? opts.ambientDay : 0.25, ambNight: opts.ambientNight != null ? opts.ambientNight : 0.2,
+      nightExposure: opts.nightExposure != null ? opts.nightExposure : 1.0, moonIllum: 1   // loop 3: night no longer exposure-dimmed (was 0.95); the aurora rig lift sets the night floor, day exposureMul stays 1
     };
     var dayLenMin = url.daylen || opts.dayLengthMin || 24;
     var time = url.time != null ? url.time : (opts.startTime != null ? opts.startTime : 0.46);
     var _q = (typeof location !== 'undefined' && location.search) || '';
-    var dayIndex = 0, paused = !/[?&]skyclock=1/.test(_q);   // 2026-10-11 owner: no sky clock for now - a fixed clear day (?skyclock=1 restores the cycle)
+    var dayIndex = 0, paused = /[?&]skyclock=0/.test(_q);   // 2026-11-30 owner: day AND night - the cycle runs by default (?skyclock=0 pins a fixed time)
     var moonDays = opts.moonCycleDays || 8, moonStart = opts.moonPhaseStart != null ? opts.moonPhaseStart : 0.5;
     var fog = opts.fog !== undefined ? opts.fog : scene.fog;
     var baseFogDensity = fog && fog.density != null ? fog.density : 0.000055;
@@ -316,8 +514,10 @@
         && Math.abs(a.ambC.r - b.ambC.r) < d && Math.abs(a.ambC.g - b.ambC.g) < d && Math.abs(a.ambC.b - b.ambC.b) < d
         && Math.abs(a.sunI - b.sunI) < 0.005 && Math.abs(a.hemiI - b.hemiI) < 0.005 && Math.abs(a.ambI - b.ambI) < 0.005;
     }
+    var palClearing = false;   // loop 4: clearing a palette eases out instead of popping (below)
     function setThemePalette(p, o) {
-      if (!p) { palTgt = null; palCur = null; return; }
+      if (!p) { palTgt = null; if (palCur) palClearing = true; return; }
+      palClearing = false;
       palTgt = _palFrom(p);
       if (!palCur || (o && o.snap)) { palCur = _palFrom(p); }
     }
@@ -353,8 +553,9 @@
       uEmeraldCol: { value: new THREE.Color(0x00ff9c) },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uSunColor: { value: new THREE.Vector3(1, 1, 1) },
       uTime: { value: 0 }, uWarm: { value: 0 }, uEmerald: { value: 0 }, uStars: { value: 0 }, uSunVis: { value: 1 }, uMoonVis: { value: 0 },
-      uMoonPhase: { value: Math.PI }, uCloudCover: { value: opts.cloudCover != null ? opts.cloudCover : (typeof location !== 'undefined' && /[?&]clouds=1/.test(location.search) ? 0.42 : 0.0) }, uCloudOct: { value: 4 },
+      uMoonPhase: { value: Math.PI }, uCloudCover: { value: opts.cloudCover != null ? opts.cloudCover : (typeof location !== 'undefined' && /[?&]clouds=1\b/.test(location.search) ? 0.42 : 0.0) }, uCloudOct: { value: 4 },
       uStars2: { value: 1 }, uSunSize: { value: opts.sunSize || 0.022 }, uMoonSize: { value: opts.moonSize || 0.03 },
+      uStarDensity: { value: 1 }, uBandStrength: { value: 1 },   // loop 4: per-realm sky pattern (themeCur.pattern, eased)
       uWind: { value: new THREE.Vector2(opts.windX != null ? opts.windX : 0.004, opts.windZ != null ? opts.windZ : 0.0015) },
       uStarRot: { value: new THREE.Matrix3() }
     };
@@ -362,18 +563,96 @@
     mat.name = 'world-sky-v4';
     var mesh = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), mat);
     mesh.name = 'world-sky-v4'; mesh.frustumCulled = false; mesh.renderOrder = 1e6;
-    mesh.visible = typeof location !== 'undefined' ? /[?&]skyfx=1/.test(location.search) : true;   // 2026-10-11 owner: the white film/sky stuff is gone - a flat horizon-colour sky via scene.background (?skyfx=1 = shader sky)   // last opaque → early-Z skips covered pixels
+    mesh.visible = typeof location !== 'undefined' ? /[?&]skyfx=1\b/.test(location.search) : true;   // 2026-10-11 owner: the white film/sky stuff is gone - a flat horizon-colour sky via scene.background (?skyfx=1 = shader sky)   // last opaque → early-Z skips covered pixels
     mesh.onBeforeRender = function (r, s, cam) { mesh.position.copy(cam.position); mesh.updateMatrixWorld(); };
     scene.add(mesh);
+
+    // PLANET NIGHT THEME + AURORA (2026-11-30): the aurora is the main night light source.
+    // Finish loop: theme colours ease toward the target realm's theme (TAU 1.5 s in apply()) so
+    // crossing a realm boundary cross-fades the aurora/hemi/day-tint instead of popping.
+    var realmName = opts.realm || 'home';
+    var nightTheme = nightThemeFor(realmName);
+    var themeTgt = themeStateOf(nightTheme.theme, dayPatternFor(realmName, dayIndex));
+    var themeCur = themeStateOf(nightTheme.theme, dayPatternFor(realmName, dayIndex));
+    var themeAurora = themeCur.aurora, themeGlow = themeCur.glow;
+    var ambBase = ambient ? [ambient.color.r, ambient.color.g, ambient.color.b] : [0.1, 0.15, 0.3];
+    var auroraUniforms = {
+      uTime: { value: 0 }, uLevel: { value: 0 },
+      uLow: { value: new THREE.Color(themeAurora[0][0], themeAurora[0][1], themeAurora[0][2]) },
+      uMid: { value: new THREE.Color(themeAurora[1][0], themeAurora[1][1], themeAurora[1][2]) },
+      uHigh: { value: new THREE.Color(themeAurora[2][0], themeAurora[2][1], themeAurora[2][2]) },
+      // loop 4 sky pattern: curtain shape per realm (eased with the colours in apply())
+      uRays: { value: themeCur.pattern.rays }, uSway: { value: themeCur.pattern.sway }, uFalloff: { value: themeCur.pattern.falloff }
+    };
+    var AURORA_VERT = 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }';
+    var AURORA_FRAG = [
+      'uniform float uTime, uLevel, uRays, uSway, uFalloff; uniform vec3 uLow, uMid, uHigh; varying vec2 vUv; varying vec3 vW;',
+      'float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+      'void main(){',
+      '  float x = vUv.x, y = vUv.y;',
+      '  float sway = (sin(x * 9.0 + uTime * 0.22) * 0.06 + sin(x * 23.0 - uTime * 0.13) * 0.03) * uSway;',
+      '  float yy = clamp(y + sway, 0.0, 1.0);',
+      '  float rays = 0.55 + 0.45 * sin(x * uRays + sin(x * 31.0 + uTime * 0.4) * 3.0 + uTime * 0.6);',
+      '  float curtain = smoothstep(0.0, 0.22, yy) * pow(1.0 - yy, uFalloff);',
+      '  float band = 0.7 + 0.3 * sin(x * 5.0 + uTime * 0.07);',
+      '  vec3 col = mix(uLow, uMid, smoothstep(0.05, 0.45, yy)); col = mix(col, uHigh, smoothstep(0.45, 0.95, yy));',
+      '  float a = curtain * rays * band * uLevel;',
+      '  gl_FragColor = vec4(col * a * 1.6, a);',
+      '  #include <tonemapping_fragment>',
+      '  #include <colorspace_fragment>',
+      '}'
+    ].join('\n');
+    var auroraGroup = new THREE.Group(); auroraGroup.name = 'world-aurora'; scene.add(auroraGroup);
+    var auroraMat = new THREE.ShaderMaterial({ uniforms: auroraUniforms, vertexShader: AURORA_VERT, fragmentShader: AURORA_FRAG, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    auroraMat.name = 'world-aurora';
+    // Six curtains ring the camera (finish loop: the first three faced north only, so looking
+    // south the main night light vanished). One shared material; +3 draw calls at night only.
+    [[0, 2600, -5200, 0], [4200, 3000, -2600, -0.9], [-4200, 2900, -2800, 0.9],
+     [0, 2700, 5200, Math.PI], [4200, 2900, 2800, Math.PI + 0.9], [-4200, 3000, 2600, Math.PI - 0.9]].forEach(function (p) {
+      var rib = new THREE.Mesh(new THREE.PlaneGeometry(9000, 1500, 1, 1), auroraMat);
+      rib.position.set(p[0], p[1], p[2]); rib.rotation.y = p[3]; rib.frustumCulled = false; rib.renderOrder = 9998;
+      auroraGroup.add(rib);
+    });
+    auroraGroup.onBeforeRender = function (r, s, cam) { auroraGroup.position.copy(cam.position); auroraGroup.updateMatrixWorld(); };
 
     // state
     var pal = {}, ls = { dir: [0, 0, 0], color: [1, 1, 1] };
     var sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3(), moonDir = new THREE.Vector3();
     var starAxis = new THREE.Vector3(0.28, 0.9, 0.33).normalize(), _m4 = new THREE.Matrix4();
-    var _c = [0, 0, 0], _snap = [0, 0, 0], _pp = new THREE.Vector3(), waterAcc = 1e9, clock = 0;
+    var _c = [0, 0, 0], _snap = [0, 0, 0], _pp = new THREE.Vector3(), waterAcc = 1e9, clock = 0, groundBounceCur = [0, 0, 0];
     var phase = null, listeners = [], havePP = false, ramps = [], rampNF = -1;
 
     function emitPhase(p, prev) { for (var i = 0; i < listeners.length; i++) { try { listeners[i](p, prev); } catch (e) { console.warn('[sky-v4] onPhase listener', e); } } }
+
+    // WHITE-FILM FIX 2026-11-30: a direct render never tone-maps scene.background (it is a clear
+    // colour), but the realm composer renders it into the HDR buffer and the final output pass DOES
+    // tone-map it — ACES lifts/desaturates the flat sky into a pale film that merges with terrain
+    // and objects at the horizon. Pre-compensate the background with the inverse of three's ACES
+    // (output matrix -> inverse RRT fit -> input matrix -> exposure scale) so the composited sky
+    // lands on the authored colour. Fog colour is untouched: fog blends inside materials and is
+    // tone-mapped with the scene in both paths.
+    var _ACES_OUT_INV = [0.643038, 0.311187, 0.045775, 0.059269, 0.931436, 0.009295, 0.005962, 0.063929, 0.930118];
+    var _ACES_IN_INV = [1.764741, -0.675778, -0.088963, -0.147028, 1.160252, -0.013224, -0.036337, -0.162436, 1.198773];
+    function _rrtInv(y) {
+      if (!(y > 0)) return 0; if (y > 0.999) y = 0.999;
+      var a = 0.983729 * y - 1, b = 0.4329510 * y - 0.0245786, c = 0.238081 * y + 0.000090537;
+      var d = b * b - 4 * a * c; if (d < 0) d = 0;
+      var x = (-b - Math.sqrt(d)) / (2 * a); if (!(x >= 0)) x = (-b + Math.sqrt(d)) / (2 * a);
+      return x > 0 ? x : 0;
+    }
+    function setBackground(r, g, b, exposure) {
+      if (!scene.background || !scene.background.isColor) return;
+      if (!renderer || renderer.toneMapping !== THREE.ACESFilmicToneMapping || !(exposure > 0)) { scene.background.setRGB(r, g, b); return; }
+      var y0 = _ACES_OUT_INV[0] * r + _ACES_OUT_INV[1] * g + _ACES_OUT_INV[2] * b;
+      var y1 = _ACES_OUT_INV[3] * r + _ACES_OUT_INV[4] * g + _ACES_OUT_INV[5] * b;
+      var y2 = _ACES_OUT_INV[6] * r + _ACES_OUT_INV[7] * g + _ACES_OUT_INV[8] * b;
+      var x0 = _rrtInv(y0), x1 = _rrtInv(y1), x2 = _rrtInv(y2);
+      var s = 0.6 / exposure;
+      var o0 = (_ACES_IN_INV[0] * x0 + _ACES_IN_INV[1] * x1 + _ACES_IN_INV[2] * x2) * s;
+      var o1 = (_ACES_IN_INV[3] * x0 + _ACES_IN_INV[4] * x1 + _ACES_IN_INV[5] * x2) * s;
+      var o2 = (_ACES_IN_INV[6] * x0 + _ACES_IN_INV[7] * x1 + _ACES_IN_INV[8] * x2) * s;
+      scene.background.setRGB(Math.min(4, Math.max(0, o0)), Math.min(4, Math.max(0, o1)), Math.min(4, Math.max(0, o2)));
+    }
 
     function apply(playerPos) {
       T.moonIllum = 0.5 - 0.5 * Math.cos(uniforms.uMoonPhase.value);
@@ -400,29 +679,105 @@
       _m4.makeRotationAxis(starAxis, time * TWO_PI); uniforms.uStarRot.value.setFromMatrix4(_m4);
 
       // light
+      // Ease the blended theme toward the target realm theme (day-pattern target refreshes with
+      // the day index); one exponential step per apply, TAU 1.5 s — boundary crossings cross-fade.
+      var _dp = dayPatternFor(realmName, dayIndex);
+      themeTgt.dayZen = hexToLinear(_dp.zenTint); themeTgt.dayHor = hexToLinear(_dp.horTint);
+      themeTgt.dayTintK = _dp.tintK; themeTgt.cloud = _dp.cloud;
+      blendThemeStep(themeCur, themeTgt, 1 - Math.exp(-frameDt / 1.5));
+      auroraUniforms.uRays.value = themeCur.pattern.rays; auroraUniforms.uSway.value = themeCur.pattern.sway; auroraUniforms.uFalloff.value = themeCur.pattern.falloff;
+      uniforms.uStarDensity.value = themeCur.pattern.stars; uniforms.uBandStrength.value = themeCur.pattern.band;
+      auroraUniforms.uLow.value.setRGB(themeCur.aurora[0][0], themeCur.aurora[0][1], themeCur.aurora[0][2]);
+      auroraUniforms.uMid.value.setRGB(themeCur.aurora[1][0], themeCur.aurora[1][1], themeCur.aurora[1][2]);
+      auroraUniforms.uHigh.value.setRGB(themeCur.aurora[2][0], themeCur.aurora[2][1], themeCur.aurora[2][2]);
       sunLight.color.setRGB(ls.color[0], ls.color[1], ls.color[2]);
       sunLight.intensity = ls.intensity;
+      auroraUniforms.uLevel.value = auroraLevel(ls.night, themeCur.strength);
+      auroraUniforms.uTime.value = clock;
+      auroraGroup.visible = auroraUniforms.uLevel.value > 0.01;
       var themed = respectTheme && root && root._themeLocked;
-      if (palTgt) {
-        // WAVE2 (issue #5): a theme palette is active — ease the applied values toward it (theme
-        // engine TAU 0.20 s, snap when within epsilon) and write the WHOLE rig from the one palette:
-        // background, fog colour, sun, hemi and ambient can never disagree again.
+      // The cycle's own background, shared by the themed and unthemed paths. A theme may tint this
+      // by day, but the old palette-only write pinned Tron at its near-black fog colour even at noon.
+      var dayPk = ls.day * themeCur.dayTintK;
+      var dayZen = [lerp(pal.zen[0], themeCur.dayZen[0], dayPk), lerp(pal.zen[1], themeCur.dayZen[1], dayPk), lerp(pal.zen[2], themeCur.dayZen[2], dayPk)];
+      var dayHor = [lerp(pal.hor[0], themeCur.dayHor[0], dayPk), lerp(pal.hor[1], themeCur.dayHor[1], dayPk), lerp(pal.hor[2], themeCur.dayHor[2], dayPk)];
+      var skyBg = [lerp(dayHor[0], dayZen[0], 0.45), lerp(dayHor[1], dayZen[1], 0.45), lerp(dayHor[2], dayZen[2], 0.45)];
+      if (palTgt || palClearing) {
+        // WAVE2 (issue #5): ease toward the theme palette, then blend that palette with the live
+        // day/night rig. Background, fog, sun, hemi and ambient still come from one coherent state;
+        // the theme is exact at night and becomes a tint as daylight takes over.
         var lf = 1 - Math.exp(-frameDt / 0.20); if (lf > 1) lf = 1;
+        if (palClearing) {
+          // FINISH LOOP 4: palette clear used to null palCur in one frame — background and rig
+          // popped from theme-exact to the sky rig. Now palCur eases toward the exact values the
+          // unthemed branch below would write (aurora lift included) at the same TAU, and only
+          // releases once within the snap threshold, so leaving a theme is as continuous as
+          // entering one. The host never clears today; the API no longer pops when it does.
+          var cal = auroraLevel(ls.night, themeCur.strength), ctk = ls.night * themeCur.tint, clift = auroraRigLift(cal);
+          var _skyPal = {
+            bg: new THREE.Color(skyBg[0], skyBg[1], skyBg[2]),
+            sunC: ls.moon ? new THREE.Color(lerp(ls.color[0], themeAurora[0][0], 0.65 * cal), lerp(ls.color[1], themeAurora[0][1], 0.65 * cal), lerp(ls.color[2], themeAurora[0][2], 0.65 * cal)) : new THREE.Color(ls.color[0], ls.color[1], ls.color[2]),
+            sunI: ls.moon ? ls.intensity * clift.dir : ls.intensity,
+            hemiC: new THREE.Color(lerp(pal.hSky[0], themeAurora[1][0], ctk), lerp(pal.hSky[1], themeAurora[1][1], ctk), lerp(pal.hSky[2], themeAurora[1][2], ctk)),
+            hemiG: new THREE.Color(groundBounceCur[0], groundBounceCur[1], groundBounceCur[2]),
+            hemiI: ls.hemi * clift.hemi,
+            ambC: new THREE.Color(lerp(ambBase[0], themeAurora[1][0], ctk * 0.85), lerp(ambBase[1], themeAurora[1][1], ctk * 0.85), lerp(ambBase[2], themeAurora[1][2], ctk * 0.85)),
+            ambI: ls.ambient * clift.ambient
+          };
+          groundBounce(pal.hGnd, themeAurora[1], themeGlow, cal, ls.night, groundBounceCur);
+          _skyPal.hemiG.setRGB(groundBounceCur[0], groundBounceCur[1], groundBounceCur[2]);
+          palCur.bg.lerp(_skyPal.bg, lf); palCur.sunC.lerp(_skyPal.sunC, lf); palCur.hemiC.lerp(_skyPal.hemiC, lf); palCur.hemiG.lerp(_skyPal.hemiG, lf); palCur.ambC.lerp(_skyPal.ambC, lf);
+          palCur.sunI += (_skyPal.sunI - palCur.sunI) * lf; palCur.hemiI += (_skyPal.hemiI - palCur.hemiI) * lf; palCur.ambI += (_skyPal.ambI - palCur.ambI) * lf;
+          setBackground(palCur.bg.r, palCur.bg.g, palCur.bg.b, baseExposure * ls.exposureMul);
+          if (fog) { fog.color.setRGB(palCur.bg.r, palCur.bg.g, palCur.bg.b); if (fog.density != null) fog.density = window.__SHD_FOG_ON ? baseFogDensity * Math.min(pal.fog, 1.5) : 0; }
+          sunLight.color.copy(palCur.sunC); sunLight.intensity = palCur.sunI;
+          hemi.color.copy(palCur.hemiC); hemi.groundColor.copy(palCur.hemiG); hemi.intensity = palCur.hemiI;
+          if (ambient) { ambient.color.copy(palCur.ambC); ambient.intensity = palCur.ambI; }
+          if (_palClose(palCur, _skyPal)) { palCur = null; palClearing = false; }
+        } else {
         palCur.bg.lerp(palTgt.bg, lf); palCur.sunC.lerp(palTgt.sunC, lf); palCur.hemiC.lerp(palTgt.hemiC, lf); palCur.hemiG.lerp(palTgt.hemiG, lf); palCur.ambC.lerp(palTgt.ambC, lf);
         palCur.sunI += (palTgt.sunI - palCur.sunI) * lf; palCur.hemiI += (palTgt.hemiI - palCur.hemiI) * lf; palCur.ambI += (palTgt.ambI - palCur.ambI) * lf;
         if (_palClose(palCur, palTgt)) _palSnap(palCur, palTgt);
-        if (scene.background && scene.background.isColor) scene.background.copy(palCur.bg);
-        if (fog) { fog.color.copy(palCur.bg); if (fog.density != null) fog.density = window.__SHD_FOG_ON ? baseFogDensity * Math.min(pal.fog, 1.5) : 0; }
-        sunLight.color.copy(palCur.sunC); sunLight.intensity = palCur.sunI;
-        hemi.color.copy(palCur.hemiC); hemi.groundColor.copy(palCur.hemiG); hemi.intensity = palCur.hemiI;
-        if (ambient) { ambient.color.copy(palCur.ambC); ambient.intensity = palCur.ambI; }
+        var themedBg = themeDayColor(ls.day, [palCur.bg.r, palCur.bg.g, palCur.bg.b], skyBg);
+        setBackground(themedBg[0], themedBg[1], themedBg[2], baseExposure * ls.exposureMul);
+        if (fog) { fog.color.setRGB(themedBg[0], themedBg[1], themedBg[2]); if (fog.density != null) fog.density = window.__SHD_FOG_ON ? baseFogDensity * Math.min(pal.fog, 1.5) : 0; }
+        var themedSun = themeDayColor(ls.day, [palCur.sunC.r, palCur.sunC.g, palCur.sunC.b], ls.color);
+        sunLight.color.setRGB(themedSun[0], themedSun[1], themedSun[2]); sunLight.intensity = themeDayBlend(ls.day, palCur.sunI, ls.intensity);
+        var themedHemi = themeDayColor(ls.day, [palCur.hemiC.r, palCur.hemiC.g, palCur.hemiC.b], pal.hSky);
+        var themedGround = themeDayColor(ls.day, [palCur.hemiG.r, palCur.hemiG.g, palCur.hemiG.b], pal.hGnd);
+        hemi.color.setRGB(themedHemi[0], themedHemi[1], themedHemi[2]); hemi.groundColor.setRGB(themedGround[0], themedGround[1], themedGround[2]); hemi.intensity = themeDayBlend(ls.day, palCur.hemiI, ls.hemi);
+        if (ambient) { var themedAmb = themeDayColor(ls.day, [palCur.ambC.r, palCur.ambC.g, palCur.ambC.b], ambBase); ambient.color.setRGB(themedAmb[0], themedAmb[1], themedAmb[2]); ambient.intensity = themeDayBlend(ls.day, palCur.ambI, ls.ambient); }
+        }
       } else if (!themed) {
-        hemi.color.setRGB(pal.hSky[0], pal.hSky[1], pal.hSky[2]);
-        hemi.groundColor.setRGB(pal.hGnd[0], pal.hGnd[1], pal.hGnd[2]);
+        // AURORA IS THE MAIN NIGHT LIGHT (2026-11-30): the planet theme's aurora colours drive the
+        // hemisphere, ambient and moon light at night, and the aurora level lifts night intensity.
+        // Fire/lantern point lights stay warm accents on top of this base.
+        // FINISH LOOP 2: the ground colour now catches aurora ground bounce (groundBounce) and
+        // the rig lift (auroraRigLift) raises hemi/ambient/moon on the same three lights, so
+        // night terrain slopes and path edges read instead of collapsing to silhouette.
+        var al = auroraLevel(ls.night, themeCur.strength), tk = ls.night * themeCur.tint, lift = auroraRigLift(al);
+        auroraUniforms.uLevel.value = al; auroraUniforms.uTime.value = clock;
+        auroraGroup.visible = al > 0.01;
+        hemi.color.setRGB(lerp(pal.hSky[0], themeAurora[1][0], tk), lerp(pal.hSky[1], themeAurora[1][1], tk), lerp(pal.hSky[2], themeAurora[1][2], tk));
+        groundBounce(pal.hGnd, themeAurora[1], themeGlow, al, ls.night, groundBounceCur);
+        hemi.groundColor.setRGB(groundBounceCur[0], groundBounceCur[1], groundBounceCur[2]);
+        if (ls.moon) {
+          sunLight.color.setRGB(lerp(ls.color[0], themeAurora[0][0], 0.65 * al), lerp(ls.color[1], themeAurora[0][1], 0.65 * al), lerp(ls.color[2], themeAurora[0][2], 0.65 * al));
+          sunLight.intensity = ls.intensity * lift.dir;
+        }
         if (fog) { fog.color.setRGB(pal.hor[0], pal.hor[1], pal.hor[2]); if (fog.density != null) fog.density = window.__SHD_FOG_ON ? baseFogDensity * Math.min(pal.fog, 1.5) : 0; }
-        if (scene.background && scene.background.isColor) scene.background.setRGB(pal.hor[0], pal.hor[1], pal.hor[2]);
-        hemi.intensity = ls.hemi;
-        if (ambient) ambient.intensity = ls.ambient;
+        // FOG-FILM FIX 2026-11-28: the flat background was the raw horizon colour, which at day is a pale
+        // blue-white that fills the whole backdrop (incl. below the horizon and terrain gaps) and reads as
+        // a white film merging sky/terrain/objects. Blend the background 45% toward the zenith so the sky
+        // reads as sky and the terrain edge separates; the fog colour (when ?fog=1) stays the true horizon.
+        // DAY PATTERN (2026-11-30): the realm's rotating day sky tints zenith/horizon by day only.
+        var pk = ls.day * themeCur.dayTintK;
+        var zen = [lerp(pal.zen[0], themeCur.dayZen[0], pk), lerp(pal.zen[1], themeCur.dayZen[1], pk), lerp(pal.zen[2], themeCur.dayZen[2], pk)];
+        var hor = [lerp(pal.hor[0], themeCur.dayHor[0], pk), lerp(pal.hor[1], themeCur.dayHor[1], pk), lerp(pal.hor[2], themeCur.dayHor[2], pk)];
+        if (opts.cloudCover == null) uniforms.uCloudCover.value = themeCur.cloud;
+        setBackground(lerp(hor[0], zen[0], 0.45), lerp(hor[1], zen[1], 0.45), lerp(hor[2], zen[2], 0.45), baseExposure * ls.exposureMul);
+        hemi.intensity = ls.hemi * lift.hemi;
+        if (ambient) { ambient.intensity = ls.ambient * lift.ambient; ambient.color.setRGB(lerp(ambBase[0], themeAurora[1][0], tk * 0.85), lerp(ambBase[1], themeAurora[1][1], tk * 0.85), lerp(ambBase[2], themeAurora[1][2], tk * 0.85)); }
       } else {
         // Legacy theme lock with no palette forwarded (pre-wave2 host): the theme engine owns the
         // colours/background; the intensities it does not drive keep following the sky, as before.
@@ -433,7 +788,10 @@
       if (shadowsOn && sunLight.shadow && 'intensity' in sunLight.shadow) sunLight.shadow.intensity = ls.moon ? 0.55 : 1;
 
       // follow-the-player shadow frustum, texel-snapped
-      if (playerPos) { _pp.copy(playerPos); havePP = true; } else if (!havePP && camera) _pp.copy(camera.position);   // setTime() keeps the last player position
+      // Finite-position guard (2026-12-05): a NaN/Infinity player/camera sample NaNed the shadow
+      // centre and the sun position; keep the last finite centre (setTime() keeps it too).
+      if (playerPos && isFinite(playerPos.x) && isFinite(playerPos.y) && isFinite(playerPos.z)) { _pp.copy(playerPos); havePP = true; }
+      else if (!havePP && camera && isFinite(camera.position.x) && isFinite(camera.position.y) && isFinite(camera.position.z)) _pp.copy(camera.position);
       var texel = (2 * shadowRangeM * U) / mapSize;
       _c[0] = _pp.x; _c[1] = _pp.y; _c[2] = _pp.z;
       snapShadowCenter(_c, ls.dir, texel, _snap);
@@ -452,9 +810,12 @@
       var p = phaseFor(time);
       if (p !== phase) { var prev = phase; phase = p; if (prev !== null) emitPhase(p, prev); }
 
-      // night ramps (city roof-edge strips, lamps, windows): only a property write — no material recompile
-      if (ramps.length && Math.abs(ls.night - rampNF) > 0.002) {
-        rampNF = ls.night;
+      // Lamp ramps (city roof-edge strips, lamps, windows): driven by lampFactor so they warm
+      // through the golden band with the interiors instead of snapping on at deep night.
+      // Only a property write — no material recompile.
+      var lampF = lampFactor(e);
+      if (ramps.length && Math.abs(lampF - rampNF) > 0.002) {
+        rampNF = lampF;
         for (var ri = 0; ri < ramps.length; ri++) { var R = ramps[ri]; R.obj[R.key] = nightRamp(rampNF, R.day, R.night); }
       }
     }
@@ -468,7 +829,9 @@
       mesh: mesh, uniforms: uniforms, sunLight: sunLight, hemiLight: hemi,
       sunDir: sunDir, lightDir: lightDir, moonDir: moonDir,
       update: function (dt, playerPos) {
-        dt = Math.min(Math.max(dt || 0, 0), 1);
+        // Finite-dt guard (2026-12-05): a non-numeric/NaN dt read NaN through Math.max/min and
+        // poisoned time + frameDt (theme easing) for the frame; bad dt reads as the frozen frame.
+        dt = +dt; dt = isFinite(dt) ? Math.min(Math.max(dt, 0), 1) : 0;
         frameDt = dt > 0 ? dt : 1 / 60;   // WAVE2: drives the theme-palette easing in apply()
         if (!isFinite(time)) time = 0.35;   // 2026-10-11: a NaN clock turns the palette NaN -> flat white sky + black (unlit) characters
         if (!isFinite(clock)) clock = 0;
@@ -487,11 +850,25 @@
       // { snap: true } to apply instantly (boot), otherwise apply() eases toward it. null clears it
       // and returns background + rig to the sky's own day/night palette.
       setThemePalette: setThemePalette,
-      get themePaletteActive() { return !!palTgt; },
+      get themePaletteActive() { return !!palTgt || palClearing; },
       getTime: function () { return time; },
+      // one cycle clock every system can read (presentation only)
+      clock: function () { var c = clockState(time); c.dayIndex = dayIndex; c.paused = paused; c.nightTheme = nightTheme.key; c.aurora = auroraLevel(ls.night, themeCur.strength); c.auroraMid = themeCur.aurora[1].slice(); c.groundBounce = groundBounceCur.slice(); c.lamp = lampFactor(c.sunElev); c.realm = realmName; c.dayPattern = dayPatternFor(realmName, dayIndex).key; c.skyPattern = { rays: +themeCur.pattern.rays.toFixed(1), sway: +themeCur.pattern.sway.toFixed(3), falloff: +themeCur.pattern.falloff.toFixed(3), stars: +themeCur.pattern.stars.toFixed(3), band: +themeCur.pattern.band.toFixed(3) }; return c; },
+      // per-realm planet night glow: pass a realm name ('reef', 'snow', …) or a theme key.
+      // Sets the transition TARGET; apply() eases the live colours toward it (no pop).
+      setNightTheme: function (realm) {
+        realmName = realm;
+        nightTheme = NIGHT_THEMES[realm] ? { key: realm, theme: NIGHT_THEMES[realm] } : nightThemeFor(realm);
+        themeTgt = themeStateOf(nightTheme.theme, dayPatternFor(realmName, dayIndex));
+        apply(null);
+      },
+      get nightTheme() { return nightTheme.key; },
+      get auroraLevel() { return auroraLevel(ls.night, themeCur.strength); },
+      get lampFactor() { return lampFactor(ls.e == null ? 1 : ls.e); },
+      get paused() { return paused; },
       isNight: function () { return ls.night >= 0.5; },
       setPaused: function (b) { paused = !!b; },
-      setDayLength: function (min) { if (min > 0) dayLenMin = min; },
+      setDayLength: function (min) { min = +min; if (isFinite(min) && min > 0) dayLenMin = min; },   // Infinity froze the day forever (2026-12-05)
       onPhase: function (cb) {
         listeners.push(cb);
         try { cb(phase, null); } catch (e) { console.warn('[sky-v4] onPhase listener', e); }
@@ -500,7 +877,12 @@
       setWater: function (w) { water = w || null; syncWater(true); },
       // drive obj[key] from dayValue → nightValue by nightFactor (e.g. mat.emissiveIntensity, lamp.intensity)
       addNightRamp: function (obj, key, dayValue, nightValue) {
-        var R = { obj: obj, key: key, day: dayValue, night: nightValue }; ramps.push(R); obj[key] = nightRamp(ls.night, dayValue, nightValue);
+        // Finite-ramp guard (2026-12-05): bad endpoints wrote NaN/Infinity straight into the
+        // target (e.g. emissiveIntensity); a bad endpoint reads as the target's current value.
+        var cur = +obj[key]; if (!isFinite(cur)) cur = 0;
+        dayValue = +dayValue; if (!isFinite(dayValue)) dayValue = cur;
+        nightValue = +nightValue; if (!isFinite(nightValue)) nightValue = cur;
+        var R = { obj: obj, key: key, day: dayValue, night: nightValue }; ramps.push(R); obj[key] = nightRamp(lampFactor(ls.e == null ? 1 : ls.e), dayValue, nightValue);
         return function () { var i = ramps.indexOf(R); if (i >= 0) ramps.splice(i, 1); };
       },
       // convenience for emissive materials (canon Grid-city roof-edge strips / lamp heads): base × dayMul..nightMul
@@ -511,15 +893,18 @@
       setQuality: function (name) {
         var q = QUALITY[name] || QUALITY.MEDIUM;
         uniforms.uCloudOct.value = q.oct; uniforms.uStars2.value = q.stars2; shadowEvery = q.every;
-        if (typeof location !== 'undefined' && /[?&]shadowevery=1\b/.test(location.search)) shadowEvery = 1;   // C-8 off-switch: ?shadowevery=1 restores every-frame shadow updates at any tier
         api.setShadowMapSize(Math.min(q.map, opts.shadowMapSize || 2048));
       },
       setShadowMapSize: function (n) {
+        n = +n; if (!isFinite(n) || n <= 0) return;   // a bad size NaNs the texel snap + shadow map (2026-12-05)
         if (!shadowsOn || n === mapSize) return;
         mapSize = n; sunLight.shadow.mapSize.set(n, n);
         if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
       },
       get shadowMapSize() { return mapSize; },
+      // per-realm planet emphasis for world-nightsky-extras (loop 5): eased multipliers in
+      // [0.55, 1] for the gas/ice/ember planets; emerald home is 1/1/1 (unchanged sky).
+      planetEmphasis: function () { return { gas: themeCur.planets.gas, ice: themeCur.planets.ice, ember: themeCur.planets.ember }; },
       get nightFactor() { return ls.night; },
       get dayFactor() { return ls.day; },
       get phase() { return phase; },
@@ -535,6 +920,7 @@
           intensity: +ls.intensity.toFixed(3), shadowMap: shadowsOn ? mapSize : 0, shadowEvery: shadowEvery, dayLengthMin: dayLenMin, drawCalls: 1 };
       },
       dispose: function () {
+        scene.remove(auroraGroup); auroraMat.dispose();
         scene.remove(mesh); mesh.geometry.dispose(); mat.dispose();
         if (ownSun) scene.remove(sunLight);
         if (ownTarget) scene.remove(sunLight.target);

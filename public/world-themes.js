@@ -90,7 +90,7 @@ window.buildWorldThemes = function buildWorldThemes(_ref) {
       key:     { color: 0x2ee6ff, intensity: 1.35 },
       gold:    { color: 0xffd66a, intensity: 0.95 },
       sun:     { color: 0x9cc6e6, intensity: 0.65 },
-      hemi:    { color: 0x2a4a7a, groundColor: 0x05101f, intensity: 1.2 },
+      hemi:    { color: 0x2a4a7a, groundColor: 0x0c2240, intensity: 1.2 },   // loop 3: ground floor raised so slopes/edges read at theme-exact night (was 0x05101f)
       ambient: { color: 0x1e3a5a, intensity: 0.65 },
     },
     ground:    { type: 'tron',  color: 0x0a1a2a, tint: 0x27e0ff },
@@ -156,7 +156,7 @@ window.buildWorldThemes = function buildWorldThemes(_ref) {
       key:     { color: 0x22dced, intensity: 0.95 },
       gold:    { color: 0x4ab4cc, intensity: 0.7 },
       sun:     { color: 0xcaf4ff, intensity: 0.9 },
-      hemi:    { color: 0x0a72aa, groundColor: 0x02101c, intensity: 1.05 },
+      hemi:    { color: 0x0a72aa, groundColor: 0x08304a, intensity: 1.05 },   // loop 3: ground floor raised (was 0x02101c)
       ambient: { color: 0x06283a, intensity: 0.85 },
     },
     ground:    { type: 'pbr', dir: '/assets/textures/water', tint: 0x006080 },
@@ -180,9 +180,9 @@ window.buildWorldThemes = function buildWorldThemes(_ref) {
     lights: {
       key:     { color: 0x6e7cff, intensity: 1.5 },
       gold:    { color: 0xe0d4ff, intensity: 0.85 },
-      sun:     { color: 0x4a48b0, intensity: 0.35 },
-      hemi:    { color: 0x241048, groundColor: 0x020004, intensity: 0.85 },
-      ambient: { color: 0x0a0418, intensity: 0.5 },
+      sun:     { color: 0x5a58c8, intensity: 0.5 },
+      hemi:    { color: 0x341c66, groundColor: 0x160a30, intensity: 0.85 },
+      ambient: { color: 0x1c0e38, intensity: 0.5 },   // loop 3: void night floor raised within the theme contract (theme stays exact at night; the authored palette itself was near-black — sun 0x4a48b0/0.35, hemi 0x241048, ground 0x020004, ambient 0x0a0418)
     },
     ground:    { type: 'tron', color: 0x080010, tint: 0x5a1aff },
     grids:     true,
@@ -203,8 +203,8 @@ window.buildWorldThemes = function buildWorldThemes(_ref) {
       key:     { color: 0xff2ee0, intensity: 1.5 },
       gold:    { color: 0x1ef0ff, intensity: 1.3 },
       sun:     { color: 0xff72cc, intensity: 0.55 },
-      hemi:    { color: 0x520a72, groundColor: 0x120018, intensity: 1.05 },
-      ambient: { color: 0x1e0640, intensity: 0.7 },
+      hemi:    { color: 0x641088, groundColor: 0x2a0a38, intensity: 1.05 },
+      ambient: { color: 0x300a58, intensity: 0.7 },   // loop 3: neon ground/ambient floors raised (was hemi 0x520a72, ground 0x120018, ambient 0x1e0640)
     },
     ground:    { type: 'tron', color: 0x180028, tint: 0xff00ff },
     grids:     true,
