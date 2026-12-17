@@ -975,11 +975,11 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
         <button class="tg-btn" id="btn-tg-shaddai">SHADDAI TEMPLE ↗</button>
         <button class="tg-btn" id="btn-tg-zerox">ZEROX SIGNALS ↗</button>
       </div>
-      <div class="hnote">Join the channels for live call alerts, milestones and weekly PnL drops.</div>
+      <div class="hnote">Join the channels for live call alerts and milestones.</div>
     </div>
   </section>
 
-  <section class="view" id="v-pnl" role="tabpanel" aria-labelledby="nav-pnl">
+  <section class="view" hidden id="v-pnl" role="tabpanel" aria-labelledby="nav-pnl">
     <div class="view-h"><span class="ti">PNL Gallery</span><span class="count" id="pnl-count"></span></div>
     <div class="chips" role="group" aria-label="Gallery filter" style="margin-bottom:6px">
       <button class="chip on" aria-pressed="true" data-pnl="all">All</button>
@@ -1004,7 +1004,7 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
   <button class="nt" id="nav-race" role="tab" aria-selected="false" aria-controls="v-race" data-v="race"><i aria-hidden="true">⬡</i><small>PULSE</small></button>
   <button class="nt" id="nav-dex" role="tab" aria-selected="false" aria-controls="v-dex" data-v="dex"><i aria-hidden="true">◈</i><small>DEX</small></button>
   <button class="nt" id="nav-wallet" role="tab" aria-selected="false" aria-controls="v-wallet" data-v="wallet"><i aria-hidden="true">⛃</i><small>WALLET</small></button>
-  <button class="nt" id="nav-pnl" role="tab" aria-selected="false" aria-controls="v-pnl" data-v="pnl"><i aria-hidden="true">▣</i><small>PNL</small></button>
+  <button class="nt" hidden id="nav-pnl" role="tab" aria-selected="false" aria-controls="v-pnl" data-v="pnl"><i aria-hidden="true">▣</i><small>PNL</small></button>
 </nav>
 
 <div id="scrim"></div>

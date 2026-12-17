@@ -2254,12 +2254,12 @@ router.get('/billing/status', (req, res) => {
 
 router.post('/billing/checkout', async (req, res) => {
   const { tier = 'pro', successUrl, cancelUrl } = req.body;
+  if (!['build','builder','pro'].includes(tier)) return res.status(400).json({ error: 'tier must be build, builder or pro' });
   const STRIPE_KEY = process.env.STRIPE_SECRET_KEY || '';
   const PRICE_IDS = {
     build:   process.env.STRIPE_PRICE_BUILD || '',
     builder: process.env.STRIPE_PRICE_BUILDER || '',
     pro:     process.env.STRIPE_PRICE_PRO || '',
-    alpha:   process.env.STRIPE_PRICE_ALPHA || ''
   };
   if (STRIPE_KEY && PRICE_IDS[tier]) {
     try {
@@ -4705,18 +4705,16 @@ const TIER_ALIASES = { elite: 'enterprise', alpha: 'enterprise', max: 'enterpris
    definition in the codebase. Only the LIMITS live here now. */
 let TIER_PRICING;
 try {
-  const canonical = require('./lib/tiers').tierConfig();
-  TIER_PRICING = {
-    free:       { price: canonical.free.price,  label: canonical.free.name,  description: canonical.free.description,  currency: 'USD', interval: 'month' },
-    pro:        { price: canonical.pro.price,   label: canonical.pro.name,   description: canonical.pro.description,   currency: 'USD', interval: 'month' },
-    enterprise: { price: canonical.elite.price, label: canonical.elite.name, description: canonical.elite.description, currency: 'USD', interval: 'month' },
-  };
+  const canonical = require('./lib/tiers').TIERS; // retail only: Free/$9/$19/$49, legacy never listed for sale
+  TIER_PRICING = {};
+  for (const t of canonical) TIER_PRICING[t.id] = { price: t.price, label: t.name, description: t.blurb, currency: 'USD', interval: 'month' };
 } catch (e) {
   console.error('[billing/tiers] lib/tiers unavailable:', e && e.message);
   TIER_PRICING = {
     free:       { price: 0,   label: 'Free', description: 'Get started',        currency: 'USD', interval: 'month' },
     pro:        { price: 49,  label: 'Pro',  description: 'A real workflow',    currency: 'USD', interval: 'month' },
-    enterprise: { price: 199, label: 'Max',  description: 'Power sellers',      currency: 'USD', interval: 'month' },
+    build:      { price: 9,   label: 'Build', description: 'Your agent, embodied', currency: 'USD', interval: 'month' },
+    builder:    { price: 19,  label: 'Builder', description: 'Building every week', currency: 'USD', interval: 'month' },
   };
 }
 

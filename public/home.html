@@ -919,7 +919,7 @@ setTimeout(end,30000);
 <div id="mobileNav" aria-hidden="true">
   <button class="mclose" id="mClose">✕ close</button>
   <a href="/prove.html" style="display:block;margin:6px 0 8px;padding:13px;text-align:center;border:1px solid rgba(0,255,156,.4);color:#00ff9c;font-weight:600;border-radius:11px;letter-spacing:.08em;font-family:'Cinzel',serif">▶ Watch it work — free</a>
-  <a href="/pricing.html" style="display:block;margin:0 0 16px;padding:14px;text-align:center;background:#e8c45c;color:#241a03;font-weight:700;border-radius:11px;letter-spacing:.1em;font-family:'Cinzel',serif">Join · $30/mo →</a>
+  <a href="/pricing.html" style="display:block;margin:0 0 16px;padding:14px;text-align:center;background:#e8c45c;color:#241a03;font-weight:700;border-radius:11px;letter-spacing:.1em;font-family:'Cinzel',serif">Join · from $9/mo →</a>
   <div class="mgroup"><div class="mh">Enter</div>
     <a href="/dashboard"><span class="gi">◈</span>Command Deck<span class="badge">live</span></a>
     <a href="/SHADDAI-WORLD-3D.html"><span class="gi">✦</span>3D World<span class="badge">live</span></a>
@@ -1935,7 +1935,7 @@ window.addEventListener('touchmove',function(e){ if(e.touches[0]){ MOUSE.x=e.tou
   function shared(){ try{ return localStorage.getItem(XKEY)==='1'; }catch(e){ return false; } }
   function left(){ return Math.max(0, CAP+bonus()-used()); }
   function shareOnX(){
-    var text='Just found @shaddai_ai — a sovereign AI agent empire: 7 specialist agents + a grounded RAG brain that cites its sources. Try the brain demo:';
+    var text='Just found @shaddaiai — a sovereign AI agent empire: 7 specialist agents + a grounded RAG brain that cites its sources. Try the brain demo: #AI #ShaddaiLabs';
     var u='https://twitter.com/intent/tweet?text='+encodeURIComponent(text)+'&url='+encodeURIComponent(location.origin||'https://shaddai-r383.onrender.com');
     try{ window.open(u,'_blank','noopener,noreferrer'); }catch(e){ window.open(u,'_blank'); }
     // Grant +3 the moment the share intent opens (trust model — no X API needed).

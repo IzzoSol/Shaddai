@@ -12,7 +12,7 @@
     var LS_KEY   = 'shaddai_founding';
     var EP_CREATE = '/api/pay/create';
     var EP_STATUS = '/api/pay/status/';
-    var FOUNDING_PRICE = 99;      // USD one-time
+    var FOUNDING_PRICE = 250;     // USD one-time, starting price (100 spots)
     var MODAL_ID = 'shdFounding';
 
     /* -------------------------------------------------------------------- *
@@ -329,7 +329,7 @@
       try { console.log('[founding]', msg); } catch (e) {}
     }
 
-    // Live-ish SOL/USD estimate for the $99 pass (fallback constant, never blocks)
+    // Live-ish SOL/USD estimate for the founder pass (fallback constant, never blocks)
     var SOL_USD = 150;
     function refreshSolPrice() {
       try {
@@ -361,7 +361,7 @@
       out.innerHTML = '<div class="shdF-loading">GENERATING SOLANA PAY REQUEST…</div>';
 
       var body = { item: item, amount: amountSol, currency: 'SOL', label: label,
-                   message: isFounder ? 'Founding Member — lifetime Pro perks + Genesis collectable' : 'Backing the SHADDAI build' };
+                   message: isFounder ? 'Founding Member — Pro for the first year + founder perks' : 'Backing the SHADDAI build' };
 
       var req;
       try {
@@ -401,7 +401,7 @@
               '<button type="button" class="shdF-btn shdF-btn-ghost" id="shdF_check">↻ Check Status</button>' +
             '</div>' +
             '<div class="shdF-note">Payment confirmation is being finalized — your support is recorded. ' +
-              'Perks (lifetime Pro, Genesis collectable, name on the wall) unlock once the transfer is confirmed on-chain.</div>' +
+              'Perks (Pro for the first year, founder mark, name on the wall) unlock once the transfer is confirmed on-chain.</div>' +
           '</div>' +
         '</div>';
 
@@ -493,10 +493,10 @@
           '<div id="shdF_memberBanner"></div>' +
 
           '<div class="shdF-founder">' +
-            '<div class="shdF-founder-badge">GENESIS · LIMITED</div>' +
+            '<div class="shdF-founder-badge">FOUNDER · 100 SPOTS</div>' +
             '<div class="shdF-founder-top">' +
               '<div><div class="shdF-founder-name">Founding Pass</div>' +
-                '<div class="shdF-founder-price">$99 <span class="shdF-once">one-time</span></div>' +
+                '<div class="shdF-founder-price">from $250 <span class="shdF-once">one-time</span></div>' +
                 '<div class="shdF-founder-sol" id="shdF_founderSol">≈ — SOL</div></div>' +
             '</div>' +
             '<ul class="shdF-perks">' +

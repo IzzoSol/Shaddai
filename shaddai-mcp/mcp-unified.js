@@ -19,7 +19,7 @@
 // Config (Claude Desktop / Cursor / Copilot mcp settings):
 //   { "mcpServers": { "shaddai": {
 //       "command": "npx", "args": ["-y", "shaddai-mcp"],
-//       "env": { "SHADDAI_API_URL": "https://shaddai-g81x.onrender.com" } } } }
+//       "env": { "SHADDAI_API_URL": "https://shaddai-r383.onrender.com" } } } }
 // ─────────────────────────────────────────────────────────────────────────────
 const readline = require('readline');
 const fs = require('fs');
@@ -192,7 +192,7 @@ async function lookupPrice(symOrMint) {
 //    Loopback is exempt: traffic to localhost/127.0.0.1/[::1] never leaves the
 //    machine, so it cannot ship a key to a remote host. Any non-loopback host
 //    must still be HTTPS with a real hostname.
-const _envApi = (process.env.SHADDAI_API_URL || 'https://shaddai-g81x.onrender.com').replace(/\/+$/, '');
+const _envApi = (process.env.SHADDAI_API_URL || 'https://shaddai-r383.onrender.com').replace(/\/+$/, '');
 const _LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 const _apiMatch = /^https:\/\/([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(:\d{1,5})?$/.exec(_envApi);
 if (!_apiMatch && !_LOOPBACK.test(_envApi)) {

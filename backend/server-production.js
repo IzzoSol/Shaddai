@@ -593,7 +593,8 @@ app.use(helmet({
         "https://securetoken.googleapis.com",
         "https://identitytoolkit.googleapis.com",
         "https://shaddai999.firebaseapp.com",
-        // SHADDAI Clipper engine (local only — backend/clipper-engine, no hosted deploy)
+        // SHADDAI Clipper engine (hosted shaddai-clipper.onrender.com; local dev override)
+        "https://shaddai-clipper.onrender.com",
         ...(_IS_PROD ? [] : ["http://localhost:8787", "http://127.0.0.1:8787"]),
         // Fontshare CSS
         "https://api.fontshare.com"
@@ -604,6 +605,7 @@ app.use(helmet({
       fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://api.fontshare.com", "https://cdn.fontshare.com"],
       frameSrc: ["'self'", "https://calendly.com", "https://calendar.google.com", "https://s.tradingview.com",
         "https://shaddai999.firebaseapp.com", "https://accounts.google.com",
+        "https://shaddai-clipper.onrender.com",
         ...(process.env.WORLDS_PLAYER_ORIGIN ? [process.env.WORLDS_PLAYER_ORIGIN] : []),   // optional separate origin for the sandboxed world player
         ...(_IS_PROD ? [] : ["http://localhost:8787"])],
       mediaSrc: ["'self'", "blob:", "data:"],
@@ -627,6 +629,8 @@ app.use('/mirofish', express.static(path.join(__dirname, '../public/mirofish'), 
   setHeaders: staticCache.setHeaders
 }));
 
+// PnL images are never published (Izzo lock): block the asset path outright.
+app.use('/assets/pnl', (req, res) => res.status(404).type('text/plain').send('Not found'));
 app.use(express.static(path.join(__dirname, '../public'), {
   index: false,   // don't auto-serve index.html for '/' — the '/' route serves the landing (home.html); '/dashboard' serves the app
   setHeaders: staticCache.setHeaders
@@ -3490,6 +3494,10 @@ app.all('/api/*', (req, res) => {
 });
 
 app.get('*', (req, res) => {
+  // Asset-like paths 404 honestly instead of masking broken links with HTML.
+  if (/\.(?:js|mjs|css|json|png|jpe?g|webp|gif|svg|ico|glb|gltf|mp3|mp4|woff2?|ttf|map)$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not found');
+  }
   staticCache.sendHtml(res, path.join(__dirname, '../public/index.html'));
 });
 

@@ -367,7 +367,7 @@ async function callOpenRouter(messages, options) {
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`,
-          'HTTP-Referer': 'https://shaddai.app',
+          'HTTP-Referer': 'https://shaddai-r383.onrender.com',
           'X-Title': 'SHADDAI'
         },
         body: JSON.stringify({

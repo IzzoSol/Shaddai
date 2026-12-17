@@ -76,7 +76,7 @@
       box('Portal worlds', 'plots standing in the 3D world · the signs you see there come from this same list', [portal,
         msg('Beta: renting or buying records your claim only. No payment is taken yet.', 'dim')]),
       box('Founders\' Row offices', 'your office and the street', [offices]),
-      box('ASIMOV garden plots', 'managed by the Asimov layer · read-only until its payments open', [garden])
+      box('Garden plots', 'read-only until payments open', [garden])
     ]);
 
     api('GET', '/api/portal-plots').then(function (d) {

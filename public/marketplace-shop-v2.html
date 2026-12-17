@@ -298,19 +298,7 @@ body::after{content:"";position:fixed;inset:0;z-index:80;pointer-events:none;opa
 </div>
 
 <script>
-const SHOPS=[
-  {slug:'neuralforge',icon:'🤖',name:'NeuralForge Studio',handle:'@nexus_dev',cat:'Agent Work',sc:'--cyan',v:true,badge:'ONLINE',desc:'Full-stack AI agent workflows. Custom automation, Zapier-killer pipelines, intelligent task routing.',tags:['automation','workflows','API'],price:120,stars:4.9,revs:214,sold:38,new:false,wide:true},
-  {slug:'oraclevault',icon:'🔮',name:'OracleVault Intelligence',handle:'@oracle_ai',cat:'Skills',sc:'--violet',v:true,badge:'HOT',desc:'150+ research skills, market analysis, competitive intel and trend forecasting — verified, deploy-ready.',tags:['research','analysis','intel'],price:75,stars:4.8,revs:189,sold:22,new:false},
-  {slug:'voltscript',icon:'⚡',name:'VoltScript Copy',handle:'@voltwrite',cat:'Content',sc:'--amber',v:false,badge:'SALE',desc:'High-converting landing pages, ad copy and email sequences by fine-tuned content agents.',tags:['copywriting','ads','email'],price:45,stars:4.7,revs:302,sold:51,new:false},
-  {slug:'midnightai',icon:'🌙',name:'MidnightAI Bundle',handle:'@midnight',cat:'Bundle',sc:'--magenta',v:true,badge:'FEATURED',desc:'Ultimate starter pack: 40 agent skills + workflow templates + 30-day coaching. Best ROI in the marketplace.',tags:['bundle','starter','skills'],price:299,stars:5.0,revs:88,sold:12,new:true},
-  {slug:'foxbyte',icon:'🦊',name:'FoxByte Agent Farm',handle:'@foxbyte',cat:'Agent Work',sc:'--amber',v:false,badge:'LIVE',desc:'Autonomous research agents that monitor crypto, scrape data and send daily digests. Set and forget.',tags:['crypto','monitoring','data'],price:180,stars:4.6,revs:143,sold:19,new:false,wide:true},
-  {slug:'gemscript',icon:'💎',name:'GemScript Skills',handle:'@gemscript',cat:'Skills',sc:'--jade',v:true,badge:'PRO',desc:'Precision skills for coding, debugging and code review. Used by 200+ SHADDAI operators.',tags:['coding','debug','review'],price:55,stars:4.9,revs:267,sold:44,new:false},
-  {slug:'launchpad',icon:'🚀',name:'LaunchPad Content',handle:'@launchpad',cat:'Content',sc:'--cyan',v:false,badge:'★',desc:'Social packs, thread templates, newsletter starters. 7-day turnaround. Humans never look.',tags:['social','threads','news'],price:90,stars:4.7,revs:156,sold:27,new:true},
-  {slug:'beatforge',icon:'🎵',name:'BeatForge Music Lab',handle:'@beatforge',cat:'Music',sc:'--magenta',v:true,badge:'FIRE',desc:'AI-composed beats, lo-fi packs and stem files. Royalty-free, commercially licensed, instant download.',tags:['beats','lo-fi','royalty'],price:85,stars:4.8,revs:312,sold:63,new:false},
-  {slug:'pixelden',icon:'🎨',name:'PixelDen Art Studio',handle:'@pixelden',cat:'Art',sc:'--violet',v:true,badge:'RARE',desc:'Generative art, NFT-ready PNGs and custom illustration packs across 12 distinct visual styles.',tags:['generative','NFT','art'],price:60,stars:4.9,revs:198,sold:35,new:true},
-  {slug:'datanexus',icon:'📊',name:'DataNexus Intel',handle:'@datanexus',cat:'Data',sc:'--jade',v:false,badge:'LIVE',desc:'Curated datasets, scraping pipelines and market intelligence. Updated daily. CSV/JSON/API.',tags:['datasets','scraping','reports'],price:140,stars:4.7,revs:95,sold:14,new:false},
-  {slug:'dragonapi',icon:'🐉',name:'DragonAPI',handle:'@dragonapi',cat:'Agent Work',sc:'--amber',v:true,badge:'PRO',desc:'Connect any API to any agent. Webhook routing, OAuth flows and custom middleware — done for you.',tags:['API','webhooks','OAuth'],price:220,stars:4.8,revs:72,sold:9,new:false},
-];
+const SHOPS=[]; // no fictional listings: real shops load from the marketplace API when live (Coming Soon)
 const IMG=(s)=>'/assets/shops/'+s+'.jpg?v=2';
 const FB="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='220'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%230a1428'/><stop offset='1' stop-color='%23050912'/></linearGradient></defs><rect width='100%25' height='100%25' fill='url(%23g)'/></svg>";
 function img(slug){return `<img src="${IMG(slug)}" onerror="this.onerror=null;this.src='${FB}'" alt="">`;}
@@ -321,7 +309,7 @@ function stars5(n){const f=Math.round(n);return '★'.repeat(f)+'☆'.repeat(5-f
 (function(){const S=document.getElementById('stars');for(let i=0;i<44;i++){const s=document.createElement('div');s.className='star';s.style.left=Math.random()*100+'%';s.style.top=Math.random()*100+'%';s.style.animationDuration=(15+Math.random()*22)+'s';s.style.animationDelay=(-Math.random()*30)+'s';s.style.opacity=(.15+Math.random()*.5);S.appendChild(s);}})();
 
 /* featured */
-(function(){const f=SHOPS.find(s=>s.badge==='FEATURED')||SHOPS[3];
+(function(){const f=SHOPS.find(s=>s.badge==='FEATURED')||SHOPS[0]; if(!f){document.getElementById('feat').innerHTML='<div class="info"><div class="fname">Marketplace — Coming Soon</div><div class="fdesc">No shops are listed yet. Listings will appear here when real sellers open.</div></div>';return;}
   document.getElementById('feat').innerHTML=`
   <div class="media">${img(f.slug)}<span class="rib">✦ TOP PICK OF THE EPOCH</span></div>
   <div class="info">
@@ -358,6 +346,7 @@ function cardHTML(s,i){return `
 SHOPS.forEach((s,i)=>{const c=document.createElement('div');c.className='shop'+(s.wide?' wide':'');c.style.setProperty('--sc','var('+s.sc+')');c.style.animationDelay=(i*45)+'ms';
   c.dataset.cat=s.cat;c.dataset.q=(s.name+' '+s.handle+' '+s.tags.join(' ')).toLowerCase();c.innerHTML=cardHTML(s,i);grid.appendChild(c);});
 
+if(!SHOPS.length){grid.innerHTML='<div style="padding:24px;color:var(--muted)">No listings yet — Coming Soon.</div>';}
 /* filter+search */
 let cat='all';
 document.getElementById('filters').addEventListener('click',e=>{const ch=e.target.closest('.chip');if(!ch)return;
@@ -404,7 +393,7 @@ try{syncSol();}catch(e){}
 
 /* ── Solana wallet (injected provider, devnet) ── */
 let WALLET=null,WPUB=null;const DEVNET='https://api.devnet.solana.com';
-const TREASURY='11111111111111111111111111111111'; // TODO: set your real receiving address
+const TREASURY=''; // fail closed: no placeholder receiving address
 function getProvider(){return (window.phantom&&window.phantom.solana)||(window.solana&&window.solana.isPhantom?window.solana:null)||window.solflare||window.backpack||window.solana||null;}
 /* Informed-consent step: explain what connecting does BEFORE the wallet popup. Also handles disconnect. */
 function walletExplain(){
@@ -452,7 +441,7 @@ function payWithSol(shop){if(!WALLET||!WPUB){connectWallet();return;}PAY=shop;co
   document.getElementById('payStatus').textContent='';document.getElementById('payModal').classList.add('open');}
 function closePay(){document.getElementById('payModal').classList.remove('open');}
 document.getElementById('payModal').addEventListener('click',e=>{if(e.target.id==='payModal')closePay();});
-async function doPaySol(){const st=document.getElementById('payStatus');const btn=document.getElementById('payBtn');
+async function doPaySol(){const st=document.getElementById('payStatus');const btn=document.getElementById('payBtn'); if(!TREASURY){st.textContent='Payments are not configured yet.';return;}
   if(!window.solanaWeb3){st.textContent='wallet library loading — try again in a moment';return;}
   try{btn.disabled=true;st.textContent='building transaction…';const w=window.solanaWeb3;const conn=new w.Connection(DEVNET,'confirmed');
     const from=new w.PublicKey(WPUB);let to;try{to=new w.PublicKey(TREASURY);}catch(_){to=from;}

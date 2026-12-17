@@ -108,7 +108,7 @@ function proSignalsCardText() {
 
 function mainStartText(env) {
   const e = env || process.env;
-  const web = e.SHADDAI_WEBSITE || 'https://shaddai-g81x.onrender.com';
+  const web = e.SHADDAI_WEBSITE || 'https://shaddai-r383.onrender.com';
   return (
     '🛕 <b>SHADDAI</b> — your AI agent office\n' +
     '━━━━━━━━━━━━━━━\n' +

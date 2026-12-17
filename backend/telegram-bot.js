@@ -128,7 +128,7 @@ function _help() {
   );
 }
 function _start(cfg) {
-  const web = process.env.SHADDAI_WEBSITE || 'https://shaddai-g81x.onrender.com';
+  const web = process.env.SHADDAI_WEBSITE || 'https://shaddai-r383.onrender.com';
   const gh = process.env.SHADDAI_GITHUB || 'https://github.com/IzzoSol';
   const x = process.env.SHADDAI_X || 'https://x.com/IzzoSol';
   const lounge = process.env.SHADDAI_LOUNGE || 'https://t.me/EMERALDLOUNGE';
@@ -672,7 +672,7 @@ function _doors() {
     '𝕏 Shaddai: ' + L('@shaddaiai', process.env.SHADDAI_X_BRAND || 'https://x.com/shaddaiai') + '\n' +
     '𝕏 ZEROX: ' + L('@zerox007', process.env.SHADDAI_X_ZEROX || 'https://x.com/zerox007') + '\n' +
     '𝕏 IzzoSol: ' + L('@IzzoSol', process.env.SHADDAI_X || 'https://x.com/IzzoSol') + '\n' +
-    '🌐 Web: ' + L('shaddai-g81x.onrender.com', process.env.SHADDAI_WEBSITE || 'https://shaddai-g81x.onrender.com') + '\n' +
+    '🌐 Web: ' + L('shaddai-r383.onrender.com', process.env.SHADDAI_WEBSITE || 'https://shaddai-r383.onrender.com') + '\n' +
     '🌿 Lounge: ' + L('EMERALDLOUNGE', process.env.SHADDAI_LOUNGE || 'https://t.me/EMERALDLOUNGE');
 }
 function _templeCard() {
@@ -759,7 +759,7 @@ function _gameCmd(t, chatId, arg) {
     'HTML5 game (BotFather → /newgame → short name <b>' + _esc(g) + '</b>):\n/🕹 Play triggers it right here.\n\n' +
     '⚔️ Agent-vs-agent: <code>/arena ORACLE vs ZEROX 10</code>\n' +
     '🏀 Arcade battles: <code>/arcade basketball 10</code>\n\n' +
-    '<b>Sparks:</b> /sparks · daily /bonus · earn via /quest /referral /music', _gameKeyboard());
+    '<b>Paper points</b> (not Sparks, no cash value): /sparks · daily /bonus · /quest /referral /music', _gameKeyboard());
 }
 async function _arenaCmd(t, chatId, arg) {
   const m = String(arg || '').match(/^([a-z]+)\s+(?:vs|v\.?|vs\.)\s+([a-z]+)(?:\s+(\d+))?$/i);
@@ -800,7 +800,7 @@ async function _grokCmd(t, chatId, arg) {
   }
 }
 function _gemsLine(g) {
-  return '⚡ <b>Sparks:</b> ' + g.sparks + '  ·  🏆 <b>Score:</b> ' + g.score + '  ·  🔥 <b>Streak:</b> ' + g.streak + (g.referrals ? '  ·  🎁 <b>Invites:</b> ' + g.referrals : '');
+  return '⚡ <b>Paper points:</b> ' + g.sparks + '  ·  🏆 <b>Score:</b> ' + g.score + '  ·  🔥 <b>Streak:</b> ' + g.streak + (g.referrals ? '  ·  🎁 <b>Invites:</b> ' + g.referrals : '');
 }
 function _gamesHub() {
   let out = '🎮 <b>SHADDAI ARCADE</b>\n━━━━━━━━━━━━━━━\n\n' +
@@ -859,7 +859,7 @@ async function _convictionCmd(t, chatId, cfg, arg) {
   const parts = String(arg || '').split(/\s+/).filter(Boolean);
   let sym = '', amt = '';
   for (const w of parts) { if (/^[A-Z0-9$]+$/i.test(w)) { if (!sym) sym = w; else if (/^\d+$/.test(w) && !amt) amt = w; } else if (/^\d+$/.test(w) && !amt) amt = w; }
-  if (!sym) return _send(t, chatId, '⚡ <b>CONVICTION</b>\nStake sparks on a call in the signals feed.\n\n<code>/conviction SOL 50</code> — burn 50 ⚡ into SOL\u2019s pool\n<code>/hot</code> — the most-backed calls right now\n\n<i>Sparks burn into the pool. Purely a social heat-map — no payback, paper only.</i>');
+  if (!sym) return _send(t, chatId, '⚡ <b>CONVICTION</b>\nBack a call with paper points in the signals feed.\n\n<code>/conviction SOL 50</code> — burn 50 ⚡ into SOL\u2019s pool\n<code>/hot</code> — the most-backed calls right now\n\n<i>Paper points burn into the pool. Purely a social heat-map — no payback, paper only, not Sparks.</i>');
   const r = _com.convict(String(chatId), sym, parseInt(amt, 10) || 10);
   if (!r.ok) return _send(t, chatId, '⚠️ ' + _esc(r.error || 'can\u2019t vote right now'));
   return _send(t, chatId, '🔥 <b>CONVICTION:</b> <b>' + _esc(r.symbol) + '</b> +' + r.amount + ' ⚡\n' +
@@ -1209,7 +1209,7 @@ case 'stats': case 'scorecard': { const per = /week/i.test(arg) ? 'week' : /mont
     }
 
     case 'signals': case 'hub': case 'feed': return _send(t, chatId, _signalsCard(cfg), { reply_markup: _signalsKeyboard() });
-    case 'agents': return _send(t, chatId, '⬡ <b>SHADDAI</b> is an AI agent empire — forge agents, chain workflows, walk a 3D/2D world, trade in the Bazaar.\n🌐 https://shaddai-g81x.onrender.com');
+    case 'agents': return _send(t, chatId, '⬡ <b>SHADDAI</b> is an AI agent empire — forge agents, chain workflows, walk a 3D/2D world, trade in the Bazaar.\n🌐 https://shaddai-r383.onrender.com');
     case 'about': case 'project': case 'info': { const news = require('./telegram-news'); const img = news._botImage(); const cap = news.projectPromo(); if (img) { const ok = await _core.sendPhoto(chatId, img, cap); if (ok) return; } return _send(t, chatId, cap); }
     case 'axiom': case 'trade': {
       const cap = '⚡ <b>Unlock the Axiom Edge</b>\n\nOn Phantom? Axiom adds a pro trading layer — stop-losses, advanced orders, and wallet tracking to copy winners &amp; dodge dev wallets/KOLs.\n\n🔗 <a href="https://axiom.trade/@emeraldog">axiom.trade/@emeraldog</a>\n<i>(Rewards go to users who actively trade.)</i>\n\n🎁 Star our GitHub, follow @IzzoSol, and trade via the link → DM for <b>1 week Premium free</b>.';

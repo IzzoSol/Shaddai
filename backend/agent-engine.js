@@ -3302,7 +3302,7 @@ Use tools for real data, then give a concise final answer.` };
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
-          if (name === 'openrouter') { headers['HTTP-Referer'] = 'https://shaddai.app'; headers['X-Title'] = 'SHADDAI'; }
+          if (name === 'openrouter') { headers['HTTP-Referer'] = 'https://shaddai-r383.onrender.com'; headers['X-Title'] = 'SHADDAI'; }
           const r = await axios.post(url, { model, messages: allMsgs, max_tokens: 1500, temperature: 0.6 }, { headers, timeout: 30000 });
           llmTracer.trace({ provider: name, model, agentName,
             inputTokens: r.data.usage?.prompt_tokens || 0, outputTokens: r.data.usage?.completion_tokens || 0,

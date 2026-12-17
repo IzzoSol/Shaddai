@@ -64,9 +64,12 @@ function getStripe() {
 }
 
 // ── STRIPE PRICE IDs ─────────────────────────────────────────────────────────
-const STRIPE_PRICES = {
-  pro:   process.env.STRIPE_PRICE_PRO   || '',
-  elite: process.env.STRIPE_PRICE_ELITE || ''
+const STRIPE_PRICES = { // canonical env names; elite/alpha legacy entitlement only
+  build:   process.env.STRIPE_PRICE_BUILD   || '',
+  builder: process.env.STRIPE_PRICE_BUILDER || '',
+  pro:     process.env.STRIPE_PRICE_PRO     || '',
+  founder: process.env.STRIPE_PRICE_FOUNDER || '',
+  elite:   process.env.STRIPE_PRICE_ELITE   || ''
 };
 
 // ── TIER DEFINITIONS ─────────────────────────────────────────────────────────
@@ -529,7 +532,7 @@ function getCustomer(userId) {
  */
 async function getOrCreateCustomer(userId, email, name) {
   if (customerDatabase[userId]) return customerDatabase[userId];
-  return createCustomer(userId, email || `${userId}@shaddai.app`, name || userId);
+  return createCustomer(userId, email || `${userId}@shaddai-r383.onrender.com` /* synthetic, never delivered */, name || userId);
 }
 
 // ── SUBSCRIPTION MANAGEMENT ──────────────────────────────────────────────────

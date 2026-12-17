@@ -8,6 +8,15 @@
  *          (same rule as the dashboard Ring Train widget: localStorage shd_dist_visited >= 3 OR you own a room). Arriving by train drops you on the platform
  *          inside the arena (interiors.enter('COLOSSEUM') then place on the platform). Board = walk to the platform edge and use the ring train as usual.
  *   The arrival board shows ACTIVE / LOCKED / UNAVAILABLE from the real transit registry (no invented countdowns).
+ *   REEF LINE (2026-12-16, Izzo: direct Colosseum tunnel -> Reef glass waterway; SIM/held-local until Izzo approves):
+ *          a signed glass-tunnel portal + live board at the platform's east end. E at the portal rides DIRECTLY to
+ *          window.__reefAnchor (Reef City) — no bazaar/ring hop. Same unlock rule as the ring train. The bazaar
+ *          Undersea Line's trainRide is a closure inside world-underground-bazaar.js build() and is not reachable
+ *          from here, so the ride reuses the reachable tunnel-line cutscene (WorldCutsceneTravel.travelTo('reef'),
+ *          the water-tunnel cutscene whose reef arrival the bazaar line also targets); if that is unavailable the
+ *          smallest honest equivalent runs: the same fade ride the elevator/bazaar fade lines use, exiting the
+ *          arena interior and placing the player on the reef anchor. Fail-closed: locked, or anchor missing/invalid
+ *          = no move and an honest board/toast (no fake service claim, no Harbor fallback, no price/toll invented).
  *   Everything is code-built, tiny, and only ticks while the arena is visible.
  */
 (function () {
@@ -19,6 +28,15 @@
       var has = city.some(function (p) { return p.rooms && p.rooms.some(function (r) { return r.owner === uid; }); });
       return v >= 3 || has || /[?&]metro=1/.test(location.search);
     } catch (e) { return /[?&]metro=1/.test(location.search); }
+  }
+  // Reef Line gate (pure, test-pinned): direct destination is the reef anchor itself; anything
+  // short of unlocked + a finite anchor is fail-closed with an honest message and no destination.
+  function reefAnchorValid(a) { return !!a && Number.isFinite(a.x) && Number.isFinite(a.z); }
+  function reefLineDecision(o) {
+    o = o || {};
+    if (!o.unlocked) return { allow: false, mode: 'locked', dest: null, msg: 'Reef Line locked — visit 3 districts or own a room (same rule as the Ring Line).' };
+    if (!reefAnchorValid(o.anchor)) return { allow: false, mode: 'no-anchor', dest: null, msg: 'Reef Line unavailable — Reef City anchor not loaded yet. No service claim.' };
+    return { allow: true, mode: o.cutscene ? 'cutscene' : 'fade', dest: { x: o.anchor.x, z: o.anchor.z }, msg: 'Reef Line — through the glass tunnel to Reef City' };
   }
   function attach(THREE, arena) {
     var M = arena.metro, root = arena.root, U = arena.dims.U, X0 = arena.origin.x - 0, Z0 = 0;
@@ -152,6 +170,44 @@
       var lm = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.1), new THREE.MeshBasicMaterial({ map: map.tex })); lm.name = 'colosseum-line-map'; lm.position.set(cx, 5.4, M.z1 - 0.05); lm.rotation.y = Math.PI; g.add(lm);
     })();
 
+    /* ── REEF LINE departure: signed glass-tunnel portal + live board, east end of the platform ── */
+    var reefX = M.x1 - 10, reefPad = [reefX, M.z0 + 3.4];
+    (function reefPortal() {
+      var recess = box(7, 5.6, 0.3, mDark, reefX, 2.8, M.z0 + 0.18); recess.name = 'colosseum-reef-portal';
+      var tube = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.6, 24, 1, true), mGlass);
+      tube.rotation.x = Math.PI / 2; tube.position.set(reefX, 2.8, M.z0 + 0.9); tube.name = 'colosseum-reef-portal-glass'; g.add(tube);
+      var rim = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.18, 8, 40), mTrim); rim.position.set(reefX, 2.8, M.z0 + 1.7); rim.name = 'colosseum-reef-portal-rim'; g.add(rim);
+      [-3.4, 3.4].forEach(function (dx) { box(0.35, 5.8, 0.35, mGold, reefX + dx, 2.9, M.z0 + 0.5); });
+      box(7.2, 0.4, 0.4, mGold, reefX, 5.9, M.z0 + 0.5);   // gold lintel, matching the hall trim
+      [1.4, 2.8, 4.2].forEach(function (y) { box(5, 0.12, 0.06, mTrim, reefX, y, M.z0 + 0.36); });   // tunnel light strips inside the bore
+      var sg = boardTex(1024, 192); sg.x.fillStyle = '#05080e'; sg.x.fillRect(0, 0, 1024, 192); sg.x.strokeStyle = '#e8c45c'; sg.x.lineWidth = 6; sg.x.strokeRect(6, 6, 1012, 180);
+      sg.x.fillStyle = '#2fe8c9'; sg.x.font = '700 56px monospace'; sg.x.textAlign = 'center'; sg.x.textBaseline = 'middle'; sg.x.fillText('REEF LINE · GLASS TUNNEL → REEF CITY', 512, 100); sg.tex.needsUpdate = true;
+      var sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7), new THREE.MeshBasicMaterial({ map: sg.tex })); sign.name = 'colosseum-reef-sign'; sign.position.set(reefX, 6.9, M.z0 + 0.1); g.add(sign);
+    })();
+    var rb = boardTex(768, 256), rbMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 2.1), new THREE.MeshBasicMaterial({ map: rb.tex }));
+    rbMesh.name = 'colosseum-reef-board'; rbMesh.position.set(reefX - 9.5, 5.6, M.z0 + 0.06); g.add(rbMesh);
+    var rbLast = '', rbState = { state: 'unavailable', line1: '', line2: '', line3: '', checked: '' };
+    function reefDecisionNow() {
+      return reefLineDecision({ unlocked: unlocked(), anchor: window.__reefAnchor,
+        cutscene: !!(window.WorldCutsceneTravel && window.WorldCutsceneTravel.travelTo) });
+    }
+    function drawReefBoard() {
+      // Honest board: ACTIVE only while unlocked AND the reef anchor really exists.
+      var d = reefDecisionNow(), st = d.allow ? 'active' : (d.mode === 'locked' ? 'locked' : 'unavailable');
+      var line1 = st === 'active' ? 'REEF LINE · ACTIVE' : st === 'locked' ? 'REEF LINE · LOCKED' : 'REEF LINE · UNAVAILABLE';
+      var line2 = st === 'active' ? 'direct glass tunnel to Reef City' : st === 'locked' ? 'visit 3 districts or own a room' : 'Reef City anchor not loaded';
+      var line3 = st === 'active' ? 'press E at the glass portal to ride' : st === 'locked' ? 'same rule as the Ring Line' : 'no service claim — try the Ring Line';
+      var checked = boardClock(), key = st + '|' + checked; if (key === rbLast) return; rbLast = key;
+      rbState = { state: st, line1: line1, line2: line2, line3: line3, checked: checked };
+      var x = rb.x, col = st === 'active' ? '#2fe8c9' : st === 'locked' ? '#ff5a6e' : '#9fb3a8';
+      x.fillStyle = '#05080e'; x.fillRect(0, 0, 768, 256); x.strokeStyle = col; x.lineWidth = 8; x.strokeRect(6, 6, 756, 244);
+      x.textAlign = 'center';
+      x.fillStyle = col; x.font = '700 44px monospace'; x.fillText(line1, 384, 66);
+      x.fillStyle = '#e8f6ff'; x.font = '600 30px monospace'; x.fillText(line2, 384, 132); x.fillText(line3, 384, 178);
+      x.fillStyle = '#8fa79a'; x.font = '400 22px monospace'; x.fillText('source: window.__reefAnchor · checked ' + checked, 384, 224);
+      rb.tex.needsUpdate = true;
+    }
+
     /* ── interaction: E at either pad teleports to the other (fade) ── */
     var fade = document.createElement('div'); fade.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:8400;transition:opacity .22s'; document.body.appendChild(fade);
     function pp() { return window.__w3dDebug && window.__w3dDebug.playerPos; }
@@ -162,17 +218,42 @@
       var to = near(M.lobbyPad) ? [M.metroPad[0] + 3.2, M.metroPad[1]] : (near(M.metroPad) ? [M.lobbyPad[0] - 3.4, M.lobbyPad[1]] : null); if (!to) return false;
       fade.style.opacity = '1'; setTimeout(function () { place(to[0], to[1]); setTimeout(function () { fade.style.opacity = '0'; }, 120); }, 240); return true;
     }
-    addEventListener('keydown', function (e) { if (e.code === 'KeyE' && !e.repeat && (arena && arena.group && arena.group.visible) && useElevator()) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    var hintNear = false;
+    var reefBusy = false;
+    function useReefLine() {
+      if (!near(reefPad, 3.6)) return false;
+      var d = reefDecisionNow();
+      if (!d.allow) { if (window.__toast) window.__toast(d.msg); return true; }   // fail-closed: E consumed, honest refusal, no move
+      if (d.mode === 'cutscene' && window.WorldCutsceneTravel.travelTo('reef')) return true;   // tunnel-line water cutscene owns the ride (its own busy guard)
+      if (reefBusy) return true; reefBusy = true;   // cutscene unavailable/refused: smallest honest equivalent, the elevator/bazaar fade ride
+      if (window.__toast) window.__toast(d.msg);
+      fade.style.opacity = '1';
+      setTimeout(function () {
+        var V = window.__w3dDebug && window.__w3dDebug.interiors;
+        if (V && V.isInside && V.isInside() && V.exit) { try { V.exit(); } catch (e) { } }
+        setTimeout(function () {
+          var p = pp(); if (p) { p.x = d.dest.x; p.z = d.dest.z;
+            var T = window.__w3dDebug && window.__w3dDebug.terrainV4, y = T && T.heightAt ? T.heightAt(d.dest.x, d.dest.z) : null;
+            if (Number.isFinite(y)) p.y = y + 1; }
+          fade.style.opacity = '0'; reefBusy = false;
+        }, 400);
+      }, 240);
+      return true;
+    }
+    addEventListener('keydown', function (e) { if (e.code === 'KeyE' && !e.repeat && (arena && arena.group && arena.group.visible) && (useReefLine() || useElevator())) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    var hintNear = false, hintReefNear = false;
     function tick(dt) {
-      if (!(arena && arena.group && arena.group.visible)) return; drawBoard();
+      if (!(arena && arena.group && arena.group.visible)) return; drawBoard(); drawReefBoard();
       var nl = near(M.lobbyPad), nn = nl || near(M.metroPad);
       if (nn && !hintNear && window.__toast) window.__toast('[E] Elevator ' + (nl ? '▼ to the metro platform' : '▲ back to the Colosseum'));   // once per approach, not every 3 s while standing on the pad
       hintNear = nn;
+      var nr = near(reefPad, 3.6);
+      if (nr && !hintReefNear && window.__toast) { var d = reefDecisionNow(); window.__toast(d.allow ? '[E] Reef Line — direct glass tunnel to Reef City' : '[E] ' + d.msg); }
+      hintReefNear = nr;
     }
 
     var registered = false;   // registration is done at load by bootRegister() (below) so the stop exists BEFORE the arena is first built
-    arena.metroApi = { tick: tick, unlocked: unlocked, isRegistered: function () { return bootState.registered; }, useElevator: useElevator, group: g, tryRegister: bootTry, boardState: function () { return abState; } };
+    arena.metroApi = { tick: tick, unlocked: unlocked, isRegistered: function () { return bootState.registered; }, useElevator: useElevator, group: g, tryRegister: bootTry, boardState: function () { return abState; },
+      useReefLine: useReefLine, reefPad: reefPad, reefLineState: function () { drawReefBoard(); return rbState; } };
     return arena.metroApi;
   }
   /* ── train stop: registered at load (does not need the arena built). Arriving by train enters the arena room and stands you on the platform. ── */
@@ -192,5 +273,5 @@
     return true;
   }
   setInterval(bootTry, 3000);
-  window.ColosseumMetro = { attach: attach, unlocked: unlocked, bootTry: bootTry, state: bootState };
+  window.ColosseumMetro = { attach: attach, unlocked: unlocked, bootTry: bootTry, state: bootState, reefLineDecision: reefLineDecision, reefAnchorValid: reefAnchorValid };
 })();

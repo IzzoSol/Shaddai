@@ -1053,7 +1053,7 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
     <div class="th-sw sw2"        title="Blood Mkt"   onclick="setTheme('blood')"     data-t="blood"></div>
     <div class="th-sw sw3"        title="Ice Terminal" onclick="setTheme('ice')"       data-t="ice"></div>
   </div>
-  <div class="tb-pill" id="tbpgl" onclick="openGallery()" style="cursor:pointer;border-color:rgba(244,200,66,.45);color:rgba(244,200,66,.9);" title="PNL image gallery">🖼 PNL <span id="pgcnt" style="font-size:8px;opacity:.8"></span></div>
+  <div class="tb-pill" hidden id="tbpgl" onclick="openGallery()" style="cursor:pointer;border-color:rgba(244,200,66,.45);color:rgba(244,200,66,.9);" title="PNL image gallery">🖼 PNL <span id="pgcnt" style="font-size:8px;opacity:.8"></span></div>
   <div class="tb-pill" id="tbal" onclick="openAlerts()" title="Armed price alerts">🔔 <span id="alcount"></span></div>
   <div class="tb-clk" id="clk">--:--:--</div>
   <button class="rc-toggle" id="rc-toggle-btn" onclick="toggleRC()" title="Toggle data panel">▐ PANEL</button>
@@ -1460,15 +1460,15 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
     </div>
     <div class="almo-f">
       <button class="mwb" id="pnlnew" onclick="newTheme()" style="border-color:rgba(0,255,156,.5);color:#f0c060">🎲 NEW THEME</button>
-      <button class="mwb" onclick="savePnl()" style="border-color:rgba(0,255,156,.45);color:#00ff9c">💾 SAVE TO GALLERY</button>
+      <button class="mwb" hidden onclick="savePnl()" style="border-color:rgba(0,255,156,.45);color:#00ff9c">💾 SAVE TO GALLERY</button>
       <button class="mwb" onclick="dlPnl()" style="border-color:rgba(0,212,220,.45);color:#00d4dc">⬇ DOWNLOAD</button>
-      <button class="mwb" onclick="sharePnl()" style="border-color:rgba(29,155,240,.55);color:#4aa3f0">🐦 SHARE ON X</button>
+      <button class="mwb" hidden onclick="sharePnl()" style="border-color:rgba(29,155,240,.55);color:#4aa3f0">🐦 SHARE ON X</button>
     </div>
   </div>
 </div>
 
 <!-- PNL GALLERY MODAL -->
-<div class="almo" id="gallerymodal" onclick="if(event.target===this)closeGallery()">
+<div class="almo" hidden id="gallerymodal" onclick="if(event.target===this)closeGallery()">
   <div class="almo-bx" style="width:min(880px,94vw);max-width:96vw;">
     <div class="almo-h">
       <span class="almo-hd">🖼 PNL GALLERY</span>
@@ -3773,11 +3773,9 @@ async function loadAnalytics(){
 
     // Win Rate Metrics
     html+=`<div style="padding:10px;background:var(--bg3);border:1px solid var(--border);border-radius:4px">
-      <div style="color:var(--P);font-weight:700;margin-bottom:4px">📊 RECENT WIN RATE</div>
+      <div style="color:var(--P);font-weight:700;margin-bottom:4px">📊 RECENT CALLS</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;color:var(--text2)">
-        <div>2x Hits: <span style="color:var(--S)">${metrics.recent2xRate!=null?metrics.recent2xRate+'%':'—'}</span></div>
-        <div>5x Hits: <span style="color:var(--C)">${metrics.recent5xRate!=null?metrics.recent5xRate+'%':'—'}</span></div>
-        <div style="grid-column:1/-1">Total: ${metrics.recentCalls!=null?metrics.recentCalls:'—'} calls</div>
+                        <div style="grid-column:1/-1">Total: ${metrics.recentCalls!=null?metrics.recentCalls:'—'} calls</div>
       </div>
     </div>`;
 
@@ -3788,8 +3786,7 @@ async function loadAnalytics(){
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;color:var(--text2)">
           <div>Dead: <span style="color:var(--A)">${analysis.deadCount||0}</span></div>
           <div>Winners: <span style="color:var(--S)">${analysis.winCount||0}</span></div>
-          <div style="grid-column:1/-1">Win Rate: ${analysis.winRate||'0'}%</div>
-        </div>
+                  </div>
       </div>`;
     }
 
