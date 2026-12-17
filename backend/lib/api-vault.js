@@ -393,12 +393,15 @@ function customToolName(id, svcId) {
 }
 
 // Resolve + call a custom service by tool name (what the agent runner invokes).
-async function callCustomTool(name, args) {
+async function callCustomTool(name, args, user) {
   const prefix = name.startsWith('custom_') ? 'custom_' : null;
   if (!prefix) return { error: 'not a custom tool' };
   const body = name.slice(prefix.length); // api_<u>_<rnd>_svcX
   // find the bundle+service owning this tool name
   for (const [id, a] of Object.entries(custom())) {
+    // Owner-scoped (2026-12-16): a bundle's stored credential may only be
+    // exercised by its owner. No user -> not found.
+    if (!user || a.user !== user) continue;
     for (const s of (a.services || [])) {
       if (customToolName(id, s.id) !== name) continue;
       const secrets = customSecrets(id); // caller can re-pass password via args if needed
@@ -454,7 +457,7 @@ async function executeCustomService(api, svc, args, secrets) {
 function customToolsFor(user, password) {
   const out = [];
   for (const [id, a] of Object.entries(custom())) {
-    if (user && a.user !== user) continue;
+    if (!user || a.user !== user) continue; // empty user must list NOTHING
     for (const s of (a.services || [])) {
       const props = {};
       for (const [k, v] of Object.entries(s.schema || {})) {
@@ -477,9 +480,13 @@ function customToolsFor(user, password) {
 }
 
 // Map custom tool names → native tool objects usable by runAgentWithTools.
-function customToolRegistry() {
+function customToolRegistry(user) {
+  // Owner-scoped (2026-12-16): previously merged EVERY user's bundles
+  // (with their stored credentials) into any agent run.
   const out = {};
+  if (!user) return out;
   for (const [id, a] of Object.entries(custom())) {
+    if (a.user !== user) continue;
     for (const s of (a.services || [])) {
       const name = customToolName(id, s.id);
       // scan guard: skip bundle entirely only if base URL itself is blocked.
@@ -491,7 +498,7 @@ function customToolRegistry() {
         description: String(s.description || ('Call the ' + s.name + ' service of ' + a.name)).slice(0, 240),
         schema: (s.schema && typeof s.schema === 'object') ? s.schema : {},
         agents: (s.agents && s.agents.length) ? s.agents : ['SHADDAI', 'ORACLE', 'ZEROX', 'NEXUS'],
-        execute: (args) => callCustomTool(name, args),
+        execute: (args) => callCustomTool(name, args, user),
       };
     }
   }

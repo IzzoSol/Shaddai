@@ -22,7 +22,7 @@
   var SEAT_KINDS = { sofa: 1, bench: 1, stool: 1, chair: 1 };
   var CONTAINER_CAPACITY = { stash: 24, wardrobe: 12, shelf: 8, 'holo-shelf': 8 };   // storage seam: placed storage furniture holds real inventory counts; capacity is slots, never a price
 
-  function entry(id, name, kind, surface, source) { return { id: id, name: name, kind: kind, surface: surface, source: source }; }
+  function entry(id, name, kind, surface, source, extra) { var e = { id: id, name: name, kind: kind, surface: surface, source: source }; if (extra) Object.keys(extra).forEach(function (k) { e[k] = extra[k]; }); return e; }
   var CATALOG = [
     entry('gl-nebula-print', 'Nebula Print', 'gallery-frame', 'wall', 'gallery-shop'),
     entry('gl-void-bloom', 'Void Bloom Print', 'gallery-frame', 'wall', 'gallery-shop'),
@@ -43,7 +43,24 @@
     entry('furn-rug', 'Rug', 'rug', 'floor', 'proposal'),
     entry('furn-wardrobe', 'Wardrobe', 'wardrobe', 'floor', 'proposal'),
     entry('furn-stash', 'Stash Chest', 'stash', 'floor', 'proposal'),
-    entry('furn-bed-pod', 'Bed Pod', 'bed-pod', 'floor', 'proposal'),   // v01 2026-11-30: kit model + FALLBACK + reef DIMS existed, catalog entry was missing
+    entry('furn-bed-pod', 'Bed Pod', 'bed-pod', 'floor', 'proposal'),
+    // council posters (2026-12-16): existing banner art hung as room posters; art rides the
+    // placement itemId into world-interiors-v3 'poster-art' decor. Acquisition PROPOSAL, no price.
+    entry('poster-shaddai', 'Shaddai Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/shaddai.jpg' }),
+    entry('poster-zerox', 'Zerox Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/zerox.jpg' }),
+    entry('poster-oracle', 'Oracle Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/oracle.jpg' }),
+    entry('poster-nexus', 'Nexus Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/nexus.jpg' }),
+    entry('poster-turtle', 'Turtle Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/turtle.jpg' }),
+    entry('poster-quill', 'Quill Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/quill.jpg' }),
+    entry('poster-pikadon', 'Pikadon Poster', 'gallery-frame', 'wall', 'proposal', { art: '/assets/banners/pikadon.jpg' }),
+    // furniture style variants (2026-12-16): same kit kinds, named styles; tint is applied by
+    // interiors poster/style decor seam via itemId. Acquisition PROPOSAL, no price invented.
+    entry('furn-sofa-emerald', 'Emerald Sofa', 'sofa', 'floor', 'proposal', { tint: '#0e5c3f' }),
+    entry('furn-sofa-gold', 'Gold-Trim Sofa', 'sofa', 'floor', 'proposal', { tint: '#8a6a1f' }),
+    entry('furn-chair-emerald', 'Emerald Chair', 'chair', 'floor', 'proposal', { tint: '#0e5c3f' }),
+    entry('furn-rug-violet', 'Violet Rug', 'rug', 'floor', 'proposal', { tint: '#4b2a72' }),
+    entry('furn-rug-ember', 'Ember Rug', 'rug', 'floor', 'proposal', { tint: '#7a3410' }),
+    entry('furn-desk-onyx', 'Onyx Desk', 'desk', 'floor', 'proposal', { tint: '#1c2026' }),   // v01 2026-11-30: kit model + FALLBACK + reef DIMS existed, catalog entry was missing
     // high-end per-aesthetic sets 2026-11-30 (world-highend-homes.js): acquisition stays PROPOSAL, no prices invented
     entry('furn-he-city-sofa', 'City Emerald Sofa', 'he-city-sofa', 'floor', 'proposal'), entry('furn-he-city-bed', 'City Emerald Bed', 'he-city-bed', 'floor', 'proposal'), entry('furn-he-city-table', 'City Emerald Table', 'he-city-table', 'floor', 'proposal'), entry('furn-he-city-shelf', 'City Emerald Shelf', 'he-city-shelf', 'floor', 'proposal'), entry('furn-he-city-lamp', 'City Emerald Lamp', 'he-city-lamp', 'floor', 'proposal'), entry('furn-he-city-stash', 'City Emerald Stash', 'he-city-stash', 'floor', 'proposal'),
     entry('furn-he-desert-sofa', 'Desert Terminal Sofa', 'he-desert-sofa', 'floor', 'proposal'), entry('furn-he-desert-bed', 'Desert Terminal Bed', 'he-desert-bed', 'floor', 'proposal'), entry('furn-he-desert-table', 'Desert Terminal Table', 'he-desert-table', 'floor', 'proposal'), entry('furn-he-desert-shelf', 'Desert Terminal Shelf', 'he-desert-shelf', 'floor', 'proposal'), entry('furn-he-desert-lamp', 'Desert Terminal Lamp', 'he-desert-lamp', 'floor', 'proposal'), entry('furn-he-desert-stash', 'Desert Terminal Stash', 'he-desert-stash', 'floor', 'proposal'),

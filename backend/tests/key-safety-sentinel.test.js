@@ -118,8 +118,13 @@ test('byok/set signed-in -> 200; server log contains no key material', async () 
   assert.equal(r.status, 200);
   assert.ok(!serverOut.includes(S1), 'full key must never appear in server output');
   assert.ok(!serverOut.includes('SENT...7391'), 'masked first4…last4 must no longer be logged');
-  const st = await call('GET', '/api/byok/status');
+  const st = await call('GET', '/api/byok/status', null, 'alice');
   assert.equal(st.body.groq, true);
+  // Per-user BYOK (2026-12-16): bob/anon must not see alice's key status.
+  const stBob = await call('GET', '/api/byok/status', null, 'bob');
+  assert.equal(stBob.body.groq, false, 'byok status is per-user');
+  const stAnon = await call('GET', '/api/byok/status');
+  assert.equal(stAnon.status, 401, 'byok status requires sign-in');
   assert.ok(!st.raw.includes(S1), 'status must never echo a key value');
 });
 
@@ -133,8 +138,14 @@ test('user-apis anon create -> 401; anon delete -> 401 and the entry survives', 
   assert.ok(!created.raw.includes(S1), 'create response must mask the credential');
   const anonDel = await call('DELETE', '/api/user-apis/' + encodeURIComponent(id));
   assert.equal(anonDel.status, 401);
-  const list = await call('GET', '/api/user-apis', null, 'bob');
-  assert.ok((list.body.apis || []).some((a) => a.id === id), 'entry must survive the anon delete attempt');
+  // Owner-scoped (2026-12-16): bob must NOT see alice's entry at all, and
+  // bob deleting it must 404; alice's own list proves it survived.
+  const listBob = await call('GET', '/api/user-apis', null, 'bob');
+  assert.ok(!(listBob.body.apis || []).some((a) => a.id === id), 'bob must not list alice user-api');
+  const bobDel = await call('DELETE', '/api/user-apis/' + encodeURIComponent(id), null, 'bob');
+  assert.equal(bobDel.status, 404, 'bob cannot delete alice user-api');
+  const list = await call('GET', '/api/user-apis', null, 'alice');
+  assert.ok((list.body.apis || []).some((a) => a.id === id), 'entry must survive anon+bob delete attempts');
   assert.ok(!list.raw.includes(S1), 'list must never echo a credential (masked ***)');
   const ownerDel = await call('DELETE', '/api/user-apis/' + encodeURIComponent(id), null, 'alice');
   assert.equal(ownerDel.status, 200);

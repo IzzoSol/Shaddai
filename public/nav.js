@@ -175,7 +175,7 @@
   '      <button aria-haspopup="true" aria-expanded="false">Create <span class="cx">▾</span></button>'+
   '      <div class="panel" role="menu">'+
   '        <div class="phdr"><span>Make things</span><span class="cd">FORGE</span></div>'+
-  '        <a href="/forge.html" role="menuitem"><span class="gi">⚒</span><span class="lk"><span class="t">The Forge</span><span class="s">pixel + 3D · skills · tools · a body</span></span><span class="badge live">live</span></a>'+
+  '        <a href="/forge-demo.html" role="menuitem"><span class="gi">⚒</span><span class="lk"><span class="t">The Forge</span><span class="s">glow bots · skills · tools · a body</span></span><span class="badge live">live</span></a>'+
   '        <a href="/creative-studio.html" role="menuitem"><span class="gi">◨</span><span class="lk"><span class="t">Creative Studio</span><span class="s">beats · melody · art · hertz</span></span><span class="badge live">live</span></a>'+
   '        <span class="soon"><span class="gi">✂</span><span class="lk"><span class="t">Video Clipper</span><span class="s">cut &amp; caption clips</span></span><span class="badge">soon</span></span>'+
   '      </div>'+
@@ -244,7 +244,7 @@
   '    <a href="/museum.html"><span class="gi">❂</span>Turtle\'s Museum<span class="badge">live</span></a>'+
   '  </div>'+
   '  <div class="mgroup"><div class="mh">Create</div>'+
-  '    <a href="/forge.html"><span class="gi">⚒</span>The Forge · Pixel + 3D<span class="badge">live</span></a>'+
+  '    <a href="/forge-demo.html"><span class="gi">⚒</span>The Forge · glow bots + skills<span class="badge">live</span></a>'+
   '    <a href="/creative-studio.html"><span class="gi">◨</span>Creative Studio<span class="badge">live</span></a>'+
   '    <span class="soon"><span class="gi">✂</span>Video Clipper · soon</span>'+
   '  </div>'+

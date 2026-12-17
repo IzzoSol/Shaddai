@@ -119,7 +119,7 @@
      fixed layer and is never transformed. */
   #wrap{z-index:1;}
   #roomBackdrop{position:fixed;inset:0;z-index:0;display:none;pointer-events:none;
-    background:#cbb59a url('/assets/games/soccer/room-table.jpg') center 62%/cover no-repeat;}
+    background:#cbb59a url('/assets/games/soccer/bg.png') center 62%/cover no-repeat;}
   #roomVideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;display:none;pointer-events:none;background:#060a08;}
   body.room-on #roomBackdrop{display:block;}
   body.room-on.room-cam #roomBackdrop{display:none;}
@@ -4447,7 +4447,7 @@ function roomGyroStop(){
 // lighting-match sampler (camera feed, or the demo-room photo when no camera)
 var roomSampleCv=document.createElement('canvas'); roomSampleCv.width=16; roomSampleCv.height=16;
 var roomSampleCtx=roomSampleCv.getContext('2d', {willReadFrequently:true});
-var roomDemoImg=new Image(); roomDemoImg.src='/assets/games/soccer/room-table.jpg';
+var roomDemoImg=new Image(); roomDemoImg.src='/assets/games/soccer/bg.png';
 function roomSampleLight(){
   try{
     var src=document.body.classList.contains('room-cam') ? roomVideoEl : (roomDemoImg.complete && roomDemoImg.naturalWidth ? roomDemoImg : null);

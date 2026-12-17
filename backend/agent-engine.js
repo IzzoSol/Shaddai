@@ -9,7 +9,7 @@
 const axios   = require('axios');
 const vm      = require('vm');
 const { runSandboxedJs } = require('./lib/sandbox');
-let ssrfGuard; try { ssrfGuard = require('./lib/ssrf-guard'); } catch (e) { ssrfGuard = { assertPublicUrl: async (u) => u }; }  // SSRF protection for user-URL tools
+let ssrfGuard; try { ssrfGuard = require('./lib/ssrf-guard'); } catch (e) { ssrfGuard = { assertPublicUrl: async () => { throw new Error('ssrf guard unavailable'); }, safeFetch: async () => { throw new Error('ssrf guard unavailable'); } }; } // fail closed  // SSRF protection for user-URL tools
 const fs      = require('fs');
 const path    = require('path');
 const crypto  = require('crypto');
@@ -157,14 +157,16 @@ const XAI_PREMIUM_MODEL = process.env.XAI_PREMIUM_MODEL || 'grok-4.5';
 // given provider (any tier, highest-permission first). Returns '' when nothing stored.
 // Called inside callLLM() so each invocation gets the freshest key without a restart.
 const _BYOK_FILE = path.join(__dirname, 'data', 'byok-keys.json');
-function getBYOKKey(provider) {
+function getBYOKKey(provider, userId) {
+  // SECURITY (2026-12-16): per-user keys only. No userId (or a guest) means
+  // NO stored key is used — never another user's. Legacy tier:provider
+  // entries are deliberately ignored.
+  const uid = String(userId || '');
+  if (!uid || uid === 'guest' || uid.indexOf('guest:') === 0) return '';
   try {
-    const raw = fs.readFileSync(_BYOK_FILE, 'utf8');
-    const store = JSON.parse(raw);
-    for (const tier of ['alpha', 'pro', 'builder', 'free']) {
-      const entry = store[`${tier}:${provider}`];
-      if (entry && typeof entry.key === 'string' && entry.key.length > 8) return entry.key;
-    }
+    const store = JSON.parse(fs.readFileSync(_BYOK_FILE, 'utf8'));
+    const entry = store[`${uid}:${provider}`];
+    if (entry && entry.owner === uid && typeof entry.key === 'string' && entry.key.length > 8) return entry.key;
   } catch (_) { /* file absent or parse error — fall back to env key */ }
   return '';
 }
@@ -510,13 +512,13 @@ const TOOLS = {
       // ftp://, javascript:, or malformed input) — replaces the weak startsWith('http').
       const parsed = validateHttpUrl(url);
       if (!parsed.ok) return parsed.error;
-      try { await ssrfGuard.assertPublicUrl(parsed.value); } catch (e) { return 'Blocked (SSRF guard): ' + e.message; }
-      const r = await axios.get(parsed.value, {
-        timeout: 12000,
-        headers: { 'User-Agent': 'Mozilla/5.0 SHADDAI-Agent/2.0' },
-        responseType: 'text',
-        maxContentLength: 500000
-      });
+      let r;
+      try {
+        r = await ssrfGuard.safeFetch(parsed.value, {
+          timeoutMs: 12000, maxBytes: 500000, maxRedirects: 3, responseType: 'text',
+          headers: { 'User-Agent': 'Mozilla/5.0 SHADDAI-Agent/2.0' },
+        });
+      } catch (e) { return 'Blocked (SSRF guard): ' + e.message; }
       const titleMatch = r.data.match(/<title[^>]*>([^<]+)<\/title>/i);
       const text = stripHtml(r.data).slice(0, 3000);
       return JSON.stringify({
@@ -2083,8 +2085,11 @@ const TOOLS = {
     params: ['url'],
     execute: async (params) => {
       if (!params.url) return 'No URL provided';
-      const r = await fetch(params.url, { headers: { 'User-Agent': 'Mozilla/5.0 SHADDAI/2.0' }, signal: AbortSignal.timeout(10000) });
-      let html = await r.text();
+      const _f = await ssrfGuard.safeFetch(String(params.url), {
+        timeoutMs: 10000, maxBytes: 1024 * 1024, maxRedirects: 3, responseType: 'text',
+        headers: { 'User-Agent': 'Mozilla/5.0 SHADDAI/2.0' },
+      });
+      let html = String(_f.data || '');
       html = html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '');
       html = html.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '');
       html = html.replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, '');
@@ -3322,12 +3327,12 @@ Use tools for real data, then give a concise final answer.` };
   // Effective API keys: BYOK (user's stored key from /api/byok/set) wins over the
   // server env key so the user's own quota is consumed, not the shared pool.
   // Note: 'claude' is the BYOK provider name for Anthropic.
-  const _bGroq      = getBYOKKey('groq')      || GROQ_KEY;
-  const _bRouter    = getBYOKKey('openrouter') || OPENROUTER_KEY;
-  const _bOpenAI    = getBYOKKey('openai')     || OPENAI_KEY;
-  const _bAnthropic = getBYOKKey('claude')     || ANTHROPIC_KEY;
-  const _bGemini    = getBYOKKey('gemini')     || GEMINI_KEY;
-  const _bXAI       = getBYOKKey('xai')        || XAI_KEY;
+  const _bGroq      = getBYOKKey('groq', user)      || GROQ_KEY;
+  const _bRouter    = getBYOKKey('openrouter', user) || OPENROUTER_KEY;
+  const _bOpenAI    = getBYOKKey('openai', user)     || OPENAI_KEY;
+  const _bAnthropic = getBYOKKey('claude', user)     || ANTHROPIC_KEY;
+  const _bGemini    = getBYOKKey('gemini', user)     || GEMINI_KEY;
+  const _bXAI       = getBYOKKey('xai', user)        || XAI_KEY;
 
   // Anthropic (paid, reliable — different API shape: system separate, x-api-key).
   async function pAnthropic() {

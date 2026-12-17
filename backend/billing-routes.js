@@ -374,6 +374,13 @@ router.post('/payment-method', validateFields(['paymentMethodId']), handle(async
  * Stripe errors THROW (never swallowed) — the caller's handle() turns them
  * into a 500, so a failed Checkout never looks like a grant.
  */
+function _sameOriginUrl(req, candidate, fallback) {
+  try {
+    const host = req.get('host');
+    const u = new URL(String(candidate || ''), 'https://' + host);
+    return u.host === host ? u.toString() : fallback;
+  } catch (_) { return fallback; }
+}
 async function startCheckoutSession(req, tier) {
   const { successUrl, cancelUrl } = req.body || {};
   const stripe   = billingService.getStripe();
@@ -403,8 +410,10 @@ async function startCheckoutSession(req, tier) {
     payment_method_types: ['card'],
     line_items:           [{ price: priceId, quantity: 1 }],
     mode:                 'subscription',
-    success_url:          successUrl || `${req.protocol}://${req.get('host')}/?billing=success`,
-    cancel_url:           cancelUrl  || `${req.protocol}://${req.get('host')}/?billing=cancel`,
+    // Same-origin only: client-supplied success/cancel URLs were an open
+    // redirect off a trusted Stripe checkout (phishing).
+    success_url:          _sameOriginUrl(req, successUrl, `${req.protocol}://${req.get('host')}/?billing=success`),
+    cancel_url:           _sameOriginUrl(req, cancelUrl, `${req.protocol}://${req.get('host')}/?billing=cancel`),
     metadata:             { tier, userId: req.userId }
   });
 

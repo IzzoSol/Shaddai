@@ -52,6 +52,35 @@ function unitsToSparks(units) {
 }
 
 // ---------------------------------------------------------------------------
+// Two pockets, one ledger (Izzo lock): Bought and Earned.
+//   bought — Sparks the user PAID real money for (Stripe/PayBox/x402 top-up
+//            at 1 Spark = $1). Never payout-eligible: paying yourself back
+//            your own top-up is not earnings.
+//   earned — Sparks settled to the user from ANOTHER user's payment for
+//            real work/goods (bazaar sale, world ticket, academy teaching,
+//            press authorship). The ONLY payout-eligible pocket.
+//   other  — everything else that mints: signup grant, gameplay faucets
+//            (earn:mob-kill, earn:quest, ...), daily/starter bonuses,
+//            refunds, admin grants. NEVER payout-eligible, and never
+//            relabelled earned. Gameplay gives items/experience, not money.
+// Classification is by ledger reason and conservative: an unrecognised
+// reason is 'other', so a new mint path cannot silently become payout money.
+// Spends drain other -> bought -> earned LAST, so spending never eats the
+// payout-eligible pocket while non-eligible balance remains.
+// NOTE: earned purity depends on what the BUYER spent. While gameplay
+// faucets mint spendable Sparks, a sale settled in faucet Sparks lands in
+// 'earned' here. Closing that is the faucet decision (Izzo's call), not a
+// relabelling trick in this file.
+const _BOUGHT_RE = /^(stripe_topup|paybox_topup|x402_onchain)(:|$)/;
+const _EARNED_RE = /^(bazaar sale:|world-ticket-sale$|world_ticket_payout:|world_join_earning$|academy\.teacher:|press\.author:)/;
+function classifyReason(reason) {
+  const r = String(reason || '');
+  if (_BOUGHT_RE.test(r)) return 'bought';
+  if (_EARNED_RE.test(r)) return 'earned';
+  return 'other';
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 class EconomyError extends Error {
@@ -285,6 +314,18 @@ class DevFileStore {
     });
   }
 
+  // Read-only: per-reason signed totals for one user (wallet pockets).
+  async getReasonTotals(userId) {
+    return this._withLockRead(async (db) => {
+      const by = {};
+      for (const t of db.spark_transactions) {
+        if (t.user_id !== userId) continue;
+        by[t.reason] = (by[t.reason] || 0) + (Number(t.amount) || 0);
+      }
+      return Object.entries(by).map(([reason, total]) => ({ reason, total }));
+    });
+  }
+
   // applyTransaction handles grant (amount>0) and spend (amount<0).
   // Idempotent on idempotency_key. Enforces non-negative balance for spends.
   async applyTransaction({ userId, amount, reason, refId, idempotencyKey }) {
@@ -455,6 +496,15 @@ class PostgresStore {
     }
     out.net = out.minted - out.burned;
     return out;
+  }
+
+  // Read-only: per-reason signed totals for one user (wallet pockets).
+  async getReasonTotals(userId) {
+    const r = await this.pool.query(
+      'SELECT reason, COALESCE(SUM(amount), 0) AS total FROM spark_transactions WHERE user_id = $1 GROUP BY reason',
+      [userId]
+    );
+    return r.rows.map((row) => ({ reason: row.reason, total: Number(row.total) }));
   }
 
   async applyTransaction({ userId, amount, reason, refId, idempotencyKey }) {
@@ -726,6 +776,53 @@ class EconomyService {
     return this.store.getSummary();
   }
 
+  /**
+   * wallet — the two pockets over the one ledger (see classifyReason).
+   * Derived from per-reason ledger totals, so it can never disagree with
+   * the append-only history. payoutEligible is the Earned pocket ONLY;
+   * there is still no payout/withdraw method (PROPOSAL, not live).
+   * All figures in ledger units, with *_sparks display twins.
+   */
+  async wallet(userId) {
+    assertUserId(userId);
+    const balance = await this.store.getBalance(userId);
+    let rows = [];
+    if (typeof this.store.getReasonTotals === 'function') {
+      rows = await this.store.getReasonTotals(userId);
+    } else if (typeof this.store.getTransactions === 'function') {
+      const by = {};
+      for (const t of await this.store.getTransactions(userId, 1000)) {
+        by[t.reason] = (by[t.reason] || 0) + (Number(t.amount) || 0);
+      }
+      rows = Object.entries(by).map(([reason, total]) => ({ reason, total }));
+    }
+    const minted = { bought: 0, earned: 0, other: 0 };
+    let spent = 0;
+    for (const { reason, total } of rows) {
+      if (total > 0) minted[classifyReason(reason)] += total;
+      else spent += -total;
+    }
+    // Drain order: other -> bought -> earned last.
+    const pockets = { ...minted };
+    for (const k of ['other', 'bought', 'earned']) {
+      const drain = Math.min(pockets[k], spent);
+      pockets[k] -= drain; spent -= drain;
+    }
+    const out = {
+      balance_units: balance,
+      balance_sparks: unitsToSparks(balance),
+      bought_units: pockets.bought, bought_sparks: unitsToSparks(pockets.bought),
+      earned_units: pockets.earned, earned_sparks: unitsToSparks(pockets.earned),
+      other_units: pockets.other, other_sparks: unitsToSparks(pockets.other),
+      payout_eligible_units: pockets.earned,
+      payout_eligible_sparks: unitsToSparks(pockets.earned),
+      payout: 'PROPOSAL — no payout/withdraw is live; Earned is the only eligible pocket',
+      units_per_spark: UNITS_PER_SPARK,
+      usd_per_spark: 1
+    };
+    return out;
+  }
+
   async getInventory(userId) {
     assertUserId(userId);
     return this.store.getInventory(userId);
@@ -795,5 +892,6 @@ module.exports = {
   UNITS_PER_SPARK,
   sparksToUnits,
   unitsToSparks,
+  classifyReason,
   getDefault
 };

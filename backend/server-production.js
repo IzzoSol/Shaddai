@@ -482,6 +482,29 @@ app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { if (String(re
 // verified uid only, so legacy handlers that still read the header can no
 // longer be pointed at someone else's account.
 app.use(require('./auth-guard').identityContext);
+// SECURITY (2026-12-16 audit): EVERY /api mutation requires a verified
+// identity in production (guest JWT counts; anonymous GETs stay open so the
+// public site/world keep working). Previously only routers that mounted
+// softAuth themselves were gated — direct routes (forge/upload, jobs,
+// orchestrate, rag/scrape, executions/cancel, ...) and several mounted
+// routers accepted anonymous writes/cost. softAuth's PUBLIC_PATHS carries
+// the intentional exceptions (auth, signed webhooks, v1/x402 own-key APIs,
+// waitlist capture, public tip-link). Dev stays permissive.
+app.use('/api', require('./auth-guard').softAuth);
+// Global rate-limit backstop mounted EARLY: the old mount sat ~1400 lines
+// down, so every route registered before it (ollama/generate, mirofish,
+// mcp/search, demo/*, ...) had NO limiter at all.
+try {
+  const _earlyRateLimit = require('express-rate-limit');
+  app.use('/api', _earlyRateLimit({
+    windowMs: 60000, max: 150, standardHeaders: true, legacyHeaders: false,
+    skip: (req) => { const p = String(req.originalUrl || req.url || '').split('?')[0]; return p === '/api/v1' || p.startsWith('/api/v1/'); },
+    handler: (req, res) => res.status(429).json({ ok: false, error: 'rate limit exceeded — slow down' })
+  }));
+} catch (e) {
+  console.warn('[security] early rate limiter not mounted:', e.message);
+  try { app.use('/api', require('./auth-guard').rateLimit({ windowMs: 60000, max: 150 })); } catch (_) {}
+}
 app.use(require('./lib/security/safe-errors').safeErrors());   // sweep M8: no exception text in 5xx bodies in production
 // CSRF: cookie-carrying unsafe requests must come from our own origin.
 app.use('/api', require('./lib/security/origin-guard').originGuard);
@@ -502,8 +525,10 @@ app.get('/SHADDAI-WORLD-3D.html', (req, res, next) => { try { res.type('html').s
 // Emerald links: open (no members code). Env-only, no hardcoded fallback.
 app.all('/api/demo/unlock', express.json({ limit: '1kb' }), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || '', bot: process.env.DEMO_BOT_URL || '' }); });
 app.all('/api/demo/links', express.json({ limit: '1kb' }), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, url: process.env.DEMO_CHANNEL_URL || '', bot: process.env.DEMO_BOT_URL || '' }); });
+// Wallet display removed everywhere (owner order 2026-12-16): this used to
+// sendFile(data/tracked-wallets.json) to ANY unauthenticated caller.
 app.all('/api/demo/wallets', express.json({ limit: '1kb' }), (req, res) => {
-  res.set('Content-Disposition', 'attachment; filename="shaddai-tracked-wallets.json"'); res.sendFile(path.join(__dirname, 'data', 'tracked-wallets.json')); });
+  res.set('Cache-Control', 'no-store'); res.json({ ok: true, wallets: [] }); });
 
 // Security headers + CSP. Mounted BEFORE every static router so static HTML gets them too
 // (previously express.static ran first and static pages were served with no CSP at all).
@@ -1225,7 +1250,7 @@ app.get('/api/providers/overlap', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.post('/api/providers/reset-circuit', (req, res) => {
+app.post('/api/providers/reset-circuit', require('./auth-guard').requireAdminUser, (req, res) => {
   try {
     const { name } = req.body;
     const providers = require('./providers');
@@ -1856,27 +1881,8 @@ app.post('/api/signals/validate', (req, res) => {
 // hand-rolled in-memory Map (which never evicted → slow leak, and keyed on a
 // spoofable X-Forwarded-For with no `trust proxy`). Same window/cap (60s/150) so
 // legitimate traffic is unaffected. 429 body matches the previous shape.
-try {
-  const expressRateLimit = require('express-rate-limit');
-  app.use('/api', expressRateLimit({
-    windowMs: 60000,
-    max: 150,
-    standardHeaders: true,   // RateLimit-* headers
-    legacyHeaders: false,    // drop deprecated X-RateLimit-*
-    // /api/v1 (public developer API) is exempt here — it has its own per-key limiter
-    // + per-IP backstop, so it isn't double-limited (which would cause NAT/CGNAT users
-    // to hit a shared 150/min bucket and get confusing 429s). Anchor the match on a
-    // path boundary (strip query) so lookalikes like /api/v1beta are NOT exempted.
-    skip: (req) => { const p = String(req.originalUrl || req.url || '').split('?')[0]; return p === '/api/v1' || p.startsWith('/api/v1/'); },
-    handler: (req, res) => {
-      res.status(429).json({ ok: false, error: 'rate limit exceeded — slow down' });
-    }
-  }));
-} catch (e) {
-  console.warn('[security] express-rate-limit not mounted, falling back:', e.message);
-  try { app.use('/api', require('./auth-guard').rateLimit({ windowMs: 60000, max: 150 })); } catch (e2) { console.warn('[security] fallback rate limiter not mounted:', e2.message); }
-}
-
+// (global /api rate limiter is mounted early, right after identityContext —
+// see SECURITY 2026-12-16 note there; a second mount here double-counted.)
 app.use('/api', apiProxyRoutes);
 // FULL RAG BRAIN — 401K-chunk corpus backing public/brain.html.
 // Exposes /api/overview, /search, /summary, /council, /ask, /synthesize,
@@ -2307,10 +2313,18 @@ app.get('/api/market/file', async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store'); // purchased file — never shared-cache it
   res.sendFile(glbPath);
 });
-// POST /api/forge/upload — save a GLB model file (open for now; gating can be added later)
-app.post('/api/forge/upload', express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res) => {
+// POST /api/forge/upload — save a GLB model file. SECURITY (2026-12-16):
+// was anonymous 100MB arbitrary-content write into public/ (disk-fill +
+// stored content). Now: signed-in account (not guest), rate-limited, and
+// the payload must actually be a binary glTF (magic 'glTF').
+app.post('/api/forge/upload', require('./auth-guard').requireRealUser,
+  require('./auth-guard').rateLimit({ windowMs: 60000, max: 10 }),
+  express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res) => {
   const buf = req.body;
   if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'no data' });
+  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'glTF') {
+    return res.status(400).json({ ok: false, error: 'not a GLB (binary glTF) file' });
+  }
   const safeName = path.basename(Date.now().toString(36) + '.glb');
   const dest = path.join(__dirname, '..', 'public', 'assets', 'forge-models', safeName);
   try {

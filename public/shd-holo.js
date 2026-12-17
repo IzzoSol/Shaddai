@@ -133,7 +133,12 @@
         var f = cards[i].querySelector('input[type=text]'); if (f && !silent) setTimeout(function () { f.focus({ preventScroll: true }); }, 450);
         if (i > 0 && !silent) burst(cards[i]);
       },
-      next: function () { if (cur < n - 1) ctl.go(cur + 1); },
+      next: function () {
+        if (cur >= n - 1) return;
+        var v = cfg.steps[cur].validate;
+        if (v) { var err = v(cards[cur]); if (err) { say(err); var inp = cards[cur].querySelector('input[type=text]'); if (inp) inp.focus({ preventScroll: true }); return; } }
+        ctl.go(cur + 1);
+      },
       prev: function () { ctl.go(cur - 1); },
       close: function () { document.removeEventListener('keydown', key); st.classList.add('out'); setTimeout(function () { st.remove(); }, 420); }
     };
@@ -151,79 +156,76 @@
     ctl.go(0, true); return ctl;
   }
 
-  /* ── The one wizard ───────────────────────────────────────────────────── */
-  var FOCUS = [['Trading', 'Markets, signals, wallet'], ['Content', 'Posts, media, social'], ['Building', 'Code, apps, automation'], ['Research', 'Intel, notes, library'], ['Everything', 'The full deck']];
+  /* ── The one wizard ─────────────────────────────────────────────────────
+     Simple 3 steps (Izzo 2026-12-16): forge your agent → add a PayBox
+     wallet if you want (skippable, honest) → continue. Users get ALL
+     seven council agents; there is no choose/pick-your-agent step,
+     no gate code, and no wallet address is shown. */
   var COUNCIL = [['SHADDAI', '#ffd45e', 'Commander'], ['ZEROX', '#00ff88', 'Wealth Engine'], ['ORACLE', '#c08cff', 'Wisdom Keeper'], ['NEXUS', '#27e0ff', 'Auto-Router'], ['TURTLE', '#1abc9c', 'Creation Master'], ['QUILL', '#e0a63a', 'Writer & Scribe'], ['PIKADON', '#ff5a5a', 'Defense Shield']];
-  var PROVIDERS = [
-    { id: 'groq', name: 'Groq', tag: 'EASIEST', blurb: 'Free, blazing-fast Llama 3.3 70B — nothing to install.', link: 'https://console.groq.com/keys', ph: 'gsk_…', ls: 'shaddai_groq_key' },
-    { id: 'openrouter', name: 'OpenRouter', tag: 'FREE MODELS', blurb: 'One free key, dozens of open models.', link: 'https://openrouter.ai/keys', ph: 'sk-or-v1-…', ls: 'shaddai_openrouter_key' },
-    { id: 'ollama', name: 'Ollama', tag: 'PRIVATE', blurb: 'Runs on your own computer — no key, fully private. Install it from ollama.com, run <code>ollama run llama3.2</code>, and SHADDAI finds it automatically.', link: 'https://ollama.com/download', ph: null }
-  ];
-  function tier() { try { if (window.S && S.billing && S.billing.subscription && S.billing.subscription.tier) return String(S.billing.subscription.tier).toLowerCase(); } catch (e) { /* ignore */ } return 'free'; }
   function markDone() { LS.set('shaddai_onboarded', '1'); LS.set('shd_onboarded', 'true'); }
 
-  var W = { name: '', focus: 'Everything', lead: 'SHADDAI', look: 'holo', skin: 'glitch', hue: '160' };
+  var W = { name: '', agentName: '', paybox: 'undecided' };
   var wizCtl = null;
 
   function openWizard(startStep) {
     if (wizCtl && wizCtl.el.isConnected) return;
-    W.name = LS.get('shd_name') || LS.get('shd_displayName') || ''; W.focus = LS.get('shd_focus') || 'Everything'; W.lead = LS.get('shd_lead_agent') || 'SHADDAI';
-    W.look = currentLook() === 'holo' || !LS.get('shaddai_skin') ? 'holo' : 'classic'; W.skin = CLASSIC.some(function (c) { return c[0] === LS.get('shaddai_skin'); }) ? LS.get('shaddai_skin') : 'glitch'; W.hue = LS.get('shd_holo_hue') || '160';
+    W.name = LS.get('shd_name') || LS.get('shd_displayName') || '';
+    W.agentName = ''; W.paybox = 'undecided';
+    var councilLine = COUNCIL.map(function (c) { return c[0]; }).join(' · ');
     var steps = [
-      { glyph: 'user', hue: 160, rail: 'You', kicker: 'STEP 01 / 03', title: 'Who’s commanding?', sub: 'Tell us who you are and what you’re here for.',
-        html: '<label class="wf"><span>Your name or alias</span><input id="wzName" type="text" maxlength="40" placeholder="e.g. Izzo" autocomplete="off"></label><div class="wf"><span>Main focus</span><div class="wz-tiles">' + FOCUS.map(function (f) { return '<button type="button" class="wz-tile" data-focus="' + f[0] + '"><b>' + f[0] + '</b><small>' + f[1] + '</small></button>'; }).join('') + '</div></div>' },
-      { glyph: 'chip', hue: 265, rail: 'Engine', kicker: 'STEP 02 / 03', title: 'Power your agents', sub: 'Connect a free AI key — or run fully private on Ollama. You can skip and do it later.',
-        html: PROVIDERS.map(function (p) { return '<div class="wz-prov" data-prov="' + p.id + '"><div class="hd"><b>' + p.name + '</b><small>' + p.blurb.replace(/<[^>]+>/g, '').slice(0, 56) + '…</small><span class="tag">' + p.tag + '</span></div><div class="bd"><div>' + p.blurb + ' <a href="' + p.link + '" target="_blank" rel="noopener noreferrer">' + (p.ph ? 'Get a free key ↗' : 'Download ↗') + '</a></div>' + (p.ph ? '<div class="kr"><input type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(p.ph) + '" data-key="' + p.id + '"><button type="button" class="wbtn pri" style="padding:8px 16px;font-size:12px" data-save="' + p.id + '">Save</button></div>' : '') + '<div class="msg" data-msg="' + p.id + '"></div></div></div>'; }).join('') + '<div class="wz-status" id="wzStatus">Checking your setup…</div>' },
-      { glyph: 'look', hue: 195, rail: 'Look', kicker: 'STEP 03 / 03', title: 'Pick your look', sub: 'Classic is the original dashboard. Holo is the new glass-and-glow style. Change it any time in Settings. All seven council agents are yours — no need to pick one.',
-        html: '<div class="wz-look"><button type="button" class="wz-tile" data-look="classic"><b>Classic</b><small>The original skins</small></button><button type="button" class="wz-tile" data-look="holo"><b>Holo</b><small>Sleek, vibrant, glowing</small></button></div><div class="wz-sw" id="wzSw"></div><div class="wz-swl" id="wzSwl"></div><div class="wz-dest"><button type="button" class="wbtn pri" data-go="dash">Enter SHADDAI</button></div><p class="wz-note">Import your bot or forge an agent in the Forge, whenever you are ready.</p>', hideNext: true }
+      { glyph: 'chip', hue: 160, rail: 'Forge', kicker: 'STEP 01 / 03', title: 'Forge your agent', nextLabel: 'Continue',
+        sub: 'Name your agent — that is the only required bit. All seven council agents are already yours; there is no agent to pick.',
+        html: '<label class="wf"><span>Your agent\'s name</span><input id="wzAgentName" type="text" maxlength="40" placeholder="e.g. Scout" autocomplete="off"></label>' +
+          '<label class="wf"><span>Your name or alias (optional)</span><input id="wzName" type="text" maxlength="40" placeholder="e.g. Izzo" autocomplete="off"></label>' +
+          '<p class="wz-note">Yours from the start: ' + councilLine + '. Shape your forged agent\'s job, skills and body in the Forge.</p>',
+        validate: function (card) {
+          var inp = card.querySelector('#wzAgentName');
+          return inp && inp.value.trim() ? '' : 'Give your agent a name to continue.';
+        } },
+      { glyph: 'crown', hue: 265, rail: 'PayBox', kicker: 'STEP 02 / 03', title: 'Add a PayBox wallet — only if you want', nextLabel: 'Continue',
+        sub: 'Optional, and skippable. Add one now, or later from Wallet / PayBox. Nothing is charged here; approval always stays in your own PayBox, and SHADDAI never holds your keys or your money.',
+        html: '<div class="wz-dest"><button type="button" class="wbtn pri" data-paybox="add">Add PayBox wallet</button>' +
+          '<button type="button" class="wbtn gh" data-paybox="skipped">Skip for now</button></div>' +
+          '<p class="wz-note" id="wzPayboxNote">Either way is fine — skipping changes nothing else about your setup.</p>' },
+      { glyph: 'look', hue: 195, rail: 'Continue', kicker: 'STEP 03 / 03', title: 'You\'re in', hideNext: true,
+        sub: 'All seven agents are yours. The Forge and Wallet / PayBox are in your dashboard whenever you want them.',
+        html: '<p class="wz-note" id="wzSummary"></p>' +
+          '<div class="wz-dest"><button type="button" class="wbtn pri" data-go="dash">Continue to dashboard</button>' +
+          '<button type="button" class="wbtn gh" data-go="forge">Open the Forge</button></div>',
+        enter: function (card) {
+          var el = card.querySelector('#wzSummary');
+          if (el) el.textContent = (W.agentName ? 'Your agent: ' + W.agentName + '. ' : '') +
+            'Council: all seven granted. PayBox: ' + (W.paybox === 'add' ? 'add it in Wallet / PayBox.' : 'skipped — add it any time.');
+        } }
     ];
     var ctl = wizCtl = mount({ id: 'shdWiz', label: 'SHADDAI setup', steps: steps, onSkip: function (c) { markDone(); c.close(); }, leave: function () { grab(); } });
     var el = ctl.el;
-    function q(s) { return el.querySelector(s); }
-    function grab() { if (q('#wzName')) { W.name = q('#wzName').value.trim(); } }
+    function q(sel) { return el.querySelector(sel); }
+    function grab() {
+      if (q('#wzName')) W.name = q('#wzName').value.trim();
+      if (q('#wzAgentName')) W.agentName = q('#wzAgentName').value.trim();
+      if (W.paybox === 'undecided') W.paybox = 'skipped';
+    }
     q('#wzName').value = W.name;
-    function syncFocus() { el.querySelectorAll('[data-focus]').forEach(function (b) { b.classList.toggle('on', b.dataset.focus === W.focus); }); }
-    function syncLook() {
-      el.querySelectorAll('[data-look]').forEach(function (b) { b.classList.toggle('on', b.dataset.look === W.look); });
-      var sw = q('#wzSw'), list = W.look === 'holo' ? HOLO : CLASSIC;
-      sw.innerHTML = list.map(function (c) { var on = W.look === 'holo' ? W.hue === c[0] : W.skin === c[0]; return '<button type="button" title="' + c[1] + '" aria-label="' + c[1] + '" class="' + (on ? 'on' : '') + '" data-sw="' + c[0] + '" style="background:' + c[2] + ';color:' + c[2] + '"></button>'; }).join('');
-      var cur = list.filter(function (c) { return W.look === 'holo' ? W.hue === c[0] : W.skin === c[0]; })[0]; q('#wzSwl').textContent = cur ? cur[1].toUpperCase() : '';
-    }
-    function preview() { if (W.look === 'holo') applyHolo(W.hue); else applyClassic(W.skin); }
-    function status() {
-      fetch('/api/byok/status').then(function (r) { return r.json(); }).then(function (s) {
-        var c = []; ['groq', 'openrouter', 'gemini'].forEach(function (k) { if (s && s[k]) c.push(k.toUpperCase()); });
-        q('#wzStatus').innerHTML = c.length ? '✓ <b>Powered up.</b> Connected: <b>' + c.join(', ') + '</b>' : 'No key yet — a free Groq key takes about 30 seconds.';
-      }).catch(function () { q('#wzStatus').textContent = 'Pick an option above — or skip for now.'; });
-    }
-    steps[1].enter = status;
-    syncFocus(); syncLook();
     el.addEventListener('click', function (e) {
-      var b = e.target.closest('button'), hd = e.target.closest('.wz-prov .hd');
-      if (hd) { var p = hd.parentNode, was = p.classList.contains('open'); el.querySelectorAll('.wz-prov').forEach(function (x) { x.classList.remove('open'); }); if (!was) p.classList.add('open'); return; }
-      if (!b) return;
-      if (b.dataset.focus) { W.focus = b.dataset.focus; syncFocus(); ctl.burst(b); }
-      else if (b.dataset.look) { W.look = b.dataset.look; syncLook(); preview(); ctl.burst(b); }
-      else if (b.dataset.sw) { if (W.look === 'holo') W.hue = b.dataset.sw; else W.skin = b.dataset.sw; syncLook(); preview(); }
-      else if (b.dataset.save) { saveKey(b.dataset.save); }
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.paybox) {
+        W.paybox = b.dataset.paybox;
+        var note = q('#wzPayboxNote');
+        if (note) note.textContent = W.paybox === 'add'
+          ? 'Good — Wallet / PayBox is in your dashboard, and you approve everything inside your own PayBox.'
+          : 'Skipped. Add a PayBox wallet any time from Wallet / PayBox.';
+        ctl.burst(b);
+      }
       else if (b.dataset.go) { grab(); finish(b.dataset.go, b); }
     });
-    function saveKey(id) {
-      var p = PROVIDERS.filter(function (x) { return x.id === id; })[0], inp = q('[data-key="' + id + '"]'), msg = q('[data-msg="' + id + '"]'), key = (inp.value || '').trim();
-      if (!key) return;
-      msg.className = 'msg'; msg.textContent = 'Saving…';
-      // the key goes to the server vault (/api/byok) only. No copy is kept in localStorage: browser storage is readable by any injected script.
-      fetch('/api/byok/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: tier(), provider: id, key: key }) })
-        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-        .then(function (res) {
-          if (res.ok && res.d && res.d.ok) { inp.value = ''; msg.className = 'msg ok'; msg.textContent = '✓ Connected — your agents now run on ' + p.name + '.'; status(); ctl.burst(inp); }
-          else { msg.className = 'msg err'; msg.textContent = '✗ ' + ((res.d && res.d.error) || 'Could not save key'); }
-        }).catch(function (er) { msg.className = 'msg err'; msg.textContent = '✗ ' + (er.message || 'network error'); });
-    }
     function finish(dest, btn) {
-      LS.set('shd_name', W.name); LS.set('shd_focus', W.focus); LS.set('shd_lead_agent', W.lead);
-      try { if (typeof window.pickAgent === 'function') window.pickAgent(W.lead); } catch (e) { /* optional */ }
-      preview(); markDone(); ctl.burst(btn);
+      if (W.name) LS.set('shd_name', W.name);
+      LS.set('shd_onboarding_handoff', JSON.stringify({
+        displayName: W.name || '', agentMode: 'forge', agentName: W.agentName || '',
+        agentsGranted: COUNCIL.map(function (c) { return c[0]; }), paybox: W.paybox, destination: dest
+      }));
+      markDone(); ctl.burst(btn);
       setTimeout(function () { ctl.close(); try { if (typeof showView === 'function') showView(dest); } catch (e) { /* ignore */ } say('Setup saved' + (W.name ? ' — welcome, ' + W.name : '')); }, RM ? 0 : 700);
     }
     if (startStep) ctl.go(startStep);
@@ -242,13 +244,13 @@
   }
   var tmr = setInterval(function () { maybeStart(); if (started) clearInterval(tmr); }, 600);
 
-  // Every legacy entry point now opens THE wizard (Power Up lives in step 2, Reset onboarding re-runs it).
+  // Every legacy entry point now opens THE wizard (forge → optional PayBox → continue; Reset onboarding re-runs it).
   function wire() {
     window.SHD_HOLO = { open: openWizard, version: VERSION };
     window.resetOnboarding = function () { LS.del('shaddai_onboarded'); LS.del('shd_onboarded'); LS.del('shd_holo_seen'); started = false; openWizard(); };
     window.runOnboardingWizard = function () { openWizard(); };
     window.shdOnboardOpen = function () { openWizard(); };
-    window.SHADDAI_ONBOARD = { open: function () { openWizard(1); }, close: function () { if (wizCtl) wizCtl.close(); } };
+    window.SHADDAI_ONBOARD = { open: function () { openWizard(0); }, close: function () { if (wizCtl) wizCtl.close(); } };
   }
   wire();
   // legacy scripts assign these after us on DOMContentLoaded — re-assert once the page is fully up

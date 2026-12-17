@@ -50,6 +50,35 @@
     }
     return out;
   }
+
+  // ── SKY CITY GUARDIAN TOLL (Izzo 2026-12-16): stairs/lift access to Aurelia Sky City is gated by a
+  // deity/entity guardian at the Star City sky-bridge head. PRICE IS UNSET until Izzo sets it:
+  //   config knob: window.__SHADDAI_CONFIG.skyCityTollSparks   (number of Sparks; unset/null = free pass, labelled in-world)
+  //   payment hook (backend-owned, stubbed at this realm boundary): window.__SHADDAI_SKY_TOLL_HOOK__(sparks)
+  //     -> boolean | Promise<boolean>; it alone may debit Sparks. This module never mints, never touches balances.
+  //   Toll set + hook missing/declining/invalid config = FAIL-CLOSED (guardian refuses, no ride, no charge here).
+  var SKY_TOLL_KNOB = 'window.__SHADDAI_CONFIG.skyCityTollSparks';
+  function skyTollConfig(r) {
+    var cfg = (r || root).__SHADDAI_CONFIG, v = cfg ? cfg.skyCityTollSparks : undefined;
+    if (v === undefined || v === null || v === '') return { mode: 'free-pass', sparks: null, knob: SKY_TOLL_KNOB };
+    if (typeof v === 'number' && isFinite(v) && v > 0) return { mode: 'toll', sparks: v, knob: SKY_TOLL_KNOB };
+    return { mode: 'invalid', sparks: null, knob: SKY_TOLL_KNOB };
+  }
+  function skyTollDecision(cfg, hookResult) {   // pure: may the guardian open the lift?
+    if (!cfg || cfg.mode === 'free-pass') return { allow: true, freePass: true, msg: 'The Guardian bows: "No toll is set by Izzo yet — pass freely, and know it is a free pass, not a price."' };
+    if (cfg.mode === 'toll' && hookResult === true) return { allow: true, freePass: false, msg: 'The Guardian accepts the toll of ' + cfg.sparks + ' Sparks. The lift to Aurelia Sky City opens.' };
+    if (cfg.mode === 'toll') return { allow: false, freePass: false, msg: 'The Guardian bars the lift: "The toll is ' + cfg.sparks + ' Sparks, and it has not been paid." (payment hook unavailable or declined — fail-closed)' };
+    return { allow: false, freePass: false, msg: 'The Guardian bars the lift: the toll config is invalid (' + SKY_TOLL_KNOB + '). Fail-closed until Izzo sets it.' };
+  }
+  // pure: walkable height (world units) on an arched sky-bridge segment, or null off-deck.
+  function bridgeSurfaceY(seg, x, z) {
+    if (!seg) return null;
+    var dx = seg.x1 - seg.x0, dz = seg.z1 - seg.z0, l2 = dx * dx + dz * dz || 1;
+    var t = ((x - seg.x0) * dx + (z - seg.z0) * dz) / l2;
+    if (t < 0 || t > 1) return null;
+    if (Math.hypot(x - seg.x0 - dx * t, z - seg.z0 - dz * t) > seg.halfW) return null;
+    return seg.y0 + (seg.y1 - seg.y0) * t + Math.sin(Math.PI * t) * seg.arch;
+  }
   function glyphTexture(THREE) {   // light-script for the Scripture Veil ribbons (procedural strokes; no font, no file)
     var c = document.createElement('canvas'); c.width = 256; c.height = 512; var g = c.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, 256, 512); g.strokeStyle = '#ffd9a0'; g.lineCap = 'round';
@@ -67,7 +96,7 @@
     // 2026-11-28 compression lane: kits are meshopt-compressed; decode via o.meshopt or a self-loaded decoder.
     if (o.meshopt) loader.setMeshoptDecoder(o.meshopt);
     else { var _mp = Promise.resolve().then(function () { return import('three/addons/libs/meshopt_decoder.module.js'); }).then(function (m) { return m.MeshoptDecoder; }).catch(function () { return null; }).then(function (d) { if (d && loader.setMeshoptDecoder) loader.setMeshoptDecoder(d); }); var _ol = loader.load.bind(loader); loader.load = function (u, ok, pr, er) { _mp.then(function () { _ol(u, ok, pr, er); }); }; }
-    var heads = [], anim = [], distanceMats = [], detailMat = null, puffMat = null, bridgeLampMat = null, lastMsg = 0, stats = { loaded: 0, failed: 0 }, anchors = {};
+    var heads = [], anim = [], distanceMats = [], detailMat = null, puffMat = null, bridgeLampMat = null, lastMsg = 0, stats = { loaded: 0, failed: 0 }, anchors = {}, bridgeSegs = [], skyGate = null;
     // SKY BRIDGES: arched glowing decks between realm anchor points (Blender-local metres of each GLB -> world). One mesh per material.
     function wp(id, bx, by, bz) { var A2 = anchors[id]; if (!A2) return null; var v = new THREE.Vector3(bx, bz, -by); A2.s.localToWorld(v); return v; }
     function bridges() {
@@ -78,6 +107,7 @@
       L.forEach(function (b) {
         var p0 = wp(b[0], b[1], b[2], b[3]), p1 = wp(b[4], b[5], b[6], b[7]); if (!p0 || !p1) return;
         var d = new THREE.Vector3().subVectors(p1, p0), len = d.length(), side = new THREE.Vector3(-d.z, 0, d.x).normalize(), N = 40, W = (b[8] || 10) / 2 * U, arch = Math.min(25 * U, len * 0.06);
+        bridgeSegs.push({ from: b[0], to: b[4], x0: p0.x, y0: p0.y, z0: p0.z, x1: p1.x, y1: p1.y, z1: p1.z, halfW: W, arch: arch });
         for (var i = 0; i < N; i++) {
           var t0 = i / N, t1 = (i + 1) / N, a0 = p0.clone().lerp(p1, t0), a1 = p0.clone().lerp(p1, t1); a0.y += Math.sin(Math.PI * t0) * arch; a1.y += Math.sin(Math.PI * t1) * arch;
           var l0 = a0.clone().addScaledVector(side, -W), r0 = a0.clone().addScaledVector(side, W), l1 = a1.clone().addScaledVector(side, -W), r1 = a1.clone().addScaledVector(side, W);
@@ -505,14 +535,99 @@
       for (var k = 0; k < 12; k++) { var a = k * Math.PI / 6; consider(Math.sin(a) * 8600 * U, seaY, -Math.cos(a) * 8600 * U, 300 * U); }
       return Math.min(req, 48000);
     }
+
+    // SKY GATE (2026-12-16): walkable sky-bridge decks (ride surfaces on the existing bridge geometry —
+    // no remake) + the Guardian entity and glass lift at the Star City bridge head. E at the Guardian =
+    // toll check, then lift to the Sky City bridge landing; E at the landing lift = free ride back down
+    // (toll is for ascent only). A granted pass sets root.__skyCityPass, which world-main's rim clamp
+    // honours for the sky-cluster sector only; returning clears it.
+    function skyGateBuild() {
+      if (!bridgeSegs.length) return;
+      var T4 = root.__w3dDebug && root.__w3dDebug.terrainV4;
+      if (T4 && T4.addRideExtra) T4.addRideExtra(function (x, z) {
+        var best = null;
+        for (var i = 0; i < bridgeSegs.length; i++) { var y = bridgeSurfaceY(bridgeSegs[i], x, z); if (y != null) best = best == null ? y : Math.max(best, y); }
+        // deck aprons at the harbor + sky-city landings (rectangular, bridge-aligned) so arrival feet land on deck, not cloud sea
+        for (var j = 0; j < bridgeSegs.length; j++) { var sg = bridgeSegs[j]; if (sg.to !== 'harbor' && sg.to !== 'skycity') continue;
+          var dx = sg.x1 - sg.x0, dz = sg.z1 - sg.z0, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+          var along = (x - sg.x1) * ux + (z - sg.z1) * uz, side = Math.abs((x - sg.x1) * -uz + (z - sg.z1) * ux);
+          if (along > -10 * U && along < 420 * U && side < 170 * U) best = best == null ? sg.y1 : Math.max(best, sg.y1); }
+        return best;
+      });
+      var up = bridgeSegs.filter(function (sg) { return sg.from === 'star'; })[0] || bridgeSegs[0];
+      var sky = bridgeSegs.filter(function (sg) { return sg.to === 'skycity'; })[0];
+      if (!up || !sky) return;
+      skyGate = { foot: { x: up.x0, y: up.y0, z: up.z0 }, top: { x: sky.x1, y: sky.y1, z: sky.z1 }, busy: false };
+      var gold = new THREE.MeshStandardMaterial({ color: 0xd8b25a, emissive: 0x6a4a08, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.75 });
+      var robe = new THREE.MeshStandardMaterial({ color: 0xf2ead2, emissive: 0x2a2416, emissiveIntensity: 0.4, roughness: 0.6, metalness: 0.15 });
+      var glow = new THREE.MeshBasicMaterial({ color: 0x5fffe0, toneMapped: false });
+      function guardianAt(pt, name, scale) {   // code-built deity/entity: robed figure, halo ring, wings, staff — no disc/pad
+        var g = new THREE.Group(); g.name = name;
+        var body = new THREE.Mesh(new THREE.CylinderGeometry(1.1 * U, 2.6 * U, 9 * U, 10), robe); body.position.y = 4.5 * U; g.add(body);
+        var chest = new THREE.Mesh(new THREE.SphereGeometry(1.7 * U, 14, 10), gold); chest.position.y = 9.6 * U; chest.scale.y = 1.25; g.add(chest);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(1.15 * U, 16, 12), robe); head.position.y = 12.4 * U; g.add(head);
+        var halo = new THREE.Mesh(new THREE.TorusGeometry(2.1 * U, 0.14 * U, 8, 40), glow); halo.position.y = 14.6 * U; halo.rotation.x = Math.PI / 2.6; g.add(halo);
+        [-1, 1].forEach(function (sd) { var wing = new THREE.Mesh(new THREE.ConeGeometry(1.5 * U, 9 * U, 6), robe);
+          wing.position.set(sd * 3.4 * U, 10.5 * U, -0.8 * U); wing.rotation.z = sd * 1.05; wing.scale.z = 0.28; g.add(wing); });
+        var staff = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * U, 0.12 * U, 13 * U, 6), gold); staff.position.set(2.9 * U, 6.5 * U, 0.6 * U); g.add(staff);
+        var orb = new THREE.Mesh(new THREE.SphereGeometry(0.75 * U, 14, 10), glow); orb.position.set(2.9 * U, 13.4 * U, 0.6 * U); g.add(orb);
+        g.position.set(pt.x, pt.y, pt.z); g.scale.setScalar(scale || 1); g.traverse(function (m) { m.userData.noCull = true; });
+        group.add(g); return g;
+      }
+      function liftFrame(pt, name) {   // glass lift frame beside the guardian: 4 gold posts + glass cab + crown ring
+        var g = new THREE.Group(); g.name = name;
+        var glass = new THREE.MeshStandardMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.28, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide });
+        var cab = new THREE.Mesh(new THREE.CylinderGeometry(3.2 * U, 3.2 * U, 7 * U, 18, 1, true), glass); cab.position.y = 3.5 * U; g.add(cab);
+        var floor = new THREE.Mesh(new THREE.CylinderGeometry(3.4 * U, 3.4 * U, 0.35 * U, 18), gold); floor.position.y = 0.18 * U; g.add(floor);
+        var crown = new THREE.Mesh(new THREE.TorusGeometry(3.4 * U, 0.22 * U, 8, 36), gold); crown.position.y = 7.2 * U; crown.rotation.x = Math.PI / 2; g.add(crown);
+        for (var k = 0; k < 4; k++) { var a = k * Math.PI / 2 + Math.PI / 4;
+          var post = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * U, 0.16 * U, 7.2 * U, 6), gold);
+          post.position.set(Math.cos(a) * 3.4 * U, 3.6 * U, Math.sin(a) * 3.4 * U); g.add(post); }
+        g.position.set(pt.x + 9 * U, pt.y, pt.z); g.traverse(function (m) { m.userData.noCull = true; });
+        group.add(g); return g;
+      }
+      guardianAt(skyGate.foot, 'sky-city-guardian', 1);
+      liftFrame(skyGate.foot, 'sky-city-lift-foot');
+      guardianAt(skyGate.top, 'sky-city-guardian-top', 0.8);
+      liftFrame(skyGate.top, 'sky-city-lift-top');
+      stats.skyGate = true; stats.bridgeSegs = bridgeSegs.length;
+      addEventListener('keydown', function (e) {
+        if (e.code !== 'KeyE' || e.repeat || !skyGate || skyGate.busy) return;
+        var P = root.__w3dDebug && root.__w3dDebug.playerPos; if (!P) return;
+        var nearPt = function (pt) { return Math.hypot(P.x - pt.x, P.z - pt.z) < 16 * U && Math.abs(P.y - pt.y) < 18 * U; };
+        var toast = function (m) { if (root.__toast) root.__toast(m); };
+        if (nearPt(skyGate.top) && root.__skyCityPass) {   // descent is free; clears the rim-clamp pass
+          e.stopImmediatePropagation(); e.preventDefault();
+          P.x = skyGate.foot.x + 9 * U; P.z = skyGate.foot.z; P.y = skyGate.foot.y + 1 * U;
+          root.__skyCityPass = false; toast('The Guardian inclines its head. The lift carries you down from Aurelia Sky City.'); return;
+        }
+        if (!nearPt(skyGate.foot)) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (o.isOnFoot && !o.isOnFoot()) { toast('The Guardian: "Approach on foot. No mounts, no craft past this gate."'); return; }
+        var cfg = skyTollConfig(root);
+        var grant = function (hookResult) {
+          var d = skyTollDecision(cfg, hookResult); toast(d.msg); skyGate.busy = false;
+          if (!d.allow) return;   // fail-closed: no pass, no move, no balance touched here
+          root.__skyCityPass = true;
+          P.x = skyGate.top.x + 9 * U; P.z = skyGate.top.z; P.y = skyGate.top.y + 1 * U;
+        };
+        if (cfg.mode !== 'toll') { grant(null); return; }
+        var hook = root.__SHADDAI_SKY_TOLL_HOOK__;
+        if (typeof hook !== 'function') { grant(false); return; }
+        skyGate.busy = true;
+        try { Promise.resolve(hook(cfg.sparks)).then(function (r) { grant(r === true); }, function () { grant(false); }); }
+        catch (err) { grant(false); }
+      }, true);
+    }
     return Promise.all(jobs).then(function () {
       try { bridges(); } catch (e) { console.warn('[edge-realms] bridges', e && e.message); }
+      try { skyGateBuild(); } catch (e) { console.warn('[edge-realms] sky gate', e && e.message); }
       try { cloudPuffs(); } catch (e) { console.warn('[edge-realms] cloud puffs', e && e.message); }
       try { distanceAccents(); } catch (e) { console.warn('[edge-realms] distance accents', e && e.message); }
       try { cloudCityDetails(); } catch (e) { console.warn('[edge-realms] cloud city details', e && e.message); }
-      var api = { group: group, heads: heads, cars: cars, check: check, tick: tick, owns: owns, farRequired: farRequired, stats: function () { return { realms: heads.length, loaded: stats.loaded, failed: stats.failed, bridges: stats.bridges || 0, cloudPuffs: stats.cloudPuffs || 0, distanceBeacons: stats.distanceBeacons || 0, cloudCityDetails: stats.cloudCityDetails || 0 }; } };
+      var api = { group: group, heads: heads, cars: cars, check: check, tick: tick, owns: owns, farRequired: farRequired, stats: function () { return { realms: heads.length, loaded: stats.loaded, failed: stats.failed, bridges: stats.bridges || 0, cloudPuffs: stats.cloudPuffs || 0, distanceBeacons: stats.distanceBeacons || 0, cloudCityDetails: stats.cloudCityDetails || 0, skyGate: !!stats.skyGate, bridgeSegs: stats.bridgeSegs || 0 }; }, skyGate: function () { return skyGate; }, skyToll: function () { return skyTollConfig(root); } };
       root.__edgeRealms = api; return api;
     });
   }
-  root.WorldEdgeRealms = { build: build, REALMS: REALMS, cloudPuffPlan: cloudPuffPlan };
+  root.WorldEdgeRealms = { build: build, REALMS: REALMS, cloudPuffPlan: cloudPuffPlan, skyTollConfig: skyTollConfig, skyTollDecision: skyTollDecision, bridgeSurfaceY: bridgeSurfaceY, SKY_TOLL_KNOB: SKY_TOLL_KNOB };
 })(typeof window !== 'undefined' ? window : this);

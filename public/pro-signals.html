@@ -833,6 +833,21 @@ body::after{content:'';position:fixed;inset:0;background:var(--scan);pointer-eve
 }
 </style>
 <script src="/sw-heal.js"></script>
+<link rel="stylesheet" href="/sh-ui/sh-ui.css">
+<style id="sh-ui-bridge">
+/* SH-UI bridge (2026-12-16): the real UI library (public/sh-ui/sh-ui.css)
+   loaded on every Signals screen; terminal tokens feed the library tokens
+   so shui-btn / shui-badge / shui-empty / shui-card / shui-field render in
+   the house palette on all screens + floating windows. */
+:root{--accent:#00e5a0;--bg-card:#0a0e13;--text-primary:#e9efe9;--text-muted:#8a99a6;
+  --shui-radius:10px;--shui-font:'Exo 2','Rajdhani',system-ui,sans-serif;--shui-mono:'Share Tech Mono',ui-monospace,monospace}
+.window{border-radius:calc(var(--shui-radius) + 4px);max-width:94vw;max-height:92vh}
+.window-header{font-family:var(--shui-font);letter-spacing:.1em;text-transform:uppercase}
+.shui-empty{margin:10px}
+.shui-empty h4{font-family:var(--shui-font)}
+.sig-err{display:flex;align-items:center;gap:8px;padding:12px;font-size:10px;color:var(--shui-muted);letter-spacing:.06em}
+@media(max-width:760px){.window{min-width:min(300px,94vw)}.shui-btn,.shui-field{min-height:44px}}
+</style>
 <style id="sh-signals-v2">
 /* ══ SHADDAI SIGNALS TERMINAL v2 — top-to-bottom visual upgrade 2026-12-16 ══
    Built from SH-UI v2 (shaddai-repo/public/sh-ui.css) + shaddai-design-studio
@@ -1007,6 +1022,14 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
 #heat-bubbles>*{background:var(--sig-glass)!important;border:1px solid rgba(0,229,160,.22)!important;border-radius:16px!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -12px 20px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.5)!important}
 .gst-c{border-radius:12px!important}
+/* fix pass 2 (2026-12-16): fullscreen view must not overflow phones */
+@media(max-width:760px){
+  #fullscreen-view>div:first-child{flex-wrap:wrap;height:auto!important;min-height:50px;padding:8px!important;row-gap:6px}
+  #fs-title{flex:1 1 100%}
+  #fs-sentiment{display:none!important}
+  #fs-content{min-width:0}
+  html,body{overflow-x:hidden}
+}
 
 </style>
 </head>
@@ -1017,8 +1040,8 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
   <div class="tb-logo">⬡ SHADDAI</div>
   <div class="tb-sep">//</div>
   <div class="tb-title">ZEROX TERMINAL</div>
-  <div class="tb-pill tb-pro">PRO</div>
-  <div class="tb-pill tb-live">● LIVE</div>
+  <div class="tb-pill tb-pro shui-badge warn">PRO</div>
+  <div class="tb-pill tb-live shui-badge ok">● LIVE</div>
   <div class="tb-sp"></div>
   <canvas class="tb-osc" id="osc"></canvas>
   <div class="tb-stat" id="tbhr">rate <em>—</em></div>
@@ -1127,21 +1150,8 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
       <div id="fs-content" style="flex:1;overflow-y:auto;padding:14px"><!-- signals --></div>
       <div id="fs-sentiment" style="width:280px;border-left:1px solid var(--border);padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
         <div style="font-weight:700;color:var(--P);font-size:10px;letter-spacing:1px">💭 SENTIMENT</div>
-        <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--S);font-weight:700">🟢 BULLISH 68%</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">1,240 mentions</div>
-        </div>
-        <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--P);font-weight:700">⚡ VOLUME +340%</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">Last 1 hour spike</div>
-        </div>
-        <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--C);font-weight:700">🔗 SOCIAL ACTIVE</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">Twitter: 2.1K mentions</div>
-        </div>
-        <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px">
-          <div style="color:var(--P2);font-weight:700">📰 NEWS</div>
-          <div style="color:var(--text2);font-size:8px;margin-top:4px">5 articles last 24h</div>
+        <div style="padding:10px;background:var(--cgrd);border:1px solid var(--border);border-radius:6px;font-size:9px;color:var(--text2);line-height:1.7">
+          No live sentiment feed is wired here yet — <b>Coming Soon</b>. Nothing is shown rather than invented numbers. Use 🤖 ANALYZE / 🎓 ASK ZEROX on a call for a real read.
         </div>
       </div>
     </div>
@@ -1155,8 +1165,8 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
       <div class="rsp"></div>
       <div class="pdb">
         <button class="pdbtn" id="pd-day"   onclick="setPd('day')">24H</button>
-        <button class="pdbtn on" id="pd-week"  onclick="setPd('week')">7D</button>
-        <button class="pdbtn" id="pd-month" onclick="setPd('month')">30D</button>
+        <button class="pdbtn" id="pd-week"  onclick="setPd('week')">7D</button>
+        <button class="pdbtn on" id="pd-month" onclick="setPd('month')">30D</button>
       </div>
     </div>
     <div class="sg" style="flex-shrink:0;">
@@ -1471,7 +1481,13 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
 <script>
 'use strict';
 const CLOUD = 'https://shaddai-r383.onrender.com';
-const BASE = CLOUD;   // live data ALWAYS via Render cloud — no localhost
+/* Same-origin API (2026-12-16): r383 sends no CORS headers, so BASE=CLOUD
+   made every fetch fail in-browser whenever this page was served from any
+   other host (g81x, dashboard iframe, local) — terminal stuck CONNECTING.
+   Served over http(s) the page now calls its own host's /api (the same
+   wiring simple-signals.html already uses); CLOUD remains only as the
+   file:// fallback. */
+const BASE = /^https?:$/.test(location.protocol) ? '' : CLOUD;
 const MIRO = 'http://localhost:5001';
 
 /* AUTH */
@@ -1497,7 +1513,7 @@ function setTheme(t){
 (()=>{const t=localStorage.getItem('ot_theme');if(t!==null)setTheme(t);})();
 
 /* STATE */
-let _calls=[],_period='week',_src='all';
+let _calls=[],_period='month',_src='all'; /* default 30D: 7D window is honestly empty when the newest call is older than a week, which read as a broken PERF strip */
 const _img={};
 const _F=JSON.parse(localStorage.getItem('ot_fil')||'{}');
 // NOTE: age intentionally defaults to "Any" (no cutoff). A 24h default was tried and
@@ -2030,6 +2046,7 @@ function card(c,i){
     </div>
     <div class="sacts">
       <button class="sa" onclick="window.open('https://dexscreener.com/solana/${c.mint||''}','_blank')" title="Open live chart + liquidity on DexScreener">📈 CHART</button>
+      ${c.mint?`<button class="sa g" onclick="window.open('https://jup.ag/swap/SOL-${c.mint}','_blank')" title="Swap on Jupiter — you sign in your own wallet; Shaddai never holds funds">⇄ SWAP</button>`:''}
       <button class="sa" onclick="cca('${c.mint||''}')" title="Copy the contract address">📋 CA</button>
       <button class="sa" onclick="openSent('${c.mint||''}')" title="AI read + swarm consensus on this call">🤖 ANALYZE</button>
       <button class="sa" onclick="askZerox('${c.mint||''}')" title="Ask ZEROX for a thesis, direct sentiment + entry/exit plan on this coin">🎓 ASK ZEROX</button>
@@ -2176,7 +2193,7 @@ function _drawPnl(){
   x.textAlign='right';
   x.font='14px "Share Tech Mono",monospace';
   x.fillStyle='rgba(255,255,255,.6)';
-  x.fillText('shaddai-r383.onrender.com/pro-signals.html',W-40,H-30);
+  x.fillText((location.host||'shaddai')+'/pro-signals.html',W-40,H-30);
   x.restore();
 
   // show
@@ -2217,7 +2234,7 @@ function sharePnl(){
     const f=fileFromDataUrl(_pnl.dataUrl,'shaddai-pnl.png');
     if(navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Shaddai PNL',text:txt}).catch(()=>{});return;}
   }
-  const u='https://twitter.com/intent/tweet?text='+encodeURIComponent(txt+' — https://shaddai-r383.onrender.com/pro-signals.html');
+  const u='https://twitter.com/intent/tweet?text='+encodeURIComponent(txt+' — '+location.origin+'/pro-signals.html');
   window.open(u,'_blank');
 }
 function fileFromDataUrl(dataUrl,name){
@@ -2257,7 +2274,7 @@ function gshare(i){
   let gal=[];try{gal=JSON.parse(localStorage.getItem('ot_pnl_gal')||'[]');}catch(e){}
   const g=gal[i];if(!g)return;
   const txt='$'+g.symbol+' '+g.mult+' ATH 🚀 — Shaddai Signals';
-  const u='https://twitter.com/intent/tweet?text='+encodeURIComponent(txt+' — https://shaddai-r383.onrender.com/pro-signals.html');
+  const u='https://twitter.com/intent/tweet?text='+encodeURIComponent(txt+' — '+location.origin+'/pro-signals.html');
   window.open(u,'_blank');
 }
 function gdel(i){
@@ -2280,7 +2297,7 @@ function armSymbol(s){document.getElementById('alm').value=s;openAlerts();toast(
 
 /* STATS */
 async function fetchStats(){
-  try{const r=await fetch(BASE+'/api/signals/stats?period='+_period);const j=await r.json();if(j.ok)renderStats(j);}catch(e){}
+  try{const r=await fetch(BASE+'/api/signals/stats?period='+_period);const j=await r.json();if(j.ok)renderStats(j);else throw new Error('HTTP '+r.status);}catch(e){ const b=document.getElementById('sbk'); if(b)b.innerHTML='<div class="sig-err"><span class="shui-badge bad">UNAVAILABLE</span> stats feed unreachable — numbers withheld, retrying on next refresh</div>'; }
 }
 function setPd(p){
   _period=p;
@@ -2680,10 +2697,12 @@ async function openSentiment(){
   body.innerHTML=
     '<div class="zxpay-head">'+
       '<div style="font-size:26px">🧠</div>'+
-      '<div><div class="zxpay-title">ZEROOX READS THE BOARD — $1</div>'+
+      '<div><div class="zxpay-title">ZEROX READS THE BOARD — $1</div>'+
       '<div class="zxpay-sub">one dollar (or 1 Ask-ZEROX credit) → ZEROX ranks the best few coins to size into right now, each with sentiment + theses</div></div>'+
     '</div>'+
-    ''+
+    (checkout
+      ? '<div class="zxpay-row"><a class="zxpay-big" style="display:block;text-align:center;text-decoration:none" href="'+esc(checkout)+'" target="_blank" rel="noopener">💳 PAY $1 — PAYBOX CHECKOUT ↗</a></div><div style="margin-top:6px;font-size:9px;color:var(--muted)">Pay in your own PayBox, then paste the Solscan txn link below as proof. Shaddai never holds your funds.</div>'
+      : '<div style="margin-top:10px;font-size:9px;color:var(--A)">PayBox checkout link unavailable right now — Ask-ZEROX credits / an existing $1 txn proof below still work.</div>')+
     '<div style="margin-top:10px;font-size:9px;color:var(--muted)">paste your wallet below and ZEROX uses 1 credit if you hold credits.</div>'+
     '<div class="zxpay-row">'+
       '<input class="zxpay-field" id="zsp-wallet" placeholder="YOUR WALLET (SOL) — spend 1 credit if you have credits" value="">'+
@@ -2848,10 +2867,10 @@ function renderHistory(){
 // ── QUALITY panel: live gate readout + hit-rate shield ──────────────────────
 async function loadQuality(){
   let cfg={}, analysis={}, metrics={}, ok=false;
-  try{ const r=await fetch('/api/telegram/status',{signal:AbortSignal.timeout(12000)}); const j=await r.json(); if(j&&j.ok){cfg=j.config||{};ok=true;} 
+  try{ const r=await fetch(BASE+'/api/telegram/status',{signal:AbortSignal.timeout(12000)}); const j=await r.json(); if(j&&j.ok){cfg=j.config||{};ok=true;} 
     const q=document.getElementById('qual-bot');
-    if(q) q.textContent=(j&&j.enabled)?'BOT ● LIVE':'BOT ○ RECORD-ONLY'; }catch(e){}
-  try{ const r=await fetch('/api/signals/analytics',{signal:AbortSignal.timeout(12000)}); const j=await r.json(); if(j&&j.ok){analysis=j.analysis||{};metrics=j.metrics||{};} }catch(e){}
+    if(q) q.textContent=(j&&j.enabled)?'BOT ● LIVE':'BOT ○ RECORD-ONLY'; }catch(e){ const q=document.getElementById('qual-bot'); if(q)q.textContent='BOT ? STATUS UNAVAILABLE'; }
+  try{ const r=await fetch(BASE+'/api/signals/analytics',{signal:AbortSignal.timeout(12000)}); const j=await r.json(); if(j&&j.ok){analysis=j.analysis||{};metrics=j.metrics||{};} }catch(e){}
 
   // gates readout
   const g=document.getElementById('qual-gates');
@@ -3109,7 +3128,7 @@ async function fetchFearGreed(){
   try{
     const r=await fetch(BASE+'/api/markets/fear-greed');
     const j=await r.json();
-    if(!j.ok||!j.data||!j.data.length) return;
+    if(!j.ok||!j.data||!j.data.length) throw new Error('no data');
     const d=j.data; // newest first
     const cur=d[0];
     const v=parseInt(cur.value);
@@ -3126,7 +3145,7 @@ async function fetchFearGreed(){
       const lbl=new Date(parseInt(x.timestamp)*1000).toLocaleDateString('en-US',{weekday:'short'});
       return `<div class="fng-hd"><div class="fng-hd-v" style="color:${cc.c}">${vv}</div><div class="fng-hd-l">${lbl}</div></div>`;
     }).join('');
-  }catch(e){}
+  }catch(e){ const l=document.getElementById('fng-lbl'); if(l)l.textContent='UNAVAILABLE'; const v=document.getElementById('fng-val'); if(v)v.textContent='—'; }
 }
 
 /* ── GLOBAL MARKET STATS ────────────────────────── */
@@ -3135,7 +3154,7 @@ async function fetchGlobal(){
   try{
     const r=await fetch(BASE+'/api/markets/global');
     const j=await r.json();
-    if(!j.ok||!j.data) return;
+    if(!j.ok||!j.data) throw new Error('no data');
     const d=j.data;
     const mcap=d.total_market_cap&&d.total_market_cap.usd;
     const vol =d.total_volume&&d.total_volume.usd;
@@ -3147,7 +3166,7 @@ async function fetchGlobal(){
     if(el('gst-dom'))  el('gst-dom').textContent=btcDom.toFixed(1)+'%';
     if(el('gst-alts')) el('gst-alts').textContent=altSeason+'%';
     if(el('gst-vol'))  el('gst-vol').textContent=fmtCap(vol);
-  }catch(e){}
+  }catch(e){ ['gst-mcap','gst-dom','gst-alts','gst-vol'].forEach(id=>{const n=document.getElementById(id);if(n){n.textContent='—';n.title='global market feed unavailable';}}); }
 }
 
 /* ── TRENDING COINS ─────────────────────────────── */
@@ -3155,7 +3174,7 @@ async function fetchTrending(){
   try{
     const r=await fetch(BASE+'/api/markets/trending');
     const j=await r.json();
-    if(!j.ok||!j.data) return;
+    if(!j.ok||!j.data) throw new Error('no data');
     const coins=(j.data.coins||[]).slice(0,8);
     document.getElementById('trend-list').innerHTML=coins.map((c,i)=>{
       const item=c.item||c;
@@ -3170,7 +3189,7 @@ async function fetchTrending(){
         <div class="di-main"><div class="di-name">${esc(sym)}</div><div class="di-sub">${esc(name)} · MCap #${rank}</div></div>
       </div>`;
     }).join('')||'<div class="mload" style="padding:12px">NO DATA</div>';
-  }catch(e){}
+  }catch(e){ document.getElementById('trend-list').innerHTML='<div class="sig-err"><span class="shui-badge bad">UNAVAILABLE</span> trending feed unreachable</div>'; }
 }
 
 /* ── DEXSCREENER HOT PAIRS ──────────────────────── */
@@ -3178,7 +3197,7 @@ async function fetchDexHot(){
   try{
     const r=await fetch(BASE+'/api/markets/dex-hot');
     const j=await r.json();
-    if(!j.ok||!j.data) return;
+    if(!j.ok||!j.data) throw new Error('no data');
     const pairs=j.data.slice(0,12);
     if(!pairs.length){document.getElementById('dex-hot-list').innerHTML='<div class="mload" style="padding:12px">NO SOL PAIRS</div>';return;}
     document.getElementById('dex-hot-list').innerHTML=pairs.map(p=>{
@@ -3195,7 +3214,7 @@ async function fetchDexHot(){
         <div style="font-size:7px;color:var(--S);font-family:'Syncopate',sans-serif;letter-spacing:1px">SOL</div>
       </div>`;
     }).join('');
-  }catch(e){}
+  }catch(e){ document.getElementById('dex-hot-list').innerHTML='<div class="sig-err"><span class="shui-badge bad">UNAVAILABLE</span> DEX hot-pairs feed unreachable</div>'; }
 }
 
 /* ── SOLANA TOKEN PRICES (DexScreener) ──────────── */
@@ -3228,7 +3247,7 @@ async function fetchSolNet(){
   try{
     const r=await fetch(BASE+'/api/network/solana');
     const j=await r.json();
-    if(!j.ok||!j.data) return;
+    if(!j.ok||!j.data) throw new Error('no data');
     const d=j.data;
     const tps=d.tps;
     const slot=d.slot;
@@ -3239,8 +3258,8 @@ async function fetchSolNet(){
     const supEl=document.getElementById('sol-supply');
     if(tpsEl&&tps!==null){ tpsEl.textContent=tps.toLocaleString(); if(barEl) barEl.style.width=Math.min(100,tps/50)+'%'; }
     if(slotEl&&slot!==null) slotEl.textContent=slot.toLocaleString();
-    if(supEl&&circ!==null) supEl.textContent=(circ/1e9).toFixed(2)+'B';
-  }catch(e){}
+    if(supEl&&circ!==null){ const sol=circ>1e12?circ/1e9:circ; supEl.textContent=(sol/1e6).toFixed(1)+'M'; } /* API ships lamports-scale supply */
+  }catch(e){ ['sol-tps','sol-slot','sol-supply'].forEach(id=>{const n=document.getElementById(id);if(n){n.textContent='—';n.title='Solana network feed unavailable';}}); }
 }
 
 /* ══════════════════════════════════════════════════════
@@ -3549,7 +3568,7 @@ function renderFS() {
   } else if(_fsTab==='news') {
     const stamp = '<div style="background:#00ff41;color:#000;font-weight:800;font-size:11px;padding:6px 10px;text-align:center">LOADED NEWS · '+new Date().toLocaleTimeString()+'</div>';
     fsc.innerHTML=stamp+'<div style="padding:20px;text-align:center;color:var(--muted)">LOADING LIVE NEWS…</div>';
-    fetch('https://shaddai-r383.onrender.com/api/news/actually-relevant')
+    fetch(BASE+'/api/news/actually-relevant')
       .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(j=>{
         let items = j.articles || j.results || [];
@@ -3696,7 +3715,7 @@ function loadWindowContent(id) {
     }
   } else if(id==='news-mkt') {
     body.innerHTML='<div style="padding:16px;text-align:center;color:var(--text2)">LOADING LIVE NEWS…</div>';
-    fetch('https://shaddai-r383.onrender.com/api/news/actually-relevant')
+    fetch(BASE+'/api/news/actually-relevant')
       .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(j=>{
         const items=(j.articles||j.results||[]).slice(0,30);
@@ -3716,63 +3735,35 @@ function loadWindowContent(id) {
     body.innerHTML=`<div style="text-align:center;padding:20px;color:var(--text2);font-size:10px">LOADING QUALITY METRICS…</div>`;
     loadAnalytics();
   } else if(id==='dex-img') {
-    body.innerHTML=`<div style="text-align:center;padding:20px"><img src="https://dexscreener.com/api/charts/solana/placeholder" style="max-width:100%;border-radius:8px;margin-bottom:10px" onerror="this.innerHTML='📊 DEX chart image'"><div style="color:var(--text2);font-size:10px">DexScreener chart data live</div></div>`;
+    body.innerHTML='<div style="text-align:center;padding:20px;color:var(--text2);font-size:10px;line-height:1.8">Embedded DEX chart image — <b>Coming Soon</b>.<br><a href="https://dexscreener.com/solana" target="_blank" rel="noopener" style="color:var(--P)">Open DexScreener (Solana) ↗</a> for live charts.</div>';
   } else if(id==='mirofish') {
     body.innerHTML=`<div style="padding:15px">
       <div style="margin-bottom:10px"><input type="text" placeholder="Token symbol (e.g., BONK)" style="width:100%;padding:8px;background:var(--bg3);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:10px"></div>
       <div style="margin-bottom:10px"><input type="text" placeholder="Scenario/announcement…" style="width:100%;padding:8px;background:var(--bg3);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:10px"></div>
-      <button style="width:100%;padding:8px;background:var(--C);color:var(--bg0);border:none;border-radius:4px;cursor:pointer;font-weight:600;font-size:10px">▶ RUN SWARM</button>
-      <div id="miro-results" style="margin-top:12px;font-size:9px;color:var(--text2)">Results will appear here...</div>
+      <button disabled style="width:100%;padding:8px;background:var(--bg3);color:var(--muted);border:1px solid var(--border);border-radius:4px;cursor:not-allowed;font-weight:600;font-size:10px">▶ RUN SWARM — COMING SOON IN THIS WINDOW</button>
+      <div id="miro-results" style="margin-top:12px;font-size:9px;color:var(--text2);line-height:1.7">SIM only. The wired swarm lives in the 🐟 MIRO tab / swarm panel — use that; this window does not run anything yet.</div>
     </div>`;
   } else if(id==='dex') {
     body.innerHTML=`<canvas id="dex-chart-canvas" style="width:100%;height:100%"></canvas>`;
     setTimeout(()=>initDexChart(),100);
   } else if(id==='sentiment') {
-    body.innerHTML=`<div style="display:flex;flex-direction:column;gap:6px">
-      <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--S)">
-        <div style="font-weight:700;color:var(--S)">🟢 BULLISH</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Sentiment: 68% positive (1,240 mentions)</div>
-      </div>
-      <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--P)">
-        <div style="font-weight:700;color:var(--P)">⚡ TRENDING</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Volume spike: +340% last hour</div>
-      </div>
-      <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--C)">
-        <div style="font-weight:700;color:var(--C)">🔗 SOCIAL</div>
-        <div style="font-size:9px;color:var(--text2);margin-top:2px">Twitter mentions: 2.1K | Discord: Active</div>
-      </div>
-    </div>`;
+    body.innerHTML='<div style="padding:16px;text-align:center;color:var(--text2);font-size:10px;line-height:1.8">No live sentiment feed is wired here yet — <b>Coming Soon</b>.<br>Nothing is shown rather than invented numbers.<br>Use 🤖 ANALYZE / 🎓 ASK ZEROX on a call for a real read.</div>';
   }
 }
 
 function initDexChart() {
   const canvas=document.getElementById('dex-chart-canvas');
   if(!canvas)return;
-
-  // Use canvas for chart or fallback to SVG
-  if(window.LightweightCharts) {
-    try {
-      const chart=LightweightCharts.createChart(canvas.parentElement,{width:580,height:350,layout:{background:{color:'#030201'},textColor:'var(--text)'},timeScale:{timeVisible:true}});
-      const lineSeries=chart.addLineSeries({color:'var(--P)',lineWidth:2});
-      lineSeries.setData([
-        {time:'2026-01-01',value:0.0001},{time:'2026-01-02',value:0.00015},{time:'2026-01-03',value:0.0002},
-        {time:'2026-01-04',value:0.00035},{time:'2026-01-05',value:0.0005},{time:'2026-01-06',value:0.00045}
-      ]);
-      chart.timeScale().fitContent();
-    }catch(e){
-      canvas.parentElement.innerHTML='<div style="padding:20px;color:#9ca3af">Chart unavailable</div>';
-    }
-  } else {
-    // Fallback: simple SVG chart
-    canvas.parentElement.innerHTML=`<svg width="100%" height="350" style="background:#030201"><polyline points="0,300 50,250 100,200 150,100 200,50 250,75" stroke="var(--P)" stroke-width="2" fill="none"/><text x="10" y="330" fill="var(--text)" font-size="10">Price Chart (Sample)</text></svg>`;
-  }
+  /* No live series is wired into this window. Show that honestly instead of
+     a sample/fake price line; per-coin live charts are on DexScreener. */
+  canvas.parentElement.innerHTML='<div style="padding:20px;text-align:center;color:var(--text2);font-size:10px;line-height:1.8">Embedded price chart — <b>Coming Soon</b>.<br>Nothing is plotted rather than sample data.<br><a href="https://dexscreener.com/solana" target="_blank" rel="noopener" style="color:var(--P)">Open DexScreener (Solana) ↗</a> for live charts, or 📈 CHART on any call.</div>';
 }
 // ── ANALYTICS LOADER ────────────────────────────────────────────
 async function loadAnalytics(){
   try{
-    const res=await fetch('/api/signals/analytics');
-    const data=await res.json();
-    if(!data.ok)return;
+    const res=await fetch(BASE+'/api/signals/analytics');
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok) throw new Error((data&&data.error)||('HTTP '+res.status));
 
     const analysis=data.analysis||{};
     const metrics=data.metrics||{};
@@ -3784,9 +3775,9 @@ async function loadAnalytics(){
     html+=`<div style="padding:10px;background:var(--bg3);border:1px solid var(--border);border-radius:4px">
       <div style="color:var(--P);font-weight:700;margin-bottom:4px">📊 RECENT WIN RATE</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;color:var(--text2)">
-        <div>2x Hits: <span style="color:var(--S)">${metrics.recent2xRate}%</span></div>
-        <div>5x Hits: <span style="color:var(--C)">${metrics.recent5xRate}%</span></div>
-        <div style="grid-column:1/-1">Total: ${metrics.recentCalls} calls</div>
+        <div>2x Hits: <span style="color:var(--S)">${metrics.recent2xRate!=null?metrics.recent2xRate+'%':'—'}</span></div>
+        <div>5x Hits: <span style="color:var(--C)">${metrics.recent5xRate!=null?metrics.recent5xRate+'%':'—'}</span></div>
+        <div style="grid-column:1/-1">Total: ${metrics.recentCalls!=null?metrics.recentCalls:'—'} calls</div>
       </div>
     </div>`;
 
@@ -3838,6 +3829,8 @@ async function loadAnalytics(){
     if(body)body.innerHTML=html;
   }catch(e){
     console.error('[analytics]',e);
+    const body=document.getElementById('analytics-body');
+    if(body)body.innerHTML='<div style="padding:16px;text-align:center;color:var(--A);font-size:10px;line-height:1.8">QUALITY METRICS UNAVAILABLE<br><span style="color:var(--text2)">'+esc(e.message||'fetch failed')+' — no numbers shown rather than invented ones.</span></div>';
   }
 }
 

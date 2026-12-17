@@ -276,7 +276,11 @@
       + '<span class="fu-sparks">' + ICON.sparks + sparks() + ' Sparks</span>'
       + '<button class="fu-close" data-fu="x" aria-label="Close">✕</button></div>'
       + '<div class="fu-tabs">' + tabBtn('forge', 'Forge gear') + tabBtn('progress', 'Your progress') + '</div>'
-      + '<div>' + (view.tab === 'forge' ? forgeHtml() : progressHtml()) + '</div></div>';
+      + '<div>' + (view.tab === 'forge' ? forgeHtml() : progressHtml()) + '</div>'
+      // weapon customization at the forge (2026-12-16): colour/style/length live in
+      // world-weapon-customization.js + its window; the forge is where players look for it.
+      + '<button class="fu-action" data-fu="customize" style="width:100%;margin-top:16px">Customize weapon — colour, style, length</button>'
+      + '<div class="fu-note">Colour is cosmetic only. Fire burns, ice freezes for 1 second — every gain has a cost, shown before you keep it.</div></div>';
   }
 
   function render() {
@@ -306,6 +310,12 @@
       if (a === 'tab') { view.tab = id; view.result = null; render(); return; }
       if (a === 'pick') { view.sel = id; view.result = null; render(); return; }
       if (a === 'again') { view.result = null; render(); return; }
+      if (a === 'customize') {
+        var W = root.WorldWeaponCustomizerUI;
+        if (W && W.open) { close(); W.open(); }
+        else if (root.Navi && root.Navi.toast) root.Navi.toast('Weapon customizer is still loading');
+        return;
+      }
       if (a === 'buy') {
         var rb = gear().buy(view.sel);
         view.result = rb.ok

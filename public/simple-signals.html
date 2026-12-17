@@ -678,6 +678,15 @@ header #live.s-loading,header #live.s-sim{color:#aab8c8!important}
 @media (max-width:640px){#updated{display:none}}
 </style>
 <script src="/sw-heal.js"></script>
+<link rel="stylesheet" href="/sh-ui/sh-ui.css">
+<style id="sh-ui-bridge">
+/* SH-UI bridge (2026-12-16): real UI library (public/sh-ui/sh-ui.css) on the
+   phone Signals screen; page tokens feed library tokens. */
+:root{--accent:#00e5a0;--bg-card:#10151c;--border:#243140;--text-primary:#e8eaed;--text-muted:#9aa7b4;
+  --shui-radius:10px;--shui-font:'Inter',system-ui,sans-serif;--shui-mono:'Share Tech Mono',ui-monospace,monospace}
+.shui-empty{margin:12px}
+@media(pointer:coarse){.shui-btn,.shui-field{min-height:44px}}
+</style>
 <style id="sh-signals-v2">
 /* ══ SHADDAI SIGNALS TERMINAL v2 — top-to-bottom visual upgrade 2026-12-16 ══
    Built from SH-UI v2 (shaddai-repo/public/sh-ui.css) + shaddai-design-studio
@@ -956,7 +965,8 @@ h1{font-family:var(--sig-display)!important;background:linear-gradient(180deg,#e
       <input class="ain" id="ask-q" placeholder="Your question about this coin…" spellcheck="false">
       <input class="ain" id="ask-proof" placeholder="Solscan txn link of your $1 payment…" spellcheck="false">
       <button class="act-btn ask" id="btn-ask">ASK ZEROX</button>
-      <div class="hnote">Paste your payment txn link, and ZEROX answers with sentiment, entry/exit plan and risk profile.</div>
+      <div class="hnote" id="ask-pay-note">Loading $1 PayBox checkout…</div>
+      <div class="hnote">Pay $1 in your own PayBox, paste the payment txn link above, and ZEROX answers with sentiment, entry/exit plan and risk profile. Shaddai never holds your funds. Ask-credits on your wallet also work.</div>
       <div class="ask-ans" id="ask-ans"></div>
     </div>
     <div class="tgcard" id="tg-card">
@@ -1669,6 +1679,15 @@ document.addEventListener('DOMContentLoaded', function () {
   el('btn-tg-zerox').addEventListener('click', function () { window.open(TG.zerox, '_blank', 'noopener'); });
 
   el('btn-ask').addEventListener('click', askZerox);
+  fetch(API + '/api/paybox/tip-link?agent=ZEROX&amount_usd=1', { signal: AbortSignal.timeout(12000) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      var url = j && (j.checkoutUrl || j.checkout_url);
+      var note = el('ask-pay-note'); if (!note) return;
+      if (url && /^https:\/\//i.test(url)) note.innerHTML = '<a href="' + esc(url) + '" target="_blank" rel="noopener">💳 Pay $1 — PayBox checkout ↗</a>';
+      else note.textContent = 'PayBox checkout link unavailable right now — Ask-credits / an existing $1 txn proof still work.';
+    })
+    .catch(function () { var note = el('ask-pay-note'); if (note) note.textContent = 'PayBox checkout link unavailable right now — Ask-credits / an existing $1 txn proof still work.'; });
   var inputs = ['ask-mint', 'ask-q', 'ask-proof'];
   inputs.forEach(function (id) {
     el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') askZerox(); });
@@ -1933,7 +1952,7 @@ function renderPNL() {
                     var peak = fmtX(im.peak);
                     var cur = im.cur >= 1 ? fmtX(im.cur) : '';
                     var txt = `${sym} — peak ${peak} ${cur ? `· now ${cur}` : ''} via @ShaddaiLabs\n#ShaddaiSignals`;
-                    var pageUrl = '/simple-signals.html';
+                    var pageUrl = location.origin + '/simple-signals.html';
                     window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(txt) + '&url=' + encodeURIComponent(pageUrl), '_blank', 'noopener');
                   });
     t.appendChild(img);
@@ -2047,8 +2066,8 @@ try { var hashTab = location.hash.slice(1), t = tabs.indexOf(hashTab) >= 0 ? has
 window.addEventListener('popstate', function () { var h = location.hash.slice(1); if (tabs.indexOf(h) >= 0) setTab(h, true); });/* ── market weather + news ticker (key-free) ── */
 function sWfmt(n){ n=Number(n)||0; if(n>=1e9)return (n/1e9).toFixed(1)+'B'; if(n>=1e6)return (n/1e6).toFixed(1)+'M'; if(n>=1e3)return (n/1e3).toFixed(1)+'K'; return n.toFixed(2); }
 function sEsc(t){ return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); }
-function loadWeather(){ var b=document.getElementById('mktChips'); if(!b)return; fetch(API + '/api/tufish/watch?ids=bitcoin,ethereum,solana',{signal:AbortSignal.timeout(8000)}).then(function(r){return r.json();}).then(function(d){ if(!d||!d.coins||!d.coins.length)return; b.innerHTML=d.coins.map(function(c){ var ch=Number(c.change24h)||0,up=ch>=0; return '<span class="mkt"><b>'+sEsc(c.symbol)+'</b> '+(up?'▲ ':'▼ ')+'$'+sWfmt(c.price)+' '+(up?'+':'')+ch.toFixed(1)+'%</span>'; }).join(''); }).catch(function(){}); }
-function loadTicker(){ var t=document.getElementById('ttrack'); if(!t)return; fetch(API + '/api/tufish/news?q=crypto',{signal:AbortSignal.timeout(10000)}).then(function(r){return r.json();}).then(function(d){ var items=(d&&d.items)||[]; if(!items.length)return; var one=items.map(function(it){ return '<span class="tt"><span class="ts">'+sEsc(it.source||'NEWS')+'</span><a href="'+sEsc(it.link)+'" target="_blank" rel="noopener">'+sEsc(it.title)+'</a></span>'; }).join(''); t.innerHTML=one+one; }).catch(function(){}); }
+function loadWeather(){ var b=document.getElementById('mktChips'); if(!b)return; fetch(API + '/api/tufish/watch?ids=bitcoin,ethereum,solana',{signal:AbortSignal.timeout(8000)}).then(function(r){return r.json();}).then(function(d){ if(!d||!d.coins||!d.coins.length){b.innerHTML='<span class="mkt">markets unavailable</span>';return;} b.innerHTML=d.coins.map(function(c){ var ch=Number(c.change24h)||0,up=ch>=0; return '<span class="mkt"><b>'+sEsc(c.symbol)+'</b> '+(up?'▲ ':'▼ ')+'$'+sWfmt(c.price)+' '+(up?'+':'')+ch.toFixed(1)+'%</span>'; }).join(''); }).catch(function(){ b.innerHTML='<span class="mkt">markets unavailable</span>'; }); }
+function loadTicker(){ var t=document.getElementById('ttrack'); if(!t)return; fetch(API + '/api/tufish/news?q=crypto',{signal:AbortSignal.timeout(10000)}).then(function(r){return r.json();}).then(function(d){ var items=(d&&d.items)||[]; if(!items.length){t.innerHTML='<span class="tt">news unavailable right now</span>';return;} var one=items.map(function(it){ return '<span class="tt"><span class="ts">'+sEsc(it.source||'NEWS')+'</span><a href="'+sEsc(it.link)+'" target="_blank" rel="noopener">'+sEsc(it.title)+'</a></span>'; }).join(''); t.innerHTML=one+one; }).catch(function(){ t.innerHTML='<span class="tt">news unavailable right now</span>'; }); }
 loadWeather();
 loadTicker();
 initPnlImages().then(renderPNL);
@@ -2058,9 +2077,11 @@ initPnlImages().then(renderPNL);
   function show(){
     var w=''; try{w=localStorage.getItem('shd_signals_wallet')||''}catch(e){}
     if(input&&w)input.value=w;
-    if(note)note.innerHTML=w?('Saved wallet: <b>'+w.slice(0,6)+'…'+w.slice(-6)+'</b> · <a href="https://solscan.io/account/'+encodeURIComponent(w)+'" target="_blank" rel="noopener">Solscan ↗</a> · Trading still needs PayBox approval.'):'Your wallet stays on this device. Trading still needs PayBox approval; this view does not move funds.';
+    if(note)note.innerHTML=w?('Saved wallet: <b>'+esc(w.slice(0,6))+'…'+esc(w.slice(-6))+'</b> · <a href="https://solscan.io/account/'+encodeURIComponent(w)+'" target="_blank" rel="noopener">Solscan ↗</a> · Trading still needs PayBox approval.'):'Your wallet stays on this device. Trading still needs PayBox approval; this view does not move funds.';
   }
-  var save=el('btn-save-wallet'); if(save)save.addEventListener('click',function(){var w=(input&&input.value||'').trim(); try{localStorage.setItem('shd_signals_wallet',w)}catch(e){} show();});
+  var save=el('btn-save-wallet'); if(save)save.addEventListener('click',function(){var w=(input&&input.value||'').trim();
+    if(w&&!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w)){ if(note)note.textContent='That does not look like a Solana wallet address — nothing saved.'; return; }
+    try{ if(w)localStorage.setItem('shd_signals_wallet',w); else localStorage.removeItem('shd_signals_wallet'); }catch(e){} show();});
   var ref=el('btn-refresh-wallets'); if(ref)ref.addEventListener('click',function(){loadWallets().then(renderWallet);});
   show();
 })();

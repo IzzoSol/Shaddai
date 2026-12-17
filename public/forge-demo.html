@@ -103,7 +103,18 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 .chk{display:flex;gap:10px;align-items:flex-start;font-size:.88rem;color:var(--text);cursor:pointer}
 .chk input{margin-top:3px;width:18px;height:18px;accent-color:var(--accent)}
 .opts{display:flex;flex-wrap:wrap;gap:8px}
-.opts.skl{max-height:230px;overflow:auto;padding:2px 4px 2px 0;scrollbar-width:thin}.opts.skl .opt{flex:1 1 100%}
+.opts.skl{max-height:300px;overflow:auto;padding:2px 4px 2px 0;scrollbar-width:thin}.opts.skl .opt{flex:1 1 100%}
+.sk-filt{display:flex;flex-wrap:wrap;gap:6px}.sk-filt button{font:600 .72rem var(--f-hud);letter-spacing:.06em;background:linear-gradient(160deg,rgba(0,229,160,.10),rgba(7,21,38,.85));border:1px solid rgba(0,229,160,.45);color:var(--muted);padding:7px 11px;min-height:36px;cursor:pointer;border-radius:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.10)}
+.sk-filt button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);box-shadow:0 0 14px rgba(47,214,255,.30),inset 0 1px 0 rgba(255,255,255,.16)}
+.sk-kits{display:flex;flex-wrap:wrap;gap:6px;max-height:104px;overflow:auto;padding:2px 4px 2px 0;scrollbar-width:thin}.kitbtn{font:600 .72rem var(--f-ui);background:linear-gradient(160deg,rgba(230,184,74,.14),rgba(7,21,38,.88));border:1px solid rgba(230,184,74,.55);color:var(--text);padding:6px 9px;min-height:34px;cursor:pointer;border-radius:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.kitbtn small{color:var(--trim);font-family:var(--f-hud);font-size:.66rem;margin-left:5px}
+.kitbtn[aria-pressed="true"]{border-color:var(--trim);background:linear-gradient(160deg,rgba(230,184,74,.38),rgba(58,42,12,.92));color:#FFF3C4;box-shadow:0 0 16px rgba(230,184,74,.45),inset 0 1px 0 rgba(255,255,255,.25)}
+.sk-badge{display:inline-block;font:600 .62rem var(--f-hud);letter-spacing:.12em;text-transform:uppercase;color:var(--on-accent);background:var(--accent);border-radius:999px;padding:2px 8px;margin-right:7px;vertical-align:1px}
+.sk-badge.tool{background:#00E5A0}.sk-badge.kit{background:var(--trim)}.sk-badge.skill{background:#8B6BFF;color:#fff}.sk-badge.lib,.sk-badge.core{background:var(--accent)}
+.sk-meta{display:block;margin-top:3px;font:400 .72rem var(--f-data);color:var(--muted)}
+#sk-detail{border:1px solid rgba(0,229,160,.45);border-left:3px solid var(--trim);border-radius:10px;padding:10px 12px;background:linear-gradient(150deg,rgba(0,229,160,.08),rgba(4,10,16,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.08);font-size:.86rem;color:var(--muted)}
+#sk-detail b{color:var(--text)}#sk-detail .sk-meta{color:var(--accent)}
+#sk-src{font:400 .72rem var(--f-data);color:var(--muted)}
 #sk-sel{gap:6px;min-height:0}#sk-sel .ghost{padding:3px 10px;font-size:.72rem}
 .panel label.f input[type=search]{width:100%}
 .opt{position:relative}
@@ -272,19 +283,54 @@ function storeReviewBody(){try{sessionStorage.setItem('shd_agent_forge_3d_body_v
 var CORE=[['research.topic','Research a topic','Look into any subject and summarise it'],['news.digest','News digest','Today\'s headlines in one read'],['market.snapshot','Market snapshot','Live prices and the fear and greed index'],['dashboard.report','Daily report','A summary of what happened in your dashboard']],LIB=[];
 var PACKS=[['Researcher',['research.topic','news.digest']],['Market watcher',['market.snapshot','news.digest']],['Reporter',['dashboard.report','news.digest','market.snapshot']]];
 function nice(id){return String(id).replace(/^lib\./,'').replace(/[-_.]/g,' ').replace(/^./,function(c){return c.toUpperCase()})}
-var SK=[];   /* dashboard skills from /api/bridge/skills: [id, name, description, kind, needs] */
-function skillList(){var seen={},core=CORE.map(function(k){return [k[0],k[1],k[2],'core',k[0]==='research.topic'?['query']:[]]});return core.concat(SK).concat(LIB).filter(function(k){if(seen[k[0]])return false;seen[k[0]]=1;return true})}
+var SK=[];   /* dashboard skills from /api/bridge/skills: [id, name, description, kind, needs, meta] */
+/* Centralised Forge (2026-12-16): the amber Forge's add-skills catalogue and the
+   agent-forge kits now live HERE, in the cinematic glow Forge. Sources, all real:
+   - /api/skills/catalog  runnable tool-chains (the amber Forge's runes), kind 'tool'
+   - /api/agent-forge/kits job kits + their exact skills, kind 'kit'
+   - /api/bridge/skills + /api/bridge/library  dashboard skills/workflows (existing)
+   A source that fails says so in the picker (Coming Soon), never fakes entries. */
+var CAT=[],KITS=[],KITSK=[],SKF='all',SRC={catalog:'loading',kits:'loading',bridge:'loading'};
+function skillList(){var seen={},core=CORE.map(function(k){return [k[0],k[1],k[2],'core',k[0]==='research.topic'?['query']:[]]});return core.concat(CAT).concat(KITSK).concat(SK).concat(LIB).filter(function(k){if(seen[k[0]])return false;seen[k[0]]=1;return true})}
 function skillMeta(id){return skillList().filter(function(k){return k[0]===id})[0]}
 function skillName(id){var f=skillMeta(id);return f?f[1]:nice(String(id).replace(/^skill:/,''))}
 function canRunAlone(id){var m=skillMeta(id);return !!m&&(m[3]==='core'||(m[3]==='lib'&&!(m[4]&&m[4].length)))}
+function srcNote(){var el=document.getElementById('sk-src');if(!el)return;var bits=[];
+  bits.push(SRC.catalog==='ok'?CAT.length+' runnable tools loaded':SRC.catalog==='loading'?'loading tool catalogue…':'tool catalogue unavailable — Coming Soon');
+  bits.push(SRC.kits==='ok'?KITS.length+' job kits':SRC.kits==='loading'?'loading kits…':'kits unavailable — Coming Soon');
+  bits.push(SRC.bridge==='ok'?(SK.length+LIB.length)+' dashboard skills & workflows':SRC.bridge==='loading'?'loading dashboard skills…':'dashboard skills need sign-in');
+  el.textContent=bits.join(' · ')}
+function loadCatalog(q){
+  fetch('/api/skills/catalog?limit=200'+(q?('&q='+encodeURIComponent(q)):''),{credentials:'same-origin'})
+    .then(function(r){return r.ok?r.json():null}).then(function(d){
+      if(!d||!d.skills){SRC.catalog='fail';srcNote();return}
+      var seen={};CAT.forEach(function(k){seen[k[0]]=1});
+      d.skills.filter(function(x){return x.kind==='tool'||x.executable}).forEach(function(x){
+        if(seen[x.name])return;seen[x.name]=1;
+        CAT.push([x.name,nice(x.name),x.useCase||x.description||'Runs a real tool','tool',
+          (x.params&&x.params.length?x.params.map(function(p){return p.name||p}):[]),
+          {agent:x.agent||'',model:x.model||'',estCost:x.estCost||'',steps:x.stepCount||0}])});
+      SRC.catalog='ok';srcNote();if(S.i===2&&typeof refreshSkills==='function')refreshSkills()})
+    .catch(function(){SRC.catalog='fail';srcNote()})}
+function loadKits(){
+  fetch('/api/agent-forge/kits',{credentials:'same-origin'})
+    .then(function(r){return r.ok?r.json():null}).then(function(d){
+      if(!d||!d.kits){SRC.kits='fail';srcNote();return}
+      KITS=d.kits.filter(function(k){return k.available&&k.skills&&k.skills.length});
+      var seen={};KITSK=[];
+      KITS.forEach(function(k){k.skills.forEach(function(id){if(seen[id])return;seen[id]=1;
+        KITSK.push([id,nice(id),'From the '+k.label+' kit','kit',[],{kit:k.label,needsWallet:!!k.needsWallet}])})});
+      SRC.kits='ok';srcNote();if(S.i===2){refreshKits();refreshSkills()}})
+    .catch(function(){SRC.kits='fail';srcNote()})}
 function loadLib(){
+  loadCatalog('');loadKits();
   try{
     fetch('/api/bridge/library?limit=400',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
-      if(!d||!d.workflows)return;
+      if(!d||!d.workflows){if(SRC.bridge==='loading')SRC.bridge='fail';srcNote();return}SRC.bridge='ok';srcNote();
       LIB=d.workflows.map(function(w){return [w.workflow_id,w.name&&w.name!==w.workflow_id?nice(w.name):nice(w.workflow_id),w.description||'From the workflow library','lib',w.needs_context||[]]});
       if(S.i===2&&typeof refreshSkills==='function')refreshSkills()}).catch(function(){});
     fetch('/api/bridge/skills',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
-      if(!d||!d.skills)return;
+      if(!d||!d.skills){if(SRC.bridge==='loading')SRC.bridge='fail';srcNote();return}SRC.bridge='ok';srcNote();
       SK=d.skills.map(function(k){return ['skill:'+k.skill,nice(k.skill),(k.description||'A dashboard skill')+(k.agent?' ('+k.agent+')':''),'skill',k.required_input||[]]});
       if(S.i===2&&typeof refreshSkills==='function')refreshSkills()}).catch(function(){})
   }catch(e){}}
@@ -685,11 +731,15 @@ function render(){
     '<p class="fine">Accessory candidates — tiers are candidates only; no prices or founder set are locked here.</p><div class="opts" role="radiogroup" aria-label="Accessory candidates">'+['none','halo','ring','hat','antenna','crown'].map(function(k){return '<label class="opt"><input type="radio" name="acc" value="'+k+'"'+(S.acc===k?' checked':'')+'><span>'+title(k)+'</span></label>'}).join('')+'</div>'+
     '<div class="row" role="group" aria-label="Hologram tint"><span class="fine">Hologram tint</span>'+[['auto','Theme'],['gold','#E6B84A'],['violet','#8B6BFF'],['green','#4CC96A'],['cyan','#2FD6FF']].map(function(f){return '<button type="button" class="sw" data-fin="'+f[0]+'" aria-label="'+f[0]+'" aria-pressed="'+(S.finish===f[0])+'" style="background:'+(f[0]==='auto'?'conic-gradient(var(--accent),var(--trim),var(--accent))':f[1])+'"></button>'}).join('')+'</div></details>'+
     (FROM_REVIEW?'<div class="row body-actions"><button class="ghost" id="backReview" type="button">Back to Review</button></div>':'<div class="row body-actions"><button class="ghost" id="bk" type="button">Back</button></div>')}
-  else if(S.i===2){var n=Object.keys(S.skills).length;h='<h2>Skills</h2><p>Pick what your agent can do. Every one is a real workflow or skill in your dashboard, and PIKADON checks it before it runs. Start from a pack, or search everything. Forge connects these skills; learn more later in the Atheneum, or buy them in the Marketplace.</p>'+
+  else if(S.i===2){var n=Object.keys(S.skills).length;h='<h2>Skills</h2><p>Pick what your agent can do — runnable tools, job kits, dashboard skills and workflows in one place. Every one is real, and PIKADON checks it before it runs. Start from a kit, then switch exact skills on or off. Forge connects these skills; learn more later in the Atheneum, or buy them in the Marketplace.</p>'+
+    '<div class="sk-kits" id="sk-kits" role="group" aria-label="Job kits"></div>'+
     '<div class="row" role="group" aria-label="Starter packs">'+PACKS.map(function(pk,i){return '<button type="button" class="ghost" data-pack="'+i+'">'+pk[0]+'</button>'}).join('')+'</div>'+
-    '<label class="f">Search skills and workflows<input type="search" id="sk-q" placeholder="e.g. price, news, research, report" autocomplete="off"></label>'+
+    '<label class="f">Search tools, kits, skills and workflows<input type="search" id="sk-q" placeholder="e.g. price, news, research, report" autocomplete="off"></label>'+
+    '<div class="sk-filt" role="group" aria-label="Skill kind filter">'+[['all','All'],['tool','Runnable tools'],['kit','Kit skills'],['skill','Dashboard skills'],['wf','Workflows']].map(function(f){return '<button type="button" data-skf="'+f[0]+'" aria-pressed="'+(SKF===f[0])+'">'+f[1]+'</button>'}).join('')+'</div>'+
+    '<p id="sk-src" aria-live="polite"></p>'+
     '<div class="row" id="sk-sel" aria-live="polite"></div>'+
     '<div class="opts skl" id="sk-list" role="group" aria-label="Skills"></div>'+
+    '<div id="sk-detail" aria-live="polite">Tap or hover a skill to see what it does, who owns it, and what a run needs.</div>'+
     '<p class="fine" id="skn"></p>'+navRow('Grant the skills')}
   else if(S.i===3){var run=S.labor,ids=Object.keys(S.skills).filter(canRunAlone);if(ids.length&&ids.indexOf(S.job)<0)S.job=ids[0];
     if(!ids.length){h='<h2>First job</h2><p>None of the skills you chose can run on their own yet (they need an input first), so there is no instant demo. You can run them any time from your office.</p><div class="row">'+(S.i>0?'<button class="ghost" id="bk" type="button">Back</button>':'')+'<button class="btn primary grow" id="skipjob" type="button"><span>Continue to the wallet</span></button></div>'}
@@ -703,17 +753,41 @@ function render(){
     (v===2?'<p class="fine" id="regNote" aria-live="polite">'+esc(S.name||'Your agent')+' will join your office as a glow bot. From the office you can import it into the 3D realm. Sparks stay inside SHADDAI; there is no cash-out.</p>':'')}
   panel.innerHTML=h;wire();if(W)W.resize()
 }
+var KIND_LABEL={core:'Workflow',lib:'Workflow',tool:'Tool',kit:'Kit skill',skill:'Dashboard skill'};
+function skillMetaLine(k){var m=k[5]||{},bits=[];
+  if(m.agent)bits.push(m.agent);if(m.kit)bits.push(m.kit+' kit');
+  if(m.model)bits.push(m.model+' model');if(m.estCost)bits.push(m.estCost);
+  if(m.steps)bits.push(m.steps+(m.steps===1?' step':' steps'));
+  if(m.needsWallet)bits.push('uses its PayBox wallet');
+  if(k[4]&&k[4].length)bits.push('needs '+k[4].join(', '));
+  return bits.join(' · ')}
+function showSkillDetail(id){var el=document.getElementById('sk-detail'),k=skillMeta(id);if(!el||!k)return;
+  el.innerHTML='<b>'+esc(k[1])+'</b> <span class="sk-badge '+esc(k[3])+'">'+esc(KIND_LABEL[k[3]]||k[3])+'</span><br>'+esc(k[2])+
+    (skillMetaLine(k)?'<span class="sk-meta">'+esc(skillMetaLine(k))+'</span>':'')+
+    '<span class="sk-meta">'+(S.skills[k[0]]?'On — your agent gets this skill.':'Off — tap it to add it.')+'</span>'}
+function refreshKits(){var box=document.getElementById('sk-kits');if(!box)return;
+  if(!KITS.length){box.innerHTML='<span class="fine">'+(SRC.kits==='loading'?'Loading job kits…':'Job kits unavailable — Coming Soon. Tools and workflows below still work.')+'</span>';return}
+  box.innerHTML=KITS.map(function(k,i){var all=k.skills.every(function(id){return S.skills[id]});
+    return '<button type="button" class="kitbtn" data-kit="'+i+'" aria-pressed="'+all+'" title="'+esc(k.blurb||'')+'">'+esc(k.label)+'<small>'+k.skills.length+' skills</small></button>'}).join('');
+  [].forEach.call(box.querySelectorAll('[data-kit]'),function(b){b.onclick=function(){var k=KITS[+b.dataset.kit];
+    var all=k.skills.every(function(id){return S.skills[id]});
+    k.skills.forEach(function(id){if(all)delete S.skills[id];else S.skills[id]=true});
+    refreshKits();refreshSkills()}})}
 function refreshSkills(){
   var box=document.getElementById('sk-list');if(!box)return;var qv=(document.getElementById('sk-q')||{}).value||'';
-  box.innerHTML=skillList().map(function(k){var on=!!S.skills[k[0]],need=k[4]&&k[4].length?' <em class="fine">needs '+esc(k[4].join(', '))+'</em>':'';
-    return '<label class="opt" data-q="'+esc((k[1]+' '+k[2]+' '+k[0]).toLowerCase())+'"><input type="checkbox" data-sk="'+esc(k[0])+'"'+(on?' checked':'')+'><span>'+esc(k[1])+' <small class="fine">'+esc(k[2])+'</small>'+need+'</span></label>'}).join('');
-  [].forEach.call(box.querySelectorAll('[data-sk]'),function(c){c.onchange=function(){if(c.checked)S.skills[c.dataset.sk]=true;else delete S.skills[c.dataset.sk];updSel()}});
-  filterSkills(qv);updSel()}
-function filterSkills(v){v=String(v||'').toLowerCase().trim();[].forEach.call(document.querySelectorAll('#sk-list .opt'),function(o){o.style.display=!v||o.dataset.q.indexOf(v)>-1?'':'none'})}
+  box.innerHTML=skillList().map(function(k){var on=!!S.skills[k[0]],meta=skillMetaLine(k);
+    return '<label class="opt" data-kind="'+esc(k[3])+'" data-q="'+esc((k[1]+' '+k[2]+' '+k[0]+' '+meta).toLowerCase())+'"><input type="checkbox" data-sk="'+esc(k[0])+'"'+(on?' checked':'')+'><span><span class="sk-badge '+esc(k[3])+'">'+esc(KIND_LABEL[k[3]]||k[3])+'</span>'+esc(k[1])+' <small class="fine">'+esc(k[2])+'</small>'+(meta?'<span class="sk-meta">'+esc(meta)+'</span>':'')+'</span></label>'}).join('');
+  [].forEach.call(box.querySelectorAll('[data-sk]'),function(c){c.onchange=function(){if(c.checked)S.skills[c.dataset.sk]=true;else delete S.skills[c.dataset.sk];updSel();refreshKits();showSkillDetail(c.dataset.sk)};
+    var lab=c.parentNode;lab.onmouseenter=function(){showSkillDetail(c.dataset.sk)};c.onfocus=function(){showSkillDetail(c.dataset.sk)}});
+  filterSkills(qv);updSel();srcNote()}
+function filterSkills(v){v=String(v||'').toLowerCase().trim();[].forEach.call(document.querySelectorAll('#sk-list .opt'),function(o){
+  var kindOk=SKF==='all'||(SKF==='wf'?(o.dataset.kind==='core'||o.dataset.kind==='lib'):o.dataset.kind===SKF);
+  o.style.display=kindOk&&(!v||o.dataset.q.indexOf(v)>-1)?'':'none'})}
 function updSel(){
   var ids=Object.keys(S.skills),sel=document.getElementById('sk-sel'),nx=document.getElementById('nx');
   if(sel){sel.innerHTML='';ids.slice(0,24).forEach(function(id){var b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=skillName(id)+' ×';b.title='Remove '+skillName(id);b.onclick=function(){delete S.skills[id];refreshSkills()};sel.appendChild(b)})}
-  var n=document.getElementById('skn');if(n)n.textContent=ids.length+' selected. There is no limit, so add whatever it needs. Skills marked "needs" take an input when they run.';
+  var n=document.getElementById('skn');if(n){var by={};ids.forEach(function(id){var m=skillMeta(id),k=m?(KIND_LABEL[m[3]]||m[3]):'Skill';by[k]=(by[k]||0)+1});
+    n.textContent=ids.length+' selected'+(ids.length?' ('+Object.keys(by).map(function(k){return by[k]+' '+k.toLowerCase()+(by[k]===1?'':'s')}).join(', ')+')':'')+'. There is no limit, so add whatever it needs. Skills marked "needs" take an input when they run.'}
   if(nx)nx.disabled=ids.length<1}
 function navRow(label){return '<div class="row">'+(S.i>0?'<button class="ghost" id="bk" type="button">Back</button>':'')+'<button class="btn primary grow" id="nx" type="button"><span>'+label+'</span></button></div>'}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -727,7 +801,12 @@ function wire(){var q=function(s){return panel.querySelector(s)},qa=function(s){
   qa('input[name=acc]').forEach(function(r){r.onchange=function(){S.acc=r.value;W&&W.sync()}});
   qa('[data-fin]').forEach(function(b){b.onclick=function(){S.finish=b.dataset.fin;W&&W.finish(S.finish);qa('[data-fin]').forEach(function(x){x.setAttribute('aria-pressed',x===b)})}});
   qa('[data-pack]').forEach(function(b){b.onclick=function(){var pk=PACKS[+b.dataset.pack];S.skills={};pk[1].forEach(function(id){S.skills[id]=true});render()}});
-  if(S.i===2){refreshSkills();var sq=q('#sk-q');if(sq)sq.oninput=function(){filterSkills(sq.value)}}
+  if(S.i===2){refreshKits();refreshSkills();var sq=q('#sk-q'),_sqt;
+    if(sq)sq.oninput=function(){filterSkills(sq.value);clearTimeout(_sqt);var v=sq.value.trim();
+      if(v.length>=2)_sqt=setTimeout(function(){loadCatalog(v)},300)};
+    qa('[data-skf]').forEach(function(b){b.onclick=function(){SKF=b.dataset.skf;
+      qa('[data-skf]').forEach(function(x){x.setAttribute('aria-pressed',x===b)});
+      filterSkills(sq?sq.value:'')}})}
   var sj=q('#skipjob');if(sj)sj.onclick=function(){S.jobErr=false;S.jobOut='Skipped. You can run its skills any time from your office.';UI.laborDone()};
   if(S.i===2&&nx)nx.disabled=Object.keys(S.skills).length<1;
   qa('input[name=job]').forEach(function(r){r.onchange=function(){S.job=r.value;render()}});

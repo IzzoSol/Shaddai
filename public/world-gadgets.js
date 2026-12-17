@@ -211,7 +211,10 @@
   }
   function useScent() {
     if (S.scent <= 0) return { ok: false, msg: 'No Scent-Away left' }; consume('scent'); S.scentUntil = Date.now() + SCENT_S * 1000; save();
-    if (hooks.onScent) hooks.onScent(SCENT_S); if (root.__mobs && root.__mobs.setScentless) root.__mobs.setScentless(SCENT_S); renderBar(); toast('Scent-Away: wolves will ignore you for ' + SCENT_S + ' s'); return { ok: true, msg: 'Scent masked' };
+    if (hooks.onScent) hooks.onScent(SCENT_S); if (root.__mobs && root.__mobs.setScentless) root.__mobs.setScentless(SCENT_S);
+    if (root.__wildlife && root.__wildlife.setScentless) root.__wildlife.setScentless(SCENT_S);   // lane C: forest/wilderness wolves too, not just camp mobs
+    if (root.WorldBuffs && root.WorldBuffs.add) root.WorldBuffs.add('scentless');   // lane C: visible timed buff (HUD/Nodes list)
+    renderBar(); toast('Scent-Away: wolves will ignore you for ' + SCENT_S + ' s'); return { ok: true, msg: 'Scent masked' };
   }
   // passive realm gear: the perks world-realm-zones.js reads (never lowers a better perk you already have)
   var WEAR = { respirator: { 'mask-gas': 1, 'resist-poison': 0.5, 'resist-void': 0.2 },

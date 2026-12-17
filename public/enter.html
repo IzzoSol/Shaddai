@@ -678,6 +678,40 @@ html[data-theme-skin="brutalist"] .util button, html[data-theme-skin="serif"] .u
 .simplebtn-sm:hover{ filter:brightness(1.18); }
 
 
+/* ══ WAITLIST + SKIP (2026-12-16) — the waitlist is an offer, never a gate.
+   Real email capture (POST /api/subscribe, same store as the Codex "Join the
+   Circle" form) sits beside an explicit Skip straight into the site. No
+   code to enter, nothing locked behind it: Dashboard/Simple/doors above and
+   below stay open whether or not an email is left. ══ */
+.waitlist{ position:relative; z-index:10; width:min(560px,90vw);
+  margin:0 auto clamp(14px,2.2vw,22px); padding:16px 18px 14px; border-radius:3px;
+  border:1px solid rgba(232,196,92,.45);
+  background:linear-gradient(175deg, rgba(14,22,18,.94), rgba(8,14,11,.96));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 12px 26px -12px rgba(0,0,0,.8),
+    0 0 22px -8px rgba(232,196,92,.45); text-align:center; }
+.waitlist h2{ font-family:var(--f-mono); font-size:12px; letter-spacing:.22em;
+  text-transform:uppercase; color:#e8c45c; margin:0 0 6px; font-weight:700; }
+.waitlist p{ font-size:13px; color:var(--ink-soft,#a8b8ae); margin:0 0 12px; }
+.waitlist form{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+.waitlist input[type="email"]{ flex:1 1 220px; min-height:44px; padding:0 14px;
+  background:rgba(0,0,0,.45); border:1px solid var(--edge); border-radius:2px;
+  color:var(--ink); font-family:var(--f-mono); font-size:13px; outline:none; }
+.waitlist input[type="email"]:focus{ border-color:var(--emerald); }
+.waitlist button[type="submit"]{ min-height:44px; padding:0 20px; border-radius:2px;
+  border:1px solid rgba(232,196,92,.8); cursor:pointer;
+  background:linear-gradient(175deg, rgba(232,196,92,.28), rgba(232,196,92,.10));
+  color:#ffe9a8; font-family:var(--f-mono); font-size:11px; font-weight:700;
+  letter-spacing:.18em; text-transform:uppercase; }
+.waitlist button[type="submit"]:hover{ filter:brightness(1.25); }
+.waitlist button[type="submit"][disabled]{ opacity:.55; cursor:wait; }
+.waitlist .wl-msg{ min-height:16px; margin-top:8px; font-family:var(--f-mono);
+  font-size:11px; letter-spacing:.06em; color:var(--ink-soft,#a8b8ae); }
+.waitlist .wl-skip{ display:inline-flex; align-items:center; min-height:44px;
+  margin-top:2px; padding:0 10px; font-family:var(--f-mono); font-size:11px;
+  font-weight:700; letter-spacing:.18em; text-transform:uppercase;
+  color:var(--emerald); text-decoration:underline; text-underline-offset:4px; }
+.waitlist .wl-skip:hover{ color:#ffe9a8; }
+
 /* ══ FOOTER — the things a real site has ═════════════════════════════════ */
 .foot{ position:relative; z-index:10; margin-top:auto;
   padding:clamp(16px,2.4vw,24px) clamp(16px,4vw,42px) calc(16px + env(safe-area-inset-bottom));
@@ -995,6 +1029,62 @@ setTimeout(end,30000);
   <span>◉ Simple Mode</span>
   <span class="sd">one wheel · built for a thumb</span>
 </a>
+
+<!-- Waitlist: leave a real email for invite waves — or skip straight in.
+     Never a hard gate and no code to enter; the whole site stays open. -->
+<section class="waitlist" aria-labelledby="wlTitle">
+  <h2 id="wlTitle">Join the waitlist</h2>
+  <p>Leave your email and we&rsquo;ll write when your invite wave opens. Or don&rsquo;t — the site is open either way.</p>
+  <form id="wlForm" novalidate>
+    <input id="wlEmail" type="email" required autocomplete="email" inputmode="email"
+      placeholder="you@email.com" aria-label="Email address for the waitlist">
+    <button type="submit" id="wlJoin">Join waitlist</button>
+  </form>
+  <div class="wl-msg" id="wlMsg" aria-live="polite"></div>
+  <a class="wl-skip" id="wlSkip" href="/dashboard">Skip — enter the site →</a>
+</section>
+<script>
+(function () {
+  var form = document.getElementById('wlForm'), email = document.getElementById('wlEmail'),
+      join = document.getElementById('wlJoin'), msg = document.getElementById('wlMsg'),
+      skip = document.getElementById('wlSkip');
+  if (!form || !email || !msg) return;
+  // Skip: straight into the dashboard. A signed-in visitor keeps their
+  // session; everyone else enters as guest (same flag the dashboard's
+  // "Continue as guest" sets) so no sign-in wall stops them either.
+  if (skip) skip.addEventListener('click', function () {
+    try {
+      if (localStorage.getItem('shd_signed_in') !== '1' && window.SHD_GUEST_IN) window.SHD_GUEST_IN();
+    } catch (e) {}
+  });
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var v = (email.value || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) {
+      msg.textContent = 'Enter a valid email — or skip straight in below.';
+      email.focus(); return;
+    }
+    join.disabled = true; msg.textContent = 'Joining…';
+    fetch('/api/subscribe', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: v, source: 'landing-waitlist' })
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        join.disabled = false;
+        if (res.ok && res.d && res.d.ok) {
+          msg.textContent = '✓ You’re on the waitlist. Skip in any time — no need to wait.';
+          form.reset();
+        } else {
+          msg.textContent = (res.d && res.d.error) || 'Couldn’t save that — try again, or skip straight in.';
+        }
+      })
+      .catch(function () {
+        join.disabled = false;
+        msg.textContent = 'Couldn’t reach the waitlist — try again, or skip straight in.';
+      });
+  });
+})();
+</script>
 
 <div class="grid" id="grid"></div>
 </main>

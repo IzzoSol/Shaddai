@@ -159,7 +159,7 @@
 <nav>
   <div class="brand">⬡ SHA<b>DD</b>AI</div>
   <div class="links">
-    <a href="/forge.html">The Forge</a>
+    <a href="/forge-demo.html">The Forge</a>
     <a href="#loop">How it works</a>
     <a href="/pricing.html">Pricing</a>
     <a class="enter" href="/">Enter the Dashboard →</a>
@@ -174,7 +174,7 @@
     <h1 class="rv in d1">Forge a <span class="it">council</span><br>of <span class="grad">AI agents</span><br>that actually work.</h1>
     <p class="sub rv in d2">Pick an archetype, bind <b>real tools</b>, connect your own API key — then put your agent to work: markets, research, content, code, security. <b>AURA</b> caches every call so you pay a fraction.</p>
     <div class="cta rv in d3">
-      <a class="btn p" href="/forge.html">⬡ Forge your first agent</a>
+      <a class="btn p" href="/forge-demo.html">⬡ Forge your first agent</a>
       <a class="btn o" href="/pricing.html">See plans</a>
     </div>
   </div>
@@ -253,7 +253,7 @@
     <div class="eyebrow rv" style="text-align:center">Start free</div>
     <h2 class="rv d1">Build your <span class="it">first operative</span><br>in two minutes.</h2>
     <div class="cta rv d2">
-      <a class="btn p" href="/forge.html">⬡ Open The Forge</a>
+      <a class="btn p" href="/forge-demo.html">⬡ Open The Forge</a>
       <a class="btn o" href="/pricing.html">Compare plans</a>
     </div>
   </div>
@@ -272,7 +272,7 @@ const ARCH = [
   ['street-deity','Hustler'],['gaia-link','Bio'],['psionic','Mind'],['harvester','Reaper']
 ];
 const NAMES = { 'street-deity':'Street Deity','gaia-link':'Gaia-Link' };
-const card = (id,role)=>`<a class="agent" href="/forge.html"><div class="img" style="background-image:url('/api/forge/art/arch-${id}.png')"></div>
+const card = (id,role)=>`<a class="agent" href="/forge-demo.html"><div class="img" style="background-image:url('/api/forge/art/arch-${id}.png')"></div>
   <div class="meta"><div class="nm">${NAMES[id]||id.charAt(0).toUpperCase()+id.slice(1)}</div><div class="role">${role}</div></div></a>`;
 let _trackBuilt=false;
 function buildTrack(){ if(_trackBuilt)return; _trackBuilt=true;

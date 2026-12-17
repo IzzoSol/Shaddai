@@ -57,6 +57,28 @@
   };
   var ORDER = ['mummy', 'imp', 'wraith', 'stalker'], ORDER_ALL = ORDER.concat(['wolf', 'golem', 'spitter', 'scorpion']);
   var TUNE = { campsN: 8, perCamp: 4, ringExtraM: 420, ring2N: 8, ring2ExtraM: 1400, ring2PerCamp: 5, aggroM: 40, leashM: 95, reachM: 2.6, windup: 0.6, cd: 1.9, maxAttackers: 2, respawnS: 90, simM: 260, showM: 520, wanderM: 11 };
+  /* PERCEPTION (lane C 2026-12-16): unaware -> suspicious -> aggro, by distance + facing + line-of-sight.
+     Pure step so tests can prove it. facingCos = cos(angle between mob facing and direction to target):
+     front fills fastest, behind slowest (hearing/smell still work at close range). los=false (host hook
+     o.lineOfSight; no occluder set exists yet, default true) decays instead of filling. scentK<1 is the
+     Scent-Away detection multiplier on top of the existing aggro-radius shrink. Point-blank (<18% of
+     radius) fills in ~0.3 s so close combat feel is unchanged; the far edge takes seconds, giving the
+     player a readable suspicious window to back off. */
+  function perceptionStep(cur, dt, o2) {
+    var v = Math.max(0, Math.min(1, +cur || 0)), d = +o2.d, r = Math.max(0.001, +o2.radius || 0.001);
+    if (!isFinite(d) || !(dt > 0)) return { value: v, state: v >= 1 ? 'aggro' : v >= 0.35 ? 'suspicious' : 'unaware' };
+    if (o2.los === false || d > r * 1.15) v = Math.max(0, v - dt * (d > r * 1.15 ? 0.45 : 0.25));
+    else {
+      var close = Math.max(0, Math.min(1, 1 - d / r));
+      var fc = isFinite(o2.facingCos) ? o2.facingCos : 1;
+      var facingK = fc > 0.5 ? 1 : fc > -0.2 ? 0.55 : 0.25;
+      var rate = (0.25 + 1.6 * close * close) * facingK * (o2.scentK == null ? 1 : Math.max(0, Math.min(1, o2.scentK)));
+      if (d < r * 0.18) rate = Math.max(rate, 3);
+      v = Math.min(1, v + rate * dt);
+    }
+    return { value: v, state: v >= 1 ? 'aggro' : v >= 0.35 ? 'suspicious' : 'unaware' };
+  }
+
   /* SKELETON VARIATION (owner 2026-12-03): castle/dungeon enemies are skeletons only, throwing
      bones and skulls. Each skeleton rolls a level (1-5, weighted low) and imperfect proportions —
      higher level = tougher, bigger, a touch faster; throw cooldown varies per skeleton and per
@@ -1700,7 +1722,7 @@
             var gy = groundYFor(m, m.x, m.z); if (g.position.y > gy) { g.position.y = Math.max(gy, g.position.y - dt * 2.0 * U); if (g.userData.parts.shadow && tp.hover) g.userData.parts.shadow.position.y = 0.03 - ((g.position.y - gy) / U) / tp.scale; }
             g.visible = vis; if (g.userData.parts.bar) g.userData.parts.bar.visible = false; if (g.userData.parts.lockRing) g.userData.parts.lockRing.visible = false;   // lane03: the fallen body stays readable in place until respawn (was hidden at 0.7 s, so the defeat outcome vanished before the drop could be read)
             var dp = g.userData.parts; if (dp.tele) dp.tele.visible = false; if (dp.teleHalo) dp.teleHalo.visible = false; if (dp.skullHand) dp.skullHand.visible = false; if (dp.boneHand) dp.boneHand.visible = false; if (m.skullMark) m.skullMark.visible = false;   // attacks/telegraphs 2026-12-05: attack presentation never rides the corpse — the fall rotation stood the telegraph plane vertical as a red dome, and the skull landing marker outlived its thrower
-            if (now >= m.respawnAt) { m.dead = false; m.deathPlayed = false; m.hp = m.max; m.x = m.hx; m.z = m.hz; m.state = 'idle'; m.deadT = 0; m.reactT = 0; m.reactDur = 0; m.reactKilled = false; g.userData.parts.inner.rotation.x = 0; setBar(m); g.visible = vis; emit('respawn', { type: m.kind, camp: camp.id }); }
+            if (now >= m.respawnAt) { m.dead = false; m.deathPlayed = false; m.hp = m.max; m.x = m.hx; m.z = m.hz; m.state = 'idle'; m.percept = 0; m.perceptState = 'unaware'; m.deadT = 0; m.reactT = 0; m.reactDur = 0; m.reactKilled = false; g.userData.parts.inner.rotation.x = 0; setBar(m); g.visible = vis; emit('respawn', { type: m.kind, camp: camp.id }); }
             continue;
           }
           g.visible = vis; if (!sim) continue;
@@ -1710,8 +1732,13 @@
           var dx = tx - m.x, dz = tz - m.z, d = dist2d(dx, dz) / U, aggro = (tp.aggroM || TUNE.aggroM) * (1 + 0.3 * nt) * (tp.pack ? 1.35 : 1) * (tp.scent && now < scentUntil ? 0.12 : 1) * (safeFn && safeFn(P.x, P.z) ? (tp.pack ? 0.1 : 0.6) : 1), home = dist2d(m.x - m.hx, m.z - m.hz) / U, dmgK = 1 + 0.3 * nt;
           m.cd -= dt; m.skullCd = (m.skullCd || 0) - dt; m.flash -= dt; if (m.guardT > 0) m.guardT -= dt; if (m.reactDur > 0 && m.reactT < m.reactDur) m.reactT += dt; m.bob += dt * (m.state === 'chase' ? 4.5 + spd * 0.85 : m.state === 'return' ? 3.5 + spd * 0.6 : 3);   // rigging r2: gait cadence scales with mob speed (was fixed 9/3 — fast kinds slid, slow kinds churned)
           if (m.state === 'idle') { m.t -= dt; if (m.t <= 0) { m.t = 2 + Math.random() * 4; var wa = Math.random() * 6.28, wr = Math.random() * TUNE.wanderM * U; m.wx = m.hx + Math.cos(wa) * wr; m.wz = m.hz + Math.sin(wa) * wr; }
-            var ex = m.wx - m.x, ez = m.wz - m.z, ed = dist2d(ex, ez); if (ed > 0.5 * U) { m.x += ex / ed * spd * 0.35 * U * dt; m.z += ez / ed * spd * 0.35 * U * dt; turnToward(m, Math.atan2(ex, ez), dt, 5); }
-            if (alive && d < aggro) { m.state = 'chase'; emit('aggro', { type: m.kind }); if (tp.pack) camp.mobs.forEach(function (q) { if (q.kind === m.kind && q.state === 'idle' && !q.dead) q.state = 'chase'; }); } }
+            var ex = m.wx - m.x, ez = m.wz - m.z, ed = dist2d(ex, ez); if (ed > 0.5 * U && m.perceptState !== 'suspicious') { m.x += ex / ed * spd * 0.35 * U * dt; m.z += ez / ed * spd * 0.35 * U * dt; turnToward(m, Math.atan2(ex, ez), dt, 5); }
+            { var _fc = d > 0.001 ? (Math.sin(m.yaw) * dx + Math.cos(m.yaw) * dz) / (d * U) : 1;
+              var _los = o.lineOfSight ? !!o.lineOfSight(m.x, m.z, tx, tz) : true;
+              var _ps = perceptionStep(m.percept || 0, dt, { d: alive ? d : 1e9, radius: aggro, facingCos: _fc, los: _los, scentK: (tp.scent && now < scentUntil) ? 0.35 : 1 });
+              var _was = m.perceptState; m.percept = _ps.value; m.perceptState = _ps.state;
+              if (_ps.state === 'suspicious') { turnToward(m, Math.atan2(dx, dz), dt, 4); if (_was !== 'suspicious') emit('suspicious', { type: m.kind, x: m.x, z: m.z }); }
+              if (alive && _ps.state === 'aggro') { m.state = 'chase'; emit('aggro', { type: m.kind }); if (tp.pack) camp.mobs.forEach(function (q) { if (q.kind === m.kind && q.state === 'idle' && !q.dead) { q.state = 'chase'; q.percept = 1; q.perceptState = 'aggro'; } }); } } }
           else if (m.state === 'chase') {
             var pf = m.lunge > 0 ? 0 : m.recover > 0 ? 0.35 : 1;   // attack-cycle planting: feet plant through the strike, recovery advances at 35% (damage/cooldown unchanged)
             var profM = combatProfileFor(m.kind), dU = Math.max(d * U, 1e-6), fwdX = dx / dU, fwdZ = dz / dU, sideX = -fwdZ, sideZ = fwdX;
@@ -2131,7 +2158,7 @@
         }, undefined, function () { camps.forEach(function (c) { c.mobs.forEach(function (m) { if (m.awaitRig) { m.awaitRig = false; var pr = m.g.userData.parts; if (pr && pr.inner) pr.inner.children.forEach(function (ch) { ch.visible = true; }); } }); }); });   // character model failed to load: procedural fallback returns (never an invisible enemy)
       } catch (e) { }
     }
-    return { setSafeFn: function (f) { safeFn = f; }, blips: blips, setScentless: function (sec) { scentUntil = nowS() + Math.max(0, sec || 0); return scentUntil; }, isScentless: function () { return nowS() < scentUntil; }, TYPES: TYPES, DROPS: DROPS, WEAPONS: WEAPONS, weaponFor: function (kind) { return WEAPONS[kind] || null; }, attackTimingFor: function (kind) { var t = TYPES[kind]; if (!t) return null; var w = t.windup || TUNE.windup, s = t.strike || 0.18, r = t.recover || 0.25, ca = t.contactAt != null ? t.contactAt : 0.6, ct = w + s * ca; return { windup: w, strike: s, recover: r, contactAt: ca, contactTime: ct, total: w + s + r, hitFrame60: Math.round(ct * 60) }; }, telegraphStyleFor: telegraphStyleFor, combatProfileFor: combatProfileFor, animCoverageFor: animCoverageFor, isBoss: function (kind) { return !!BOSS[kind]; }, dropFor: function (kind) { return DROPS[kind] || null; }, addExtraCamp: addExtraCamp, spawnPickup: spawnPickup, pickups: function () { return pickups.map(function (p) { return { item: p.item, x: p.x, z: p.z, state: p.state, source: p.source, kind: p.kind }; }); }, pullPickups: pullPickups, freezeNearest: freezeNearest, setDecoy: setDecoy, update: update, meleeHit: meleeHit, boltHit: boltHit, beamHit: beamHit, camps: function () { return camps.map(function (c) { return { id: c.id, kind: c.kind, x: c.x, z: c.z, key: c.keyId || null }; }); }, nearestCamp: nearestCamp, stats: function () { return { camps: camps.length, mobs: st.spawned, kills: st.kills, hits: st.hits, pickups: st.pickups, activePickups: pickups.length, floaters: floaters.length }; },
+    return { perceptionStep: perceptionStep, setSafeFn: function (f) { safeFn = f; }, blips: blips, setScentless: function (sec) { scentUntil = nowS() + Math.max(0, sec || 0); return scentUntil; }, isScentless: function () { return nowS() < scentUntil; }, TYPES: TYPES, DROPS: DROPS, WEAPONS: WEAPONS, weaponFor: function (kind) { return WEAPONS[kind] || null; }, attackTimingFor: function (kind) { var t = TYPES[kind]; if (!t) return null; var w = t.windup || TUNE.windup, s = t.strike || 0.18, r = t.recover || 0.25, ca = t.contactAt != null ? t.contactAt : 0.6, ct = w + s * ca; return { windup: w, strike: s, recover: r, contactAt: ca, contactTime: ct, total: w + s + r, hitFrame60: Math.round(ct * 60) }; }, telegraphStyleFor: telegraphStyleFor, combatProfileFor: combatProfileFor, animCoverageFor: animCoverageFor, isBoss: function (kind) { return !!BOSS[kind]; }, dropFor: function (kind) { return DROPS[kind] || null; }, addExtraCamp: addExtraCamp, spawnPickup: spawnPickup, pickups: function () { return pickups.map(function (p) { return { item: p.item, x: p.x, z: p.z, state: p.state, source: p.source, kind: p.kind }; }); }, pullPickups: pullPickups, freezeNearest: freezeNearest, setDecoy: setDecoy, update: update, meleeHit: meleeHit, boltHit: boltHit, beamHit: beamHit, camps: function () { return camps.map(function (c) { return { id: c.id, kind: c.kind, x: c.x, z: c.z, key: c.keyId || null }; }); }, nearestCamp: nearestCamp, stats: function () { return { camps: camps.length, mobs: st.spawned, kills: st.kills, hits: st.hits, pickups: st.pickups, activePickups: pickups.length, floaters: floaters.length }; },
       // lock-on feed (world units; host converts): stable id = home position, head-height aim point, boss flag
       targets: function () { var out = []; camps.forEach(function (c) { c.mobs.forEach(function (m) { out.push({ id: mobKey(m), kind: m.kind, name: TYPES[m.kind].name, level: m.level || null, x: m.x, y: m.g.position.y + 1.9 * TYPES[m.kind].scale * (m.scaleK || 1) * U, z: m.z, hp: m.hp, maxHp: m.max, alive: !m.dead, boss: !!BOSS[m.kind], weapon: WEAPONS[m.kind] }); }); }); return out; },
       setLocked: function (id) { lockedKey = id || null; }, lockedId: function () { return lockedKey; }, _grantPickup: grantPickup, _projectiles: function () { return projectiles.length; },

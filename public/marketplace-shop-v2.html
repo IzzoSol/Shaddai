@@ -329,7 +329,7 @@ function stars5(n){const f=Math.round(n);return '★'.repeat(f)+'☆'.repeat(5-f
     <div class="fname">${f.name}</div>
     <div class="fdesc">${f.desc}</div>
     <div class="fmeta"><div class="m"><b>${f.revs}</b><span>Sales</span></div><div class="m"><b>${f.stars.toFixed(1)}★</b><span>Rating</span></div><div class="m"><b>${f.sold}</b><span>This week</span></div><div class="m"><b>12</b><span>Items</span></div></div>
-    <div class="fbuy"><div class="fprice">${f.price}<small>CREDITS</small></div><a class="btn btn-cta" href="#">Deploy Now ⚡</a><a class="btn btn-ghost" href="#">Visit Shop →</a></div>
+    <div class="fbuy"><div class="fprice">${f.price}<small>CREDITS</small></div><a class="btn btn-cta" href="/dashboard?view=marketplace">Deploy Now ⚡</a><a class="btn btn-ghost" href="/dashboard?view=marketplace">Visit Shop →</a></div>
   </div>`;})();
 
 /* filters */
@@ -354,7 +354,7 @@ function cardHTML(s,i){return `
     <div class="tags">${s.tags.map(t=>`<span class="tag">#${t}</span>`).join('')}</div>
   </div>
   <div class="stats"><span class="rate">${stars5(s.stars)}</span> ${s.stars.toFixed(1)} <span style="color:var(--muted)">(${s.revs})</span> · <span>${s.sold} sold/wk</span><span class="spark">${spark(i+1)}</span></div>
-  <div class="acts"><a class="btn" href="#">Visit Shop</a><a class="btn buy" href="#" onclick="payShop(${i});return false">Buy ⚡</a><button class="bzbuy-btn" data-buy-item="bz_${s.slug}" data-buy-method="credits">Buy ${s.price} cr</button></div>`;}
+  <div class="acts"><a class="btn" href="/dashboard?view=marketplace">Visit Shop</a><a class="btn buy" href="#" onclick="payShop(${i});return false">Buy ⚡</a><button class="bzbuy-btn" data-buy-item="bz_${s.slug}" data-buy-method="credits">Buy ${s.price} cr</button></div>`;}
 SHOPS.forEach((s,i)=>{const c=document.createElement('div');c.className='shop'+(s.wide?' wide':'');c.style.setProperty('--sc','var('+s.sc+')');c.style.animationDelay=(i*45)+'ms';
   c.dataset.cat=s.cat;c.dataset.q=(s.name+' '+s.handle+' '+s.tags.join(' ')).toLowerCase();c.innerHTML=cardHTML(s,i);grid.appendChild(c);});
 
