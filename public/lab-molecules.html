@@ -2246,7 +2246,7 @@ function revealOracleSky(pDome){
   // Rolling EMA of frame time; renderScale ∈ [0.62,1.0] applied ONLY to the
   // scene HDR FBO + bloom backing res. Composite + HUD stay native. Hysteresis
   // avoids oscillation. Pinned to 1.0 whenever __forceP is set (headless shots).
-  let renderScale = BG ? 0.45 : 1.0;
+  let renderScale = BG ? 0.45 : (INTRO ? 0.7 : 1.0);
   let bgLastRender = 0, bgLastScrollY = -1, bgIdle = 0;
   let emaFrame = 16.0;          // ms, seeded ~60fps
   let govCooldown = 0;          // frames to wait after a scale change
@@ -2261,7 +2261,7 @@ function revealOracleSky(pDome){
   }
 
   function resize(){
-    DPR = Math.min(window.devicePixelRatio||1, BG?1:2); // cap DPR (1 in bg mode)
+    DPR = Math.min(window.devicePixelRatio||1, (BG||INTRO)?1:2); // cap DPR (1 in bg mode)
     const cssW = window.innerWidth, cssH = window.innerHeight;
     const w = Math.max(2,Math.floor(cssW*DPR));
     const h = Math.max(2,Math.floor(cssH*DPR));

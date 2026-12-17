@@ -816,11 +816,11 @@ html[data-theme="codex"] .chakra-spine i{ box-shadow:none; opacity:.85; }
 </head>
 <body><style>#entryLoader{position:fixed;inset:0;z-index:2147483000;background:#06080b;display:flex;align-items:center;justify-content:center;transition:opacity .9s ease;overflow:hidden}#entryLoader.gone{opacity:0;pointer-events:none}#entryLoader iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.6;pointer-events:none}#entryLoader .el-t{position:relative;font:700 clamp(22px,5vw,44px)/1 system-ui,sans-serif;letter-spacing:.42em;color:#e8c45c;text-shadow:0 0 24px rgba(232,196,92,.5);padding-left:.42em}#entryLoader .el-t{z-index:2}#entryLoader .el-sub{position:absolute;left:0;right:0;top:calc(50% + clamp(26px,5vw,46px));text-align:center;z-index:2;font:600 clamp(10px,1.6vw,14px)/1 system-ui,sans-serif;letter-spacing:.5em;color:rgba(232,196,92,.85);text-shadow:0 0 14px rgba(0,0,0,.9)}#entryLoader .el-b{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(280px,60vw);height:3px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}#entryLoader .el-b i{display:block;height:100%;width:40%;background:linear-gradient(90deg,#00ff9c,#e8c45c);animation:elb 1.3s ease-in-out infinite}@keyframes elb{0%{margin-left:-40%}100%{margin-left:100%}}</style><style>#entryLoader .el-skip{position:absolute;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3;min-height:44px;padding:11px 18px;font:700 12px system-ui,sans-serif;letter-spacing:.18em;cursor:pointer;background:rgba(0,0,0,.6);color:#e8c45c;border:1px solid #e8c45c;border-radius:10px}#entryLoader .el-b i{animation:none;width:0;transition:width .25s linear}</style><div id="entryLoader" role="dialog" aria-label="Shaddai intro"><div class="el-t">SHADDAI</div><div class="el-sub">SEVEN AGENTS · ONE COUNCIL</div><div class="el-b"><i></i></div><button class="el-skip" type="button">SKIP ▸</button></div><script>(function(){var el=document.getElementById("entryLoader");if(!el)return;
 var K="shd_intro_seen",seen=false;try{seen=sessionStorage.getItem(K)==="1"}catch(e){}
-var calm=false;try{calm=matchMedia("(prefers-reduced-motion: reduce)").matches||(navigator.connection&&navigator.connection.saveData)}catch(e){}
+var calm=false;try{calm=matchMedia("(prefers-reduced-motion: reduce)").matches||(navigator.connection&&navigator.connection.saveData)||matchMedia("(hover:none)").matches||innerWidth<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4)}catch(e){}
 var t0=Date.now(),ended=false,fill=el.querySelector(".el-b i");
 var prevOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow="hidden";
 function setProgress(v){if(fill)fill.style.width=Math.max(0,Math.min(100,v))+"%"}
-function end(){if(ended)return;ended=true;try{sessionStorage.setItem(K,"1")}catch(e){}document.documentElement.style.overflow=prevOverflow;el.classList.add("gone");setTimeout(function(){var f=el.querySelector("iframe");if(f)f.src="about:blank";el.remove()},1000)}
+function end(){if(ended)return;ended=true;try{window.__shdIntroDone=true;dispatchEvent(new Event("shd-intro-done"))}catch(e){}try{sessionStorage.setItem(K,"1")}catch(e){}document.documentElement.style.overflow=prevOverflow;el.classList.add("gone");setTimeout(function(){var f=el.querySelector("iframe");if(f)f.src="about:blank";el.remove()},1000)}
 el.querySelector(".el-skip").addEventListener("click",end);
 addEventListener("keydown",function(e){if(e.key==="Escape")end()});
 addEventListener("message",function(e){if(e.data==="shd-ascent-done"){setProgress(100);setTimeout(end,450)}else if(e.data&&e.data.type==="shd-ascent-progress"){var v=Number(e.data.value);if(isFinite(v))setProgress(30+Math.max(0,Math.min(1,v))*66)}});
@@ -833,8 +833,8 @@ function ascend(){
  f.addEventListener("load",function(){setTimeout(show,250)});setTimeout(show,2500);
 }
 function ready(){var w=Math.max(0,700-(Date.now()-t0));setTimeout(ascend,w)}
-if(document.readyState==="complete")ready();else addEventListener("load",ready);
-setTimeout(end,30000);
+if(document.readyState!=="loading")ready();else addEventListener("DOMContentLoaded",ready);
+setTimeout(end,8000);
 })();</script>
 <div id="descentFallback" aria-hidden="true"></div>
 <iframe id="descentBg" title="" aria-hidden="true" tabindex="-1"></iframe>
@@ -1716,12 +1716,10 @@ window.addEventListener('touchmove',function(e){ if(e.touches[0]){ MOUSE.x=e.tou
      first via idle-callback / short timeout; the suspension logic above still hides
      the iframe when scrolled past or in immersive mode, so it can't stall scroll. */
   _triggerDescent = function(){ if(_descLoaded) return; _descLoaded = true; lazyLoad(); };
-  if(window.requestIdleCallback){
-    requestIdleCallback(_triggerDescent, {timeout:3000});
-  } else {
-    if(document.readyState!=='loading') setTimeout(_triggerDescent, 1200);
-    else document.addEventListener('DOMContentLoaded', function(){ setTimeout(_triggerDescent, 1200); });
-  }
+  function _armDescent(){ if(window.requestIdleCallback){ requestIdleCallback(_triggerDescent, {timeout:3000}); } else setTimeout(_triggerDescent,3000); }
+  if(document.getElementById('entryLoader') && !window.__shdIntroDone){ addEventListener('shd-intro-done',_armDescent,{once:true}); setTimeout(_armDescent,9000); }
+  else _armDescent();
+  /* descent armed above only after intro ends — never two WebGL scenes at once */
 
   /* ── PERF: suspend the descent WebGL iframe while it isn't doing useful work ──
      The descent iframe (lab-molecules.html in ?bg=1 mode) renders a WebGL molecule

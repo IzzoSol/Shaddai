@@ -93,6 +93,13 @@
     }, true);
     setInterval(function () { if (busy || menu) return; var p = H.getPos(), z = p && zoneAt(p); if (z && z.id !== last) { last = z.id; toast('Tunnel line: ' + z.name + ' - press J'); } else if (!z) last = ''; }, 500);
   }
-  function travelTo(id) { if (!H) return false; var zs = zones(), z = zs.filter(function (q) { return q.id === id; })[0], a = zs.filter(function (q) { return q.id === 'colosseum'; })[0] || { id: 'colosseum', name: 'Colosseum', arena: true }; if (!z) return false; go(a, z); return true; }
+  // travelTo(id, fromId): programmatic ride (signed portals). Origin defaults to the Colosseum
+  // (the metro Reef Line departure); a named origin must resolve to a real zone or the ride is
+  // refused (false) so the caller can fail closed / fade — e.g. travelTo('colosseum', 'reef')
+  // is the Reef City return portal's water-tunnel ride home.
+  function travelTo(id, fromId) { if (!H) return false; var zs = zones(), z = zs.filter(function (q) { return q.id === id; })[0]; if (!z) return false;
+    var a = fromId ? zs.filter(function (q) { return q.id === fromId; })[0]
+      : (zs.filter(function (q) { return q.id === 'colosseum'; })[0] || { id: 'colosseum', name: 'Colosseum', arena: true });
+    if (!a || a.id === z.id) return false; go(a, z); return true; }
   root.WorldCutsceneTravel = { init: init, travelTo: travelTo, _zones: function () { return H ? zones() : []; }, _lines: LINES, _style: styleOf, _toxic: function (b) { toxicArrival(b); }, TOXIC_S: TOXIC_S };
 })(typeof window !== 'undefined' ? window : globalThis);

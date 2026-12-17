@@ -1942,6 +1942,12 @@ app.use('/api/x402/agent', require('./x402-agent-routes')); // agents take payme
 app.use('/api/market', softAuth, require('./skill-market-routes')); // skill + agent marketplace (create/list/buy); softAuth so owner/buyer identity + delete-ownership checks use the verified session, not caller-supplied body fields
 app.use('/api/cosmetics', softAuth, require('./cosmetics-routes')); // Forge character-kit cosmetics store: catalog + buy/equip (Sparks, owner-scoped); softAuth so operative ownership uses the verified session
 app.use('/api/agent-memory', require('./lib/agent-memory').router); // per-customer agent memory (learn/grow)
+// Dashboard panels whose route modules existed but were never mounted
+// (finalize audit 2026-12-16: panels called these and got 404s). Each
+// factory must be CALLED; identity is req.userId from softAuth only.
+try { app.use('/api/agent-proof', softAuth, require('./agent-proof-routes').makeAgentProofRouter()); } catch (e) { console.error('[prod] agent-proof mount failed:', e.message); }
+try { app.use('/api/offline-play', softAuth, require('./offline-agent-play-routes').makeOfflinePlayRouter()); } catch (e) { console.error('[prod] offline-play mount failed:', e.message); }
+try { app.use('/api/worldgen', softAuth, require('./worldgen-routes').makeRouter()); } catch (e) { console.error('[prod] worldgen mount failed:', e.message); }
 // NOTE: the full AURA HTTP surface is mounted below via ./aura-routes (line ~712).
 // The bare lib/aura.router only exposes /stats + /route and — because it is mounted
 // FIRST — used to SHADOW aura-routes' richer /stats (which adds the live tool-cache

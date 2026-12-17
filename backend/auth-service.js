@@ -207,14 +207,17 @@ const login = async (email, password) => {
       });
     }
 
-    // Verify password with Firebase Admin SDK
-    // (In production, you'd use Firebase client SDK or custom verification)
-    // For now, we trust Firebase authentication
-    const firebaseUser = await auth.getUser(uid);
-
-    if (!firebaseUser) {
-      throw new Error('Invalid email or password');
-    }
+    // Verify password via Firebase Identity Toolkit (Admin SDK cannot check
+    // passwords). Fail closed: no API key configured = no login, never trust.
+    const apiKey = process.env.FIREBASE_API_KEY || process.env.FIREBASE_WEB_API_KEY;
+    if (!apiKey) throw new Error('Sign-in is not configured');
+    const verifyRes = await fetch(
+      'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(apiKey),
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: false }) });
+    if (!verifyRes.ok) throw new Error('Invalid email or password');
+    const verified = await verifyRes.json().catch(() => null);
+    if (!verified || verified.localId !== uid) throw new Error('Invalid email or password');
 
     // Generate JWT tokens
     const accessToken = generateAccessToken(uid, userData.email, userData.tier);
