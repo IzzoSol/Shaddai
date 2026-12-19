@@ -1,0 +1,3 @@
+/leads/
+/leads/compare.html
+/leads/llms.txt
