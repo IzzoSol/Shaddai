@@ -7234,6 +7234,19 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
           setTimeout(function(){ window.WorldAutoMerge.run({ THREE, scene, mergeGeometries: r[1].mergeGeometries, log: function(x){ console.info(x); } }).then(function(rep2){ window.__autoMerge2 = rep2; }).catch(function(){}); }, 5000); }, 1000);
       }); })
       .catch(function(e){ console.warn('[auto-merge] off:', e && e.message); }); }, 8000); }, 1000); })();
+// LOD + FAR CULLING (2026-12-08 slice 2): drei-style THREE.LOD 0/120/320 m + <2px speck cull
+// (world-lod-culling.js). Runs after auto-merge so merged meshes wrap once; second apply catches
+// late-streamed assets. Visual only; ?lod=0 = off.
+(function bootLod(){ if(/[?&]lod=0\b/.test(location.search)) return; let n = 0;
+  const iv = setInterval(function(){ if(++n > 600){ clearInterval(iv); return; }
+    if(!window.__loadPlayable) return; clearInterval(iv);
+    setTimeout(function(){ _loadScript('/world-lod-culling.js?v=20261208a').then(function(){
+      if(!window.WorldLodCulling) return;
+      window.__lodCulling = window.WorldLodCulling.create({ THREE, scene, camera, renderer, unitsPerMeter: V4_U });
+      if(!window.__lodCulling) return;
+      window.__lodCulling.apply().then(function(st){ window.__lodStats = st; console.info('[lod]', JSON.stringify(st)); });
+      setTimeout(function(){ window.__lodCulling.apply().then(function(st){ window.__lodStats = st; }); }, 45000);
+    }).catch(function(e){ console.warn('[lod] off:', e && e.message); }); }, 20000); }, 1000); })();
 // STATIC BATCH (default ON, ?batch=0 = off): merge frozen loose meshes that share material values into one mesh each (world-static-batch.js). `?batch=0` / default = off.
 (function bootStaticBatch(){ if(!/[?&]batch=1\b/.test(location.search)) return; let n = 0;   // OFF by default again (2026-10-11): the merge runs on the main thread right after playable and can stall low-end GPUs; opt in with ?batch=1
   const iv = setInterval(function(){ if(++n > 600){ clearInterval(iv); return; }
@@ -8152,7 +8165,8 @@ const _feetY = _pctlActive ? _pctlOut.renderPos.y - _diveY : null;             /
     _tk('screens', function(){ if(window.__cityScreens) window.__cityScreens.tick(t); });
     _tk('edge', function(){ if(window.__edgeRealms) window.__edgeRealms.tick(t); });
     _tk('perfguard', function(){ if(window.__perfGuard === undefined && window.WorldPerfGuard) window.__perfGuard = window.WorldPerfGuard.attach({ THREE, scene, camera, renderer }) || false;
-      if(window.__perfGuard) window.__perfGuard.tick(dt); }); }   // speck cull (< 2 px meshes skip their draw) + skinned-mesh bounds guard
+      if(window.__perfGuard) window.__perfGuard.tick(dt); });   // speck cull (< 2 px meshes skip their draw) + skinned-mesh bounds guard
+    _tk('lod', function(){ if(window.__lodCulling && (t * 4 | 0) !== window.__lodTick){ window.__lodTick = t * 4 | 0; window.__lodCulling.update(); } }); }
   if(MAP_V4){ if(_v4Sky) _v4Sky.update(dt, playerPos); if(_v4T) _v4T.update(t, dt); if(_v4Water) _v4Water.update(t, dt); if(_v4Fill) _v4Fill.update(t, dt, camera.position); if(window.__w3dDebug.clustersV4 && window.__w3dDebug.clustersV4.update) window.__w3dDebug.clustersV4.update(t, dt, camera.position); if(window.__w3dDebug.gridFabricV4 && window.__w3dDebug.gridFabricV4.update) window.__w3dDebug.gridFabricV4.update(t, dt, camera.position); }
   if(MAP_V4 && window.__dragons && !_spawnBusy) window.__dragons.update(dt);
   if(MAP_V4 && window.__wildlife && !_spawnBusy) window.__wildlife.update(dt);
