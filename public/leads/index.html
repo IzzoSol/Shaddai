@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071018">
+<title>Shaddai Lead Desk</title>
+<link rel="manifest" href="leads-manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="leads.css">
+</head>
+<body>
+<header class="topbar">
+  <div><p class="eyebrow">SHADDAI</p><h1>Lead Desk</h1></div>
+  <p class="honest">Draft-first. Nothing is ever sent for you.</p>
+  <a class="back" href="/">Back to Shaddai</a>
+</header>
+<main class="desk">
+  <section class="pane brief" aria-labelledby="brief-title">
+    <h2 id="brief-title">Brief</h2>
+    <label>What you sell<textarea id="brief-sell" rows="3" placeholder="e.g. A tool that turns client notes into follow-up drafts"></textarea></label>
+    <label>Who it is for<textarea id="brief-who" rows="2" placeholder="e.g. Small agency owners"></textarea></label>
+    <label>Where they live<input id="brief-where" placeholder="Communities, forums, topics"></label>
+    <label>Tone<select id="brief-tone"><option>Friendly</option><option>Direct</option><option>Short</option></select></label>
+    <button id="save-brief" class="primary" type="button">Save brief</button>
+    <label class="check"><input id="show-examples" type="checkbox"> Show example format</label>
+    <h3>Run history</h3>
+    <ul id="run-history" class="runs"><li>No sweeps yet.</li></ul>
+  </section>
+
+  <section class="pane inbox" aria-labelledby="inbox-title">
+    <div class="inbox-head"><h2 id="inbox-title">Leads</h2><p id="counter" aria-live="polite">0 leads</p></div>
+    <div class="filters" role="search">
+      <input id="filter-text" type="search" placeholder="Search leads" aria-label="Search leads">
+      <select id="filter-status" aria-label="Filter by status"><option value="">All statuses</option><option>New</option><option>Drafted</option><option>Contacted</option><option>Skip</option><option>Won</option></select>
+      <select id="filter-source" aria-label="Filter by source"><option value="">All sources</option><option>hn</option><option>stackexchange</option><option>mastodon</option><option>websearch-reddit</option><option>manual</option></select>
+      <select id="filter-intent" aria-label="Filter by intent"><option value="">All intent</option><option>high</option><option>medium</option><option>low</option></select>
+      <input id="filter-from" type="date" aria-label="Posted from">
+      <input id="filter-to" type="date" aria-label="Posted to">
+    </div>
+    <p class="keys">Keys: j/k move · Enter open · e edit draft · s skip · c contacted · Ctrl/⌘ K commands · Esc close</p>
+    <div id="lead-list" class="lead-list" tabindex="0" aria-label="Lead list"></div>
+  </section>
+
+  <aside id="drawer" class="pane drawer" aria-labelledby="drawer-title" hidden>
+    <button id="drawer-close" class="ghost" type="button" aria-label="Close lead detail">Close</button>
+    <h2 id="drawer-title">Lead detail</h2>
+    <div id="drawer-body"></div>
+    <label>Notes<textarea id="drawer-notes" rows="4" placeholder="Saved on this device"></textarea></label>
+    <label>Draft<textarea id="drawer-draft" rows="5" placeholder="Your draft. You review and send it yourself."></textarea></label>
+    <div class="actions">
+      <button id="mark-contacted" class="primary" type="button">Mark contacted</button>
+      <button id="mark-skip" type="button">Skip</button>
+    </div>
+  </aside>
+</main>
+<div id="palette" class="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette">
+  <input id="palette-input" placeholder="Type a command: examples, brief, close">
+  <ul id="palette-list"></ul>
+</div>
+<script type="module" src="leads.js"></script>
+</body>
+</html>
