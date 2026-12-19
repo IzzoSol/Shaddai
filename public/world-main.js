@@ -7277,6 +7277,18 @@ addEventListener('keydown', function(e){ if(e.code !== 'KeyT' || e.repeat) retur
     _v4Water.isWater = function(x, z){ return iw(x, z) || R.at(x, z) != null; };
     _v4Water.waterHeightAt = function(x, z, t){ const w = wh(x, z, t); return w != null ? w : R.at(x, z); };
     console.info('[rivers]', R.segments, 'segments'); }).catch(function(e){ console.warn('[rivers]', e && e.message); }); }, 1000); })();
+// BUILDING FOUNDATIONS / UNDERSIDE CLOSURE (2026-12-08, world-building-foundations.js):
+// instanced stone plinth+cap under the 239 district GLBs + 6 agent towers, seated from
+// 9 ground samples per footprint (corners included) so no underside floats on a slope.
+// +2 draw calls total; buildings/colliders/plots untouched. ?foundations2=0 off.
+(function bootBuildingFoundations(){ if(/[?&]foundations2=0\b/.test(location.search)) return; let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
+  if(!window.__loadPlayable || !_v4T || !_v4T.heightAt || !window.__cityLayout) return; clearInterval(iv);
+  _loadScript('/world-building-foundations.js?v=20261208a').then(function(){ if(!window.WorldBuildingFoundations) return;
+    const F = window.WorldBuildingFoundations;
+    const items = F.districtItems(window.__cityLayout, V4_U).concat(F.agentItems((window.WORLD_LAYOUT && window.WORLD_LAYOUT.sectors) || []));
+    window.__buildingFoundations = F.build({ THREE, scene, U: V4_U, heightAt: _v4T.heightAt, items });
+    console.info('[foundations]', window.__buildingFoundations.stats.checked, 'buildings seated,', window.__buildingFoundations.stats.drawCalls, 'draw calls'); })
+    .catch(function(e){ console.warn('[foundations]', e && e.message); }); }, 1000); })();
 // CITY LAYOUT ROADS + PLOTS (2026-10-16, ref image 66): the designed district layout's roads and claimable plots (world-city-layout.js; ?citylayout=0 off)
 (function bootCityLayout(){ let n = 0; const iv = setInterval(function(){ if(++n > 300){ clearInterval(iv); return; }
   if(!window.__cityLayout && n >= 10){ console.info('[city-layout] __cityLayout missing — fetching directly'); fetch('/assets/world/grid-fabric-districts-v1.json?v=20261023n').then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(plan){ if(plan && plan.roads){ window.__cityLayout = plan; console.info('[city-layout] fetched layout, roads=' + plan.roads.length); } else { console.warn('[city-layout] plan has no roads'); } }).catch(function(e){ console.warn('[city-layout] fetch failed:', e && e.message); }); return; }
