@@ -2301,6 +2301,7 @@ app.use('/api/market-3d', softAuth, require('./market-3d.routes.js')); // SHADDA
 app.use('/api/policy', require('./routes/agent-policy'));
 // AgentMail — shaddai@agentmail.to. Draft-then-approve replies, never auto-sends.
 app.use('/api/agentmail', require('./agentmail-routes'));
+app.use('/api/leads', require('./lib/leads').router);
 // Billing — real tiers/credits/usage metering (Stripe lazy-loaded; crypto via /api/moonpay)
 app.use('/api/billing', require('./billing-routes').router);
 // User profiles — "who you are" account data, persisted free via Firestore (survives redeploys)
