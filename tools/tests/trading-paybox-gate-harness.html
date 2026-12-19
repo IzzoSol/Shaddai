@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Trading → PayBox gate harness (2026-12-08). SIM frame only:
+     PayBox NOT CONNECTED, live disabled, no sign-in, no live order.
+     Quote below is a labelled harness sample with source + timestamp
+     generated at load so the 60s freshness rule can be seen passing;
+     ?stale=1 renders the stale-quote refusal instead. -->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading → PayBox Gate — harness (SIM)</title>
+<style>
+  body{margin:0;min-height:100vh;background:radial-gradient(1100px 520px at 20% -120px,rgba(31,157,32,.22),transparent 60%),linear-gradient(180deg,#08110c,#030604);
+    font-family:Rajdhani,system-ui,sans-serif;color:#f2ecd8;display:grid;place-items:start center;padding:28px 18px;box-sizing:border-box}
+  main{width:min(760px,100%)}
+  h1{font-size:13px;letter-spacing:.22em;color:#c9a86a;margin:0 0 4px}
+  p{font-size:12.5px;color:#b9c4b4;margin:0 0 16px;letter-spacing:.03em}
+</style></head><body><main>
+<h1>MARKETS / CHART — TRADE TICKET GATE</h1>
+<p>Harness frame · PAPER · SIM · PayBox not connected · live execution disabled until Izzo signs in, connects, and approves.</p>
+<div id="gate"></div>
+</main>
+<script src="../../public/js/sh-trading-paybox-gate.js"></script>
+<script>
+  var stale = /[?&]stale=1/.test(location.search);
+  var fetchedAt = new Date(Date.now() - (stale ? 90000 : 12000)).toISOString();
+  var input = {
+    agent: 'ZEROX', side: 'long', amountUsd: 100,
+    quote: { symbol: 'BTC', price: 47613, source: 'Harness sample quote (SIM)', fetchedAt: fetchedAt },
+    mandate: { maxSizeUsd: 500, killSwitch: false },
+    connection: { connected: false, canSign: false }
+  };
+  var verdict = window.shTradingPayboxGate.evaluate(input);
+  window.shTradingPayboxGate.render(document.getElementById('gate'), verdict, input);
+  window.__gateVerdict = verdict;
+  window.__gateReceipt = window.shTradingPayboxGate.receipt(verdict, input);
+</script></body></html>
