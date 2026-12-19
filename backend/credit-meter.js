@@ -97,8 +97,25 @@ async function ensureAccount(userId) {
     const billing = require('./billing-service');
     const cust = billing.getCustomer(userId);
     const isGuest = String(userId).indexOf('guest:') === 0;
-    const legacy = cust && !isGuest ? Math.floor(Number(cust.creditsRemaining) || 0) : 0;
-    if (legacy > 0) await ledger.grant(userId, legacy * MICROS_PER_BILLING_CREDIT, 'migration', 'migrate:billing:' + userId);
+    if (!isGuest) {
+      // One-time window: the first ensureAccount closes legacy migration for
+      // this user. Billing credits written after that are a display mirror
+      // of ledger grants (see stripe-webhook) and must never migrate, or a
+      // purchase would be counted twice.
+      const doneKey = 'migrate:billing:done:' + userId;
+      if ((await ledger.getFlag(doneKey)) !== '1') {
+        // Only the excess above the tier's monthly allowance is a legacy
+        // balance. creditsRemaining at or below creditsMonthly is the
+        // auto-provisioned allowance itself (recordUsage/getOrCreateCustomer
+        // create free records holding 500) — migrating it would mint
+        // Sparks and bypass the FREE_MONTHLY_SPARKS gate below.
+        const remaining = cust ? Math.floor(Number(cust.creditsRemaining) || 0) : 0;
+        const allowance = cust ? Math.floor(Number(cust.creditsMonthly) || 0) : 0;
+        const legacy = Math.max(0, remaining - allowance);
+        if (legacy > 0) await ledger.grant(userId, legacy * MICROS_PER_BILLING_CREDIT, 'migration', 'migrate:billing:' + userId);
+        await ledger.setFlag(doneKey, '1');
+      }
+    }
   } catch (e) {
     if (e && e.code && /^BAD_/.test(e.code)) throw e;
     /* billing-service unavailable — nothing to migrate */
