@@ -11,6 +11,18 @@
     if (typeof location !== 'undefined' && /[?&]park=v2\b/.test(location.search)) return null;
     var THREE = o.THREE, U = o.U || 7 / 1.8, T = o.T, A = o.anchor, th = Math.atan2(-A.x, -A.z), c = Math.cos(th), sn = Math.sin(th);
     var g0 = T.heightAt(A.x, A.z), S = { built: false };
+    // QUALITY / ANISOTROPY HOOK (additive): every canvas texture here (door sign, directory,
+    // stand signs, CYON/MAGMA league floor, banners, jumbotron) was pinned at anisotropy 4 on
+    // every GPU, ignoring the realm quality governor (window.__quality, same seam
+    // world-colosseum.js polls). Register each texture once; MEDIUM/LOW keep the old 4 exactly,
+    // POTATO drops to 2, HIGH/ULTRA sharpen to 8/16. ?parkq=0 pins the old fixed 4.
+    var parkAF = 4, parkQ = 'MEDIUM', parkTex = [];
+    var parkQPin = typeof location !== 'undefined' && /[?&]parkq=0\b/.test(location.search || '');
+    function regTex(t) { if (t) { t.anisotropy = parkAF; parkTex.push(t); } return t; }
+    function setParkAF(n) { n = Math.max(1, Math.min(16, Math.round(+n) || 4)); if (n === parkAF) return parkAF; parkAF = n; parkTex.forEach(function (t) { t.anisotropy = n; t.needsUpdate = true; }); return parkAF; }
+    function setParkQuality(name) { if (parkQPin) return parkQ; name = String(name || '').toUpperCase(); var af = { POTATO: 2, LOW: 4, MEDIUM: 4, HIGH: 8, ULTRA: 16 }[name]; if (af == null) return parkQ; parkQ = name; setParkAF(af); return parkQ; }
+    function readParkQuality() { var q = root.__quality; if (q && typeof q === 'object') q = q.tier || q.name || q.level; if (typeof q === 'string') setParkQuality(q); }
+    readParkQuality();   // governor tier already set at attach applies to textures built below (incl. async door)
     function local(x, z) { var dx = (x - A.x) / U, dz = (z - A.z) / U; var lx = dx * c - dz * sn, lz = dx * sn + dz * c; return [lx, -lz]; }   // -> Blender-local (bx, by)
     function world(bx, by) { var lx = bx, lz = -by; return { x: A.x + (lx * c + lz * sn) * U, z: A.z + (-lx * sn + lz * c) * U }; }
     var DOOR = { bx: 0, by: -150, w: 11, h: 9, corr: 42 };   // entry door on the city-facing wall (by<0 faces the city); corridor runs by -190..-148
@@ -143,7 +155,7 @@
       sx.strokeStyle = '#00FF9C'; sx.lineWidth = 6; sx.strokeRect(8, 8, 1008, 144);
       sx.fillStyle = '#E8C45C'; sx.font = '700 78px system-ui, sans-serif'; sx.textAlign = 'center'; sx.textBaseline = 'middle';
       sx.fillText('HOVER SKATE PARK', 512, 84);
-      var signTex = new THREE.CanvasTexture(signCv); if ('colorSpace' in signTex && THREE.SRGBColorSpace) signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 4;
+      var signTex = new THREE.CanvasTexture(signCv); if ('colorSpace' in signTex && THREE.SRGBColorSpace) signTex.colorSpace = THREE.SRGBColorSpace; regTex(signTex);
       var sign = put(new THREE.PlaneGeometry(DOOR.w + 3.2, 1.5), new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false }), 0, DOOR.h + 1.2, 25.0); sign.name = 'park-sign';
       // corridor guide strips (2026-11-28): reuse the existing lane material, hug the ramp slope; two draw calls, no new lights
       [-1, 1].forEach(function (sgn) { var gs = put(new THREE.BoxGeometry(0.35, 0.06, DOOR.corr + 2), lane, sgn * (DOOR.w / 2 - 0.6), 0.24, 20); gs.rotation.x = Math.atan2(0.4, DOOR.corr); gs.matrixAutoUpdate = true; gs.name = sgn < 0 ? 'park-guide-l' : 'park-guide-r'; });
@@ -164,7 +176,7 @@
       dx2.fillStyle = '#E8C45C'; dx2.font = '700 34px system-ui, sans-serif'; dx2.textAlign = 'center'; dx2.fillText('HOVER SKATE PARK', 256, 52);
       dx2.fillStyle = '#d7ffe9'; dx2.font = '600 25px system-ui, sans-serif'; dx2.textAlign = 'left';
       ['BOWL — straight ahead', 'DROP TOWER + ELEVATOR — far side', 'ELECTRIC RAMPS — diagonals', 'WALL RIDE — perimeter wall', 'GRIND RAILS — park floor', 'VIEWING — behind the rails'].forEach(function (ln, li) { dx2.fillText(ln, 36, 108 + li * 36); });
-      var dirTex = new THREE.CanvasTexture(dirCv); if ('colorSpace' in dirTex && THREE.SRGBColorSpace) dirTex.colorSpace = THREE.SRGBColorSpace; dirTex.anisotropy = 4;
+      var dirTex = new THREE.CanvasTexture(dirCv); if ('colorSpace' in dirTex && THREE.SRGBColorSpace) dirTex.colorSpace = THREE.SRGBColorSpace; regTex(dirTex);
       var dirG = new THREE.Group(); dirG.name = 'park-directory'; dirG.position.set(10.5, 0.4, -8); dirG.rotation.y = -0.42; dg.add(dirG);
       [-1.6, 1.6].forEach(function (px) { var dp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 0.3), obs); dp.position.set(px, 1.7, 0); dirG.add(dp); });
       var dirPanel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 0.15), dark); dirPanel.position.set(0, 2.2, 0); dirG.add(dirPanel);
@@ -262,7 +274,7 @@
         sx2.strokeStyle = '#00FF9C'; sx2.lineWidth = 6; sx2.strokeRect(8, 8, 1008, 144);
         sx2.fillStyle = '#E8C45C'; sx2.font = '700 84px system-ui, sans-serif'; sx2.textAlign = 'center'; sx2.textBaseline = 'middle';
         sx2.fillText('SPECTATORS', 512, 84);
-        var stx = new THREE.CanvasTexture(scv); if ('colorSpace' in stx && THREE.SRGBColorSpace) stx.colorSpace = THREE.SRGBColorSpace; stx.anisotropy = 4;
+        var stx = new THREE.CanvasTexture(scv); if ('colorSpace' in stx && THREE.SRGBColorSpace) stx.colorSpace = THREE.SRGBColorSpace; regTex(stx);
         var sr3 = STAND.rIn + STAND.depth * STAND.rows + 0.4;
         [0, Math.PI].forEach(function (flip) {
           var sign = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.2), new THREE.MeshBasicMaterial({ map: stx, toneMapped: false }));
@@ -349,7 +361,7 @@
       fx2.textAlign = 'center'; fx2.fillStyle = '#E8C45C'; fx2.font = '900 54px system-ui, sans-serif'; fx2.fillText('SHADDAI', 512, 492);
       fx2.fillStyle = '#e8f6ff'; fx2.font = '700 34px system-ui, sans-serif'; fx2.fillText('H O V E R', 512, 540);
       fx2.font = '900 40px system-ui, sans-serif'; fx2.globalAlpha = 0.55; fx2.fillStyle = '#27E0FF'; fx2.fillText('CYON', fpx(17), 512); fx2.fillStyle = '#FF3FA4'; fx2.fillText('MAGMA', fpx(-17), 512); fx2.globalAlpha = 1;
-      var ftex = new THREE.CanvasTexture(fcv); if ('colorSpace' in ftex && THREE.SRGBColorSpace) ftex.colorSpace = THREE.SRGBColorSpace; ftex.anisotropy = 4;
+      var ftex = new THREE.CanvasTexture(fcv); if ('colorSpace' in ftex && THREE.SRGBColorSpace) ftex.colorSpace = THREE.SRGBColorSpace; regTex(ftex);
       var gfloor = new THREE.Mesh(new THREE.CircleGeometry(34, 72), new THREE.MeshStandardMaterial({ map: ftex, emissive: 0xffffff, emissiveMap: ftex, emissiveIntensity: 0.5, metalness: 0.4, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2 }));
       gfloor.rotation.x = -Math.PI / 2; gfloor.position.y = 0.47; gfloor.name = 'league-grid-floor'; dg2.add(gfloor);
       // banners over the stands (readable both sides)
@@ -358,7 +370,7 @@
         bx2.globalAlpha = 0.45; bx2.lineWidth = 2; bx2.strokeRect(20, 20, 984, 120); bx2.globalAlpha = 1;   // finish loop 2026-11-30: inner hairline + side diamonds
         bx2.fillStyle = color; [44, 980].forEach(function (dxp) { bx2.beginPath(); bx2.moveTo(dxp, 62); bx2.lineTo(dxp + 14, 80); bx2.lineTo(dxp, 98); bx2.lineTo(dxp - 14, 80); bx2.closePath(); bx2.fill(); });
         bx2.font = '900 72px system-ui, sans-serif'; bx2.textAlign = 'center'; bx2.textBaseline = 'middle'; bx2.fillText(text, 512, 84);
-        var bt = new THREE.CanvasTexture(bc); if ('colorSpace' in bt && THREE.SRGBColorSpace) bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 4; return bt; }
+        var bt = new THREE.CanvasTexture(bc); if ('colorSpace' in bt && THREE.SRGBColorSpace) bt.colorSpace = THREE.SRGBColorSpace; regTex(bt); return bt; }
       var rodXf = [];
       [['CYON', '#27E0FF', 0], ['HOVER SKATE PARK', '#00FF9C', Math.PI / 2], ['MAGMA', '#FF3FA4', Math.PI], ['SHADDAI HOVER LEAGUE', '#E8C45C', Math.PI * 1.5]].forEach(function (bn) {
         var btex = bannerTex(bn[0], bn[1]), br = 60.5, bxx = Math.cos(bn[2]) * br, byy = Math.sin(bn[2]) * br;
@@ -396,7 +408,7 @@
       inst2(new THREE.BoxGeometry(0.07, 0.55, 0.07), new THREE.MeshBasicMaterial({ toneMapped: false }), stickXf, 'league-glowsticks', stickCol);
       // jumbotron over the south stands, facing the bowl; screen = real rider state
       var jcv = document.createElement('canvas'); jcv.width = 1024; jcv.height = 576; var jx = jcv.getContext('2d');   // mobile readability 2026-11-30: 2x canvas, drawn in 512x288 logical units below
-      var jtex = new THREE.CanvasTexture(jcv); if ('colorSpace' in jtex && THREE.SRGBColorSpace) jtex.colorSpace = THREE.SRGBColorSpace; jtex.anisotropy = 4;
+      var jtex = new THREE.CanvasTexture(jcv); if ('colorSpace' in jtex && THREE.SRGBColorSpace) jtex.colorSpace = THREE.SRGBColorSpace; regTex(jtex);
       // finish rework 2026-11-30: jumbotron raised (centre 15.5 -> 21) so its lower third —
       // boost bar + trick line — clears the south banner and stand sign from bowl angles.
       var jframe = new THREE.Mesh(new THREE.BoxGeometry(26, 14.5, 0.6), darkS); jframe.position.set(0, 21, 62.4); jframe.name = 'league-jumbotron-frame'; dg2.add(jframe);
@@ -429,6 +441,7 @@
     // distance cull + door animation, one 200 ms tick: far away the whole park (kit + door) draws nothing
     var CULL_R = 330;
     setInterval(function () {
+      readParkQuality();   // follow governor tier changes (no new interval; re-uploads only on change)
       var P = root.__w3dDebug && root.__w3dDebug.playerPos; if (!P || !S.built) return;
       var dist = Math.hypot(P.x - A.x, P.z - A.z) / U, want = dist > CULL_R;
       if (want !== culled) { culled = want; if (S.kit) S.kit.visible = !culled; if (S.doorGroup) S.doorGroup.visible = !culled; if (S.stands) S.stands.visible = !culled; if (S.dress) S.dress.visible = !culled; }
@@ -463,7 +476,7 @@
         if (u > 20 && u < 25 && Math.abs(v) < 6 && !st.air && cool <= 0 && st.v > 6) { st.vy = 22 * U; st.air = true; st.airT = 0; cool = 1.5; var say = root.__toast; if (say) say('⚡ Electric launch!'); } }
       for (var j = 0; j < 8; j++) { var b = 2 * Math.PI * j / 8 + Math.PI / 8; if (Math.hypot(bx - Math.cos(b) * 75, by - Math.sin(b) * 75) < 4 && cool <= 0) { st.v = Math.min((st.v || 0) * 1.5 + 4, 40); cool = 1; } }
     }, 50);
-    root.__parkK40 = { heightAt: heightAt, local: local, world: world, railsWorld: railsWorld, state: S, seats: standSeats, standStats: standStats, league: S.league || null, standHeightAt: standHeightAt, door: function () { return { bx: DOOR.bx, by: DOOR.by, open: +doorOpen.toFixed(2), culled: culled, cutTris: S.doorCutTris || 0, venueColliders: S.venueColliders || 0 }; } };
+    root.__parkK40 = { heightAt: heightAt, local: local, world: world, railsWorld: railsWorld, state: S, seats: standSeats, standStats: standStats, league: S.league || null, standHeightAt: standHeightAt, setAnisotropy: setParkAF, setQuality: setParkQuality, quality: function () { return parkQ; }, stats: function () { return { quality: parkQ, anisotropy: parkAF, textures: parkTex.length, pinned: parkQPin }; }, door: function () { return { bx: DOOR.bx, by: DOOR.by, open: +doorOpen.toFixed(2), culled: culled, cutTris: S.doorCutTris || 0, venueColliders: S.venueColliders || 0 }; } };
     return root.__parkK40;
   }
   root.WorldHoverParkK40 = { attach: attach };

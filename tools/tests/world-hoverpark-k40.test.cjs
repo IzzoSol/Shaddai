@@ -37,5 +37,15 @@ check('far query early-out null', api.heightAt(5000 * U, 5000 * U) === null);
 check('bowl ring height rises', hAt(41, 0) > 10 + 0.4 * U);
 check('door starts closed, not culled', api.door().open === 0 && api.door().culled === false);
 
+// quality/anisotropy hook: MEDIUM = old fixed 4; tiers follow, bogus names no-op, AF clamps
+check('stats default MEDIUM af4', api.stats().quality === 'MEDIUM' && api.stats().anisotropy === 4 && api.stats().pinned === false);
+check('sync textures registered (4 stand signs + league floor + 4 banners + jumbotron)', api.stats().textures === 10);
+check('HIGH -> af8', api.setQuality('HIGH') === 'HIGH' && api.stats().anisotropy === 8);
+check('ULTRA -> af16', api.setQuality('ultra') === 'ULTRA' && api.stats().anisotropy === 16);
+check('POTATO -> af2', api.setQuality('POTATO') === 'POTATO' && api.stats().anisotropy === 2);
+check('MEDIUM restores old af4', api.setQuality('MEDIUM') === 'MEDIUM' && api.stats().anisotropy === 4);
+check('bogus tier no-op', api.setQuality('TURBO') === 'MEDIUM' && api.stats().anisotropy === 4);
+check('setAnisotropy clamps 1..16', api.setAnisotropy(99) === 16 && api.setAnisotropy(-5) === 1 && api.setAnisotropy(4) === 4);
+
 console.log(`world-hoverpark-k40: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
