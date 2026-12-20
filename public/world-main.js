@@ -137,6 +137,29 @@ const canvas = document.getElementById('c3d');
 // MOBILE LITE (2026-11-14, realm-polish): iPhone Safari killed the tab during load ("A problem repeatedly occurred" = Jetsam memory kill; desktop loads fine). Every mobile fix in this file is gated on this one flag; ?mobilelite=0 disables all of them. Desktop: always false, original behaviour byte-for-byte. See MOBILE_CRASH_AUDIT.md.
 const _MOBILE_LITE = !!(window.__isMobile && !/[?&]mobilelite=0/.test(location.search));
 window.__mobileLite = _MOBILE_LITE;
+// GL CONTEXT RECOVERY (2026-12-20, realm crash lane): a graphics reset during
+// load ("Building the Grid" ~54%) used to be terminal — preventDefault() allowed
+// the browser to restore the context, but nothing listened for the restore, the
+// animate loop kept rendering into the dead context, and RELOAD rebuilt at the
+// same peak allocation (desktop pixelRatio 1.5 = ULTRA) and reset again. Now:
+// each loss is counted in sessionStorage, quality is auto-downgraded for the
+// rest of the session (1 loss -> cap LOW, 2+ -> cap POTATO, enforced in
+// _applyQualityTier so the governor/manual setters cannot climb back into the
+// reset), a restore clears the stale overlays and re-applies the capped tier
+// in place, and a reload after a loss starts already downgraded. Session-scoped
+// on purpose: a fresh visit starts uncapped. ?glrecover=0 = previous behaviour.
+const _GL_RECOVER = !/[?&]glrecover=0\b/.test(location.search);
+const _glRec = (function(){
+  var st = { count: 0, cap: 4, at: 0 };
+  if(_GL_RECOVER){ try{ var raw = sessionStorage.getItem('shd_gl_ctx_lost_v1'); if(raw){ var j = JSON.parse(raw);
+    if(j && isFinite(j.count) && Date.now() - (+j.at || 0) < 30 * 60 * 1000){ st.count = Math.max(0, Math.floor(j.count)); st.at = +j.at || 0; }
+  } }catch(_){} }
+  st.cap = st.count >= 2 ? 0 : (st.count === 1 ? 1 : 4);   // tier index cap: POTATO / LOW / uncapped
+  return st;
+})();
+window.__glRecovery = _glRec;
+window.__glLost = false;
+function _glRecPersist(){ try{ sessionStorage.setItem('shd_gl_ctx_lost_v1', JSON.stringify({ count: _glRec.count, at: _glRec.at })); }catch(_){} }
 // WAVE4 C-3 (FPS RESEARCH #2): purely-visual secondary rAF loops (reef train/ferry here; race-HQ spin and the
 // realm-roads shuttle in their own modules) skip their update body while their surface is hidden/far — the rAF
 // itself always stays alive and nothing stateful is ever gated. ?bgloops=on forces every loop to run as before.
@@ -144,15 +167,37 @@ const _BG_LOOPS_FORCE = /[?&]bgloops=on\b/.test(location.search);
 let renderer;
 try{ renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance' }); }  // AA off: the bloom composer already softens edges, and MSAA under a render-target composer is wasted GPU
 catch(e){ try{ window.__showGfxPaused && window.__showGfxPaused('The 3D world could not start: ' + (e && e.message ? e.message : 'your browser or device does not support WebGL2.') + ' Try reloading, or play the Classic 2D world instead.'); }catch(_){} throw e; }   // 2026-11-14 realm-polish: creation failure (three r180 "Error creating WebGL context.") was an uncaught throw — loader froze at 0% with the error buried under it. Same pattern as world3d.html P0-6.
-renderer.setPixelRatio(_MOBILE_LITE ? Math.min(devicePixelRatio, 0.55) : Math.min(devicePixelRatio,1.5));  // cap for smoothness on high-DPI screens // MOBILE LITE (FIX-C): POTATO ratio from the very first allocation — the EffectComposer + bloom chain built at L2290 capture the renderer's ratio at construction, ~3,100 lines before _applyQualityTier first runs, so mobile otherwise peaks at 1.5x targets pre-entry
+renderer.setPixelRatio(_MOBILE_LITE ? Math.min(devicePixelRatio, 0.55) : Math.min(devicePixelRatio, _GL_RECOVER ? [0.55, 0.75, 0.75, 0.75, 0.75][_glRec.cap] : 1.5));  // GL RECOVERY: desktop used to allocate composer/bloom targets at 1.5 (ULTRA) until _applyQualityTier first ran ~6,500 lines later, even though the governor starts at LOW (0.75) — that pre-entry peak is where the load-time reset hit. Start at the governor's own first tier (or the recovery cap after a loss); the governor still climbs exactly as before. ?glrecover=0 restores 1.5.  // cap for smoothness on high-DPI screens // MOBILE LITE (FIX-C): POTATO ratio from the very first allocation — the EffectComposer + bloom chain built at L2290 capture the renderer's ratio at construction, ~3,100 lines before _applyQualityTier first runs, so mobile otherwise peaks at 1.5x targets pre-entry
 installAssetOpt(GLTFLoader, MeshoptDecoder); installKTX2(GLTFLoader, renderer);   // KTX2 phase 0 (2026-11-15): ?ktx2=1 only — returns false + touches nothing when off; no .ktx2 assets ship yet, so flag-on only arms the loader for future converted GLBs
 // CONTEXT LOSS (2026-11-08, spec §1.2): phones / iframes drop the GL context under memory pressure. Was a silent freeze; now a clear reload card.
 canvas.addEventListener('webglcontextlost', function(e){ e.preventDefault(); console.warn('[world] WebGL context lost');
-  if(_MOBILE_LITE && window.__showGfxPaused){ try{ window.__showGfxPaused('The 3D view was paused to save memory on your phone. Your progress is saved. Reload, or play the Classic 2D world instead.'); }catch(_){} return; }   // MOBILE LITE (FIX-D): phones get the paused screen with the 2D exit; desktop keeps the #glLost card below. (A full Jetsam kill runs no JS at all — the defence for that is the lower peak memory from FIX-A/B/C.)
-  if(document.getElementById('glLost')) return; const d = document.createElement('div'); d.id = 'glLost';
-  d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(5,9,20,.92);color:#e6edf3;font:15px system-ui,sans-serif;text-align:center';
-  d.innerHTML = '<div><div style="color:#e8c45c;font:700 18px system-ui;letter-spacing:.1em">GRAPHICS RESET</div><p style="opacity:.8">The device paused the 3D view to save memory.</p><a href="" style="display:inline-block;margin-top:8px;padding:10px 18px;background:#e8c45c;color:#050914;border-radius:8px;text-decoration:none;font-weight:700">RELOAD</a> <a href="/" style="display:inline-block;margin-top:8px;padding:10px 18px;border:1px solid #27e0ff;color:#27e0ff;border-radius:8px;text-decoration:none">SIMPLE MODE</a></div>';
-  document.body.appendChild(d); }, false);
+  window.__glLost = true;
+  if(_GL_RECOVER){ _glRec.count++; _glRec.at = Date.now(); _glRec.cap = _glRec.count >= 2 ? 0 : 1; _glRecPersist(); }
+  // If the browser restores the context (preventDefault above allows it), the
+  // restored handler below clears this card and resumes in place at the capped
+  // tier — no reload needed. The card only becomes a reload prompt if no
+  // restore arrives; even then the persisted cap makes that reload downgrade.
+  if(_MOBILE_LITE && window.__showGfxPaused){ try{ window.__showGfxPaused('The 3D view was paused to save memory on your phone. Your progress is saved. If it does not resume on its own, reload — it will restart at lower quality — or play the Classic 2D world instead.'); }catch(_){} return; }   // MOBILE LITE (FIX-D): phones get the paused screen with the 2D exit; desktop keeps the #glLost card below. (A full Jetsam kill runs no JS at all — the defence for that is the lower peak memory from FIX-A/B/C.)
+  var d = document.getElementById('glLost');
+  if(!d){ d = document.createElement('div'); d.id = 'glLost';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(5,9,20,.92);color:#e6edf3;font:15px system-ui,sans-serif;text-align:center';
+    d.innerHTML = '<div><div style="color:#e8c45c;font:700 18px system-ui;letter-spacing:.1em">GRAPHICS RESET</div><p id="glLostMsg" style="opacity:.8">The device paused the 3D view to save memory. Restoring at lower quality…</p><a href="" style="display:inline-block;margin-top:8px;padding:10px 18px;background:#e8c45c;color:#050914;border-radius:8px;text-decoration:none;font-weight:700">RELOAD</a> <a href="/" style="display:inline-block;margin-top:8px;padding:10px 18px;border:1px solid #27e0ff;color:#27e0ff;border-radius:8px;text-decoration:none">SIMPLE MODE</a></div>';
+    document.body.appendChild(d); }
+  d.style.display = 'flex';
+  setTimeout(function(){ if(window.__glLost){ var m = document.getElementById('glLostMsg'); if(m) m.textContent = 'The 3D view could not resume on its own. Reload — it will restart at lower quality so it can get in.'; } }, 8000);
+}, false);
+canvas.addEventListener('webglcontextrestored', function(){ console.warn('[world] WebGL context restored — resuming at capped tier', _glRec.cap);
+  window.__glLost = false;
+  // Clear every stale failure layer (the buried/stale overlay was its own bug).
+  ['glLost', 'gfxPaused'].forEach(function(id){ var el = document.getElementById(id); if(el) el.style.display = 'none'; });
+  // Re-apply the (capped) tier: resizes renderer/composer/bloom targets for the
+  // restored context. Late-bound — _applyQualityTier/__setQualityTier are
+  // defined ~6,500 lines below; if the loss happened before they exist, the
+  // initial _applyQualityTier(_Q.tier) call picks the cap up on its own.
+  try{ if(window.__setQualityTier) window.__setQualityTier(Math.min(window.__getQualityTier ? window.__getQualityTier() : _glRec.cap, _glRec.cap), 20); }catch(_){}
+  try{ if(renderer.compileAsync) renderer.compileAsync(scene, camera).catch(function(){}); }catch(_){}
+  try{ window.dispatchEvent(new Event('shd:gl-restored')); }catch(_){}
+}, false);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.97;  // ATMOSPHERE POLISH: 0.85→0.9→0.97 — lifts the muddy mid-tones so agents/buildings read richer & more cohesive, still <1.0 so ACES keeps the night mood and never blows out the blacks/highlights.
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -6379,7 +6424,8 @@ try{ const _gl = renderer.getContext(), _dbg = _gl.getExtension('WEBGL_debug_ren
 function _applyQualityTier(idx){
   if(idx < 0) idx = 0;
   if(idx >= _Q.tiers.length) idx = _Q.tiers.length - 1;
-  if(_MOBILE_LITE && idx > 1) idx = 1;   // MOBILE LITE (FIX-A): hard cap at LOW on phones — the governor's step-up, the perf HUD and Navi all funnel through here, so a phone can never climb to MEDIUM/HIGH/ULTRA (bloom + pr 1.0-1.5 + cull 9999 = the post-entry memory/fill cliff). Desktop uncapped.
+  if(_MOBILE_LITE && idx > 1) idx = 1;
+  if(_GL_RECOVER && idx > _glRec.cap) idx = _glRec.cap;   // GL RECOVERY: after a context loss the session stays downgraded (LOW, then POTATO) — governor step-up, perf HUD and Navi all funnel through here, so nothing climbs back into the reset. Fresh session = uncapped; ?glrecover=0 = off.   // MOBILE LITE (FIX-A): hard cap at LOW on phones — the governor's step-up, the perf HUD and Navi all funnel through here, so a phone can never climb to MEDIUM/HIGH/ULTRA (bloom + pr 1.0-1.5 + cull 9999 = the post-entry memory/fill cliff). Desktop uncapped.
   const t = _Q.tiers[idx];
   const pr = Math.min(devicePixelRatio, t.pr);
   renderer.setPixelRatio(pr);
@@ -6649,7 +6695,8 @@ function _updateGovernor(dt){
 }
 
 // Apply initial tier now (sets pixelRatio + composer size correctly from the start)
-if(_MOBILE_LITE) _Q.tier = 0;   // MOBILE LITE (FIX-A): phones start at POTATO (pr 0.55, bloom off, cull 170) — the smallest possible load footprint; the governor may still settle at LOW (the cap) if the phone is fast
+if(_MOBILE_LITE) _Q.tier = 0;
+if(_GL_RECOVER && _Q.tier > _glRec.cap) _Q.tier = _glRec.cap;   // GL RECOVERY: reload-after-loss starts already downgraded   // MOBILE LITE (FIX-A): phones start at POTATO (pr 0.55, bloom off, cull 170) — the smallest possible load footprint; the governor may still settle at LOW (the cap) if the phone is fast
 _applyQualityTier(_Q.tier);
 // Public handles: the Navi caps quality while open, the ?perf=1 HUD forces tiers (keys 1-5, 0 = auto). cooldownS holds the governor off so it can't fight the request.
 window.__setQualityTier = function(i, cooldownS){ _applyQualityTier(i); _Q.cooldown = cooldownS == null ? 8 : cooldownS; _Q.below45 = 0; _Q.above58 = 0; };
@@ -7676,6 +7723,7 @@ function _lightPoolStep(dt){
 }
 function animate(){
   requestAnimationFrame(animate);
+  if(window.__glLost) return;   // GL RECOVERY: never render into a lost context (clock delta is capped at 0.05, so resume has no time jump); restored handler re-applies the capped tier
   if(_perfOn){ var _pn=performance.now(); if(_perfLast && _pn-_perfLast>50) console.warn('[perf] long frame '+Math.round(_pn-_perfLast)+' ms at '+Math.round(_pn)+' ms'); _perfLast=_pn; }
   // INTRO PERF: while the intro overlay is still up (before ENTER), do NOT run the heavy 3D
   // updates + render — the intro covers the canvas, so rendering the whole world behind it was
@@ -7687,7 +7735,7 @@ function animate(){
       // Not fully entered yet. If ENTER was pressed (warp running), do a couple of quiet warm-up
       // renders behind the warp so the GPU uploads/shader-compiles NOW — avoids the reveal hitch.
       // Skip the heavy per-frame world updates; a bare composer.render primes the pipeline cheaply.
-      if(_introWarming){ try{ composer.render(); }catch(_){ try{ renderer.render(scene,camera); }catch(__){} } }
+      if(_introWarming && !window.__glLost){ try{ composer.render(); }catch(_){ try{ renderer.render(scene,camera); }catch(__){} } }
       return;
     }
     _introGone = true;   // never check again
