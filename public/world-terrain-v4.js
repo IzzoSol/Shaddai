@@ -307,6 +307,37 @@
     var MAX_BUILDS = opts.maxBuildsPerFrame || 4, BUILD_MS = opts.buildMsPerFrame || 2.5;
     var CACHE_MAX = opts.cacheMax || 320;
     var LEAF_SPACING = opts.leafSpacing || Math.max(2, CELL * 0.5);   // ½ px: vertices land on + between samples
+    // QUALITY SCALING (additive): the host FPS governor already calls api.setAnisotropy(af)
+    // per tier (world-main _applyTerrainAF) and broadcasts window.__quality, but this module
+    // exposed neither hook, so terrain stayed at fixed anisotropy 8 / splitK 1.2 on every GPU.
+    // MEDIUM below is exactly the previous behaviour; ?terrainq=0 pins the old fixed values.
+    var _terrainQOff = typeof location !== 'undefined' && /[?&]terrainq=0\b/.test(location.search);
+    var TERRAIN_QUALITY = {
+      POTATO: { splitK: 0.95, cacheMax: 192, buildMs: 1.5 },
+      LOW:    { splitK: 1.1,  cacheMax: 256, buildMs: 2.0 },
+      MEDIUM: { splitK: 1.2,  cacheMax: 320, buildMs: 2.5 },
+      HIGH:   { splitK: 1.35, cacheMax: 384, buildMs: 3.0 },
+      ULTRA:  { splitK: 1.5,  cacheMax: 448, buildMs: 3.5 }
+    };
+    var _pinned = { splitK: !!opts.splitK, cacheMax: !!opts.cacheMax, buildMs: !!opts.buildMsPerFrame };
+    var curQuality = null, curAF = 8, ANISO_TEX = [];
+    function regTex(tx) { if (tx) { tx.anisotropy = curAF; ANISO_TEX.push(tx); } return tx; }
+    function setAnisotropy(n) {
+      n = Math.max(1, Math.min(16, Math.round(+n) || 0));
+      if (!n || n === curAF) return curAF;
+      curAF = n;
+      for (var i = 0; i < ANISO_TEX.length; i++) { var tx = ANISO_TEX[i]; if (tx.anisotropy !== n) { tx.anisotropy = n; if (tx.version > 0) tx.needsUpdate = true; } }
+      return curAF;
+    }
+    function setQuality(name) {
+      if (_terrainQOff || !Object.prototype.hasOwnProperty.call(TERRAIN_QUALITY, name) || name === curQuality) return curQuality;
+      var q = TERRAIN_QUALITY[name]; curQuality = name;
+      if (!_pinned.splitK) SPLIT_K = q.splitK;
+      if (!_pinned.cacheMax) CACHE_MAX = q.cacheMax;
+      if (!_pinned.buildMs) BUILD_MS = q.buildMs;
+      selectionSettled = false; selMargin = 0;   // re-select LOD under the new split distance
+      return curQuality;
+    }
     var ROOT = 2 * HALF, MAX_LEVEL = 0;
     while (MAX_LEVEL < 12 && ROOT / Math.pow(2, MAX_LEVEL) / G > LEAF_SPACING * 1.001) MAX_LEVEL++;
     var DETAIL_TILE = opts.detailTile || 5 * PM;   // 8 m per detail repeat
@@ -316,9 +347,9 @@
     if (colorTex) {
       colorTex.colorSpace = THREE.SRGBColorSpace;
       colorTex.wrapS = colorTex.wrapT = THREE.ClampToEdgeWrapping;
-      colorTex.anisotropy = 8; colorTex.needsUpdate = true;
+      regTex(colorTex); colorTex.needsUpdate = true;
     }
-    var detail = makeDetailNormal(THREE, 256);
+    var detail = regTex(makeDetailNormal(THREE, 256));   // was fixed anisotropy 4; now follows the tier (8 = LOW/MEDIUM)
     detail.channel = 1;   // WHY channel 1: normal map tiles on the 'uv1' attribute (world/DETAIL_TILE); colour on 'uv' (0..1 footprint)
     var material = new THREE.MeshStandardMaterial({
       map: colorTex || null, color: colorTex ? 0xffffff : 0x7a8a6a,
@@ -356,11 +387,11 @@
         var tl = new THREE.TextureLoader(), lbase = opts.base || '/assets/terrain/';
         ['tRipN', 'tRipH'].forEach(function (k) {   // K23 sand ripples (Blender-previewed, kits/_src/k23_sand_ripples.py): 6 m tile, linear data
           SU[k] = { value: white };
-          tl.load(lbase + (k === 'tRipN' ? 'ground-ripple-n.webp' : 'ground-ripple-h.webp'), function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] ripple map missing', k); });
+          tl.load(lbase + (k === 'tRipN' ? 'ground-ripple-n.webp' : 'ground-ripple-h.webp'), function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; regTex(tx); SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] ripple map missing', k); });
         });
         Object.keys(LTEX).forEach(function (k) {
           SU[k] = { value: white };
-          tl.load(lbase + LTEX[k], function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] layer texture missing', LTEX[k]); });
+          tl.load(lbase + LTEX[k], function (tx) { tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; regTex(tx); SU[k].value = tx; }, undefined, function () { console.warn('[terrain-v4] layer texture missing', LTEX[k]); });
         });
       }
       material.customProgramCacheKey = function () { return LAYERS ? 'tv4-splat-layers-v3' : 'tv4-splat-v3'; };
@@ -819,6 +850,7 @@
 
     function update(/* t, dt */) {
       if (!api.ready) return;
+      if ((frame % 30) === 0 && typeof window !== 'undefined' && window.__quality) setQuality(window.__quality);   // governor tier → terrain LOD/cache/build budget
       if (material.userData.splat && material.userData.splat.uTime) material.userData.splat.uTime.value = performance.now() / 1000;   // lava pulse + flow
       var t0 = performance.now();
       frame++;
@@ -864,13 +896,14 @@
       ready: false, mesh: group, material: material, meta: meta, seaLevel: SEA_U, half: HALF, source: hm.src,
       setHole: function (x, z, r) { if (!HOLES) return; HOLES.forEach(function (v, i) { if (i === 0) v.set(x, z, r || 0, r ? 1 : 0); else v.set(0, 0, 0, 0); }); },   // one opening (world units); r = 0 closes all
       setHoles: function (list) { if (!HOLES) return; HOLES.forEach(function (v, i) { var h = list && list[i]; if (h && h[2] > 0) v.set(h[0], h[1], h[2], 1); else v.set(0, 0, 0, 0); }); },   // up to 8 [x, z, r]
+      setAnisotropy: setAnisotropy, setQuality: setQuality,
       heightAt: heightAt, setHeightExtra: function (f) { EXTRA.fn = typeof f === 'function' ? f : null; },
       meshHeightAt: meshHeightAt,   // ground the terrain mesh shows (no ride extras) — for builders that sit things ON the ground under a deck
       groundAt: function (x, z) { if (!isFinite(x) || !isFinite(z)) return SEA_U; var u = (x + HALF) * INV_CELL, v = (z + HALF) * INV_CELL; u = u < 0 ? 0 : (u > NM1 ? NM1 : u); v = v < 0 ? 0 : (v > NM1 ? NM1 : v); var i = Math.min(u | 0, NM1 - 1), j = Math.min(v | 0, NM1 - 1), fx = u - i, fy = v - j, k = j * N + i, t = HD[k] + (HD[k + 1] - HD[k]) * fx, b = HD[k + N] + (HD[k + N + 1] - HD[k + N]) * fx; return HA + HB * (t + (b - t) * fy); },   // raw heightmap only
       addRideExtra: function (f) { if (typeof f === 'function') RIDE.push(f); return function () { var i = RIDE.indexOf(f); if (i >= 0) RIDE.splice(i, 1); }; },
       normalAt: function (x, z, out) { return normalAt(x, z, out); },
       update: update,
-      stats: function () { var s = {}; for (var k in stats_) s[k] = stats_[k]; s.lodCounts = JSON.parse(JSON.stringify(stats_.lodCounts)); return s; },
+      stats: function () { var s = {}; for (var k in stats_) s[k] = stats_[k]; s.quality = curQuality; s.anisotropy = curAF; s.splitK = SPLIT_K; s.cacheMax = CACHE_MAX; s.lodCounts = JSON.parse(JSON.stringify(stats_.lodCounts)); return s; },
       dispose: function () {
         api.ready = false;
         if (group.parent) group.parent.remove(group);
