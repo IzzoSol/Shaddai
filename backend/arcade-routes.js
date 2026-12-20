@@ -35,9 +35,10 @@ const battle = require('./battle-engine');
 // ── shared tables ──
 const GAMES = [
   { id: 'basketball', name: 'NEON HOOPS', url: '/games/basketball.html', color: '#ff9d3d' },
-  { id: 'football', name: 'GRID GRIDIRON', url: '/games/football.html', color: '#ff2a2a' },
-  { id: 'dodgeball', name: 'GRID DODGEBALL', url: '/games/dodgeball.html', color: '#ff5db1' },
-  { id: 'soccer', name: 'SHADDAI SOCCER', url: '/games/shaddai-soccer.html', color: '#38ffb0' },
+  { id: 'football', name: 'GRIDIRON', url: '/games/football.html', color: '#ff2a2a' },
+  { id: 'dodgeball', name: 'DODGEBALL', url: '/games/dodgeball.html', color: '#ff5db1' },
+  { id: 'soccer', name: 'SOCCER', url: '/games/shaddai-soccer.html', color: '#38ffb0' },
+  { id: 'shooting', name: 'STARFALL', url: '/games/shaddai-shooting.html', color: '#00f0ff' },
   { id: 'sigil-storm', name: 'SIGIL STORM', url: '/games/sigil-storm.html', color: '#c084fc' }
 ];
 const GAME_IDS = new Set(GAMES.map(g => g.id));
