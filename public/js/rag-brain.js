@@ -11,6 +11,26 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+  /* Escape-first mini markdown for answer/hit/summary text only.
+     Source/model text is untrusted: esc() runs first, so no raw HTML
+     ever reaches innerHTML; then a tiny subset (bold, headings, lists,
+     inline/fenced code, https-only links) is applied. Titles and
+     citations stay plain esc(). Mirrors mdLite in public/simple.html. */
+  function mdLite(s) {
+    const blocks = [];
+    const keep = (html) => '\u0000' + (blocks.push(html) - 1) + '\u0000';
+    let h = esc(s);
+    h = h.replace(/```[^\n]*\n?([\s\S]*?)```/g, (m, c) => keep('<pre><code>' + c.replace(/\n$/, '') + '</code></pre>'));
+    h = h.replace(/`([^`\n]+)`/g, (m, c) => keep('<code>' + c + '</code>'));
+    h = h.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'); // https only
+    h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    h = h.replace(/(^|\n)#{1,3}\s+(.+)/g, '$1<strong>$2</strong>');
+    h = h.replace(/(^|\n)[-*]\s+(.+)/g, '$1• $2');
+    h = h.replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
+    return h.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+  }
+
   function render() {
     const root = document.getElementById('ragBrainRoot');
     if (!root) return;
@@ -50,7 +70,7 @@
       '<div class="rb-search"><input id="rbQuery" placeholder="Search the brain — courses, videos, lessons, guides…" onkeydown="if(event.key===\'Enter\')ragBrainSearch()"><button class="rb-btn" onclick="ragBrainSearch()">Search</button></div>' +
       '<div id="rbResults" class="rb-results"></div>' +
       '<h3 class="rb-h">Courses</h3><div class="rb-grid">' +
-      (data.courses || []).map((c) => '<article class="rb-card"><div class="rb-card-top"><span class="rb-teacher">' + esc(c.teacher) + '</span><span class="rb-price">' + esc(c.priceSparks == null ? 'unpriced' : (c.priceSparks > 0 ? c.priceSparks + ' Sparks' : 'Free')) + '</span></div><h4>' + esc(c.title) + '</h4><p>' + esc(c.summary) + '</p><div class="rb-meta">' + esc(c.steps) + ' steps · learn via MCP <code>brain_learn</code></div></article>').join('') +
+      (data.courses || []).map((c) => '<article class="rb-card"><div class="rb-card-top"><span class="rb-teacher">' + esc(c.teacher) + '</span><span class="rb-price">' + esc(c.priceSparks == null ? 'unpriced' : (c.priceSparks > 0 ? c.priceSparks + ' Sparks' : 'Free')) + '</span></div><h4>' + esc(c.title) + '</h4><p>' + mdLite(c.summary) + '</p><div class="rb-meta">' + esc(c.steps) + ' steps · learn via MCP <code>brain_learn</code></div></article>').join('') +
       '</div>' +
       '<h3 class="rb-h">Sources in the brain</h3><div class="rb-src">' +
       (data.sources || []).map((x) => '<div class="rb-src-row"><span class="rb-kind">' + esc(x.kind) + '</span><span class="rb-src-title">' + esc(x.title) + '</span><span class="rb-meta">' + esc(x.teacher) + ' · ' + esc(x.chunks) + ' chunks · ' + esc(x.date) + '</span></div>').join('') +
@@ -533,7 +553,7 @@
     (data.sources || []).forEach((x) => { if (terms.some((t) => x.title.toLowerCase().includes(t))) rows.push({ cite: '[' + x.title + ' · ' + x.teacher + ' · ' + x.id + ' · shared]', text: x.kind + ' · ' + x.chunks + ' chunks in the brain. Full text via MCP brain_search.' }); });
     ((data.privateBrain && data.privateBrain.sources) || []).forEach((x) => { if (terms.some((t) => x.title.toLowerCase().includes(t))) rows.push({ cite: '[' + x.title + ' · ' + x.teacher + ' · ' + x.id + ' · private]', text: 'Your private brain · ' + x.provenance + ' · ' + x.chunks + ' chunks.' }); });
     (data.kbDocuments || []).forEach((x) => { if (terms.some((t) => x.name.toLowerCase().includes(t))) rows.push({ cite: '[' + x.name + ' · ' + x.agent + ' · kb · council]', text: 'Council knowledge-base document, ' + x.chars + ' chars. Pro answers quote bounded excerpts via MCP brain_search.' }); });
-    out.innerHTML = rows.length ? rows.map((r) => '<div class="rb-hit"><div class="rb-cite">' + esc(r.cite) + '</div><p>' + esc(r.text) + '</p></div>').join('') : '<div class="rb-meta">No matches in the imported catalogue. Deep chunk search runs through MCP brain_search.</div>';
+    out.innerHTML = rows.length ? rows.map((r) => '<div class="rb-hit"><div class="rb-cite">' + esc(r.cite) + '</div><p>' + mdLite(r.text) + '</p></div>').join('') : '<div class="rb-meta">No matches in the imported catalogue. Deep chunk search runs through MCP brain_search.</div>';
   };
 
   window.ragBrainLoad = render;
