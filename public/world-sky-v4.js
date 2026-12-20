@@ -18,7 +18,8 @@
  *           enableShadowsOn(obj, {cast, receive}), addNightRamp(obj, key, day, night), addEmissive(mat, {dayMul, nightMul}),
  *           mesh, uniforms, stats(), dispose() }
  * Time convention (same as world-water.js sunDirectionForTime): 0 midnight · 0.25 sunrise · 0.5 noon · 0.75 sunset.
- * URL: ?time=0.8 (start time) · ?daylen=6 (real minutes per game day).
+ * URL: ?time=0.8 (start time) · ?daylen=6 (real minutes per game day) · ?cloudrim=1 (opt-in cloud
+ *      silver-lining, default off = previous shader exactly; ?cloudrim=0.5 sets strength 0..1).
  * Node: require('./world-sky-v4.js') → the pure helpers (tests: tools/tests/sky.test.cjs). Docs: docs/SKY-DAYNIGHT.md
  */
 (function (root) {
@@ -183,6 +184,9 @@
   function auroraLevel(night, strength) {
     return smoothstep(0.35, 0.85, clamp(night, 0, 1)) * clamp(strength == null ? 0.85 : strength, 0, 1);
   }
+  // Cloud silver-lining (opt-in): forward-scatter rim peaking at cloud borders.
+  // cov 0 or 1 (clear / solid overcast) -> 0; cov 0.5 (the edge) -> 1. Pure mirror of the FRAG term.
+  function cloudEdge(cov) { var c = clamp(isFinite(cov) ? cov : 0, 0, 1); return c * (1 - c) * 4; }
   // Lamp/window ramp factor (2026-11-30 finish loop): exterior lamps and window emissive start
   // warming during the golden band and reach full just after sunset, instead of waiting for the
   // deep-night factor — the same golden-aware curve the interior cycle uses, so inside and
@@ -338,11 +342,13 @@
   }
 
   function parseUrlOverrides(search) {
-    var r = { time: null, daylen: null };
+    var r = { time: null, daylen: null, cloudRim: null };
     if (!search) return r;
     var mt = /[?&]time=([0-9.]+)/.exec(search), md = /[?&]daylen=([0-9.]+)/.exec(search);
     if (mt) { var tv = parseFloat(mt[1]); if (isFinite(tv)) r.time = ((tv % 1) + 1) % 1; }
     if (md) { var dv = parseFloat(md[1]); if (isFinite(dv) && dv > 0) r.daylen = dv; }
+    var mc = /[?&]cloudrim=([0-9.]+)/.exec(search);
+    if (mc) { var cv = parseFloat(mc[1]); if (isFinite(cv)) r.cloudRim = cv === 1 ? 0.35 : clamp(cv, 0, 1); }   // =1 is the on-switch (default strength); other values are the strength
     return r;
   }
 
@@ -362,7 +368,7 @@
     NIGHT_THEMES: NIGHT_THEMES, REALM_NIGHT_THEMES: REALM_NIGHT_THEMES, nightThemeFor: nightThemeFor, auroraLevel: auroraLevel, DEFAULT_PATTERN: DEFAULT_PATTERN, DEFAULT_PLANETS: DEFAULT_PLANETS,
     lampFactor: lampFactor, blendThemeStep: blendThemeStep, themeStateOf: themeStateOf,
     DAY_PATTERNS: DAY_PATTERNS, dayPatternFor: dayPatternFor,
-    parseUrlOverrides: parseUrlOverrides, QUALITY: QUALITY
+    parseUrlOverrides: parseUrlOverrides, QUALITY: QUALITY, cloudEdge: cloudEdge
   };
 
   // ───────────────────────────── shader ──
@@ -378,7 +384,7 @@
 
   var FRAG = [
     'uniform vec3 uZenith, uHorizon, uGround, uGlow, uCloudLit, uCloudDark, uEmeraldCol, uSunDir, uMoonDir, uSunColor;',
-    'uniform float uTime, uWarm, uEmerald, uStars, uSunVis, uMoonVis, uMoonPhase, uCloudCover, uCloudOct, uStars2, uSunSize, uMoonSize, uStarDensity, uBandStrength;',
+    'uniform float uTime, uWarm, uEmerald, uStars, uSunVis, uMoonVis, uMoonPhase, uCloudCover, uCloudOct, uCloudRim, uStars2, uSunSize, uMoonSize, uStarDensity, uBandStrength;',
     'uniform vec2 uWind;',
     'uniform mat3 uStarRot;',
     'varying vec3 vDir;',
@@ -452,6 +458,8 @@
     '    float cov = smoothstep(1.0 - uCloudCover, 1.0 - uCloudCover + 0.3, n);',
     '    float a = cov * smoothstep(0.0, 0.1, h) * (1.0 - 0.65 * smoothstep(0.45, 0.95, h)) * 0.85;',
     '    vec3 cc = mix(uCloudDark, uCloudLit, 0.45 + 0.55 * n) + uGlow * pow(mup, 6.0) * 0.8 * (0.3 + 0.7 * uSunVis);',
+    // silver-lining: uCloudRim 0 (default) adds exactly 0; rim peaks at cov=0.5, sun-side only
+    '    cc += uGlow * (cov * (1.0 - cov) * 4.0) * pow(mup, 3.0) * uCloudRim * uSunVis;',
     '    col = mix(col, cc, a);',
     '  }',
     '  col += (h21(gl_FragCoord.xy) - 0.5) / 255.0;',   // dither: no banding in the dark gradients
@@ -555,7 +563,7 @@
       uTime: { value: 0 }, uWarm: { value: 0 }, uEmerald: { value: 0 }, uStars: { value: 0 }, uSunVis: { value: 1 }, uMoonVis: { value: 0 },
       uMoonPhase: { value: Math.PI }, uCloudCover: { value: opts.cloudCover != null ? opts.cloudCover : (typeof location !== 'undefined' && /[?&]clouds=1\b/.test(location.search) ? 0.42 : 0.0) }, uCloudOct: { value: 4 },
       uStars2: { value: 1 }, uSunSize: { value: opts.sunSize || 0.022 }, uMoonSize: { value: opts.moonSize || 0.03 },
-      uStarDensity: { value: 1 }, uBandStrength: { value: 1 },   // loop 4: per-realm sky pattern (themeCur.pattern, eased)
+      uCloudRim: { value: opts.cloudRim != null && isFinite(opts.cloudRim) ? clamp(opts.cloudRim, 0, 1) : (url.cloudRim != null ? url.cloudRim : 0) }, uStarDensity: { value: 1 }, uBandStrength: { value: 1 },   // loop 4: per-realm sky pattern (themeCur.pattern, eased)
       uWind: { value: new THREE.Vector2(opts.windX != null ? opts.windX : 0.004, opts.windZ != null ? opts.windZ : 0.0015) },
       uStarRot: { value: new THREE.Matrix3() }
     };
@@ -890,6 +898,8 @@
         o = o || {}; var base = o.base != null ? o.base : (mat.emissiveIntensity != null ? mat.emissiveIntensity : 1);
         return api.addNightRamp(mat, 'emissiveIntensity', base * (o.dayMul != null ? o.dayMul : 0.25), base * (o.nightMul != null ? o.nightMul : 1.6));
       },
+      // Opt-in cloud silver-lining strength 0..1 (0 = previous shader exactly). Bad input is ignored.
+      setCloudRim: function (v) { if (isFinite(v)) uniforms.uCloudRim.value = clamp(+v, 0, 1); return uniforms.uCloudRim.value; },
       setQuality: function (name) {
         var q = QUALITY[name] || QUALITY.MEDIUM;
         uniforms.uCloudOct.value = q.oct; uniforms.uStars2.value = q.stars2; shadowEvery = q.every;
@@ -917,7 +927,7 @@
       },
       stats: function () {
         return { time: +time.toFixed(4), phase: phase, night: +ls.night.toFixed(3), sunElev: +ls.e.toFixed(3), light: ls.moon ? 'moon' : 'sun',
-          intensity: +ls.intensity.toFixed(3), shadowMap: shadowsOn ? mapSize : 0, shadowEvery: shadowEvery, dayLengthMin: dayLenMin, drawCalls: 1 };
+          intensity: +ls.intensity.toFixed(3), cloudCover: +uniforms.uCloudCover.value.toFixed(3), cloudRim: uniforms.uCloudRim.value, shadowMap: shadowsOn ? mapSize : 0, shadowEvery: shadowEvery, dayLengthMin: dayLenMin, drawCalls: 1 };
       },
       dispose: function () {
         scene.remove(auroraGroup); auroraMat.dispose();

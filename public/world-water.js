@@ -777,15 +777,21 @@
   // presentation terms — detail slopes, caustics, refraction shimmer, glitter, reflection and
   // foam intensity. Wave set, levels, tide and CPU mirrors are identical at every tier.
   var QUALITY_PROFILES = {
-    POTATO: { name: 'POTATO', detail: 0.45, caustic: 0.25, refraction: 0.25, glitter: 0.30, reflection: 0.75, foam: 0.70 },
-    LOW: { name: 'LOW', detail: 0.65, caustic: 0.50, refraction: 0.50, glitter: 0.55, reflection: 0.85, foam: 0.85 },
-    MEDIUM: { name: 'MEDIUM', detail: 1.0, caustic: 1.0, refraction: 1.0, glitter: 1.0, reflection: 1.0, foam: 1.0 },
-    HIGH: { name: 'HIGH', detail: 1.15, caustic: 1.25, refraction: 1.15, glitter: 1.20, reflection: 1.05, foam: 1.05 },
-    ULTRA: { name: 'ULTRA', detail: 1.25, caustic: 1.40, refraction: 1.25, glitter: 1.35, reflection: 1.10, foam: 1.10 }
+    POTATO: { name: 'POTATO', aniso: 2, detail: 0.45, caustic: 0.25, refraction: 0.25, glitter: 0.30, reflection: 0.75, foam: 0.70 },
+    LOW: { name: 'LOW', aniso: 4, detail: 0.65, caustic: 0.50, refraction: 0.50, glitter: 0.55, reflection: 0.85, foam: 0.85 },
+    MEDIUM: { name: 'MEDIUM', aniso: 8, detail: 1.0, caustic: 1.0, refraction: 1.0, glitter: 1.0, reflection: 1.0, foam: 1.0 },
+    HIGH: { name: 'HIGH', aniso: 8, detail: 1.15, caustic: 1.25, refraction: 1.15, glitter: 1.20, reflection: 1.05, foam: 1.05 },
+    ULTRA: { name: 'ULTRA', aniso: 8, detail: 1.25, caustic: 1.40, refraction: 1.25, glitter: 1.35, reflection: 1.10, foam: 1.10 }
   };
   function qualityProfile(name) {
     var p = QUALITY_PROFILES[(typeof name === 'string' && name) ? name.toUpperCase() : 'MEDIUM'] || QUALITY_PROFILES.MEDIUM;   // string names only: a non-string tier reads MEDIUM, never coerces or throws
-    return { name: p.name, detail: p.detail, caustic: p.caustic, refraction: p.refraction, glitter: p.glitter, reflection: p.reflection, foam: p.foam };
+    return { name: p.name, aniso: p.aniso, detail: p.detail, caustic: p.caustic, refraction: p.refraction, glitter: p.glitter, reflection: p.reflection, foam: p.foam };
+  }
+  // Anisotropy the governor asks for at a tier, capped by the GPU (and the module's historic 8).
+  // MEDIUM = min(8, cap) = exactly the fixed value every tier used before this hook existed.
+  function anisotropyForQuality(name, cap) {
+    var c = (typeof cap === 'number' && isFinite(cap)) ? Math.max(1, Math.min(8, cap)) : 8;
+    return Math.max(1, Math.min(qualityProfile(name).aniso, c));
   }
   // visual-anchor 2026-12-05: CPU mirror of the shader Beer-Lambert term so depth-driven
   // water color is testable without a GPU. Coefficients match uAbsorption/uScattering defaults.
@@ -812,7 +818,11 @@
     var dcA = detailComps(lp, TILE1, 3, 8, rand), dcB = detailComps(lp, TILE1, 8, 20, rand);
     var bandA = { scale: 1e-6, omega: dcA.omega }, bandB = { scale: 1e-6, omega: dcB.omega };
     var anisoRaw = renderer && renderer.capabilities ? renderer.capabilities.getMaxAnisotropy() : 4;
-    var aniso = isFinite(anisoRaw) ? Math.max(1, Math.min(8, anisoRaw)) : 4;   // finite guard: a NaN anisotropy must never reach the textures
+    var anisoCap = isFinite(anisoRaw) ? Math.max(1, Math.min(8, anisoRaw)) : 4;   // finite guard: a NaN anisotropy must never reach the textures
+    var aniso = anisoCap;   // current value; MEDIUM keeps this exactly, POTATO/LOW step down (see setQuality)
+    var anisoPinned = opts.anisotropy != null && isFinite(opts.anisotropy);   // explicit host pin wins over the governor
+    if (anisoPinned) aniso = Math.max(1, Math.min(anisoCap, opts.anisotropy));
+    var anisoOff = typeof location !== 'undefined' && /[?&]wateraf=0\b/.test(location.search);   // ?wateraf=0 = old fixed anisotropy
     function repTex(data, size) {
       var t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1050,8 +1060,23 @@
     var api = {
       group: group, uniforms: U, waves: waves, quality: 'MEDIUM',
       // Governor hook: presentation gains only; heights/levels/tide/CPU mirror are untouched.
+      // Governor/host hook (mirrors terrain setAnisotropy): detail/foam textures only, clamped
+      // 1..GPU cap (max 8, the historic ceiling), re-uploads only on change. An explicit call pins
+      // the value so later setQuality tiers do not override the host. Bad input is ignored.
+      setAnisotropy: function (n) {
+        if (!isFinite(n)) return aniso;
+        anisoPinned = true;
+        var v = Math.max(1, Math.min(anisoCap, +n));
+        if (v !== aniso) { aniso = v; [texA, texB, foamTex].forEach(function (t) { t.anisotropy = v; t.needsUpdate = true; }); }
+        return aniso;
+      },
+      anisotropy: function () { return aniso; },
       setQuality: function (name) {
         var p = qualityProfile(name);
+        if (!anisoPinned && !anisoOff) {
+          var av = anisotropyForQuality(p.name, anisoCap);
+          if (av !== aniso) { aniso = av; [texA, texB, foamTex].forEach(function (t) { t.anisotropy = av; t.needsUpdate = true; }); }
+        }
         U.uQualityDetail.value = p.detail; U.uCausticGain.value = p.caustic;
         U.uRefractionGain.value = p.refraction; U.uGlitterGain.value = p.glitter;
         U.uReflection.value = p.reflection; U.uFoamIntensity.value = p.foam;
@@ -1174,6 +1199,7 @@
   window.buildWorldWater.sunDirectionForTime = sunDirectionForTime;
   window.buildWorldWater.shallowClarityK = shallowClarityK;
   window.buildWorldWater.qualityProfile = qualityProfile;
+  window.buildWorldWater.anisotropyForQuality = anisotropyForQuality;
   window.buildWorldWater.depthAbsorption = depthAbsorption;
   window.buildWorldWater.PM = PM;
 })();
