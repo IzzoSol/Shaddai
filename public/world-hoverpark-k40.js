@@ -206,7 +206,11 @@
       var tierMat = new THREE.MeshStandardMaterial({ color: 0x1c2530, emissive: 0x0b3a2a, emissiveIntensity: 0.55, metalness: 0.5, roughness: 0.4 });
       var trimMat = new THREE.MeshStandardMaterial({ color: 0xE8C45C, emissive: 0xE8C45C, emissiveIntensity: 0.45, metalness: 0.95, roughness: 0.25 });
       var laneMat = new THREE.MeshBasicMaterial({ color: 0x00FF9C });
-      var tierXf = [], trimXf = [], railXf = [], postXf = [], seatXf = [], backXf = [], stairXf = [];
+      var tierXf = [], trimXf = [], railXf = [], postXf = [], seatXf = [], backXf = [], backCol = [], stairXf = [];
+      // venue detail pass (additive): seat pedestals (cushions floated 0.36 m over the tier),
+      // tier-tread tile seams, a front mid-rail + rear top-row rail. No seat/collision/height
+      // changes; every new part is one instanced draw reusing the stand transforms/gaps.
+      var pedestalXf = [], tileXf = [], rearRailXf = [], rearPostXf = [];
       var M4 = function (x, y, z, ry, sx, sy, sz) { return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(sx, sy, sz)); };
       var AISLES = STAND.aisles;
       STAND.centres.forEach(function (cen, ci) {
@@ -220,6 +224,9 @@
             var chord = 2 * rc * Math.sin(3.75 * Math.PI / 180) + 0.06;
             tierXf.push(M4(bxm, (top + STAND.floor) / 2, -bym, am + Math.PI / 2, chord, top - STAND.floor, STAND.depth));
             trimXf.push(M4(Math.cos(am) * (rc - STAND.depth / 2 + 0.08), top + 0.05, -Math.sin(am) * (rc - STAND.depth / 2 + 0.08), am + Math.PI / 2, chord, 0.1, 0.16));
+            // tread tile seams: radial grout strips at chunk joints + mid-chunk, so each tier
+            // reads as laid floor tiles (CYON/MAGMA arena bar) instead of one plain slab
+            [ca, ca + 3.75 * Math.PI / 180].forEach(function (ta) { var tm = cen + ta; tileXf.push(M4(Math.cos(tm) * rc, top + 0.02, -Math.sin(tm) * rc, tm + Math.PI / 2, 0.07, 0.04, STAND.depth - 0.35)); });
           }
           // seats along the row arc; alternate rows staggered half a pitch; aisles left open
           var step = STAND.pitch / rc, off = (row % 2) * step / 2;
@@ -228,7 +235,9 @@
             if (isN && Math.abs(bx2) < 8.5) continue;
             var inAisle = AISLES.some(function (al) { return Math.abs(sa - al) * rc < 1.1; }); if (inAisle) continue;
             seatXf.push(M4(bx2, top + 0.45, -by2, a2 + Math.PI / 2, 1, 1, 1));
+            pedestalXf.push(M4(bx2, top + 0.18, -by2, a2 + Math.PI / 2, 1, 1, 1));   // seat pedestal: tier top -> cushion underside
             backXf.push(M4(bx2 + Math.cos(a2) * 0.42, top + 0.85, -(by2 + Math.sin(a2) * 0.42), a2 + Math.PI / 2, 1, 1, 1));
+            backCol.push(new THREE.Color(ci === 0 ? 0x1b6f86 : ci === 2 ? 0x8a2a5e : 0x1f7a5c));   // E=CYON slate, W=MAGMA slate, N/S keep the park green
             var wp = world(bx2, by2);
             standSeats.push({ id: 'hoverskate-stand-' + ci + '-r' + row + '-' + standSeats.length, x: wp.x, y: g0 + (top + 0.45) * U, z: wp.z, yaw: Math.atan2(A.x - wp.x, A.z - wp.z) });
           }
@@ -239,6 +248,11 @@
           if (isN && Math.abs(bxr) < 8.5) continue;
           if (AISLES.some(function (al) { return Math.abs((ra + 3.75 * Math.PI / 180) - al) * rr2 < 1.3; })) continue;   // aisle entry gap
           railXf.push(M4(bxr, standTierY(0) + 0.95, -byr, rm + Math.PI / 2, 2 * rr2 * Math.sin(3.75 * Math.PI / 180), 0.09, 0.09));
+          railXf.push(M4(bxr, standTierY(0) + 0.5, -byr, rm + Math.PI / 2, 2 * rr2 * Math.sin(3.75 * Math.PI / 180), 0.07, 0.07));   // front mid-rail, same aisle gaps
+          var rr3 = STAND.rIn + STAND.depth * STAND.rows - 0.3;   // rear rail behind the top row, inside the fascia
+          rearRailXf.push(M4(Math.cos(rm) * rr3, standTierY(STAND.rows - 1) + 0.95, -Math.sin(rm) * rr3, rm + Math.PI / 2, 2 * rr3 * Math.sin(3.75 * Math.PI / 180), 0.09, 0.09));
+          rearRailXf.push(M4(Math.cos(rm) * rr3, standTierY(STAND.rows - 1) + 0.5, -Math.sin(rm) * rr3, rm + Math.PI / 2, 2 * rr3 * Math.sin(3.75 * Math.PI / 180), 0.07, 0.07));
+          rearPostXf.push(M4(Math.cos(cen + ra) * rr3, standTierY(STAND.rows - 1) + 0.47, -Math.sin(cen + ra) * rr3, 0, 1, 0.95, 1));
           postXf.push(M4(Math.cos(cen + ra) * rr2, standTierY(0) + 0.47, -Math.sin(cen + ra) * rr2, 0, 1, 0.95, 1));
         }
         // rear access stairs at each aisle: 20 steps from the walkway ring (r66) to the top tier,
@@ -283,20 +297,25 @@
         AISLES.forEach(function (al2) { var na = cen2 + al2; if (ci2 === 1 && Math.abs(Math.cos(na) * 60) < 8.5) return;
           for (var nr = 0; nr < STAND.rows; nr++) { var nrr = STAND.rIn + STAND.depth * nr + 0.1; nosingXf.push(M4(Math.cos(na) * nrr, standTierY(nr) + 0.04, -Math.sin(na) * nrr, na + Math.PI / 2, 2.2, 0.08, 0.14)); } });
       });
-      function inst(geo, mat, xf, name) { var im = new THREE.InstancedMesh(geo, mat, Math.max(1, xf.length)); im.name = name; xf.forEach(function (m, i) { im.setMatrixAt(i, m); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); sg.add(im); return im; }
+      function inst(geo, mat, xf, name, colors) { var im = new THREE.InstancedMesh(geo, mat, Math.max(1, xf.length)); im.name = name; xf.forEach(function (m, i) { im.setMatrixAt(i, m); if (colors) im.setColorAt(i, colors[i]); }); im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); sg.add(im); return im; }
       inst(new THREE.BoxGeometry(1, 1, 1), tierMat, tierXf, 'stand-tiers');
       inst(new THREE.BoxGeometry(1, 1, 1), trimMat, fasciaXf, 'stand-rear-fascia');
       inst(new THREE.BoxGeometry(1, 1, 1), laneMat, nosingXf, 'stand-aisle-nosing');
       inst(new THREE.BoxGeometry(1, 1, 1), trimMat, trimXf, 'stand-row-trim');
       inst(new THREE.BoxGeometry(1, 1, 1), trimMat, railXf, 'stand-front-rail');
       inst(new THREE.BoxGeometry(0.1, 1, 0.1), trimMat, postXf, 'stand-rail-posts');
+      inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x2b3644, emissive: 0x0a1420, emissiveIntensity: 0.4, metalness: 0.55, roughness: 0.35 }), tileXf, 'stand-tread-tiles');
+      inst(new THREE.BoxGeometry(1, 1, 1), trimMat, rearRailXf, 'stand-rear-rail');
+      inst(new THREE.BoxGeometry(0.1, 1, 0.1), trimMat, rearPostXf, 'stand-rear-rail-posts');
       inst(new THREE.BoxGeometry(0.95, 0.18, 0.85), new THREE.MeshStandardMaterial({ color: 0xe9ddc4, roughness: 0.5, metalness: 0.12 }), seatXf, 'stand-seat-cushions');
-      inst(new THREE.BoxGeometry(0.95, 0.95, 0.16), new THREE.MeshStandardMaterial({ color: 0x1f7a5c, roughness: 0.5, metalness: 0.12, emissive: 0x06231a, emissiveIntensity: 0.3 }), backXf, 'stand-seat-backs');
+      inst(new THREE.BoxGeometry(0.2, 0.36, 0.5), new THREE.MeshStandardMaterial({ color: 0x141c28, metalness: 0.6, roughness: 0.4 }), pedestalXf, 'stand-seat-pedestals');
+      inst(new THREE.BoxGeometry(0.95, 0.95, 0.16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.12, emissive: 0x06231a, emissiveIntensity: 0.3 }), backXf, 'stand-seat-backs', backCol);
       inst(new THREE.BoxGeometry(1, 1, 1), trimMat, stairXf, 'stand-access-steps');
       // walkway ring strip on the park floor behind the stands (access apron at the stair feet, r 67.5)
       var walk = new THREE.Mesh(new THREE.TorusGeometry(67.5, 0.14, 4, 128), laneMat); walk.rotation.x = Math.PI / 2; walk.position.y = STAND.floor + 0.06; walk.name = 'stand-walkway-ring'; sg.add(walk);
       o.scene.add(sg); S.stands = sg; S.seats = standSeats;
       standStats.seats = standSeats.length; standStats.tierChunks = tierXf.length; standStats.stairSteps = stairXf.length;
+      standStats.pedestals = pedestalXf.length; standStats.treadTiles = tileXf.length; standStats.rearRailSegs = rearRailXf.length;
       // access continuity: walkway ring -> rear stairs (0.56 m steps) -> aisle sub-steps (0.27 m) -> every row
       standStats.accessMaxRise = (standTierY(STAND.rows - 1) - STAND.floor) / 20; standStats.topY = standTierY(STAND.rows - 1);
       if (root.WorldSit && root.WorldSit.register) standSeats.forEach(function (s) { root.WorldSit.register(s); });
@@ -338,6 +357,15 @@
       function fpx(m) { return (m + 34) / 68 * 1024; }
       fx2.fillStyle = '#05070b'; fx2.fillRect(0, 0, 1024, 1024);
       fx2.fillStyle = 'rgba(39,224,255,0.10)'; fx2.fillRect(512, 0, 512, 1024); fx2.fillStyle = 'rgba(255,63,164,0.10)'; fx2.fillRect(0, 0, 512, 1024);
+      // laid-tile detail (arena ref): 4 m checker clusters in each team colour + fine 2 m
+      // grout under the main grid; deterministic, canvas-only, markings drawn over it below
+      for (var tx4 = -32; tx4 < 32; tx4 += 4) for (var ty4 = -32; ty4 < 32; ty4 += 4) {
+        if (Math.hypot(tx4 + 2, ty4 + 2) > 32 || ((tx4 / 4 + ty4 / 4) % 2 !== 0)) continue;
+        fx2.fillStyle = tx4 >= 0 ? 'rgba(39,224,255,0.13)' : 'rgba(255,63,164,0.13)';
+        fx2.fillRect(fpx(tx4) + 1, fpx(ty4) + 1, fpx(tx4 + 4) - fpx(tx4) - 2, fpx(ty4 + 4) - fpx(ty4) - 2);
+      }
+      fx2.strokeStyle = 'rgba(255,255,255,0.035)'; fx2.lineWidth = 1;
+      for (var gf = -32; gf <= 32; gf += 2) { fx2.beginPath(); fx2.moveTo(fpx(gf), 0); fx2.lineTo(fpx(gf), 1024); fx2.stroke(); fx2.beginPath(); fx2.moveTo(0, fpx(gf)); fx2.lineTo(1024, fpx(gf)); fx2.stroke(); }
       fx2.strokeStyle = 'rgba(255,255,255,0.07)'; fx2.lineWidth = 1;
       for (var gg = -32; gg <= 32; gg += 4) { fx2.beginPath(); fx2.moveTo(fpx(gg), 0); fx2.lineTo(fpx(gg), 1024); fx2.stroke(); fx2.beginPath(); fx2.moveTo(0, fpx(gg)); fx2.lineTo(1024, fpx(gg)); fx2.stroke(); }
       fx2.strokeStyle = '#E8C45C'; fx2.lineWidth = 4; fx2.beginPath(); fx2.moveTo(512, 0); fx2.lineTo(512, 1024); fx2.stroke();
