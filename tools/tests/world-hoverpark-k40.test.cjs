@@ -36,6 +36,11 @@ check('corridor width bounded', hAt(8, -170) === null);
 check('far query early-out null', api.heightAt(5000 * U, 5000 * U) === null);
 check('bowl ring height rises', hAt(41, 0) > 10 + 0.4 * U);
 check('door starts closed, not culled', api.door().open === 0 && api.door().culled === false);
+// venue detail pass: pedestals/tiles/rear rail are additive — seat count and access unchanged
+check('seat count unchanged (462)', api.seats.length === 462 && api.standStats.seats === 462);
+check('every seat has a pedestal', api.standStats.pedestals === api.seats.length);
+check('tier tread tiles laid', api.standStats.treadTiles === 270);
+check('rear rail top+mid segments', api.standStats.rearRailSegs === 58);
 
 console.log(`world-hoverpark-k40: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
