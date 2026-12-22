@@ -108,3 +108,8 @@ test('agent api fails soft with empty input / no Last.fm key', async () => {
   assert.deepStrictEqual(await api.similar('a', 'b'), []);
   assert.strictEqual(await api.about(''), null);
 });
+test('sliceTimes chops evenly and clamps', () => {
+  assert.deepStrictEqual(tt.sliceTimes(8, 4).map((s) => s.start), [0, 2, 4, 6]);
+  assert.strictEqual(tt.sliceTimes(10, 0).length, 8);
+  assert.strictEqual(tt.sliceTimes(10, 99).length, 32);
+});

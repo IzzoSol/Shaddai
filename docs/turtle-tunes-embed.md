@@ -34,3 +34,5 @@ Note on "ISO UI": the supplied repo list contains pmndrs/uikit (React Three
 Fiber UI). The Shaddai site is vanilla HTML/JS with no React/R3F, so the embed
 mirrors the isometric/layered look in vanilla instead of forcing a framework
 rewrite into the site. If a React surface lands later, uikit is the route.
+
+Sampler: drag-drop MP3/WAV onto the embed, 8 chop pads, tempo/pitch/filter/echo/loop (Web Audio, fail-soft). Cinematic 'Turtle Tunes by Shaddai AI' intro on mount. Gesture approach mirrors IzzoSol/TurtleTunez (Vite+MediaPipe gesture synth, 2026-11-09) — that full app stays standalone; the embed reuses the same MediaPipe Hands route in vanilla JS rather than copying the Vite app into this site.

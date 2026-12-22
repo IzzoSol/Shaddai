@@ -60,7 +60,7 @@ async function genreList() {
     const j = await (await fetch('https://api.deezer.com/genre', { signal: TO(10000) })).json();
     _genres = (j.data || []).filter((g) => g.id !== 0).map((g) => ({ id: g.id, name: g.name, picture: g.picture }));
   } catch (_) { _genres = _genres || []; }
-  _genresAt = Date.now();
+  if (_genres.length) _genresAt = Date.now(); // transient failure: retry next call, don't cache empty for 24h
   return _genres;
 }
 
@@ -70,7 +70,7 @@ async function genreChart(genreId, limit = 10) {
     const tracks = (j.tracks && j.tracks.data) || [];
     const mapped = tracks.filter((x) => x.preview).map((x) => ({ source: 'deezer', full: false, name: x.title,
       artist: (x.artist && x.artist.name) || '', album: (x.album && x.album.title) || '',
-      art: (x.album && x.album.cover_medium) || null, duration: x.duration || 30, stream: x.preview }));
+      art: (x.album && x.album.cover_medium) || null, duration: 30, stream: x.preview })); // preview is 30s; x.duration is full-song length and would stall the queue timer
     return filterKnockoffs(mapped, '');
   } catch (_) { return []; }
 }
@@ -89,7 +89,7 @@ async function albumTracks(albumId) {
     const tracks = (j.tracks && j.tracks.data) || [];
     return tracks.filter((x) => x.preview).map((x) => ({ source: 'deezer', full: false, name: x.title,
       artist: (x.artist && x.artist.name) || (j.artist && j.artist.name) || '', album: j.title || '',
-      art: j.cover_medium || null, duration: x.duration || 30, stream: x.preview }));
+      art: j.cover_medium || null, duration: 30, stream: x.preview })); // 30s preview, not full track length
   } catch (_) { return []; }
 }
 
