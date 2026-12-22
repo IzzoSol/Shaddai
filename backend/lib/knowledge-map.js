@@ -23,6 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { topicsFor } = require('./rag-subjects');
 
 const RAG = path.join(__dirname, '..', 'data', 'rag');
 const AGENTS_DIR = path.join(__dirname, '..', 'data', 'agents');
@@ -160,7 +161,8 @@ function forAgent(agent) {
   let organized = 0;
 
   for (const d of digests) {
-    const topics = Array.isArray(d.topics) ? d.topics : [];
+    // Synthesized topics win; rag-subjects shelves digests that have none.
+    const topics = (Array.isArray(d.topics) && d.topics.length) ? d.topics : topicsFor(A, d.name);
     if (topics.length) organized++;
     const entry = {
       name: d.name,
