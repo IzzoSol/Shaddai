@@ -168,19 +168,22 @@ function resultRow(tr, rid, i) {
 // browse — neither carries a stream URL) into real playable tracks via the
 // existing multi-source search. Stops once `limit` resolve, so a long
 // candidate list doesn't hammer three search APIs for hits we'll discard.
-async function resolveCandidates(candidates, limit) {
+async function resolveCandidates(candidates, limit, excludeKeys) {
   const out = [];
+  const seen = new Set(excludeKeys || []);
   for (const c of candidates) {
     if (out.length >= limit) break;
     const hits = await src.search(c.artist + ' ' + c.name, { full: false });
-    if (hits[0]) out.push(hits[0]);
+    const hit = hits.find((h) => !seen.has((String(h.name) + '|' + String(h.artist)).toLowerCase()));
+    if (hit) { seen.add((String(hit.name) + '|' + String(hit.artist)).toLowerCase()); out.push(hit); }
   }
   return out;
 }
 
 async function resolveSimilar(seedArtist, seedTitle, limit = 6) {
   const candidates = await lastfm.similarTracks(seedArtist, seedTitle, limit * 2);
-  return resolveCandidates(candidates, limit);
+  const seedKey = (String(seedTitle) + '|' + String(seedArtist)).toLowerCase();
+  return resolveCandidates(candidates, limit, [seedKey]); // never recommend the seed back to itself
 }
 
 async function playTrack(chatId, tr) {
@@ -429,7 +432,8 @@ async function doPlaylistPicker(chatId, userId, rid, idx) {
   const tr = tracks && tracks[idx];
   if (!tr) return send(chatId, 'That result expired — search again.');
   const names = await profiles.listPlaylists(userId);
-  const rows = names.map((n) => [{ text: '📃 ' + n, callback_data: 'pa:' + rid + ':' + idx + ':' + encodeURIComponent(n) }]);
+  const rows = names.filter((n) => Buffer.byteLength('pa:' + rid + ':' + idx + ':' + encodeURIComponent(n)) <= 64) // Telegram callback_data cap
+    .map((n) => [{ text: '📃 ' + n, callback_data: 'pa:' + rid + ':' + idx + ':' + encodeURIComponent(n) }]);
   rows.push([{ text: '＋ New playlist…', callback_data: 'pn:' + rid + ':' + idx }]);
   return send(chatId, 'Add <b>' + esc(trackLabel(tr)) + '</b> to which playlist?', { inline_keyboard: rows });
 }
@@ -599,12 +603,13 @@ async function handle(update) {
   const chatId = msg.chat && msg.chat.id, userId = msg.from && msg.from.id, text = (msg.text || '').trim();
   if (!chatId || !text) return;
   const isPrivate = !msg.chat || msg.chat.type === 'private';
-  const m = text.match(/^\/([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  const m = text.match(/^\/([a-z0-9_]+)(?:@(\w+))?(?:\s+([\s\S]*))?$/i);
+  if (m && m[2] && m[2].toLowerCase() !== 'turtlemusicbot') return; // addressed to another bot — stay quiet everywhere
   if (!m) { // bare text → treat as a play query, but only in a 1:1 DM
     if (isPrivate) return doPlay(chatId, text, userId);
     return; // groups/supergroups/channels: never react to plain chat text
   }
-  const cmd = m[1].toLowerCase(), arg = (m[2] || '').trim();
+  const cmd = m[1].toLowerCase(), arg = (m[3] || '').trim();
   switch (cmd) {
     case 'start': return sendMascot(chatId, startText(), genreButtons());
     case 'help': return send(chatId, helpText());

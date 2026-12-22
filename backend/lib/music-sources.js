@@ -110,7 +110,7 @@ function filterKnockoffs(tracks, query) {
   const askedForKnockoff = KNOCKOFF_RE.test(q);
   const askedForAudiusStyle = AUDIUS_KNOCKOFF_RE.test(q);
   return tracks.filter((t) => {
-    if (!askedForKnockoff && (KNOCKOFF_RE.test(t.name) || KNOCKOFF_RE.test(t.album || ''))) return false;
+    if (!askedForKnockoff && (KNOCKOFF_RE.test(t.name) || KNOCKOFF_RE.test(t.album || '') || KNOCKOFF_RE.test(t.artist || ''))) return false; // tribute acts hide in the artist field
     if (t.source === 'audius' && !askedForAudiusStyle && (AUDIUS_KNOCKOFF_RE.test(t.name) || AUDIUS_KNOCKOFF_RE.test(t.album || ''))) return false;
     return true;
   });
@@ -119,10 +119,14 @@ function filterKnockoffs(tracks, query) {
 // Soft reorder (never drops anything): a track whose artist is named in the
 // query sorts ahead of one that isn't. Stable — ties keep their prior order.
 function boostCanonicalArtist(tracks, query) {
-  const q = (query || '').toLowerCase();
+  const q = ' ' + (query || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const mentioned = (t) => {
+    const a = String(t.artist || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return a.length >= 3 && q.includes(' ' + a + ' '); // whole-name match; "A"/"U2"-style substrings don't count
+  };
   return [...tracks].sort((a, b) => {
-    const am = a.artist && q.includes(String(a.artist).toLowerCase()) ? 0 : 1;
-    const bm = b.artist && q.includes(String(b.artist).toLowerCase()) ? 0 : 1;
+    const am = mentioned(a) ? 0 : 1;
+    const bm = mentioned(b) ? 0 : 1;
     return am - bm;
   });
 }
@@ -142,9 +146,9 @@ async function search(term, opts) {
   const [a, d] = await Promise.all([audiusSearch(term, 6), deezerSearch(term, 6)]);
   let out = [...d, ...a];
   if (!out.length) out = await itunesSearch(term, 6);
+  out = filterKnockoffs(out, term); // before de-dupe: a knockoff must not shadow the real track with the same name|artist
   const seen = new Set();
   out = out.filter((t) => { const k = (t.name + '|' + t.artist).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
-  out = filterKnockoffs(out, term);
   out = boostCanonicalArtist(out, term);
   return out.slice(0, 8);
 }

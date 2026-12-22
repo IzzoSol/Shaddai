@@ -5,13 +5,14 @@
 // job (backend/turtle-music-bot.js) — this module never touches Telegram.
 'use strict';
 
-const sessions = new Map(); // chatId(string) -> { queue, pos, paused, timer, ownerId }
+const sessions = new Map(); // chatId(string) -> { queue, pos, paused, timer, ownerId, radio }
+const radioPrefs = new Map(); // chatId(string) -> bool; survives startSession so /radio off before /play sticks
 
 function key(chatId) { return String(chatId); }
 
 function startSession(chatId, tracks, ownerId) {
   clearSession(chatId);
-  const s = { queue: (tracks || []).slice(), pos: 0, paused: false, timer: null, ownerId, radio: true };
+  const s = { queue: (tracks || []).slice(), pos: 0, paused: false, timer: null, ownerId, radio: radioPrefs.has(key(chatId)) ? radioPrefs.get(key(chatId)) : true };
   sessions.set(key(chatId), s);
   return s;
 }
@@ -19,6 +20,7 @@ function startSession(chatId, tracks, ownerId) {
 function getSession(chatId) { return sessions.get(key(chatId)) || null; }
 
 function setRadio(chatId, on) {
+  radioPrefs.set(key(chatId), !!on);
   const s = getSession(chatId);
   if (s) s.radio = !!on;
   return !!on;
@@ -26,7 +28,8 @@ function setRadio(chatId, on) {
 
 function isRadio(chatId) {
   const s = getSession(chatId);
-  return s ? s.radio !== false : true; // no session yet → the next one will default to radio-on
+  if (s) return s.radio !== false;
+  return radioPrefs.has(key(chatId)) ? radioPrefs.get(key(chatId)) : true; // default ON
 }
 
 function current(chatId) {
@@ -135,7 +138,7 @@ function clearSession(chatId) {
 
 function _clearAll() {
   for (const [, s] of sessions) { if (s.timer) clearTimeout(s.timer); }
-  sessions.clear();
+  sessions.clear(); radioPrefs.clear();
 }
 
 module.exports = {
