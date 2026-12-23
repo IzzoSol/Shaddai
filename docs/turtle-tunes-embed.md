@@ -7,16 +7,19 @@
 ```
 Auto-mounts. Or `TurtleTunes.mount('#my-div')`.
 
-Visitors get: search + play (Deezer/iTunes previews), pause/next, hand-gesture
+Visitors get: search + play (Deezer/iTunes previews, Enter to search),
+prev/pause/next + lock-screen MediaSession controls, hand-gesture
 control (✊ pause · 🖐 resume · ☝ next · 🤏 volume; MediaPipe Hands via CDN,
-fail-soft without camera), and ⏺ session recording (canvas visualizer +
-audio → downloadable `.webm`, fail-soft without MediaRecorder).
+fail-soft without camera), and ⏺ session recording (animated canvas
+visualizer with live levels + audio → downloadable `.webm`, or `.mp4` where
+that's what the browser records; repeatable — the WebAudio source node is
+cached, fail-soft without MediaRecorder).
 
 ## Agent API (browser / Muse / Shaddai agents)
 ```js
 await TurtleTunes.search('daft punk')   // -> [track]
 await TurtleTunes.play('get lucky')     // or play(trackObject)
-TurtleTunes.pause(); TurtleTunes.next(); TurtleTunes.setVolume(0.5)
+TurtleTunes.pause(); TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5)
 TurtleTunes.current(); TurtleTunes.queue()
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn)
 await TurtleTunes.gestures.start()      // false if unavailable
