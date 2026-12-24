@@ -9,10 +9,11 @@
    .queue(), .state() one-call snapshot {playing,pos,queueLength,current,
    time,duration,progress,repeat,shuffle,volume,muted,rate},
    .setVolume(0..1), .toggleMute(), .volume(), .muted(),
-   .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn) -> unsubscribe fn,
+   .setRate(0.5..2)/.cycleRate()/.rate(), .setSleepTimer(minutes)/.sleepTimer(),
+   .on(event, fn) -> unsubscribe fn,
    .off(event, fn), .gestures.start()/stop(),
    Keys (player focused, not typing): Space/K toggle, N/P next/prev, J/L or
-   ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed.
+   ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed, T sleep timer.
    .record.start()/stop() -> Promise<Blob webm>. Everything fail-soft:
    no camera / no MediaPipe / no MediaRecorder = feature simply unavailable.
    Sources are the same free ones the bot uses (Deezer/iTunes previews via
@@ -21,7 +22,7 @@
    embed mirrors its layered/isometric look without a framework rewrite. */
 (function (global) {
   'use strict';
-  var state = { queue: [], pos: -1, audio: null, volume: 0.9, muted: false, prevVolume: 0.9, rate: 1, repeat: 'off', shuffle: false, failures: 0, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
+  var state = { queue: [], pos: -1, audio: null, volume: 0.9, muted: false, prevVolume: 0.9, rate: 1, repeat: 'off', shuffle: false, failures: 0, sleepId: null, sleepEndsAt: 0, sleepMinutes: 0, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
   /* Listener subscribe/unsubscribe. on() used to accept anything (a junk
      fn sat in the list throwing on every emit, swallowed) and there was
      no way to unsubscribe, so an agent re-mounting or re-subscribing
@@ -391,6 +392,48 @@
   }
   function cycleRate() { return setRate(nextRate(state.rate)); }
 
+  /* Sleep timer (pure delay/ladder; unit-tested). The embed played until
+     the queue ran out — no way to fall asleep to it. Junk, zero or a
+     negative value cancels (never an instant pause); real values clamp
+     to 8 hours so a typo cannot arm a timer for next week. Fractional
+     minutes are allowed so agents can set e.g. 0.5. On elapse playback
+     and any sampler slice pause; the queue itself is left untouched. */
+  function sleepDelayMs(v) {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    var n = Number(v);
+    if (!isFinite(n) || n <= 0) return null;
+    return Math.round(Math.min(n, 480) * 60000);
+  }
+  var SLEEP_LADDER = [0, 15, 30, 60];
+  function nextSleepMinutes(current) { // pure; unit-tested
+    var i = SLEEP_LADDER.indexOf(Number(current));
+    return i < 0 ? SLEEP_LADDER[1] : SLEEP_LADDER[(i + 1) % SLEEP_LADDER.length]; // off-ladder -> 15
+  }
+  function setSleepTimer(minutes) {
+    if (state.sleepId) { clearTimeout(state.sleepId); state.sleepId = null; }
+    var delay = sleepDelayMs(minutes);
+    if (delay === null) {
+      state.sleepEndsAt = 0; state.sleepMinutes = 0;
+      emit('sleep', { minutes: null }); return null;
+    }
+    state.sleepMinutes = delay / 60000;
+    state.sleepEndsAt = Date.now() + delay;
+    state.sleepId = setTimeout(function () {
+      state.sleepId = null; state.sleepEndsAt = 0; state.sleepMinutes = 0;
+      pause(); sampler.stop();
+      emit('sleep', { minutes: null, elapsed: true });
+    }, delay);
+    if (state.sleepId && state.sleepId.unref) state.sleepId.unref(); // node tests must not hang on an armed timer
+    emit('sleep', { minutes: state.sleepMinutes });
+    return state.sleepMinutes;
+  }
+  function sleepTimer() {
+    if (!state.sleepId) return null;
+    return { minutes: state.sleepMinutes,
+      remainingSeconds: Math.max(0, Math.ceil((state.sleepEndsAt - Date.now()) / 1000)) };
+  }
+  function cycleSleepTimer() { return setSleepTimer(nextSleepMinutes(state.sleepMinutes)); }
+
   /* Keyboard shortcuts (pure mapping; unit-tested). The embed was
      mouse/gesture-only. Typing in the search box (or any input) and
      browser shortcuts (Ctrl/Cmd/Alt combos) must never trigger player
@@ -402,7 +445,7 @@
     var map = { ' ': 'toggle', k: 'toggle', n: 'next', p: 'prev',
       j: 'seekBack', ArrowLeft: 'seekBack', l: 'seekFwd', ArrowRight: 'seekFwd',
       ArrowUp: 'volumeUp', ArrowDown: 'volumeDown',
-      m: 'mute', r: 'repeat', s: 'shuffle', '>': 'rate', '.': 'rate' };
+      m: 'mute', r: 'repeat', s: 'shuffle', '>': 'rate', '.': 'rate', t: 'sleep' };
     return map[k] || null;
   }
   function handleKey(action) {
@@ -417,6 +460,7 @@
     else if (action === 'repeat') setRepeat();
     else if (action === 'shuffle') setShuffle();
     else if (action === 'rate') cycleRate();
+    else if (action === 'sleep') cycleSleepTimer();
     else return false;
     return true;
   }
@@ -631,11 +675,11 @@
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">' +
       '<button id="tt-prev">⏮ Prev</button><button id="tt-back">⏪ 10s</button><button id="tt-pause">⏸ Pause</button><button id="tt-fwd">10s ⏩</button><button id="tt-next">⏭ Next</button>' +
       '<button id="tt-repeat">🔁 Repeat: off</button><button id="tt-shuffle">🔀 Shuffle: off</button><button id="tt-rate-btn" aria-label="Playback speed">⏩ 1×</button>' +
-      '<button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button>' +
+      '<button id="tt-sleep">🌙 Sleep: off</button><button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button>' +
       '<span id="tt-time" style="font-size:12px;opacity:.8">0:00 / 0:00</span>' +
       '<button id="tt-mute" aria-label="Mute">🔊</button>' +
       '<label style="font-size:12px"><input type="range" id="tt-vol" min="0" max="100" value="90" style="width:90px;vertical-align:middle"></label></div>' +
-      '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume · Keys: Space pause · N/P track · J/L seek · M mute</div>' +
+      '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume · Keys: Space pause · N/P track · J/L seek · M mute · T sleep timer</div>' +
       '<div id="tt-drop" style="margin-top:14px;border:1.5px dashed rgba(0,229,160,.45);border-radius:14px;padding:16px;text-align:center">🎛️ Drop your own <b>MP3 / WAV</b> here to sample it<input type="file" id="tt-file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" style="display:block;margin:10px auto 0"></div>' +
       '<div id="tt-pads" style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:12px">' +
@@ -686,6 +730,10 @@
     function syncRate() { rateBtn.textContent = '⏩ ' + state.rate + '×'; }
     rateBtn.onclick = function () { cycleRate(); syncRate(); };
     on('rate', syncRate); syncRate();
+    var sleepBtn = root.querySelector('#tt-sleep');
+    function syncSleep() { sleepBtn.textContent = '🌙 Sleep: ' + (state.sleepMinutes ? state.sleepMinutes + 'm' : 'off'); }
+    sleepBtn.onclick = function () { cycleSleepTimer(); syncSleep(); };
+    on('sleep', syncSleep); syncSleep();
     root.querySelector('#tt-gest').onclick = function () { gestures.stream ? gestures.stop() : gestures.start(); };
     var recBtn = root.querySelector('#tt-rec');
     recBtn.onclick = async function () {
@@ -711,8 +759,8 @@
     current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, queueAfterMove: queueAfterMove, moveInQueue: moveInQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
-    setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.16.0' };
+    setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.17.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
