@@ -2,7 +2,7 @@
    Usage: <div id="turtle-tunes"></div><script src="/turtle-tunes.js"></script>
    Then window.TurtleTunes.mount('#turtle-tunes') (auto-mounts #turtle-tunes).
    Agent API: TurtleTunes.search(q), .play(track|query), .pause(), .toggle(),
-   .seek(seconds)/.seekBy(delta), .next(), .prev(),
+   .seek(seconds)/.seekBy(delta)/.seekToFraction(0..1), .next(), .prev(),
    .setRepeat('off'|'all'|'one') (no arg cycles), .setShuffle(bool), .playIndex(i),
    .removeFromQueue(i), .clearQueue() (keeps current track),
    .addToQueue(track, {next:true}) queues without interrupting playback,
@@ -103,6 +103,25 @@
     emit('seek', at); return at;
   }
   function seekBy(delta) { return state.audio ? seek(state.audio.currentTime + (Number(delta) || 0)) : null; }
+  /* Progress bar (pure; unit-tested). The embed had only +-10s buttons and
+     a time readout — no way to scrub to a point in the track. Junk
+     fractions/durations are a null no-op, never a seek to 0. */
+  function seekFraction(f, duration) {
+    if (f === null || f === undefined || f === '' || typeof f === 'boolean') return null;
+    var n = Number(f), d = Number(duration);
+    if (!isFinite(n) || !isFinite(d) || d <= 0) return null;
+    return Math.max(0, Math.min(1, n)) * d;
+  }
+  function progressPercent(currentTime, duration) { // pure; unit-tested
+    var t = Number(currentTime), d = Number(duration);
+    if (!isFinite(t) || !isFinite(d) || d <= 0) return 0;
+    return Math.max(0, Math.min(100, t / d * 100));
+  }
+  function seekToFraction(f) {
+    if (!state.audio || !current()) return null;
+    var at = seekFraction(f, state.audio.duration);
+    return at === null ? null : seek(at);
+  }
   function current() { return state.queue[state.pos] || null; }
   /* Queue advance (pure; unit-tested). auto=true only when a track ended
      on its own — repeat-one must not trap a manual Next press. Callers
@@ -531,6 +550,7 @@
       '<div style="display:flex;gap:8px;margin:12px 0"><input id="tt-q" placeholder="Search a song…" style="flex:1;padding:10px;border-radius:10px;border:1px solid rgba(0,229,160,.3);background:#06120e;color:#e7fff6">' +
       '<button id="tt-go" style="padding:10px 16px;border-radius:10px;border:0;background:#00e5a0;font-weight:700;cursor:pointer">▶ Play</button></div>' +
       '<div id="tt-card" style="min-height:24px"></div><div id="tt-queue" aria-label="Queue"></div>' +
+      '<input type="range" id="tt-progress" min="0" max="1000" value="0" aria-label="Seek" style="width:100%;margin-top:10px">' +
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">' +
       '<button id="tt-prev">⏮ Prev</button><button id="tt-back">⏪ 10s</button><button id="tt-pause">⏸ Pause</button><button id="tt-fwd">10s ⏩</button><button id="tt-next">⏭ Next</button>' +
       '<button id="tt-repeat">🔁 Repeat: off</button><button id="tt-shuffle">🔀 Shuffle: off</button><button id="tt-rate-btn" aria-label="Playback speed">⏩ 1×</button>' +
@@ -558,9 +578,14 @@
       if (action && handleKey(action)) e.preventDefault(); // Space/arrows must not scroll or re-click a focused button
     });
     var pauseBtn = root.querySelector('#tt-pause'), volEl = root.querySelector('#tt-vol'), timeEl = root.querySelector('#tt-time');
+    var progEl = root.querySelector('#tt-progress'), scrubbing = false;
+    progEl.addEventListener('pointerdown', function () { scrubbing = true; });
+    progEl.addEventListener('pointerup', function () { scrubbing = false; });
+    progEl.oninput = function () { seekToFraction(this.value / 1000); };
     function syncControls() {
       pauseBtn.textContent = state.audio && state.audio.paused ? '▶ Resume' : '⏸ Pause';
-      if (state.audio) timeEl.textContent = formatTime(state.audio.currentTime) + ' / ' + formatTime(state.audio.duration);
+      if (state.audio) { timeEl.textContent = formatTime(state.audio.currentTime) + ' / ' + formatTime(state.audio.duration);
+        if (!scrubbing) progEl.value = Math.round(progressPercent(state.audio.currentTime, state.audio.duration) * 10); }
     }
     pauseBtn.onclick = function () { toggle(); syncControls(); };
     on('play', syncControls); on('pause', syncControls);
@@ -605,12 +630,12 @@
     return api;
   }
   var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
-    seek: seek, seekBy: seekBy, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
+    seek: seek, seekBy: seekBy, seekToFraction: seekToFraction, seekFraction: seekFraction, progressPercent: progressPercent, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
     current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.12.0' };
+    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.13.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
