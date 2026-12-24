@@ -144,3 +144,178 @@ test('toggle/seek/resume with nothing loaded are no-ops', () => {
   assert.strictEqual(tt.resume(), null);
   assert.strictEqual(tt.pause(), null);
 });
+test('nextIndex: sequential, repeat-all wraps, off stops at end', () => {
+  assert.strictEqual(tt.nextIndex(0, 3, {}), 1);
+  assert.strictEqual(tt.nextIndex(2, 3, {}), -1);
+  assert.strictEqual(tt.nextIndex(2, 3, { repeat: 'all' }), 0);
+  assert.strictEqual(tt.nextIndex(0, 0, { repeat: 'all' }), -1);
+});
+test('nextIndex: repeat-one only traps auto-advance, not manual next', () => {
+  assert.strictEqual(tt.nextIndex(1, 3, { repeat: 'one', auto: true }), 1);
+  assert.strictEqual(tt.nextIndex(1, 3, { repeat: 'one' }), 2);
+  assert.strictEqual(tt.nextIndex(2, 3, { repeat: 'one' }), -1);
+  assert.strictEqual(tt.nextIndex(1, 3, { repeat: 'one', auto: {} }), 2); // click/MediaSession event objects are not auto
+});
+test('nextIndex: shuffle never repeats current, survives junk rand', () => {
+  for (const r of [0, 0.25, 0.5, 0.99]) {
+    const idx = tt.nextIndex(1, 4, { shuffle: true }, () => r);
+    assert.ok(idx >= 0 && idx < 4 && idx !== 1, `rand ${r} -> ${idx}`);
+  }
+  assert.strictEqual(tt.nextIndex(0, 1, { shuffle: true }, () => 0.5), -1); // single track, no repeat: stop
+  assert.strictEqual(tt.nextIndex(0, 1, { shuffle: true, repeat: 'all' }, () => 0.5), 0);
+  assert.notStrictEqual(tt.nextIndex(2, 4, { shuffle: true }, () => NaN), 2);
+});
+test('setRepeat cycles/validates, setShuffle toggles', () => {
+  assert.strictEqual(tt.setRepeat('all'), 'all');
+  assert.strictEqual(tt.setRepeat(), 'one');
+  assert.strictEqual(tt.setRepeat(), 'off');
+  assert.strictEqual(tt.setRepeat('bogus'), 'all'); // invalid -> cycle, never an unknown mode
+  tt.setRepeat('off');
+  assert.strictEqual(tt.setShuffle(true), true);
+  assert.strictEqual(tt.setShuffle(), false);
+  assert.strictEqual(tt.repeat(), 'off');
+  assert.strictEqual(tt.shuffle(), false);
+});
+test('queueLabel marks current track, survives missing fields', () => {
+  assert.strictEqual(tt.queueLabel({ name: 'A', artist: 'B' }, 0, 0), '▶ A — B');
+  assert.strictEqual(tt.queueLabel({ name: 'A', artist: 'B' }, 2, 0), '3. A — B');
+  assert.strictEqual(tt.queueLabel({}, 1, 0), '2. Untitled');
+  assert.strictEqual(tt.queueLabel(null, 0, -1), '1. Untitled');
+});
+test('playIndex rejects out-of-range / junk indexes', () => {
+  assert.strictEqual(tt.playIndex(0), null); // empty queue
+  assert.strictEqual(tt.playIndex(-1), null);
+  assert.strictEqual(tt.playIndex(1.5), null);
+  assert.strictEqual(tt.playIndex('x'), null);
+});
+
+test('skipDecision caps consecutive broken-track skips at queue length', () => {
+  assert.strictEqual(tt.skipDecision(1, 8), true);  // first dead preview: skip
+  assert.strictEqual(tt.skipDecision(7, 8), true);
+  assert.strictEqual(tt.skipDecision(8, 8), false); // whole queue broken: stop, never loop
+  assert.strictEqual(tt.skipDecision(1, 1), false); // single track: nothing to skip to
+  assert.strictEqual(tt.skipDecision(1, 0), false);
+  assert.strictEqual(tt.skipDecision(-1, 8), false);
+});
+
+test('prevIndex: restart after 3s, step back, wrap only on repeat-all', () => {
+  assert.strictEqual(tt.prevIndex(2, 4, {}, 10), 2);   // deep into track: restart it
+  assert.strictEqual(tt.prevIndex(2, 4, {}, 1), 1);    // early: previous track
+  assert.strictEqual(tt.prevIndex(0, 4, {}, 1), 0);    // first track: restart, not dead button
+  assert.strictEqual(tt.prevIndex(0, 4, { repeat: 'all' }, 1), 3); // wrap to last
+  assert.strictEqual(tt.prevIndex(0, 1, { repeat: 'all' }, 1), 0); // single track restarts
+  assert.strictEqual(tt.prevIndex(0, 0, { repeat: 'all' }, 1), -1);
+  assert.strictEqual(tt.prevIndex(5, 4, {}, 1), -1);   // junk pos
+  assert.strictEqual(tt.prevIndex(1, 4, {}, NaN), 0);  // junk elapsed = early
+});
+
+test('clampVolume: junk keeps current volume instead of muting', () => {
+  assert.strictEqual(tt.clampVolume(0.5, 0.9), 0.5);
+  assert.strictEqual(tt.clampVolume('0.25', 0.9), 0.25); // numeric string from slider/API
+  assert.strictEqual(tt.clampVolume(2, 0.9), 1);
+  assert.strictEqual(tt.clampVolume(-1, 0.9), 0);        // explicit 0/negative still mutes
+  assert.strictEqual(tt.clampVolume(0, 0.9), 0);
+  for (const junk of [undefined, null, '', 'loud', NaN, true, {}]) {
+    assert.strictEqual(tt.clampVolume(junk, 0.7), 0.7, `junk ${String(junk)}`);
+  }
+  assert.strictEqual(tt.clampVolume('loud', 'junk'), 0.9); // junk fallback -> default
+});
+test('toggleMute round-trips volume, setVolume unmutes', () => {
+  tt.setVolume(0.6);
+  assert.strictEqual(tt.toggleMute(), true);
+  assert.strictEqual(tt.muted(), true);
+  assert.strictEqual(tt.volume(), 0);
+  assert.strictEqual(tt.toggleMute(), false);
+  assert.strictEqual(tt.volume(), 0.6); // restored, not reset to default
+  tt.toggleMute();
+  tt.setVolume(0.4);                    // turning it up while muted unmutes
+  assert.strictEqual(tt.muted(), false);
+  assert.strictEqual(tt.volume(), 0.4);
+  assert.strictEqual(tt.setVolume('junk'), 0.4); // junk no longer mutes
+  tt.setVolume(0.9);
+});
+
+test('clampRate: junk keeps current rate, real values clamp 0.5x-2x', () => {
+  assert.strictEqual(tt.clampRate(1.5, 1), 1.5);
+  assert.strictEqual(tt.clampRate('1.25', 1), 1.25); // numeric string from API/UI
+  assert.strictEqual(tt.clampRate(4, 1), 2);
+  assert.strictEqual(tt.clampRate(0.1, 1), 0.5);
+  for (const junk of [undefined, null, '', 'fast', NaN, 0, -1, true, {}]) {
+    assert.strictEqual(tt.clampRate(junk, 1.5), 1.5, `junk ${String(junk)}`);
+  }
+  assert.strictEqual(tt.clampRate('fast', 'junk'), 1); // junk fallback -> 1x
+});
+test('nextRate cycles the speed ladder, setRate/cycleRate round-trip', () => {
+  assert.strictEqual(tt.nextRate(1), 1.25);
+  assert.strictEqual(tt.nextRate(2), 0.75);
+  assert.strictEqual(tt.nextRate(0.75), 1);
+  assert.strictEqual(tt.nextRate(0.5), 1); // off-ladder -> back to normal
+  assert.strictEqual(tt.setRate(1.5), 1.5);
+  assert.strictEqual(tt.rate(), 1.5);
+  assert.strictEqual(tt.setRate('junk'), 1.5); // junk never resets speed
+  assert.strictEqual(tt.cycleRate(), 2);
+  assert.strictEqual(tt.setRate(1), 1);
+});
+
+test('keyAction maps player shortcuts, never while typing or with modifiers', () => {
+  assert.strictEqual(tt.keyAction(' '), 'toggle');
+  assert.strictEqual(tt.keyAction('K'), 'toggle'); // caps/shift still works
+  assert.strictEqual(tt.keyAction('n'), 'next');
+  assert.strictEqual(tt.keyAction('p'), 'prev');
+  assert.strictEqual(tt.keyAction('ArrowLeft'), 'seekBack');
+  assert.strictEqual(tt.keyAction('l'), 'seekFwd');
+  assert.strictEqual(tt.keyAction('ArrowUp'), 'volumeUp');
+  assert.strictEqual(tt.keyAction('m'), 'mute');
+  assert.strictEqual(tt.keyAction('r'), 'repeat');
+  assert.strictEqual(tt.keyAction('s'), 'shuffle');
+  assert.strictEqual(tt.keyAction('.'), 'rate');
+  assert.strictEqual(tt.keyAction(' ', { typing: true }), null); // space in search box is a space
+  assert.strictEqual(tt.keyAction('n', { modifier: true }), null); // Ctrl+N stays the browser's
+  assert.strictEqual(tt.keyAction('x'), null);
+  assert.strictEqual(tt.keyAction(undefined), null);
+  assert.strictEqual(tt.keyAction('Enter'), null);
+});
+
+test('queueAfterRemove: pos follows the playing track, junk is a null no-op', () => {
+  const q = ['a', 'b', 'c', 'd'];
+  assert.deepStrictEqual(tt.queueAfterRemove(q, 2, 0), { queue: ['b', 'c', 'd'], pos: 1, removed: 'a', wasCurrent: false }); // before current: pos shifts, 'c' keeps playing
+  assert.deepStrictEqual(tt.queueAfterRemove(q, 1, 3), { queue: ['a', 'b', 'c'], pos: 1, removed: 'd', wasCurrent: false }); // after current: pos untouched
+  assert.deepStrictEqual(tt.queueAfterRemove(q, 1, 1), { queue: ['a', 'c', 'd'], pos: 1, removed: 'b', wasCurrent: true });  // current: replacement 'c' takes the slot
+  assert.deepStrictEqual(tt.queueAfterRemove(q, 3, 3), { queue: ['a', 'b', 'c'], pos: 2, removed: 'd', wasCurrent: true });  // current last: falls back to new last
+  assert.deepStrictEqual(tt.queueAfterRemove(['a'], 0, 0), { queue: [], pos: -1, removed: 'a', wasCurrent: true });
+  assert.deepStrictEqual(q, ['a', 'b', 'c', 'd']); // pure: input untouched
+  for (const junk of [-1, 4, 1.5, 'x', undefined, null]) assert.strictEqual(tt.queueAfterRemove(q, 1, junk), null, `junk ${String(junk)}`);
+  assert.strictEqual(tt.queueAfterRemove('nope', 0, 0), null);
+});
+test('removeFromQueue/clearQueue reject junk and empty queue honestly', () => {
+  assert.strictEqual(tt.removeFromQueue(0), null); // nothing queued in node
+  assert.strictEqual(tt.removeFromQueue('x'), null);
+  assert.strictEqual(tt.clearQueue(), 0);
+});
+
+test('queueAfterAdd: append / play-next insert, junk track is a null no-op', () => {
+  const a = { name: 'A', stream: 'a.mp3' }, b = { name: 'B', stream: 'b.mp3' }, c = { name: 'C', stream: 'c.mp3' };
+  assert.deepStrictEqual(tt.queueAfterAdd([a, b], 0, c), { queue: [a, b, c], pos: 0, index: 2 });       // append
+  assert.deepStrictEqual(tt.queueAfterAdd([a, b], 0, c, true), { queue: [a, c, b], pos: 0, index: 1 }); // play next
+  assert.deepStrictEqual(tt.queueAfterAdd([], -1, c, true), { queue: [c], pos: -1, index: 0 });          // empty: next still lands
+  assert.deepStrictEqual(tt.queueAfterAdd([a], 5, c, true), { queue: [a, c], pos: 5, index: 1 });         // junk pos: append, pos untouched
+  for (const junk of [null, undefined, {}, { stream: '' }, { stream: '  ' }, { stream: 42 }, 'song']) {
+    assert.strictEqual(tt.queueAfterAdd([a], 0, junk), null, `junk ${JSON.stringify(junk)}`);
+  }
+  assert.strictEqual(tt.queueAfterAdd('nope', 0, c), null);
+  assert.strictEqual(tt.isPlayableTrack(a), true);
+  assert.strictEqual(tt.isPlayableTrack(null), false);
+});
+test('addToQueue queues without playing; play/search junk fail soft', async () => {
+  assert.strictEqual(tt.addToQueue({ name: 'X', stream: 'x.mp3' }), 0);
+  assert.strictEqual(tt.addToQueue({ name: 'Y', stream: 'y.mp3' }, { next: true }), 1); // nothing current: appends
+  assert.strictEqual(tt.addToQueue(null), null);
+  assert.strictEqual(tt.queue().length, 2);
+  assert.strictEqual(tt.current(), null); // enqueue never starts playback
+  assert.strictEqual(await tt.play(null), null);   // used to throw reading .stream
+  assert.strictEqual(await tt.play({}), null);
+  assert.strictEqual(await tt.play('   '), null);  // blank query: no API hit, no queue clobber
+  assert.deepStrictEqual(await tt.search(''), []);
+  assert.deepStrictEqual(await tt.search(null), []);
+  assert.strictEqual(tt.queue().length, 2); // junk play/search left the queue alone
+});
