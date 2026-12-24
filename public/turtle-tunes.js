@@ -4,7 +4,7 @@
    Agent API: TurtleTunes.search(q), .play(track|query), .pause(), .toggle(),
    .seek(seconds)/.seekBy(delta)/.seekToFraction(0..1), .next(), .prev(),
    .setRepeat('off'|'all'|'one') (no arg cycles), .setShuffle(bool), .playIndex(i),
-   .removeFromQueue(i), .clearQueue() (keeps current track),
+   .removeFromQueue(i), .moveInQueue(from,to), .clearQueue() (keeps current),
    .addToQueue(track, {next:true}) queues without interrupting playback,
    .queue(), .setVolume(0..1), .toggleMute(), .volume(), .muted(),
    .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn), .gestures.start()/stop(),
@@ -234,6 +234,32 @@
       emit('ended', r.removed);
     }
     return r.removed;
+  }
+  /* Queue reorder (pure; unit-tested). Rows could be played/removed but
+     not reordered, so fixing the play order meant re-searching. pos
+     follows the playing track wherever it lands; junk indexes (incl.
+     null, which Number() would turn into track 0) are a null no-op. */
+  function queueAfterMove(queue, pos, from, to) {
+    if (!Array.isArray(queue)) return null;
+    var bad = function (v) { return v === null || v === undefined || v === '' || typeof v === 'boolean'; };
+    if (bad(from) || bad(to)) return null;
+    from = Number(from); to = Number(to); pos = Number(pos);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+    if (from < 0 || from >= queue.length || to < 0 || to >= queue.length) return null;
+    var q = queue.slice(), moved = q.splice(from, 1)[0];
+    q.splice(to, 0, moved);
+    var p = Number.isInteger(pos) ? pos : -1;
+    if (p === from) p = to;
+    else if (from < p && p <= to) p -= 1;
+    else if (to <= p && p < from) p += 1;
+    return { queue: q, pos: p, from: from, to: to };
+  }
+  function moveInQueue(from, to) {
+    var r = queueAfterMove(state.queue, state.pos, from, to);
+    if (!r) return null;
+    state.queue = r.queue; state.pos = r.pos;
+    emit('queue', state.queue.slice()); drawQueue();
+    return r.to;
   }
   /* Clear keeps the current track playing (standard player behaviour);
      with nothing current it empties the queue. Returns tracks removed. */
@@ -528,7 +554,16 @@
       x.setAttribute('aria-label', 'Remove ' + (tr.name || 'track') + ' from queue');
       x.style.cssText = 'padding:7px 10px;border-radius:9px;cursor:pointer;border:1px solid rgba(0,229,160,.2);background:#06120e;color:#e7fff6';
       x.onclick = function () { removeFromQueue(i); };
-      row.appendChild(b); row.appendChild(x);
+      row.appendChild(b);
+      [['↑', i - 1, 'Move ' + (tr.name || 'track') + ' up in queue'],
+       ['↓', i + 1, 'Move ' + (tr.name || 'track') + ' down in queue']].forEach(function (m) {
+        var mv = document.createElement('button');
+        mv.textContent = m[0]; mv.setAttribute('aria-label', m[2]);
+        mv.style.cssText = x.style.cssText;
+        mv.onclick = function () { moveInQueue(i, m[1]); }; // ends are honest null no-ops
+        row.appendChild(mv);
+      });
+      row.appendChild(x);
       queueEl.appendChild(row);
     });
   }
@@ -631,11 +666,11 @@
   }
   var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
     seek: seek, seekBy: seekBy, seekToFraction: seekToFraction, seekFraction: seekFraction, progressPercent: progressPercent, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
-    current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
+    current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, queueAfterMove: queueAfterMove, moveInQueue: moveInQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.13.0' };
+    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.14.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

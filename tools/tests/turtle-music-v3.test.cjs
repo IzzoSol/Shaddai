@@ -340,3 +340,28 @@ test('seekToFraction with nothing loaded is an honest null no-op', () => {
   assert.strictEqual(tt.seekToFraction(0.5), null);
   assert.strictEqual(tt.seekToFraction('junk'), null);
 });
+
+test('queueAfterMove: reorder with pos following the playing track, junk is a null no-op', () => {
+  const q = ['a', 'b', 'c', 'd'];
+  assert.deepStrictEqual(tt.queueAfterMove(q, 0, 3, 1), { queue: ['a', 'd', 'b', 'c'], pos: 0, from: 3, to: 1 }); // move later track up
+  assert.deepStrictEqual(tt.queueAfterMove(q, 1, 1, 3), { queue: ['a', 'c', 'd', 'b'], pos: 3, from: 1, to: 3 }); // moving current: pos follows it
+  assert.deepStrictEqual(tt.queueAfterMove(q, 2, 0, 3), { queue: ['b', 'c', 'd', 'a'], pos: 1, from: 0, to: 3 }); // current shifts up
+  assert.deepStrictEqual(tt.queueAfterMove(q, 1, 3, 0), { queue: ['d', 'a', 'b', 'c'], pos: 2, from: 3, to: 0 }); // current shifts down
+  assert.deepStrictEqual(tt.queueAfterMove(q, 1, 1, 1), { queue: q, pos: 1, from: 1, to: 1 });                      // same slot: unchanged
+  assert.deepStrictEqual(q, ['a', 'b', 'c', 'd']); // pure: input untouched
+  for (const junk of [-1, 4, 1.5, 'x', undefined, null, true, '']) {
+    assert.strictEqual(tt.queueAfterMove(q, 1, junk, 0), null, `from junk ${String(junk)}`);
+    assert.strictEqual(tt.queueAfterMove(q, 1, 0, junk), null, `to junk ${String(junk)}`);
+  }
+  assert.strictEqual(tt.queueAfterMove('nope', 0, 0, 1), null);
+});
+test('moveInQueue reorders the live queue, junk/end moves are honest nulls', () => {
+  // queue from earlier tests: [X, Y], nothing current
+  assert.strictEqual(tt.moveInQueue(1, 0), 0);
+  assert.deepStrictEqual(tt.queue().map((t) => t.name), ['Y', 'X']);
+  assert.strictEqual(tt.moveInQueue(0, -1), null); // top row up: no-op, not a wrap
+  assert.strictEqual(tt.moveInQueue(1, 2), null);  // bottom row down: no-op
+  assert.strictEqual(tt.moveInQueue(null, 0), null);
+  assert.deepStrictEqual(tt.queue().map((t) => t.name), ['Y', 'X']); // junk changed nothing
+  assert.strictEqual(tt.current(), null); // reorder never starts playback
+});
