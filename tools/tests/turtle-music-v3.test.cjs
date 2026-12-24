@@ -395,3 +395,30 @@ test('state() snapshots the live player without starting playback', () => {
     [false, -1, 2, null, 0, null]);
   assert.strictEqual(tt.current(), null); // snapshot is read-only
 });
+
+test('on/off: unsubscribe works, junk handlers rejected, self-unsubscribe skips nobody', () => {
+  let a = 0, b = 0;
+  const unsubA = tt.on('volume', () => { a++; });
+  assert.strictEqual(typeof unsubA, 'function'); // on() returns its own unsubscribe
+  tt.on('volume', () => { b++; });
+  tt.setVolume(0.5);
+  assert.deepStrictEqual([a, b], [1, 1]);
+  assert.strictEqual(unsubA(), true);
+  assert.strictEqual(unsubA(), false); // already gone: honest false, no throw
+  tt.setVolume(0.6);
+  assert.deepStrictEqual([a, b], [1, 2]); // a unsubscribed, b still listening
+  for (const junk of [null, undefined, 'fn?', 42, {}]) assert.strictEqual(tt.on('volume', junk), null, `junk fn ${String(junk)}`);
+  assert.strictEqual(tt.on('', () => {}), null);
+  assert.strictEqual(tt.on(null, () => {}), null);
+  assert.strictEqual(tt.off('volume', () => {}), false); // never subscribed
+  assert.strictEqual(tt.off('no-such-event', () => {}), false);
+  // a handler that unsubscribes itself mid-emit must not skip the next handler
+  let self = 0, after = 0;
+  const unsubSelf = tt.on('volume', () => { self++; unsubSelf(); });
+  tt.on('volume', () => { after++; });
+  tt.setVolume(0.7);
+  assert.deepStrictEqual([self, after], [1, 1]);
+  tt.setVolume(0.8);
+  assert.deepStrictEqual([self, after], [1, 2]); // self stayed unsubscribed
+  tt.setVolume(0.9); // restore for any later tests
+});

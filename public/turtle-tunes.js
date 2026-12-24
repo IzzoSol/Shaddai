@@ -9,7 +9,8 @@
    .queue(), .state() one-call snapshot {playing,pos,queueLength,current,
    time,duration,progress,repeat,shuffle,volume,muted,rate},
    .setVolume(0..1), .toggleMute(), .volume(), .muted(),
-   .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn), .gestures.start()/stop(),
+   .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn) -> unsubscribe fn,
+   .off(event, fn), .gestures.start()/stop(),
    Keys (player focused, not typing): Space/K toggle, N/P next/prev, J/L or
    ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed.
    .record.start()/stop() -> Promise<Blob webm>. Everything fail-soft:
@@ -21,8 +22,24 @@
 (function (global) {
   'use strict';
   var state = { queue: [], pos: -1, audio: null, volume: 0.9, muted: false, prevVolume: 0.9, rate: 1, repeat: 'off', shuffle: false, failures: 0, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
-  function emit(ev, data) { (state.listeners[ev] || []).forEach(function (f) { try { f(data); } catch (e) {} }); }
-  function on(ev, fn) { (state.listeners[ev] = state.listeners[ev] || []).push(fn); }
+  /* Listener subscribe/unsubscribe. on() used to accept anything (a junk
+     fn sat in the list throwing on every emit, swallowed) and there was
+     no way to unsubscribe, so an agent re-mounting or re-subscribing
+     stacked duplicate handlers forever. on() now validates and returns
+     an unsubscribe function; off(ev, fn) removes that one handler.
+     emit() walks a copy so a handler unsubscribing itself mid-emit
+     cannot skip the next handler. */
+  function emit(ev, data) { (state.listeners[ev] || []).slice().forEach(function (f) { try { f(data); } catch (e) {} }); }
+  function on(ev, fn) {
+    if (typeof ev !== 'string' || !ev || typeof fn !== 'function') return null;
+    (state.listeners[ev] = state.listeners[ev] || []).push(fn);
+    return function () { return off(ev, fn); };
+  }
+  function off(ev, fn) {
+    var list = state.listeners[ev]; if (!list) return false;
+    var i = list.indexOf(fn); if (i < 0) return false;
+    list.splice(i, 1); return true;
+  }
 
   function jsonp(url) {
     return new Promise(function (resolve) {
@@ -695,7 +712,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.15.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.16.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
