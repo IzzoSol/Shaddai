@@ -422,3 +422,35 @@ test('on/off: unsubscribe works, junk handlers rejected, self-unsubscribe skips 
   assert.deepStrictEqual([self, after], [1, 2]); // self stayed unsubscribed
   tt.setVolume(0.9); // restore for any later tests
 });
+
+test('sleepDelayMs/nextSleepMinutes: junk cancels, values clamp to 8h, ladder cycles', () => {
+  assert.strictEqual(tt.sleepDelayMs(15), 15 * 60000);
+  assert.strictEqual(tt.sleepDelayMs(0.5), 30000);          // fractional minutes for agents
+  assert.strictEqual(tt.sleepDelayMs('30'), 30 * 60000);    // numeric string counts
+  assert.strictEqual(tt.sleepDelayMs(99999), 480 * 60000);  // typo cannot arm next week
+  for (const junk of [0, -5, null, undefined, '', true, 'x', NaN, Infinity]) {
+    assert.strictEqual(tt.sleepDelayMs(junk), null, `junk ${String(junk)} cancels, never instant-pause`);
+  }
+  assert.deepStrictEqual([0, 15, 30, 60].map((m) => tt.nextSleepMinutes(m)), [15, 30, 60, 0]);
+  assert.strictEqual(tt.nextSleepMinutes(45), 15); // off-ladder -> first rung
+  assert.strictEqual(tt.keyAction('t', {}), 'sleep');
+});
+test('setSleepTimer arms, reports remaining, junk cancels, elapse emits and clears', async () => {
+  assert.strictEqual(tt.sleepTimer(), null);
+  assert.strictEqual(tt.setSleepTimer(15), 15);
+  const armed = tt.sleepTimer();
+  assert.strictEqual(armed.minutes, 15);
+  assert.ok(armed.remainingSeconds > 14 * 60 && armed.remainingSeconds <= 15 * 60);
+  assert.strictEqual(tt.setSleepTimer('junk'), null); // junk cancels the armed timer
+  assert.strictEqual(tt.sleepTimer(), null);
+  const events = [];
+  const unsub = tt.on('sleep', (d) => events.push(d));
+  assert.strictEqual(tt.setSleepTimer(0.001), 0.001); // 60ms
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(tt.sleepTimer(), null); // elapsed and cleared itself
+  assert.deepStrictEqual(events, [{ minutes: 0.001 }, { minutes: null, elapsed: true }]);
+  unsub();
+  assert.strictEqual(tt.cycleSleepTimer(), 15); // off -> 15 via the ladder
+  assert.strictEqual(tt.setSleepTimer(0), null); // explicit 0 cancels
+  assert.strictEqual(tt.sleepTimer(), null);
+});
