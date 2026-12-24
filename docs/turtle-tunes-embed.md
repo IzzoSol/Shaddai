@@ -7,7 +7,13 @@
 ```
 Auto-mounts. Or `TurtleTunes.mount('#my-div')`.
 
-Visitors get: search + play (Deezer/iTunes previews, Enter to search) with a
+Visitors get a grouped player (Play / Queue / Modes / Perform / Sample your
+file; SH-UI buttons — the vanilla design system in
+IzzoSol/shaddai-design-studio `sh-ui/`, inlined scoped so the embed stays
+one file; 40px targets, 44px on coarse pointers, focus rings,
+aria-pressed toggles, reduced-motion intro): search + play + **+ Queue**
+(Deezer/iTunes previews, Enter to search; Searching…/No-results status
+instead of silent failure) with a
 clickable queue list (current track highlighted — every search hit is
 pickable, not just the first; ↑/↓ reorder rows — the playing track keeps
 playing wherever it lands — and ✕ removes a row, removing the playing track
@@ -40,6 +46,7 @@ TurtleTunes.state() // {playing,pos,queueLength,current,time,duration,progress,r
 TurtleTunes.removeFromQueue(2); TurtleTunes.moveInQueue(3, 1); TurtleTunes.clearQueue() // clear keeps current track
 TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn) // -> unsubscribe fn; or TurtleTunes.off(event, fn). Junk handlers are rejected, never stored
+TurtleTunes.destroy() // unmount: clears sync interval + mount subscriptions, stops gestures, empties the root
 await TurtleTunes.gestures.start()      // false if unavailable
 TurtleTunes.record.start(); const blob = await TurtleTunes.record.stop()
 ```
