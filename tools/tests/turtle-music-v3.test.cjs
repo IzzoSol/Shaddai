@@ -113,3 +113,34 @@ test('sliceTimes chops evenly and clamps', () => {
   assert.strictEqual(tt.sliceTimes(10, 0).length, 8);
   assert.strictEqual(tt.sliceTimes(10, 99).length, 32);
 });
+test('pickRecorderMime prefers webm, falls back to mp4, then browser default', () => {
+  assert.strictEqual(tt.pickRecorderMime(() => true), 'video/webm;codecs=vp9,opus');
+  assert.strictEqual(tt.pickRecorderMime((m) => m === 'video/mp4'), 'video/mp4'); // Safari
+  assert.strictEqual(tt.pickRecorderMime(() => false), '');
+  assert.strictEqual(tt.pickRecorderMime(null), '');
+  assert.strictEqual(tt.pickRecorderMime(() => { throw new Error('nope'); }), '');
+});
+test('prev at start of queue is a no-op', () => {
+  assert.strictEqual(tt.prev(), null);
+  assert.strictEqual(tt.current(), null);
+});
+test('clampSeek clamps to [0, duration] and survives junk', () => {
+  assert.strictEqual(tt.clampSeek(-5, 30), 0);
+  assert.strictEqual(tt.clampSeek(45, 30), 30);
+  assert.strictEqual(tt.clampSeek(12, 30), 12);
+  assert.strictEqual(tt.clampSeek('x', 30), 0);
+  assert.strictEqual(tt.clampSeek(12, NaN), 12); // duration unknown yet (metadata pending)
+});
+test('formatTime renders m:ss', () => {
+  assert.strictEqual(tt.formatTime(0), '0:00');
+  assert.strictEqual(tt.formatTime(65), '1:05');
+  assert.strictEqual(tt.formatTime(600), '10:00');
+  assert.strictEqual(tt.formatTime(NaN), '0:00');
+});
+test('toggle/seek/resume with nothing loaded are no-ops', () => {
+  assert.strictEqual(tt.toggle(), null);
+  assert.strictEqual(tt.seek(10), null);
+  assert.strictEqual(tt.seekBy(-10), null);
+  assert.strictEqual(tt.resume(), null);
+  assert.strictEqual(tt.pause(), null);
+});

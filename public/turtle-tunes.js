@@ -1,7 +1,8 @@
 /* Turtle Tunes — drop-in embeddable player for the Shaddai website.
    Usage: <div id="turtle-tunes"></div><script src="/turtle-tunes.js"></script>
    Then window.TurtleTunes.mount('#turtle-tunes') (auto-mounts #turtle-tunes).
-   Agent API: TurtleTunes.search(q), .play(track|query), .pause(), .next(),
+   Agent API: TurtleTunes.search(q), .play(track|query), .pause(), .toggle(),
+   .seek(seconds)/.seekBy(delta), .next(), .prev(),
    .queue(), .setVolume(0..1), .on(event, fn), .gestures.start()/stop(),
    .record.start()/stop() -> Promise<Blob webm>. Everything fail-soft:
    no camera / no MediaPipe / no MediaRecorder = feature simply unavailable.
@@ -11,7 +12,7 @@
    embed mirrors its layered/isometric look without a framework rewrite. */
 (function (global) {
   'use strict';
-  var state = { queue: [], pos: -1, audio: null, volume: 0.9, listeners: {}, streamDest: null, actx: null };
+  var state = { queue: [], pos: -1, audio: null, volume: 0.9, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
   function emit(ev, data) { (state.listeners[ev] || []).forEach(function (f) { try { f(data); } catch (e) {} }); }
   function on(ev, fn) { (state.listeners[ev] = state.listeners[ev] || []).push(fn); }
 
@@ -56,13 +57,49 @@
     if (typeof tr === 'string') { var hits = await search(tr); tr = hits[0]; if (!tr) return null; state.queue = hits; state.pos = 0; }
     else { var i = state.queue.indexOf(tr); if (i >= 0) state.pos = i; else { state.queue = [tr]; state.pos = 0; } }
     var a = ensureAudio(); a.src = tr.stream; a.volume = state.volume;
+    if (state.actx && state.actx.state === 'suspended') { try { await state.actx.resume(); } catch (e) {} }
     try { await a.play(); } catch (e) { emit('error', e); return null; }
-    emit('play', tr); drawCard(tr); return tr;
+    emit('play', tr); drawCard(tr); mediaSession(tr); return tr;
   }
-  function pause() { if (state.audio) state.audio.pause(); emit('pause', current()); }
-  function resume() { if (state.audio) state.audio.play(); emit('play', current()); }
+  function pause() { if (!state.audio) return null; state.audio.pause(); emit('pause', current()); return current(); }
+  function resume() { if (!state.audio || !current()) return null; var p = state.audio.play(); if (p && p.catch) p.catch(function () {}); emit('play', current()); return current(); }
+  /* The pause button used to be one-way: once paused there was no way to
+     resume from the UI short of searching again (which restarts the track). */
+  function toggle() {
+    if (!state.audio || !current()) return null;
+    if (state.audio.paused) { resume(); return true; }
+    pause(); return false;
+  }
+  function clampSeek(t, duration) { // pure; unit-tested
+    t = Number(t); if (!isFinite(t)) return 0;
+    var hi = isFinite(duration) && duration > 0 ? duration : Infinity;
+    return Math.max(0, Math.min(hi, t));
+  }
+  function formatTime(s) { // pure; unit-tested
+    s = Math.max(0, Math.floor(Number(s) || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  function seek(t) {
+    if (!state.audio || !current()) return null;
+    var at = clampSeek(t, state.audio.duration);
+    try { state.audio.currentTime = at; } catch (e) { return null; }
+    emit('seek', at); return at;
+  }
+  function seekBy(delta) { return state.audio ? seek(state.audio.currentTime + (Number(delta) || 0)) : null; }
   function current() { return state.queue[state.pos] || null; }
   function next() { if (state.pos + 1 < state.queue.length) return play(state.queue[state.pos + 1]); emit('ended', current()); return null; }
+  function prev() { if (state.pos > 0) return play(state.queue[state.pos - 1]); return null; }
+  /* Lock-screen / headset controls where the browser supports them. */
+  function mediaSession(tr) {
+    try {
+      if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+      navigator.mediaSession.metadata = new MediaMetadata({ title: tr.name || 'Turtle Tunes', artist: tr.artist || 'Turtle', album: tr.album || 'Turtle Tunes by Shaddai AI', artwork: tr.art ? [{ src: tr.art }] : [] });
+      navigator.mediaSession.setActionHandler('play', resume);
+      navigator.mediaSession.setActionHandler('pause', pause);
+      navigator.mediaSession.setActionHandler('nexttrack', next);
+      navigator.mediaSession.setActionHandler('previoustrack', prev);
+    } catch (e) {}
+  }
   function setVolume(v) { state.volume = Math.max(0, Math.min(1, Number(v) || 0)); if (state.audio) state.audio.volume = state.volume; emit('volume', state.volume); return state.volume; }
 
   /* ── gesture classification (pure; unit-tested) ──
@@ -106,29 +143,80 @@
   };
   function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
 
-  /* ── session recording: canvas visualizer + audio -> webm ── */
-  var record = { rec: null, chunks: [],
+  /* ── session recording: canvas visualizer + audio -> webm/mp4 ──
+     createMediaElementSource() may be called only ONCE per <audio> element;
+     calling it again throws and silently dropped the audio track from every
+     recording after the first. The source + analyser are cached in state. */
+  function pickRecorderMime(isSupported) { // pure; unit-tested
+    var prefs = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+    if (typeof isSupported !== 'function') return '';
+    for (var i = 0; i < prefs.length; i++) { try { if (isSupported(prefs[i])) return prefs[i]; } catch (e) {} }
+    return ''; // '' = let MediaRecorder pick its default
+  }
+  function ensureAudioGraph() {
+    state.actx = state.actx || new (global.AudioContext || global.webkitAudioContext)();
+    if (!state.mediaSrc) {
+      state.mediaSrc = state.actx.createMediaElementSource(ensureAudio());
+      state.analyser = state.actx.createAnalyser(); state.analyser.fftSize = 256;
+      state.mediaSrc.connect(state.analyser); state.analyser.connect(state.actx.destination);
+    }
+    if (state.actx.state === 'suspended') state.actx.resume();
+    return state.actx;
+  }
+  var record = { rec: null, chunks: [], raf: 0,
     start: function () {
+      if (record.rec) return false;
       try {
         var canvas = ensureCanvas(); var stream = canvas.captureStream(30);
         try { // mix the playing audio in when WebAudio routing is allowed
-          state.actx = state.actx || new (global.AudioContext || global.webkitAudioContext)();
-          var srcNode = state.actx.createMediaElementSource(ensureAudio());
+          ensureAudioGraph();
+          if (state.streamDest) { try { state.analyser.disconnect(state.streamDest); } catch (e) {} }
           state.streamDest = state.actx.createMediaStreamDestination();
-          srcNode.connect(state.streamDest); srcNode.connect(state.actx.destination);
+          state.analyser.connect(state.streamDest);
           state.streamDest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
         } catch (e) {}
-        record.chunks = []; record.rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        var mime = pickRecorderMime(typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported);
+        record.chunks = []; record.rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
         record.rec.ondataavailable = function (e) { if (e.data.size) record.chunks.push(e.data); };
-        record.rec.start(); emit('record', 'start'); return true;
-      } catch (e) { emit('record', 'unavailable'); return false; }
+        drawSessionFrame(); // a real first frame even for very short recordings
+        record.rec.start(); drawSessionLoop(); emit('record', 'start'); return true;
+      } catch (e) { record.rec = null; emit('record', 'unavailable'); return false; }
     },
     stop: function () { return new Promise(function (resolve) {
       if (!record.rec) return resolve(null);
-      record.rec.onstop = function () { var blob = new Blob(record.chunks, { type: 'video/webm' }); emit('record', blob); resolve(blob); };
-      record.rec.stop(); record.rec = null;
+      var rec = record.rec; record.rec = null;
+      cancelAnimationFrame(record.raf);
+      rec.onstop = function () { var blob = new Blob(record.chunks, { type: rec.mimeType || 'video/webm' }); emit('record', blob); resolve(blob); };
+      try { rec.stop(); } catch (e) { resolve(null); }
     }); }
   };
+  /* Animated session frame so recordings show the track + live levels,
+     not a blank canvas (previously only gesture results ever drew). */
+  function drawSessionFrame() {
+    var c = ensureCanvas(), x = c.getContext('2d'); if (!x) return;
+    x.fillStyle = '#06120e'; x.fillRect(0, 0, c.width, c.height);
+    var cur = current();
+    x.fillStyle = '#9dffe3'; x.font = '900 30px system-ui';
+    x.fillText('🐢 TURTLE TUNES', 28, 52);
+    x.fillStyle = '#e7fff6'; x.font = '600 22px system-ui';
+    x.fillText(cur ? cur.name + ' — ' + cur.artist : (sampler.name ? '🎛️ ' + sampler.name : 'by Shaddai AI'), 28, 92);
+    var bars = 48, bw = (c.width - 56) / bars, base = c.height - 70, maxH = 150, data = null;
+    if (state.analyser) { data = new Uint8Array(state.analyser.frequencyBinCount); state.analyser.getByteFrequencyData(data); }
+    for (var i = 0; i < bars; i++) {
+      var v = data ? data[Math.floor(i / bars * data.length * 0.7)] / 255
+                   : 0.25 + 0.2 * Math.sin(Date.now() / 300 + i * 0.6); // idle shimmer, no analyser
+      x.fillStyle = i % 3 ? '#00e5a0' : '#22d3ee';
+      x.fillRect(28 + i * bw, base - v * maxH, Math.max(2, bw - 3), v * maxH);
+    }
+    var a = state.audio;
+    if (a && a.duration > 0) { x.fillStyle = 'rgba(231,255,246,.25)'; x.fillRect(28, c.height - 36, c.width - 56, 6);
+      x.fillStyle = '#e8c45c'; x.fillRect(28, c.height - 36, (c.width - 56) * Math.min(1, a.currentTime / a.duration), 6); }
+  }
+  function drawSessionLoop() {
+    if (!record.rec) return;
+    drawSessionFrame();
+    record.raf = requestAnimationFrame(drawSessionLoop);
+  }
 
 
   /* ── sampler: drag-drop your own MP3/WAV, chop/loop/tempo/pitch/FX ── */
@@ -147,14 +235,19 @@
     },
     playSlice: function (i, slices) {
       if (!sampler.buffer || !state.actx) return false;
+      if (state.actx.state === 'suspended') state.actx.resume();
       sampler.stop();
       var t = sliceTimes(sampler.buffer.duration, slices || 8)[i] || { start: 0, end: sampler.buffer.duration };
       var srcNode = state.actx.createBufferSource(); srcNode.buffer = sampler.buffer;
       srcNode.playbackRate.value = sampler.rate; try { srcNode.detune.value = sampler.pitch * 100; } catch (e) {}
       var filt = state.actx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = sampler.filterHz;
       var gain = state.actx.createGain(); gain.gain.value = state.volume;
-      srcNode.connect(filt); filt.connect(gain); gain.connect(state.actx.destination);
-      if (sampler.delayMix > 0) { var d = state.actx.createDelay(); d.delayTime.value = 0.28; var fb = state.actx.createGain(); fb.gain.value = 0.35; var wet = state.actx.createGain(); wet.gain.value = sampler.delayMix; filt.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(state.actx.destination); }
+      /* Route through the analyser when it exists (it feeds the speakers
+         AND the recorder): sampler audio used to bypass it, so a recorded
+         sampler session came out silent. */
+      var out = state.analyser || state.actx.destination;
+      srcNode.connect(filt); filt.connect(gain); gain.connect(out);
+      if (sampler.delayMix > 0) { var d = state.actx.createDelay(); d.delayTime.value = 0.28; var fb = state.actx.createGain(); fb.gain.value = 0.35; var wet = state.actx.createGain(); wet.gain.value = sampler.delayMix; filt.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(out); }
       if (sampler.loop) { srcNode.loop = true; srcNode.loopStart = t.start; srcNode.loopEnd = t.end; srcNode.start(0, t.start); }
       else srcNode.start(0, t.start, (t.end - t.start) / sampler.rate);
       sampler.node = srcNode; emit('slice', i); return true;
@@ -185,9 +278,11 @@
       '<div style="display:flex;gap:8px;margin:12px 0"><input id="tt-q" placeholder="Search a song…" style="flex:1;padding:10px;border-radius:10px;border:1px solid rgba(0,229,160,.3);background:#06120e;color:#e7fff6">' +
       '<button id="tt-go" style="padding:10px 16px;border-radius:10px;border:0;background:#00e5a0;font-weight:700;cursor:pointer">▶ Play</button></div>' +
       '<div id="tt-card" style="min-height:24px"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
-      '<button id="tt-pause">⏸ Pause</button><button id="tt-next">⏭ Next</button>' +
-      '<button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button></div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">' +
+      '<button id="tt-prev">⏮ Prev</button><button id="tt-back">⏪ 10s</button><button id="tt-pause">⏸ Pause</button><button id="tt-fwd">10s ⏩</button><button id="tt-next">⏭ Next</button>' +
+      '<button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button>' +
+      '<span id="tt-time" style="font-size:12px;opacity:.8">0:00 / 0:00</span>' +
+      '<label style="font-size:12px">🔊 <input type="range" id="tt-vol" min="0" max="100" value="90" style="width:90px;vertical-align:middle"></label></div>' +
       '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume</div>' +
       '<div id="tt-drop" style="margin-top:14px;border:1.5px dashed rgba(0,229,160,.45);border-radius:14px;padding:16px;text-align:center">🎛️ Drop your own <b>MP3 / WAV</b> here to sample it<input type="file" id="tt-file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" style="display:block;margin:10px auto 0"></div>' +
       '<div id="tt-pads" style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px"></div>' +
@@ -199,12 +294,25 @@
       '<label style="font-size:12px"><input type="checkbox" id="tt-loop"> Loop slice</label></div>';
     cardEl = root.querySelector('#tt-card'); ensureCanvas();
     root.querySelector('#tt-go').onclick = function () { play(root.querySelector('#tt-q').value); };
-    root.querySelector('#tt-pause').onclick = pause;
+    root.querySelector('#tt-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') play(this.value); });
+    var pauseBtn = root.querySelector('#tt-pause'), volEl = root.querySelector('#tt-vol'), timeEl = root.querySelector('#tt-time');
+    function syncControls() {
+      pauseBtn.textContent = state.audio && state.audio.paused ? '▶ Resume' : '⏸ Pause';
+      if (state.audio) timeEl.textContent = formatTime(state.audio.currentTime) + ' / ' + formatTime(state.audio.duration);
+    }
+    pauseBtn.onclick = function () { toggle(); syncControls(); };
+    on('play', syncControls); on('pause', syncControls);
+    on('volume', function (v) { volEl.value = Math.round(v * 100); }); // pinch gesture moves the slider too
+    setInterval(syncControls, 500);
+    volEl.oninput = function () { setVolume(this.value / 100); };
+    root.querySelector('#tt-back').onclick = function () { seekBy(-10); syncControls(); };
+    root.querySelector('#tt-fwd').onclick = function () { seekBy(10); syncControls(); };
     root.querySelector('#tt-next').onclick = next;
+    root.querySelector('#tt-prev').onclick = prev;
     root.querySelector('#tt-gest').onclick = function () { gestures.stream ? gestures.stop() : gestures.start(); };
     var recBtn = root.querySelector('#tt-rec');
     recBtn.onclick = async function () {
-      if (record.rec) { var blob = await record.stop(); if (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'turtle-tunes-session.webm'; a.click(); } recBtn.textContent = '⏺ Record session'; }
+      if (record.rec) { var blob = await record.stop(); if (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'turtle-tunes-session.' + (blob.type.indexOf('mp4') >= 0 ? 'mp4' : 'webm'); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); } recBtn.textContent = '⏺ Record session'; }
       else if (record.start()) recBtn.textContent = '⏹ Stop + download';
     };
     var drop = root.querySelector('#tt-drop'), pads = root.querySelector('#tt-pads');
@@ -221,9 +329,10 @@
     root.querySelector('#tt-loop').onchange = function () { sampler.loop = this.checked; if (!this.checked) sampler.stop(); };
     return api;
   }
-  var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, next: next,
+  var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
+    seek: seek, seekBy: seekBy, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
     current: current, queue: function () { return state.queue.slice(); }, setVolume: setVolume,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, version: '1.1.0' };
+    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.3.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
