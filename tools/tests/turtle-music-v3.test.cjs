@@ -319,3 +319,24 @@ test('addToQueue queues without playing; play/search junk fail soft', async () =
   assert.deepStrictEqual(await tt.search(null), []);
   assert.strictEqual(tt.queue().length, 2); // junk play/search left the queue alone
 });
+
+test('seekFraction/progressPercent: scrub math, junk is a null no-op', () => {
+  assert.strictEqual(tt.seekFraction(0.5, 30), 15);
+  assert.strictEqual(tt.seekFraction(0, 30), 0);
+  assert.strictEqual(tt.seekFraction(1, 30), 30);
+  assert.strictEqual(tt.seekFraction(2, 30), 30);   // clamped, not past the end
+  assert.strictEqual(tt.seekFraction(-1, 30), 0);
+  assert.strictEqual(tt.seekFraction('0.25', 40), 10);
+  for (const junk of [null, undefined, '', true, 'x', NaN]) assert.strictEqual(tt.seekFraction(junk, 30), null, `junk ${String(junk)}`);
+  assert.strictEqual(tt.seekFraction(0.5, 0), null);       // no duration yet: don't seek to 0
+  assert.strictEqual(tt.seekFraction(0.5, Infinity), null); // live stream: no scrub target
+  assert.strictEqual(tt.progressPercent(15, 30), 50);
+  assert.strictEqual(tt.progressPercent(45, 30), 100);
+  assert.strictEqual(tt.progressPercent(-5, 30), 0);
+  assert.strictEqual(tt.progressPercent(10, 0), 0);
+  assert.strictEqual(tt.progressPercent('x', 30), 0);
+});
+test('seekToFraction with nothing loaded is an honest null no-op', () => {
+  assert.strictEqual(tt.seekToFraction(0.5), null);
+  assert.strictEqual(tt.seekToFraction('junk'), null);
+});
