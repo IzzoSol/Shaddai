@@ -180,8 +180,15 @@ async function resolveCandidates(candidates, limit, excludeKeys) {
   return out;
 }
 
+let _lastfmWarned = false;
 async function resolveSimilar(seedArtist, seedTitle, limit = 6) {
+  if (!process.env.LASTFM_API_KEY && !_lastfmWarned) { _lastfmWarned = true; console.log('[turtle-music-bot] LASTFM_API_KEY unset — similarity/radio/about degraded to same-artist fallback. Free key: last.fm/api'); }
   const candidates = await lastfm.similarTracks(seedArtist, seedTitle, limit * 2);
+  if (!candidates.length) { // no key / no graph data: same-artist fallback so radio/similar still work
+    const hits = await src.search(seedArtist);
+    const seedKey = (String(seedTitle) + '|' + String(seedArtist)).toLowerCase();
+    return hits.filter((h) => (String(h.name) + '|' + String(h.artist)).toLowerCase() !== seedKey).slice(0, limit);
+  }
   const seedKey = (String(seedTitle) + '|' + String(seedArtist)).toLowerCase();
   return resolveCandidates(candidates, limit, [seedKey]); // never recommend the seed back to itself
 }
@@ -251,7 +258,7 @@ async function playNow(chatId, tr, userId) {
   const hadUpcoming = session.upcoming(chatId).length > 0; // about to be discarded by startSession
   session.startSession(chatId, [tr], userId);
   const ok = await playTrack(chatId, tr);
-  if (ok) { await profiles.pushHistory(userId, tr); scheduleNext(chatId); }
+  if (ok) { await profiles.pushHistory(userId, tr); scheduleNext(chatId); } else session.clearSession(chatId); // no zombie session on failed playback
   if (hadUpcoming) await send(chatId, 'ℹ️ Started a new queue — your previous queue was cleared.');
 }
 
@@ -279,7 +286,7 @@ async function doPlay(chatId, arg, userId) {
   session.startSession(chatId, res.slice(0, 5), userId);
   const track = session.current(chatId);
   const ok = await playTrack(chatId, track);
-  if (ok) { await profiles.pushHistory(userId, track); scheduleNext(chatId); }
+  if (ok) { await profiles.pushHistory(userId, track); scheduleNext(chatId); } else session.clearSession(chatId);
 }
 async function doFull(chatId, arg) {
   if (!arg) return send(chatId, 'Usage: <code>/full &lt;song or vibe&gt;</code> — full free tracks (Audius). e.g. <code>/full lofi study</code>');
@@ -309,7 +316,7 @@ async function doSkip(chatId, userId) {
   if (!track) return send(chatId, '⏭ Queue finished.');
   const ok = await playTrack(chatId, track); // also slow
   if (session.getSession(chatId) !== s0) return; // replaced while sending — don't push history/reschedule against it
-  if (ok) { await profiles.pushHistory(userId, track); scheduleNext(chatId); }
+  if (ok) { await profiles.pushHistory(userId, track); const s = session.getSession(chatId); if (s) s.paused = false; scheduleNext(chatId); } // skip = explicit play intent; don't leave auto-advance dead
 }
 async function doQueueList(chatId) {
   const s = session.getSession(chatId);
@@ -697,7 +704,7 @@ async function loop() {
       const ups = await getUpdates(offset); fails = 0;
       for (const u of ups) {
         offset = u.update_id + 1;
-        try { await handle(u); } catch (e) { console.error('[turtle-music-bot] update error:', e); }
+        handle(u).catch((e) => console.error('[turtle-music-bot] update error:', e)); // don't let one slow search block every other chat
       }
     } catch (e) { fails++; await sleep(Math.min(30000, 2000 * fails)); }
   }

@@ -84,3 +84,32 @@ test('lastPlayed + appendAndAdvance continue a drained queue', () => {
   assert.ok(session.queueKeys(2).has('c|d'));
   session._clearAll();
 });
+
+const tt = require('../../public/turtle-tunes.js');
+const api = require('../../backend/lib/turtle-tunes-api');
+function hand(extended, pinch) {
+  const lm = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.9 }));
+  [6, 10, 14, 18].forEach((p) => { lm[p] = { x: 0.5, y: 0.6 }; });
+  [8, 12, 16, 20].forEach((t, i) => { lm[t] = { x: 0.5, y: extended[i] ? 0.2 : 0.65 }; });
+  lm[4] = pinch ? { x: 0.5, y: 0.22 } : { x: 0.1, y: 0.9 };
+  if (pinch) lm[8] = { x: 0.5, y: 0.2 };
+  return lm;
+}
+test('classifyGesture: fist/open/point/pinch/null', () => {
+  assert.strictEqual(tt.classifyGesture(hand([0,0,0,0])), 'fist');
+  assert.strictEqual(tt.classifyGesture(hand([1,1,1,1])), 'open');
+  assert.strictEqual(tt.classifyGesture(hand([1,0,0,0])), 'point');
+  assert.strictEqual(tt.classifyGesture(hand([1,0,0,0], true)), 'pinch');
+  assert.strictEqual(tt.classifyGesture(null), null);
+});
+test('agent api fails soft with empty input / no Last.fm key', async () => {
+  delete process.env.LASTFM_API_KEY;
+  assert.deepStrictEqual(await api.search(''), []);
+  assert.deepStrictEqual(await api.similar('a', 'b'), []);
+  assert.strictEqual(await api.about(''), null);
+});
+test('sliceTimes chops evenly and clamps', () => {
+  assert.deepStrictEqual(tt.sliceTimes(8, 4).map((s) => s.start), [0, 2, 4, 6]);
+  assert.strictEqual(tt.sliceTimes(10, 0).length, 8);
+  assert.strictEqual(tt.sliceTimes(10, 99).length, 32);
+});
