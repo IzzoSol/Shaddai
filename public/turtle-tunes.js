@@ -6,7 +6,9 @@
    .setRepeat('off'|'all'|'one') (no arg cycles), .setShuffle(bool), .playIndex(i),
    .removeFromQueue(i), .moveInQueue(from,to), .clearQueue() (keeps current),
    .addToQueue(track, {next:true}) queues without interrupting playback,
-   .queue(), .setVolume(0..1), .toggleMute(), .volume(), .muted(),
+   .queue(), .state() one-call snapshot {playing,pos,queueLength,current,
+   time,duration,progress,repeat,shuffle,volume,muted,rate},
+   .setVolume(0..1), .toggleMute(), .volume(), .muted(),
    .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn), .gestures.start()/stop(),
    Keys (player focused, not typing): Space/K toggle, N/P next/prev, J/L or
    ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed.
@@ -123,6 +125,29 @@
     return at === null ? null : seek(at);
   }
   function current() { return state.queue[state.pos] || null; }
+  /* One-call player snapshot (pure; unit-tested). Agents had to poll a
+     dozen getters and still could not ask the basics — is it playing,
+     where in the track, how long is left — because no accessor exposed
+     the audio clock at all. Junk-safe: unknown duration (not loaded /
+     live stream) is null, never 0 or Infinity; time clamps into the
+     track; playing is only true with a current track and unpaused audio. */
+  function playerState(s, audio) {
+    s = s || {}; audio = audio || null;
+    var q = Array.isArray(s.queue) ? s.queue : [];
+    var pos = Number.isInteger(s.pos) && s.pos >= 0 && s.pos < q.length ? s.pos : -1;
+    var cur = pos >= 0 ? q[pos] : null;
+    var d = audio ? Number(audio.duration) : NaN;
+    var duration = isFinite(d) && d > 0 ? d : null;
+    var t = audio ? Number(audio.currentTime) : NaN;
+    var time = isFinite(t) && t > 0 ? (duration !== null ? Math.min(t, duration) : t) : 0;
+    return { playing: !!(cur && audio && audio.paused === false), pos: pos, queueLength: q.length,
+      current: cur, time: time, duration: duration,
+      progress: duration !== null ? time / duration : null,
+      repeat: ['off', 'all', 'one'].indexOf(s.repeat) >= 0 ? s.repeat : 'off',
+      shuffle: !!s.shuffle, volume: clampVolume(s.volume, 0.9), muted: !!s.muted,
+      rate: clampRate(s.rate, 1) };
+  }
+  function stateSnapshot() { return playerState(state, state.audio); }
   /* Queue advance (pure; unit-tested). auto=true only when a track ended
      on its own — repeat-one must not trap a manual Next press. Callers
      pass event objects (click/MediaSession), so auto is checked === true.
@@ -667,10 +692,10 @@
   var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
     seek: seek, seekBy: seekBy, seekToFraction: seekToFraction, seekFraction: seekFraction, progressPercent: progressPercent, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
     current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, queueAfterMove: queueAfterMove, moveInQueue: moveInQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
-    repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
+    repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.14.0' };
+    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.15.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
