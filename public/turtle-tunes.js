@@ -10,7 +10,8 @@
    time,duration,progress,repeat,shuffle,volume,muted,rate},
    .setVolume(0..1), .toggleMute(), .volume(), .muted(),
    .setRate(0.5..2)/.cycleRate()/.rate(), .setSleepTimer(minutes)/.sleepTimer(),
-   .on(event, fn) -> unsubscribe fn,
+   .sampler.set({rate,pitch,filterHz,delayMix,loop}) clamped to the UI
+   slider ranges (junk keeps current), .on(event, fn) -> unsubscribe fn,
    .off(event, fn), .gestures.start()/stop(),
    Keys (player focused, not typing): Space/K toggle, N/P next/prev, J/L or
    ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed, T sleep timer.
@@ -591,6 +592,29 @@
     slices = Math.max(1, Math.min(32, slices | 0 || 8));
     return Array.from({ length: slices }, function (_, i) { return { start: duration * i / slices, end: duration * (i + 1) / slices }; });
   }
+  /* Sampler settings (pure clamp; unit-tested). sampler.set() used to be a
+     raw Object.assign: an agent passing {rate:'junk'} poisoned playbackRate
+     with NaN, {delayMix:5} made the echo wet gain 5x, {pitch:999} detuned
+     ~8 octaves, and {buffer:null} could wipe the loaded sample. Settings
+     now clamp to the same ranges as the UI sliders, junk keeps the current
+     value (same rule as volume/rate), loop must be a real boolean, and
+     only the five setting keys are accepted. */
+  function clampSamplerSettings(opts, current) {
+    opts = opts && typeof opts === 'object' ? opts : {};
+    current = current && typeof current === 'object' ? current : {};
+    function pick(v, fb, lo, hi, dflt) {
+      var f = Number(fb);
+      var keep = isFinite(f) ? Math.max(lo, Math.min(hi, f)) : dflt;
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean') return keep;
+      var n = Number(v);
+      return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : keep;
+    }
+    return { rate: pick(opts.rate, current.rate, 0.5, 2, 1),
+      pitch: pick(opts.pitch, current.pitch, -12, 12, 0),
+      filterHz: pick(opts.filterHz, current.filterHz, 200, 18000, 18000),
+      delayMix: pick(opts.delayMix, current.delayMix, 0, 0.8, 0),
+      loop: typeof opts.loop === 'boolean' ? opts.loop : !!current.loop };
+  }
   var sampler = { buffer: null, name: '', rate: 1, pitch: 0, loop: false, filterHz: 18000, delayMix: 0, node: null,
     load: async function (file) {
       try {
@@ -620,7 +644,7 @@
       sampler.node = srcNode; emit('slice', i); return true;
     },
     stop: function () { if (sampler.node) { try { sampler.node.stop(); } catch (e) {} sampler.node = null; } },
-    set: function (opts) { Object.assign(sampler, opts || {}); return sampler; }
+    set: function (opts) { Object.assign(sampler, clampSamplerSettings(opts, sampler)); return sampler; }
   };
 
   /* Search/queue status copy (pure; unit-tested). Search used to fail
@@ -837,7 +861,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.18.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.19.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

@@ -467,3 +467,36 @@ test('searchStatus/queueHeader: silent search failures now have words', () => {
   assert.strictEqual(typeof tt.destroy, 'function'); // clears sync interval + mount subscriptions
   assert.strictEqual(tt.destroy(), true); // safe with nothing mounted (node)
 });
+
+test('clampSamplerSettings: junk keeps current, ranges match the sliders', () => {
+  const cur = { rate: 1.5, pitch: 3, filterHz: 4000, delayMix: 0.4, loop: true };
+  assert.deepStrictEqual(tt.clampSamplerSettings({}, cur), cur);
+  assert.deepStrictEqual(tt.clampSamplerSettings(null, cur), cur);
+  assert.deepStrictEqual(tt.clampSamplerSettings('junk', cur), cur);
+  // junk values never poison a setting (NaN rate / 5x echo / 999st pitch)
+  assert.deepStrictEqual(
+    tt.clampSamplerSettings({ rate: 'junk', pitch: null, filterHz: '', delayMix: NaN, loop: 'yes' }, cur), cur);
+  assert.deepStrictEqual(
+    tt.clampSamplerSettings({ rate: 99, pitch: -99, filterHz: 1, delayMix: 5, loop: false }, cur),
+    { rate: 2, pitch: -12, filterHz: 200, delayMix: 0.8, loop: false });
+  assert.deepStrictEqual(
+    tt.clampSamplerSettings({ rate: 0, pitch: 99, filterHz: 99999, delayMix: -1 }, cur),
+    { rate: 0.5, pitch: 12, filterHz: 18000, delayMix: 0, loop: true });
+  // numeric strings work; unknown keys (buffer/name/node) are dropped
+  const out = tt.clampSamplerSettings({ rate: '1.25', buffer: null, name: 'x', node: {} }, cur);
+  assert.strictEqual(out.rate, 1.25);
+  assert.deepStrictEqual(Object.keys(out).sort(), ['delayMix', 'filterHz', 'loop', 'pitch', 'rate']);
+  // junk current falls back to the embed defaults
+  assert.deepStrictEqual(tt.clampSamplerSettings({}, null),
+    { rate: 1, pitch: 0, filterHz: 18000, delayMix: 0, loop: false });
+});
+
+test('sampler.set clamps live settings and cannot wipe the sample', () => {
+  tt.sampler.set({ rate: 1, pitch: 0, filterHz: 18000, delayMix: 0, loop: false });
+  tt.sampler.set({ rate: 'junk', delayMix: 5, pitch: 999, buffer: null });
+  assert.strictEqual(tt.sampler.rate, 1); // junk kept, not NaN
+  assert.strictEqual(tt.sampler.delayMix, 0.8);
+  assert.strictEqual(tt.sampler.pitch, 12);
+  assert.strictEqual(tt.sampler.buffer, null); // untouched either way (nothing loaded in node)
+  tt.sampler.set({ rate: 1, pitch: 0, filterHz: 18000, delayMix: 0, loop: false }); // restore defaults
+});
