@@ -454,3 +454,16 @@ test('setSleepTimer arms, reports remaining, junk cancels, elapse emits and clea
   assert.strictEqual(tt.setSleepTimer(0), null); // explicit 0 cancels
   assert.strictEqual(tt.sleepTimer(), null);
 });
+
+test('searchStatus/queueHeader: silent search failures now have words', () => {
+  assert.strictEqual(tt.searchStatus('', null), 'Type a song to search 🐢');
+  assert.strictEqual(tt.searchStatus('  ', []), 'Type a song to search 🐢');
+  assert.strictEqual(tt.searchStatus('nope', []), 'No results for "nope" — try another search');
+  assert.strictEqual(tt.searchStatus('nope', null), 'No results for "nope" — try another search');
+  assert.strictEqual(tt.searchStatus('get lucky', [{ name: 'x' }]), '');
+  assert.strictEqual(tt.queueHeader(0), 'Queue is empty — search to play');
+  assert.strictEqual(tt.queueHeader(3), 'Queue (3)');
+  assert.strictEqual(tt.queueHeader(-2), 'Queue is empty — search to play');
+  assert.strictEqual(typeof tt.destroy, 'function'); // clears sync interval + mount subscriptions
+  assert.strictEqual(tt.destroy(), true); // safe with nothing mounted (node)
+});

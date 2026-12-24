@@ -19,7 +19,11 @@
    Sources are the same free ones the bot uses (Deezer/iTunes previews via
    JSONP, Audius full tracks). UI is vanilla + isometric-tilted cards —
    pmndrs/uikit is React-Three-Fiber-only and this site is vanilla, so the
-   embed mirrors its layered/isometric look without a framework rewrite. */
+   embed mirrors its layered/isometric look without a framework rewrite.
+   Buttons/fields/sections follow SH-UI, the vanilla design system in
+   IzzoSol/shaddai-design-studio (sh-ui/sh-ui.css: shui-btn solid/soft/ghost,
+   8px radius, accent #00e5a0, 44px coarse-pointer targets, reduced motion);
+   a scoped subset is inlined below so the embed stays one drop-in file. */
 (function (global) {
   'use strict';
   var state = { queue: [], pos: -1, audio: null, volume: 0.9, muted: false, prevVolume: 0.9, rate: 1, repeat: 'off', shuffle: false, failures: 0, sleepId: null, sleepEndsAt: 0, sleepMinutes: 0, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
@@ -619,13 +623,39 @@
     set: function (opts) { Object.assign(sampler, opts || {}); return sampler; }
   };
 
-  /* ── minimal isometric-tilt UI ── */
-  var root = null, canvas = null, cardEl = null, queueEl = null;
-  function ensureCanvas() { if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360; if (root) root.appendChild(canvas); } return canvas; }
+  /* Search/queue status copy (pure; unit-tested). Search used to fail
+     silently — no loading, no no-results, no error — so the embed looked
+     dead. One helper owns the words; mount only renders them. */
+  function searchStatus(query, hits) {
+    var q = typeof query === 'string' ? query.trim() : '';
+    if (!q) return 'Type a song to search 🐢';
+    if (!Array.isArray(hits) || !hits.length) return 'No results for "' + q + '" — try another search';
+    return '';
+  }
+  function queueHeader(count) { // pure; unit-tested
+    var n = Math.max(0, count | 0);
+    return n ? 'Queue (' + n + ')' : 'Queue is empty — search to play';
+  }
+
+  /* ── minimal isometric-tilt UI (SH-UI button/section vocabulary) ── */
+  var root = null, canvas = null, cardEl = null, queueEl = null, queueHeadEl = null, mountCleanup = [];
+  function ensureCanvas() { // lazy: only when gestures/record actually draw; responsive, inside the card
+    if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
+      canvas.style.cssText = 'width:100%;height:auto;display:block;border-radius:12px;margin-top:10px';
+      var slot = root && root.querySelector('[data-tt="canvas-slot"]'); if (slot) slot.appendChild(canvas); }
+    return canvas; }
+  function destroy() { // clears the sync interval + every mount subscription (remount used to leak both)
+    mountCleanup.forEach(function (fn) { try { fn(); } catch (e) {} }); mountCleanup = [];
+    try { gestures.stop(); } catch (e) {}
+    if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    canvas = null; cardEl = null; queueEl = null; queueHeadEl = null;
+    if (root) root.innerHTML = ''; root = null; return true;
+  }
   function drawCard(tr) { if (cardEl && tr) cardEl.textContent = '🎵 ' + tr.name + ' — ' + tr.artist; }
   function drawQueue() {
     if (!queueEl) return;
     queueEl.innerHTML = '';
+    if (queueHeadEl) queueHeadEl.textContent = queueHeader(state.queue.length);
     state.queue.forEach(function (tr, i) {
       var row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:4px;margin-top:4px';
@@ -633,19 +663,19 @@
       b.textContent = queueLabel(tr, i, state.pos);
       b.setAttribute('aria-label', 'Play ' + (tr.name || 'track') + (tr.artist ? ' by ' + tr.artist : ''));
       if (i === state.pos) b.setAttribute('aria-current', 'true');
-      b.style.cssText = 'flex:1;text-align:left;padding:7px 10px;border-radius:9px;cursor:pointer;border:1px solid rgba(0,229,160,' + (i === state.pos ? '.7' : '.2') + ');background:' + (i === state.pos ? 'rgba(0,229,160,.14)' : '#06120e') + ';color:#e7fff6';
+      b.className = 'tt-btn ghost'; b.style.cssText = 'flex:1;min-width:0;justify-content:flex-start;text-transform:none;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-color:rgba(0,229,160,' + (i === state.pos ? '.7' : '.25') + ');background:' + (i === state.pos ? 'rgba(0,229,160,.14)' : 'transparent');
       b.onclick = function () { playIndex(i); };
       var x = document.createElement('button');
       x.textContent = '✕';
       x.setAttribute('aria-label', 'Remove ' + (tr.name || 'track') + ' from queue');
-      x.style.cssText = 'padding:7px 10px;border-radius:9px;cursor:pointer;border:1px solid rgba(0,229,160,.2);background:#06120e;color:#e7fff6';
+      x.className = 'tt-btn ghost sm';
       x.onclick = function () { removeFromQueue(i); };
       row.appendChild(b);
       [['↑', i - 1, 'Move ' + (tr.name || 'track') + ' up in queue'],
        ['↓', i + 1, 'Move ' + (tr.name || 'track') + ' down in queue']].forEach(function (m) {
         var mv = document.createElement('button');
         mv.textContent = m[0]; mv.setAttribute('aria-label', m[2]);
-        mv.style.cssText = x.style.cssText;
+        mv.className = 'tt-btn ghost sm';
         mv.onclick = function () { moveInQueue(i, m[1]); }; // ends are honest null no-ops
         row.appendChild(mv);
       });
@@ -662,35 +692,69 @@
     if (lm) { x.fillStyle = '#e8c45c'; lm.forEach(function (p) { x.beginPath(); x.arc(p.x * c.width, p.y * c.height, 4, 0, 7); x.fill(); }); }
   }
   function mount(sel) {
+    if (root) destroy(); // remount: clear prior interval/subscriptions first
     root = typeof sel === 'string' ? document.querySelector(sel) : sel;
     if (!root) return null;
     root.innerHTML = '<div style="transform:perspective(900px) rotateX(4deg);background:linear-gradient(165deg,#0b1a15,#08130f);border:1px solid rgba(0,229,160,.25);border-radius:18px;padding:18px;color:#e7fff6;font-family:system-ui">' +
-      '<div id="tt-intro" style="text-align:center;padding:26px 8px;animation:ttin 1.6s ease both"><div style="font-size:34px">🐢</div>' +
+      '<style>@keyframes ttin{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}'+'.tt-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid transparent;font:600 12px system-ui;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;background:#00e5a0;color:#04120c;transition:filter .15s,background .15s,border-color .15s,color .15s}'+'.tt-btn:hover{filter:brightness(1.08)}.tt-btn:focus-visible{outline:0;box-shadow:0 0 0 3px rgba(0,229,160,.28)}'+'.tt-btn:disabled{opacity:.45;cursor:not-allowed;filter:none}'+'.tt-btn.soft{background:rgba(0,229,160,.12);color:#00e5a0;border-color:rgba(0,229,160,.35)}'+'.tt-btn.ghost{background:transparent;color:#e7fff6;border-color:rgba(120,150,140,.42)}'+'.tt-btn.ghost:hover{border-color:#00e5a0;color:#00e5a0;filter:none}'+'.tt-btn[aria-pressed="true"]{background:rgba(0,229,160,.2);border-color:#00e5a0;color:#9dffe3}'+'.tt-btn.sm{min-height:36px;padding:0 10px;font-size:11px}'+'.tt-sec{margin-top:16px}.tt-sec>h3{margin:0 0 8px;font-size:11px;letter-spacing:.28em;text-transform:uppercase;opacity:.75;font-weight:700}'+'.tt-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}'+'.tt-field{flex:1;min-width:0;min-height:40px;padding:8px 12px;border-radius:8px;border:1px solid rgba(120,150,140,.42);background:#06080d;color:#e7fff6;font:400 13px system-ui;outline:0}'+'.tt-field:focus{border-color:#00e5a0;box-shadow:0 0 0 3px rgba(0,229,160,.28)}'+'@media(pointer:coarse){.tt-btn,.tt-btn.sm{min-height:44px}}'+'@media(prefers-reduced-motion:reduce){.tt-intro{animation:none!important}}'+'</style>' +
+      '<div class="tt-intro" style="text-align:center;padding:26px 8px;animation:ttin 1.6s ease both"><div style="font-size:34px">🐢</div>' +
       '<div style="font-family:Cinzel,serif;font-weight:900;font-size:clamp(22px,5vw,34px);letter-spacing:.14em;background:linear-gradient(120deg,#9dffe3,#fff 45%,#00e5a0);-webkit-background-clip:text;background-clip:text;color:transparent">TURTLE TUNES</div>' +
-      '<div style="letter-spacing:.34em;font-size:11px;opacity:.8">BY SHADDAI AI</div></div><style>@keyframes ttin{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}</style>' +
-      '<div style="display:flex;gap:8px;margin:12px 0"><input id="tt-q" placeholder="Search a song…" style="flex:1;padding:10px;border-radius:10px;border:1px solid rgba(0,229,160,.3);background:#06120e;color:#e7fff6">' +
-      '<button id="tt-go" style="padding:10px 16px;border-radius:10px;border:0;background:#00e5a0;font-weight:700;cursor:pointer">▶ Play</button></div>' +
-      '<div id="tt-card" style="min-height:24px"></div><div id="tt-queue" aria-label="Queue"></div>' +
-      '<input type="range" id="tt-progress" min="0" max="1000" value="0" aria-label="Seek" style="width:100%;margin-top:10px">' +
-      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">' +
-      '<button id="tt-prev">⏮ Prev</button><button id="tt-back">⏪ 10s</button><button id="tt-pause">⏸ Pause</button><button id="tt-fwd">10s ⏩</button><button id="tt-next">⏭ Next</button>' +
-      '<button id="tt-repeat">🔁 Repeat: off</button><button id="tt-shuffle">🔀 Shuffle: off</button><button id="tt-rate-btn" aria-label="Playback speed">⏩ 1×</button>' +
-      '<button id="tt-sleep">🌙 Sleep: off</button><button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button>' +
-      '<span id="tt-time" style="font-size:12px;opacity:.8">0:00 / 0:00</span>' +
-      '<button id="tt-mute" aria-label="Mute">🔊</button>' +
-      '<label style="font-size:12px"><input type="range" id="tt-vol" min="0" max="100" value="90" style="width:90px;vertical-align:middle"></label></div>' +
-      '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume · Keys: Space pause · N/P track · J/L seek · M mute · T sleep timer</div>' +
-      '<div id="tt-drop" style="margin-top:14px;border:1.5px dashed rgba(0,229,160,.45);border-radius:14px;padding:16px;text-align:center">🎛️ Drop your own <b>MP3 / WAV</b> here to sample it<input type="file" id="tt-file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" style="display:block;margin:10px auto 0"></div>' +
-      '<div id="tt-pads" style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px"></div>' +
+      '<div style="letter-spacing:.34em;font-size:11px;opacity:.8">BY SHADDAI AI</div></div>' +
+      '<section class="tt-sec"><h3>Play</h3><div class="tt-row"><input data-tt="q" class="tt-field" placeholder="Search a song…" aria-label="Search a song">' +
+      '<button data-tt="go" class="tt-btn">▶ Play</button><button data-tt="enqueue" class="tt-btn soft">+ Queue</button></div>' +
+      '<div data-tt="card" role="status" style="min-height:24px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
+      '<div class="tt-row" style="margin-top:6px"><input type="range" data-tt="progress" min="0" max="1000" value="0" aria-label="Seek" style="flex:1;min-width:0">' +
+      '<span data-tt="time" style="font-size:12px;opacity:.85">0:00 / 0:00</span></div>' +
+      '<div class="tt-row" style="margin-top:8px">' +
+      '<button data-tt="prev" class="tt-btn ghost">⏮ Prev</button><button data-tt="back" class="tt-btn ghost">⏪ 10s</button>' +
+      '<button data-tt="pause" class="tt-btn">⏸ Pause</button>' +
+      '<button data-tt="fwd" class="tt-btn ghost">10s ⏩</button><button data-tt="next" class="tt-btn ghost">⏭ Next</button></div></section>' +
+      '<section class="tt-sec"><div class="tt-row" style="justify-content:space-between"><h3 data-tt="queue-head" style="margin:0;font-size:11px;letter-spacing:.28em;text-transform:uppercase;opacity:.75">Queue is empty — search to play</h3>' +
+      '<button data-tt="clear" class="tt-btn ghost sm">Clear</button></div><div data-tt="queue" aria-label="Queue"></div></section>' +
+      '<section class="tt-sec"><h3>Modes</h3><div class="tt-row">' +
+      '<button data-tt="repeat" class="tt-btn soft">🔁 Repeat: off</button>' +
+      '<button data-tt="shuffle" class="tt-btn soft" aria-pressed="false">🔀 Shuffle: off</button>' +
+      '<button data-tt="rate-btn" class="tt-btn soft" aria-label="Playback speed">⏩ 1×</button>' +
+      '<button data-tt="sleep" class="tt-btn soft" aria-pressed="false">🌙 Sleep: off</button>' +
+      '<button data-tt="mute" class="tt-btn ghost" aria-label="Mute" aria-pressed="false">🔊</button>' +
+      '<label style="font-size:12px">Volume <input type="range" data-tt="vol" min="0" max="100" value="90" aria-label="Volume" style="width:90px;vertical-align:middle"></label></div></section>' +
+      '<section class="tt-sec"><h3>Perform</h3><div class="tt-row">' +
+      '<button data-tt="gest" class="tt-btn soft" aria-pressed="false">✋ Gestures</button>' +
+      '<button data-tt="rec" class="tt-btn soft" aria-pressed="false">⏺ Record session</button></div>' +
+      '<div data-tt="canvas-slot"></div>' +
+      '<details style="opacity:.8;font-size:12px;margin-top:8px"><summary style="cursor:pointer">Gestures &amp; keys</summary>' +
+      '<div style="margin-top:6px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume</div>' +
+      '<div>Keys: Space pause · N/P track · J/L seek · M mute · T sleep timer</div></details></section>' +
+      '<section class="tt-sec"><h3>Sample your file</h3>' +
+      '<div data-tt="drop" style="border:1.5px dashed rgba(0,229,160,.45);border-radius:14px;padding:16px;text-align:center">🎛️ Drop your own <b>MP3 / WAV</b> here to sample it<input type="file" data-tt="file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" aria-label="Choose an MP3 or WAV file to sample" style="display:block;margin:10px auto 0"></div>' +
+      '<div data-tt="pads" style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:12px">' +
-      '<label>Tempo <input type="range" id="tt-rate" min="50" max="200" value="100" style="width:100%"></label>' +
-      '<label>Pitch <input type="range" id="tt-pitch" min="-12" max="12" value="0" style="width:100%"></label>' +
-      '<label>Filter <input type="range" id="tt-filter" min="200" max="18000" value="18000" style="width:100%"></label>' +
-      '<label>Echo <input type="range" id="tt-echo" min="0" max="80" value="0" style="width:100%"></label></div>' +
-      '<label style="font-size:12px"><input type="checkbox" id="tt-loop"> Loop slice</label></div>';
-    cardEl = root.querySelector('#tt-card'); queueEl = root.querySelector('#tt-queue'); ensureCanvas(); drawQueue();
-    root.querySelector('#tt-go').onclick = function () { play(root.querySelector('#tt-q').value); };
-    root.querySelector('#tt-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') play(this.value); });
+      '<label>Tempo <span data-tt="rate-val">1.00×</span><input type="range" data-tt="rate" min="50" max="200" value="100" style="width:100%"></label>' +
+      '<label>Pitch <span data-tt="pitch-val">+0 st</span><input type="range" data-tt="pitch" min="-12" max="12" value="0" style="width:100%"></label>' +
+      '<label>Filter <span data-tt="filter-val">18 kHz</span><input type="range" data-tt="filter" min="200" max="18000" value="18000" style="width:100%"></label>' +
+      '<label>Echo <span data-tt="echo-val">0%</span><input type="range" data-tt="echo" min="0" max="80" value="0" style="width:100%"></label></div>' +
+      '<label style="font-size:12px"><input type="checkbox" data-tt="loop"> Loop slice</label></section></div>';
+    cardEl = root.querySelector('[data-tt="card"]'); queueEl = root.querySelector('[data-tt="queue"]'); queueHeadEl = root.querySelector('[data-tt="queue-head"]'); drawQueue(); // canvas is lazy now — no blank 640px box under the player
+    var qEl = root.querySelector('[data-tt="q"]');
+    function status(msg) { if (cardEl) cardEl.textContent = msg; }
+    async function searchPlay() { // status feedback: searching / no results used to be silent
+      var q = qEl.value, early = searchStatus(q, null);
+      if (!q.trim()) { status(early); return; }
+      status('Searching…');
+      var tr = await play(q);
+      if (!tr) status(searchStatus(q, []));
+    }
+    async function searchEnqueue() {
+      var q = qEl.value; if (!q.trim()) { status(searchStatus(q, null)); return; }
+      status('Searching…');
+      var hits = await search(q);
+      if (!hits.length) { status(searchStatus(q, hits)); return; }
+      addToQueue(hits[0]); status('➕ Queued: ' + hits[0].name + ' — ' + hits[0].artist);
+    }
+    root.querySelector('[data-tt="go"]').onclick = searchPlay;
+    root.querySelector('[data-tt="enqueue"]').onclick = searchEnqueue;
+    root.querySelector('[data-tt="clear"]').onclick = function () { clearQueue(); };
+    qEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchPlay(); });
     root.setAttribute('tabindex', '0');
     root.addEventListener('keydown', function (e) {
       var t = e.target || {};
@@ -698,69 +762,82 @@
       var action = keyAction(e.key, { typing: typing, modifier: e.ctrlKey || e.metaKey || e.altKey });
       if (action && handleKey(action)) e.preventDefault(); // Space/arrows must not scroll or re-click a focused button
     });
-    var pauseBtn = root.querySelector('#tt-pause'), volEl = root.querySelector('#tt-vol'), timeEl = root.querySelector('#tt-time');
-    var progEl = root.querySelector('#tt-progress'), scrubbing = false;
+    var pauseBtn = root.querySelector('[data-tt="pause"]'), volEl = root.querySelector('[data-tt="vol"]'), timeEl = root.querySelector('[data-tt="time"]');
+    var progEl = root.querySelector('[data-tt="progress"]'), scrubbing = false;
     progEl.addEventListener('pointerdown', function () { scrubbing = true; });
     progEl.addEventListener('pointerup', function () { scrubbing = false; });
     progEl.oninput = function () { seekToFraction(this.value / 1000); };
+    var transport = ['prev','back','pause','fwd','next'].map(function (n) { return root.querySelector('[data-tt="' + n + '"]'); });
     function syncControls() {
       pauseBtn.textContent = state.audio && state.audio.paused ? '▶ Resume' : '⏸ Pause';
+      var idle = !state.queue.length; // no dead-looking live buttons before first play
+      transport.forEach(function (b) { b.disabled = idle; }); progEl.disabled = idle;
       if (state.audio) { timeEl.textContent = formatTime(state.audio.currentTime) + ' / ' + formatTime(state.audio.duration);
         if (!scrubbing) progEl.value = Math.round(progressPercent(state.audio.currentTime, state.audio.duration) * 10); }
     }
     pauseBtn.onclick = function () { toggle(); syncControls(); };
-    on('play', syncControls); on('pause', syncControls);
-    on('volume', function (v) { volEl.value = Math.round(v * 100); }); // pinch gesture moves the slider too
-    setInterval(syncControls, 500);
+    mountCleanup.push(on('play', syncControls), on('pause', syncControls), on('queue', syncControls));
+    mountCleanup.push(on('volume', function (v) { volEl.value = Math.round(v * 100); })); // pinch gesture moves the slider too
+    var syncId = setInterval(syncControls, 500);
+    mountCleanup.push(function () { clearInterval(syncId); }); syncControls();
     volEl.oninput = function () { setVolume(this.value / 100); };
-    var muteBtn = root.querySelector('#tt-mute');
-    function syncMute() { muteBtn.textContent = state.muted || state.volume === 0 ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute'); }
+    var muteBtn = root.querySelector('[data-tt="mute"]');
+    function syncMute() { muteBtn.textContent = state.muted || state.volume === 0 ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute'); muteBtn.setAttribute('aria-pressed', String(!!state.muted)); }
     muteBtn.onclick = function () { toggleMute(); syncMute(); };
-    on('mute', syncMute); on('volume', syncMute); syncMute();
-    root.querySelector('#tt-back').onclick = function () { seekBy(-10); syncControls(); };
-    root.querySelector('#tt-fwd').onclick = function () { seekBy(10); syncControls(); };
-    root.querySelector('#tt-next').onclick = function () { next(); };
-    root.querySelector('#tt-prev').onclick = function () { prev(); };
-    var repeatBtn = root.querySelector('#tt-repeat'), shuffleBtn = root.querySelector('#tt-shuffle');
-    function syncModes() { repeatBtn.textContent = '🔁 Repeat: ' + state.repeat; shuffleBtn.textContent = '🔀 Shuffle: ' + (state.shuffle ? 'on' : 'off'); }
+    mountCleanup.push(on('mute', syncMute), on('volume', syncMute)); syncMute();
+    root.querySelector('[data-tt="back"]').onclick = function () { seekBy(-10); syncControls(); };
+    root.querySelector('[data-tt="fwd"]').onclick = function () { seekBy(10); syncControls(); };
+    root.querySelector('[data-tt="next"]').onclick = function () { next(); };
+    root.querySelector('[data-tt="prev"]').onclick = function () { prev(); };
+    var repeatBtn = root.querySelector('[data-tt="repeat"]'), shuffleBtn = root.querySelector('[data-tt="shuffle"]');
+    function syncModes() { repeatBtn.textContent = '🔁 Repeat: ' + state.repeat; repeatBtn.setAttribute('aria-label', 'Repeat mode: ' + state.repeat); shuffleBtn.textContent = '🔀 Shuffle: ' + (state.shuffle ? 'on' : 'off'); shuffleBtn.setAttribute('aria-pressed', String(!!state.shuffle)); }
     repeatBtn.onclick = function () { setRepeat(); syncModes(); };
     shuffleBtn.onclick = function () { setShuffle(); syncModes(); };
-    on('repeat', syncModes); on('shuffle', syncModes); syncModes();
-    var rateBtn = root.querySelector('#tt-rate-btn');
+    mountCleanup.push(on('repeat', syncModes), on('shuffle', syncModes)); syncModes();
+    var rateBtn = root.querySelector('[data-tt="rate-btn"]');
     function syncRate() { rateBtn.textContent = '⏩ ' + state.rate + '×'; }
     rateBtn.onclick = function () { cycleRate(); syncRate(); };
-    on('rate', syncRate); syncRate();
-    var sleepBtn = root.querySelector('#tt-sleep');
-    function syncSleep() { sleepBtn.textContent = '🌙 Sleep: ' + (state.sleepMinutes ? state.sleepMinutes + 'm' : 'off'); }
+    mountCleanup.push(on('rate', syncRate)); syncRate();
+    var sleepBtn = root.querySelector('[data-tt="sleep"]');
+    function syncSleep() { sleepBtn.textContent = '🌙 Sleep: ' + (state.sleepMinutes ? state.sleepMinutes + 'm' : 'off'); sleepBtn.setAttribute('aria-pressed', String(!!state.sleepMinutes)); }
     sleepBtn.onclick = function () { cycleSleepTimer(); syncSleep(); };
-    on('sleep', syncSleep); syncSleep();
-    root.querySelector('#tt-gest').onclick = function () { gestures.stream ? gestures.stop() : gestures.start(); };
-    var recBtn = root.querySelector('#tt-rec');
+    mountCleanup.push(on('sleep', syncSleep)); syncSleep();
+    var gestBtn = root.querySelector('[data-tt="gest"]');
+    function syncGest() { var onNow = !!gestures.stream; gestBtn.textContent = onNow ? '✋ Gestures: on' : '✋ Gestures'; gestBtn.setAttribute('aria-pressed', String(onNow)); }
+    gestBtn.onclick = async function () {
+      if (gestures.stream) { gestures.stop(); syncGest(); return; }
+      status('Starting camera…');
+      if (await gestures.start()) { status('✋ Gestures on — ✊ pause · 🖐 resume · ☝ next'); }
+      else status('Gesture camera unavailable — check camera permission');
+      syncGest();
+    }; syncGest();
+    var recBtn = root.querySelector('[data-tt="rec"]');
     recBtn.onclick = async function () {
-      if (record.rec) { var blob = await record.stop(); if (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'turtle-tunes-session.' + (blob.type.indexOf('mp4') >= 0 ? 'mp4' : 'webm'); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); } recBtn.textContent = '⏺ Record session'; }
-      else if (record.start()) recBtn.textContent = '⏹ Stop + download';
+      if (record.rec) { var blob = await record.stop(); if (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'turtle-tunes-session.' + (blob.type.indexOf('mp4') >= 0 ? 'mp4' : 'webm'); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); } recBtn.textContent = '⏺ Record session'; recBtn.setAttribute('aria-pressed', 'false'); }
+      else if (record.start()) { recBtn.textContent = '⏹ Stop + download'; recBtn.setAttribute('aria-pressed', 'true'); }
+      else status('Recording unavailable in this browser');
     };
-    var drop = root.querySelector('#tt-drop'), pads = root.querySelector('#tt-pads');
-    function buildPads() { pads.innerHTML = ''; for (var i = 0; i < 8; i++) { var b = document.createElement('button'); b.textContent = i + 1; b.style.cssText = 'padding:14px 0;border-radius:10px;border:1px solid rgba(0,229,160,.4);background:#0b1a15;color:#e7fff6;cursor:pointer;font-weight:700'; (function (n) { b.onclick = function () { sampler.playSlice(n, 8); }; })(i); pads.appendChild(b); } }
-    async function loadFile(f) { if (!f) return; if (!/\.(mp3|wav)$/i.test(f.name)) { cardEl.textContent = 'MP3 or WAV only 🐢'; return; } if (await sampler.load(f)) { cardEl.textContent = '🎛️ Sampling: ' + sampler.name; buildPads(); sampler.playSlice(0, 8); } }
-    root.querySelector('#tt-file').onchange = function (e) { loadFile(e.target.files[0]); };
+    var drop = root.querySelector('[data-tt="drop"]'), pads = root.querySelector('[data-tt="pads"]');
+    function buildPads() { pads.innerHTML = ''; for (var i = 0; i < 8; i++) { var b = document.createElement('button'); b.textContent = i + 1; b.className = 'tt-btn ghost'; b.setAttribute('aria-label', 'Play slice ' + (i + 1)); b.style.cssText = 'padding:14px 0;font-weight:700'; (function (n, btn) { btn.onclick = function () { sampler.playSlice(n, 8); Array.prototype.forEach.call(pads.children, function (c) { c.removeAttribute('aria-pressed'); }); btn.setAttribute('aria-pressed', 'true'); }; })(i, b); pads.appendChild(b); } }
+    async function loadFile(f) { if (!f) return; if (!/\.(mp3|wav)$/i.test(f.name)) { cardEl.textContent = 'MP3 or WAV only 🐢'; return; } if (await sampler.load(f)) { cardEl.textContent = '🎛️ Sampling: ' + sampler.name; buildPads(); sampler.playSlice(0, 8); } else cardEl.textContent = 'Could not load that file — try another MP3/WAV'; }
+    root.querySelector('[data-tt="file"]').onchange = function (e) { loadFile(e.target.files[0]); };
     ['dragover','dragenter'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.style.background = 'rgba(0,229,160,.12)'; }); });
     drop.addEventListener('dragleave', function () { drop.style.background = ''; });
     drop.addEventListener('drop', function (e) { e.preventDefault(); drop.style.background = ''; loadFile(e.dataTransfer.files[0]); });
-    root.querySelector('#tt-rate').oninput = function () { sampler.rate = this.value / 100; };
-    root.querySelector('#tt-pitch').oninput = function () { sampler.pitch = +this.value; };
-    root.querySelector('#tt-filter').oninput = function () { sampler.filterHz = +this.value; };
-    root.querySelector('#tt-echo').oninput = function () { sampler.delayMix = this.value / 100; };
-    root.querySelector('#tt-loop').onchange = function () { sampler.loop = this.checked; if (!this.checked) sampler.stop(); };
+    root.querySelector('[data-tt="rate"]').oninput = function () { sampler.rate = this.value / 100; root.querySelector('[data-tt="rate-val"]').textContent = sampler.rate.toFixed(2) + '×'; };
+    root.querySelector('[data-tt="pitch"]').oninput = function () { sampler.pitch = +this.value; root.querySelector('[data-tt="pitch-val"]').textContent = (sampler.pitch > 0 ? '+' : '') + sampler.pitch + ' st'; };
+    root.querySelector('[data-tt="filter"]').oninput = function () { sampler.filterHz = +this.value; root.querySelector('[data-tt="filter-val"]').textContent = sampler.filterHz >= 1000 ? (sampler.filterHz / 1000) + ' kHz' : sampler.filterHz + ' Hz'; };
+    root.querySelector('[data-tt="echo"]').oninput = function () { sampler.delayMix = this.value / 100; root.querySelector('[data-tt="echo-val"]').textContent = this.value + '%'; };
+    root.querySelector('[data-tt="loop"]').onchange = function () { sampler.loop = this.checked; if (!this.checked) sampler.stop(); };
     return api;
   }
-  var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
+  var api = { mount: mount, destroy: destroy, searchStatus: searchStatus, queueHeader: queueHeader, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
     seek: seek, seekBy: seekBy, seekToFraction: seekToFraction, seekFraction: seekFraction, progressPercent: progressPercent, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
     current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, queueAfterMove: queueAfterMove, moveInQueue: moveInQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.17.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.18.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
