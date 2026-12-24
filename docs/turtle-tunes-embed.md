@@ -9,7 +9,8 @@ Auto-mounts. Or `TurtleTunes.mount('#my-div')`.
 
 Visitors get: search + play (Deezer/iTunes previews, Enter to search) with a
 clickable queue list (current track highlighted — every search hit is
-pickable, not just the first; ✕ removes a row, removing the playing track
+pickable, not just the first; ↑/↓ reorder rows — the playing track keeps
+playing wherever it lands — and ✕ removes a row, removing the playing track
  hands over to its replacement),
 prev/⏪10s/pause-resume toggle/10s⏩/next, repeat off/all/one + shuffle
 (repeat-one only loops natural track end — manual Next still advances;
@@ -34,7 +35,7 @@ TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.
 TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
 TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true)
 TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row
-TurtleTunes.removeFromQueue(2); TurtleTunes.clearQueue() // clear keeps current track
+TurtleTunes.removeFromQueue(2); TurtleTunes.moveInQueue(3, 1); TurtleTunes.clearQueue() // clear keeps current track
 TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn)
 await TurtleTunes.gestures.start()      // false if unavailable
