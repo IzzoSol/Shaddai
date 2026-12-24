@@ -365,3 +365,33 @@ test('moveInQueue reorders the live queue, junk/end moves are honest nulls', () 
   assert.deepStrictEqual(tt.queue().map((t) => t.name), ['Y', 'X']); // junk changed nothing
   assert.strictEqual(tt.current(), null); // reorder never starts playback
 });
+
+test('playerState: one-call snapshot, junk-safe clock/duration', () => {
+  const q = [{ name: 'A' }, { name: 'B' }];
+  const s = { queue: q, pos: 1, repeat: 'all', shuffle: true, volume: 0.5, muted: false, rate: 1.5 };
+  assert.deepStrictEqual(tt.playerState(s, { paused: false, currentTime: 12, duration: 30 }),
+    { playing: true, pos: 1, queueLength: 2, current: q[1], time: 12, duration: 30, progress: 0.4,
+      repeat: 'all', shuffle: true, volume: 0.5, muted: false, rate: 1.5 });
+  const paused = tt.playerState(s, { paused: true, currentTime: 45, duration: 30 });
+  assert.strictEqual(paused.playing, false);
+  assert.strictEqual(paused.time, 30);       // clamped into the track, never past the end
+  assert.strictEqual(paused.progress, 1);
+  for (const dur of [0, NaN, Infinity, 'x', undefined]) {
+    const st = tt.playerState(s, { paused: false, currentTime: 5, duration: dur });
+    assert.strictEqual(st.duration, null, `duration ${String(dur)}`); // unknown is null, never 0/Infinity
+    assert.strictEqual(st.progress, null);
+    assert.strictEqual(st.time, 5);
+  }
+  const idle = tt.playerState({}, null);
+  assert.deepStrictEqual([idle.playing, idle.pos, idle.queueLength, idle.current, idle.time, idle.duration, idle.repeat],
+    [false, -1, 0, null, 0, null, 'off']);
+  assert.strictEqual(tt.playerState({ queue: q, pos: 9 }, { paused: false, currentTime: 1, duration: 30 }).playing, false); // pos out of range: nothing current
+  assert.strictEqual(tt.playerState(null, 'junk').queueLength, 0);
+});
+test('state() snapshots the live player without starting playback', () => {
+  // queue from earlier tests: [Y, X], nothing current, no audio element in node
+  const st = tt.state();
+  assert.deepStrictEqual([st.playing, st.pos, st.queueLength, st.current, st.time, st.duration],
+    [false, -1, 2, null, 0, null]);
+  assert.strictEqual(tt.current(), null); // snapshot is read-only
+});

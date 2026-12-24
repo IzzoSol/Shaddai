@@ -35,6 +35,7 @@ TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.
 TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
 TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true)
 TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row
+TurtleTunes.state() // {playing,pos,queueLength,current,time,duration,progress,repeat,shuffle,volume,muted,rate} — duration/progress null when unknown, never 0/Infinity
 TurtleTunes.removeFromQueue(2); TurtleTunes.moveInQueue(3, 1); TurtleTunes.clearQueue() // clear keeps current track
 TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn)
