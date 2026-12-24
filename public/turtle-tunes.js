@@ -3,7 +3,13 @@
    Then window.TurtleTunes.mount('#turtle-tunes') (auto-mounts #turtle-tunes).
    Agent API: TurtleTunes.search(q), .play(track|query), .pause(), .toggle(),
    .seek(seconds)/.seekBy(delta), .next(), .prev(),
-   .queue(), .setVolume(0..1), .on(event, fn), .gestures.start()/stop(),
+   .setRepeat('off'|'all'|'one') (no arg cycles), .setShuffle(bool), .playIndex(i),
+   .removeFromQueue(i), .clearQueue() (keeps current track),
+   .addToQueue(track, {next:true}) queues without interrupting playback,
+   .queue(), .setVolume(0..1), .toggleMute(), .volume(), .muted(),
+   .setRate(0.5..2)/.cycleRate()/.rate(), .on(event, fn), .gestures.start()/stop(),
+   Keys (player focused, not typing): Space/K toggle, N/P next/prev, J/L or
+   ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed.
    .record.start()/stop() -> Promise<Blob webm>. Everything fail-soft:
    no camera / no MediaPipe / no MediaRecorder = feature simply unavailable.
    Sources are the same free ones the bot uses (Deezer/iTunes previews via
@@ -12,7 +18,7 @@
    embed mirrors its layered/isometric look without a framework rewrite. */
 (function (global) {
   'use strict';
-  var state = { queue: [], pos: -1, audio: null, volume: 0.9, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
+  var state = { queue: [], pos: -1, audio: null, volume: 0.9, muted: false, prevVolume: 0.9, rate: 1, repeat: 'off', shuffle: false, failures: 0, listeners: {}, streamDest: null, actx: null, mediaSrc: null, analyser: null };
   function emit(ev, data) { (state.listeners[ev] || []).forEach(function (f) { try { f(data); } catch (e) {} }); }
   function on(ev, fn) { (state.listeners[ev] = state.listeners[ev] || []).push(fn); }
 
@@ -28,6 +34,7 @@
   }
   async function search(q) {
     var out = [];
+    if (typeof q !== 'string' || !q.trim()) return out; // empty search must not hit the APIs (or queue junk)
     try {
       var d = await jsonp('https://api.deezer.com/search?limit=8&q=' + encodeURIComponent(q));
       (d && d.data || []).filter(function (x) { return x.preview; }).forEach(function (x) {
@@ -47,19 +54,29 @@
   }
   function ensureAudio() {
     if (!state.audio) {
-      state.audio = new Audio(); state.audio.crossOrigin = 'anonymous'; state.audio.volume = state.volume;
-      state.audio.addEventListener('ended', function () { next(); });
+      state.audio = new Audio(); state.audio.crossOrigin = 'anonymous'; state.audio.volume = state.volume; state.audio.playbackRate = state.rate;
+      state.audio.addEventListener('ended', function () { next(true); });
+      state.audio.addEventListener('error', function () { skipBroken(); }); // dead preview URL: don't stall the queue
     }
     return state.audio;
+  }
+  function isPlayableTrack(tr) { // pure; unit-tested
+    return !!tr && typeof tr === 'object' && typeof tr.stream === 'string' && !!tr.stream.trim();
   }
   async function play(trackOrQuery) {
     var tr = trackOrQuery;
     if (typeof tr === 'string') { var hits = await search(tr); tr = hits[0]; if (!tr) return null; state.queue = hits; state.pos = 0; }
+    else if (!isPlayableTrack(tr)) return null; // play(null/{}) used to throw / set src=undefined and clobber the queue
     else { var i = state.queue.indexOf(tr); if (i >= 0) state.pos = i; else { state.queue = [tr]; state.pos = 0; } }
-    var a = ensureAudio(); a.src = tr.stream; a.volume = state.volume;
+    var a = ensureAudio(); a.src = tr.stream; a.volume = state.volume; a.playbackRate = state.rate;
     if (state.actx && state.actx.state === 'suspended') { try { await state.actx.resume(); } catch (e) {} }
-    try { await a.play(); } catch (e) { emit('error', e); return null; }
-    emit('play', tr); drawCard(tr); mediaSession(tr); return tr;
+    try { await a.play(); } catch (e) {
+      emit('error', e);
+      if (e && e.name === 'NotAllowedError') return null; // autoplay policy is not a broken track — skipping would burn the queue
+      return skipBroken();
+    }
+    state.failures = 0;
+    emit('play', tr); drawCard(tr); drawQueue(); mediaSession(tr); return tr;
   }
   function pause() { if (!state.audio) return null; state.audio.pause(); emit('pause', current()); return current(); }
   function resume() { if (!state.audio || !current()) return null; var p = state.audio.play(); if (p && p.catch) p.catch(function () {}); emit('play', current()); return current(); }
@@ -87,8 +104,146 @@
   }
   function seekBy(delta) { return state.audio ? seek(state.audio.currentTime + (Number(delta) || 0)) : null; }
   function current() { return state.queue[state.pos] || null; }
-  function next() { if (state.pos + 1 < state.queue.length) return play(state.queue[state.pos + 1]); emit('ended', current()); return null; }
-  function prev() { if (state.pos > 0) return play(state.queue[state.pos - 1]); return null; }
+  /* Queue advance (pure; unit-tested). auto=true only when a track ended
+     on its own — repeat-one must not trap a manual Next press. Callers
+     pass event objects (click/MediaSession), so auto is checked === true.
+     Returns -1 when playback should stop. */
+  function nextIndex(pos, len, opts, rand) {
+    opts = opts || {}; len = len | 0; pos = pos | 0;
+    if (len <= 0) return -1;
+    if (opts.auto === true && opts.repeat === 'one') return Math.max(0, Math.min(len - 1, pos));
+    if (opts.shuffle && len > 1) {
+      var r = typeof rand === 'function' ? Number(rand()) : Math.random();
+      if (!isFinite(r)) r = 0;
+      var pick = Math.floor(Math.max(0, Math.min(0.999999, r)) * (len - 1));
+      return pick >= pos ? pick + 1 : pick; // never repeat the current track
+    }
+    if (pos + 1 < len) return pos + 1;
+    return opts.repeat === 'all' ? 0 : -1;
+  }
+  function next(auto) {
+    var idx = nextIndex(state.pos, state.queue.length, { repeat: state.repeat, shuffle: state.shuffle, auto: auto === true });
+    if (idx < 0) { emit('ended', current()); return null; }
+    if (idx === state.pos) { seek(0); resume(); return current(); } // repeat-one: restart in place
+    return play(state.queue[idx]);
+  }
+  /* Broken-track skip (pure decision; unit-tested). A dead preview URL used
+     to stall playback silently. Skip to the next track, but cap consecutive
+     failures at the queue length so an all-broken queue (even repeat-all /
+     shuffle) stops instead of looping forever. */
+  function skipDecision(failures, len) {
+    failures = failures | 0; len = len | 0;
+    return len > 1 && failures >= 0 && failures < len;
+  }
+  function skipBroken() {
+    /* A dead URL fires BOTH the audio 'error' event and a play() rejection;
+       dedupe the pair or one broken track would skip a good one too. */
+    var key = state.pos + '|' + ((current() || {}).stream || ''), now = Date.now();
+    if (state.lastSkipKey === key && now - (state.lastSkipAt || 0) < 1500) return null;
+    state.lastSkipKey = key; state.lastSkipAt = now;
+    state.failures++;
+    if (!skipDecision(state.failures, state.queue.length)) { emit('ended', current()); return null; }
+    var idx = nextIndex(state.pos, state.queue.length, { repeat: state.repeat === 'one' ? 'off' : state.repeat, shuffle: state.shuffle });
+    if (idx < 0 || idx === state.pos) { emit('ended', current()); return null; }
+    emit('skip', current());
+    return play(state.queue[idx]);
+  }
+  function setRepeat(mode) {
+    var modes = ['off', 'all', 'one'];
+    state.repeat = modes.indexOf(mode) >= 0 ? mode : modes[(modes.indexOf(state.repeat) + 1) % modes.length];
+    emit('repeat', state.repeat); return state.repeat;
+  }
+  function setShuffle(on) {
+    state.shuffle = on === undefined ? !state.shuffle : !!on;
+    emit('shuffle', state.shuffle); return state.shuffle;
+  }
+  /* Prev (pure index; unit-tested). Standard player behaviour the embed
+     lacked: >3s in, Prev restarts the current track instead of jumping
+     back; at the top of the queue Prev was a dead button even with
+     repeat-all on — now it wraps to the last track. Returns -1 = no-op. */
+  function prevIndex(pos, len, opts, elapsed) {
+    opts = opts || {}; len = len | 0; pos = pos | 0;
+    if (len <= 0 || pos < 0 || pos >= len) return -1;
+    if (Number(elapsed) > 3) return pos; // restart current
+    if (pos > 0) return pos - 1;
+    return opts.repeat === 'all' && len > 1 ? len - 1 : pos; // wrap, else restart first track
+  }
+  function prev() {
+    if (!current()) return null;
+    var idx = prevIndex(state.pos, state.queue.length, { repeat: state.repeat }, state.audio ? state.audio.currentTime : 0);
+    if (idx < 0) return null;
+    if (idx === state.pos) { seek(0); resume(); return current(); }
+    return play(state.queue[idx]);
+  }
+  /* Queue rows were invisible: search queued 8 hits but only hit #1 could
+     ever be picked. Pure label helper (unit-tested); rows are built with
+     textContent, never innerHTML — track titles come from remote APIs. */
+  function queueLabel(tr, i, pos) {
+    tr = tr || {};
+    return (i === pos ? '▶ ' : (i + 1) + '. ') + (tr.name || 'Untitled') + (tr.artist ? ' — ' + tr.artist : '');
+  }
+  function playIndex(i) {
+    i = Number(i);
+    if (!Number.isInteger(i) || i < 0 || i >= state.queue.length) return null;
+    return play(state.queue[i]);
+  }
+  /* Queue editing (pure; unit-tested). The queue was clickable but
+     uneditable — a bad hit could only be skipped past, never removed.
+     Removing before the current track shifts pos so the same track keeps
+     playing; removing the current track points pos at its replacement
+     (the next track, or the new last track); empty queue -> pos -1.
+     Junk indexes return null and change nothing. */
+  function queueAfterRemove(queue, pos, i) {
+    if (!Array.isArray(queue) || i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
+    i = Number(i); pos = Number(pos);
+    if (!Number.isInteger(i) || i < 0 || i >= queue.length) return null;
+    var q = queue.slice(), removed = q.splice(i, 1)[0];
+    var p = Number.isInteger(pos) ? pos : -1;
+    if (!q.length) p = -1;
+    else if (i < p) p -= 1;
+    else if (i === p) p = Math.min(p, q.length - 1);
+    return { queue: q, pos: p, removed: removed, wasCurrent: i === pos };
+  }
+  function removeFromQueue(i) {
+    var r = queueAfterRemove(state.queue, state.pos, i);
+    if (!r) return null;
+    state.queue = r.queue; state.pos = r.pos;
+    emit('queue', state.queue.slice()); drawQueue();
+    if (r.wasCurrent) {
+      if (current()) return play(current()); // replacement track takes over
+      if (state.audio) state.audio.pause();
+      emit('ended', r.removed);
+    }
+    return r.removed;
+  }
+  /* Clear keeps the current track playing (standard player behaviour);
+     with nothing current it empties the queue. Returns tracks removed. */
+  function clearQueue() {
+    var cur = current(), n = state.queue.length - (cur ? 1 : 0);
+    if (n <= 0) return 0;
+    state.queue = cur ? [cur] : []; state.pos = cur ? 0 : -1;
+    emit('queue', state.queue.slice()); drawQueue();
+    return n;
+  }
+  /* Enqueue without interrupting (pure; unit-tested). Search replaced the
+     whole queue and play(track) started immediately, so an agent could
+     not line up the next song. {next:true} inserts right after the
+     current track; default appends. Junk tracks are a null no-op and
+     pos never moves, so the playing track is undisturbed. */
+  function queueAfterAdd(queue, pos, track, next) {
+    if (!Array.isArray(queue) || !isPlayableTrack(track)) return null;
+    var q = queue.slice(), p = Number.isInteger(Number(pos)) ? Number(pos) : -1;
+    var at = next === true && p >= 0 && p < q.length ? p + 1 : q.length;
+    q.splice(at, 0, track);
+    return { queue: q, pos: p, index: at };
+  }
+  function addToQueue(track, opts) {
+    var r = queueAfterAdd(state.queue, state.pos, track, !!(opts && opts.next));
+    if (!r) return null;
+    state.queue = r.queue; state.pos = r.pos;
+    emit('queue', state.queue.slice()); drawQueue();
+    return r.index;
+  }
   /* Lock-screen / headset controls where the browser supports them. */
   function mediaSession(tr) {
     try {
@@ -100,7 +255,84 @@
       navigator.mediaSession.setActionHandler('previoustrack', prev);
     } catch (e) {}
   }
-  function setVolume(v) { state.volume = Math.max(0, Math.min(1, Number(v) || 0)); if (state.audio) state.audio.volume = state.volume; emit('volume', state.volume); return state.volume; }
+  /* Volume (pure clamp; unit-tested). Junk input used to mute the player:
+     Number(undefined/'junk') || 0 === 0, so an agent calling setVolume()
+     with a bad value silently killed the sound. Junk now keeps the
+     current volume; only a real number (or numeric string) changes it. */
+  function clampVolume(v, fallback) {
+    var fb = Number(fallback);
+    if (!isFinite(fb)) fb = 0.9;
+    fb = Math.max(0, Math.min(1, fb));
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return fb;
+    var n = Number(v);
+    return isFinite(n) ? Math.max(0, Math.min(1, n)) : fb;
+  }
+  function applyVolume(v) { state.volume = v; if (state.audio) state.audio.volume = v; emit('volume', v); return v; }
+  function setVolume(v) {
+    var vol = applyVolume(clampVolume(v, state.volume));
+    if (vol > 0 && state.muted) { state.muted = false; emit('mute', false); } // turning it up unmutes
+    if (vol > 0) state.prevVolume = vol;
+    return vol;
+  }
+  function toggleMute() {
+    if (state.muted) { state.muted = false; applyVolume(clampVolume(state.prevVolume, 0.9)); }
+    else { if (state.volume > 0) state.prevVolume = state.volume; state.muted = true; applyVolume(0); }
+    emit('mute', state.muted); return state.muted;
+  }
+
+  /* Playback speed (pure clamp/cycle; unit-tested). The embed had no rate
+     control at all. Junk keeps the current rate (same rule as volume);
+     real values clamp to 0.5x-2x. Pitch is preserved where the browser
+     supports it, so 1.5x does not chipmunk the preview. */
+  function clampRate(v, fallback) {
+    var fb = Number(fallback);
+    if (!isFinite(fb) || fb <= 0) fb = 1;
+    fb = Math.max(0.5, Math.min(2, fb));
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return fb;
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? Math.max(0.5, Math.min(2, n)) : fb;
+  }
+  var RATES = [1, 1.25, 1.5, 2, 0.75];
+  function nextRate(rate) { // pure; unit-tested
+    var i = RATES.indexOf(clampRate(rate, 1));
+    return RATES[(i + 1) % RATES.length]; // off-list rate (e.g. 0.5) -> back to 1x
+  }
+  function setRate(v) {
+    state.rate = clampRate(v, state.rate);
+    if (state.audio) { try { state.audio.preservesPitch = true; } catch (e) {} state.audio.playbackRate = state.rate; }
+    emit('rate', state.rate); return state.rate;
+  }
+  function cycleRate() { return setRate(nextRate(state.rate)); }
+
+  /* Keyboard shortcuts (pure mapping; unit-tested). The embed was
+     mouse/gesture-only. Typing in the search box (or any input) and
+     browser shortcuts (Ctrl/Cmd/Alt combos) must never trigger player
+     actions — Space in the search field is a space, not pause. */
+  function keyAction(key, opts) {
+    opts = opts || {};
+    if (opts.typing || opts.modifier || typeof key !== 'string') return null;
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    var map = { ' ': 'toggle', k: 'toggle', n: 'next', p: 'prev',
+      j: 'seekBack', ArrowLeft: 'seekBack', l: 'seekFwd', ArrowRight: 'seekFwd',
+      ArrowUp: 'volumeUp', ArrowDown: 'volumeDown',
+      m: 'mute', r: 'repeat', s: 'shuffle', '>': 'rate', '.': 'rate' };
+    return map[k] || null;
+  }
+  function handleKey(action) {
+    if (action === 'toggle') toggle();
+    else if (action === 'next') next();
+    else if (action === 'prev') prev();
+    else if (action === 'seekBack') seekBy(-10);
+    else if (action === 'seekFwd') seekBy(10);
+    else if (action === 'volumeUp') setVolume(state.volume + 0.1);
+    else if (action === 'volumeDown') setVolume(state.volume - 0.1);
+    else if (action === 'mute') toggleMute();
+    else if (action === 'repeat') setRepeat();
+    else if (action === 'shuffle') setShuffle();
+    else if (action === 'rate') cycleRate();
+    else return false;
+    return true;
+  }
 
   /* ── gesture classification (pure; unit-tested) ──
      landmarks: 21 MediaPipe hand points {x,y}. Returns fist|open|pinch|point|null */
@@ -257,9 +489,30 @@
   };
 
   /* ── minimal isometric-tilt UI ── */
-  var root = null, canvas = null, cardEl = null;
+  var root = null, canvas = null, cardEl = null, queueEl = null;
   function ensureCanvas() { if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360; if (root) root.appendChild(canvas); } return canvas; }
   function drawCard(tr) { if (cardEl && tr) cardEl.textContent = '🎵 ' + tr.name + ' — ' + tr.artist; }
+  function drawQueue() {
+    if (!queueEl) return;
+    queueEl.innerHTML = '';
+    state.queue.forEach(function (tr, i) {
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:4px;margin-top:4px';
+      var b = document.createElement('button');
+      b.textContent = queueLabel(tr, i, state.pos);
+      b.setAttribute('aria-label', 'Play ' + (tr.name || 'track') + (tr.artist ? ' by ' + tr.artist : ''));
+      if (i === state.pos) b.setAttribute('aria-current', 'true');
+      b.style.cssText = 'flex:1;text-align:left;padding:7px 10px;border-radius:9px;cursor:pointer;border:1px solid rgba(0,229,160,' + (i === state.pos ? '.7' : '.2') + ');background:' + (i === state.pos ? 'rgba(0,229,160,.14)' : '#06120e') + ';color:#e7fff6';
+      b.onclick = function () { playIndex(i); };
+      var x = document.createElement('button');
+      x.textContent = '✕';
+      x.setAttribute('aria-label', 'Remove ' + (tr.name || 'track') + ' from queue');
+      x.style.cssText = 'padding:7px 10px;border-radius:9px;cursor:pointer;border:1px solid rgba(0,229,160,.2);background:#06120e;color:#e7fff6';
+      x.onclick = function () { removeFromQueue(i); };
+      row.appendChild(b); row.appendChild(x);
+      queueEl.appendChild(row);
+    });
+  }
   function drawGesture(lm, g) {
     var c = ensureCanvas(), x = c.getContext('2d'); if (!x) return;
     x.fillStyle = '#06120e'; x.fillRect(0, 0, c.width, c.height);
@@ -277,13 +530,15 @@
       '<div style="letter-spacing:.34em;font-size:11px;opacity:.8">BY SHADDAI AI</div></div><style>@keyframes ttin{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}</style>' +
       '<div style="display:flex;gap:8px;margin:12px 0"><input id="tt-q" placeholder="Search a song…" style="flex:1;padding:10px;border-radius:10px;border:1px solid rgba(0,229,160,.3);background:#06120e;color:#e7fff6">' +
       '<button id="tt-go" style="padding:10px 16px;border-radius:10px;border:0;background:#00e5a0;font-weight:700;cursor:pointer">▶ Play</button></div>' +
-      '<div id="tt-card" style="min-height:24px"></div>' +
+      '<div id="tt-card" style="min-height:24px"></div><div id="tt-queue" aria-label="Queue"></div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">' +
       '<button id="tt-prev">⏮ Prev</button><button id="tt-back">⏪ 10s</button><button id="tt-pause">⏸ Pause</button><button id="tt-fwd">10s ⏩</button><button id="tt-next">⏭ Next</button>' +
+      '<button id="tt-repeat">🔁 Repeat: off</button><button id="tt-shuffle">🔀 Shuffle: off</button><button id="tt-rate-btn" aria-label="Playback speed">⏩ 1×</button>' +
       '<button id="tt-gest">✋ Gestures</button><button id="tt-rec">⏺ Record session</button>' +
       '<span id="tt-time" style="font-size:12px;opacity:.8">0:00 / 0:00</span>' +
-      '<label style="font-size:12px">🔊 <input type="range" id="tt-vol" min="0" max="100" value="90" style="width:90px;vertical-align:middle"></label></div>' +
-      '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume</div>' +
+      '<button id="tt-mute" aria-label="Mute">🔊</button>' +
+      '<label style="font-size:12px"><input type="range" id="tt-vol" min="0" max="100" value="90" style="width:90px;vertical-align:middle"></label></div>' +
+      '<div style="opacity:.65;font-size:12px;margin-top:8px">Gestures: ✊ pause · 🖐 resume · ☝ next · 🤏 volume · Keys: Space pause · N/P track · J/L seek · M mute</div>' +
       '<div id="tt-drop" style="margin-top:14px;border:1.5px dashed rgba(0,229,160,.45);border-radius:14px;padding:16px;text-align:center">🎛️ Drop your own <b>MP3 / WAV</b> here to sample it<input type="file" id="tt-file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" style="display:block;margin:10px auto 0"></div>' +
       '<div id="tt-pads" style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:12px">' +
@@ -292,9 +547,16 @@
       '<label>Filter <input type="range" id="tt-filter" min="200" max="18000" value="18000" style="width:100%"></label>' +
       '<label>Echo <input type="range" id="tt-echo" min="0" max="80" value="0" style="width:100%"></label></div>' +
       '<label style="font-size:12px"><input type="checkbox" id="tt-loop"> Loop slice</label></div>';
-    cardEl = root.querySelector('#tt-card'); ensureCanvas();
+    cardEl = root.querySelector('#tt-card'); queueEl = root.querySelector('#tt-queue'); ensureCanvas(); drawQueue();
     root.querySelector('#tt-go').onclick = function () { play(root.querySelector('#tt-q').value); };
     root.querySelector('#tt-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') play(this.value); });
+    root.setAttribute('tabindex', '0');
+    root.addEventListener('keydown', function (e) {
+      var t = e.target || {};
+      var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable;
+      var action = keyAction(e.key, { typing: typing, modifier: e.ctrlKey || e.metaKey || e.altKey });
+      if (action && handleKey(action)) e.preventDefault(); // Space/arrows must not scroll or re-click a focused button
+    });
     var pauseBtn = root.querySelector('#tt-pause'), volEl = root.querySelector('#tt-vol'), timeEl = root.querySelector('#tt-time');
     function syncControls() {
       pauseBtn.textContent = state.audio && state.audio.paused ? '▶ Resume' : '⏸ Pause';
@@ -305,10 +567,23 @@
     on('volume', function (v) { volEl.value = Math.round(v * 100); }); // pinch gesture moves the slider too
     setInterval(syncControls, 500);
     volEl.oninput = function () { setVolume(this.value / 100); };
+    var muteBtn = root.querySelector('#tt-mute');
+    function syncMute() { muteBtn.textContent = state.muted || state.volume === 0 ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute'); }
+    muteBtn.onclick = function () { toggleMute(); syncMute(); };
+    on('mute', syncMute); on('volume', syncMute); syncMute();
     root.querySelector('#tt-back').onclick = function () { seekBy(-10); syncControls(); };
     root.querySelector('#tt-fwd').onclick = function () { seekBy(10); syncControls(); };
-    root.querySelector('#tt-next').onclick = next;
-    root.querySelector('#tt-prev').onclick = prev;
+    root.querySelector('#tt-next').onclick = function () { next(); };
+    root.querySelector('#tt-prev').onclick = function () { prev(); };
+    var repeatBtn = root.querySelector('#tt-repeat'), shuffleBtn = root.querySelector('#tt-shuffle');
+    function syncModes() { repeatBtn.textContent = '🔁 Repeat: ' + state.repeat; shuffleBtn.textContent = '🔀 Shuffle: ' + (state.shuffle ? 'on' : 'off'); }
+    repeatBtn.onclick = function () { setRepeat(); syncModes(); };
+    shuffleBtn.onclick = function () { setShuffle(); syncModes(); };
+    on('repeat', syncModes); on('shuffle', syncModes); syncModes();
+    var rateBtn = root.querySelector('#tt-rate-btn');
+    function syncRate() { rateBtn.textContent = '⏩ ' + state.rate + '×'; }
+    rateBtn.onclick = function () { cycleRate(); syncRate(); };
+    on('rate', syncRate); syncRate();
     root.querySelector('#tt-gest').onclick = function () { gestures.stream ? gestures.stop() : gestures.start(); };
     var recBtn = root.querySelector('#tt-rec');
     recBtn.onclick = async function () {
@@ -331,8 +606,11 @@
   }
   var api = { mount: mount, search: search, play: play, pause: pause, resume: resume, toggle: toggle,
     seek: seek, seekBy: seekBy, clampSeek: clampSeek, formatTime: formatTime, next: next, prev: prev,
-    current: current, queue: function () { return state.queue.slice(); }, setVolume: setVolume,
-    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.3.0' };
+    current: current, nextIndex: nextIndex, prevIndex: prevIndex, queueLabel: queueLabel, playIndex: playIndex, queueAfterRemove: queueAfterRemove, removeFromQueue: removeFromQueue, clearQueue: clearQueue, isPlayableTrack: isPlayableTrack, queueAfterAdd: queueAfterAdd, addToQueue: addToQueue, skipDecision: skipDecision, setRepeat: setRepeat, setShuffle: setShuffle,
+    repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
+    volume: function () { return state.volume; }, muted: function () { return state.muted; },
+    setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, keyAction: keyAction,
+    on: on, gestures: gestures, record: record, sampler: sampler, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.12.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

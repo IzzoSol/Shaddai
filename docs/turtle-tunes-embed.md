@@ -7,9 +7,18 @@
 ```
 Auto-mounts. Or `TurtleTunes.mount('#my-div')`.
 
-Visitors get: search + play (Deezer/iTunes previews, Enter to search),
-prev/⏪10s/pause-resume toggle/10s⏩/next, live time readout, volume slider
-(pinch gesture moves it too) + lock-screen MediaSession controls, hand-gesture
+Visitors get: search + play (Deezer/iTunes previews, Enter to search) with a
+clickable queue list (current track highlighted — every search hit is
+pickable, not just the first; ✕ removes a row, removing the playing track
+ hands over to its replacement),
+prev/⏪10s/pause-resume toggle/10s⏩/next, repeat off/all/one + shuffle
+(repeat-one only loops natural track end — manual Next still advances;
+shuffle never immediately repeats the current track; a broken/dead preview
+URL auto-skips to the next track, capped so an all-broken queue stops
+instead of looping — autoplay-policy blocks never skip; Prev restarts the
+track when >3s in and wraps to the last track under repeat-all), live time readout, playback-speed button (1×→1.25×→1.5×→2×→0.75×, pitch preserved, junk rate values keep the current speed), volume slider + mute toggle
+(pinch gesture moves the slider too; junk volume values keep the current
+level instead of muting, unmute restores the previous level), keyboard shortcuts when the player is focused (Space/K pause-resume, N/P next/prev, J/L or ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed — never while typing in search or with Ctrl/Cmd/Alt) + lock-screen MediaSession controls, hand-gesture
 control (✊ pause · 🖐 resume · ☝ next · 🤏 volume; MediaPipe Hands via CDN,
 fail-soft without camera), and ⏺ session recording (animated canvas
 visualizer with live levels + audio → downloadable `.webm`, or `.mp4` where
@@ -21,8 +30,12 @@ cached, fail-soft without MediaRecorder).
 await TurtleTunes.search('daft punk')   // -> [track]
 await TurtleTunes.play('get lucky')     // or play(trackObject)
 TurtleTunes.pause(); TurtleTunes.toggle(); TurtleTunes.seek(12); TurtleTunes.seekBy(-10)
-TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5)
-TurtleTunes.current(); TurtleTunes.queue()
+TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.toggleMute()
+TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
+TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true)
+TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row
+TurtleTunes.removeFromQueue(2); TurtleTunes.clearQueue() // clear keeps current track
+TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn)
 await TurtleTunes.gestures.start()      // false if unavailable
 TurtleTunes.record.start(); const blob = await TurtleTunes.record.stop()
