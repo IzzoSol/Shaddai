@@ -102,6 +102,21 @@ test('classifyGesture: fist/open/point/pinch/null', () => {
   assert.strictEqual(tt.classifyGesture(hand([1,0,0,0], true)), 'pinch');
   assert.strictEqual(tt.classifyGesture(null), null);
 });
+
+test('classifyGesture: junk landmarks are null, never a throw', () => {
+  for (const junk of [undefined, 'hand', 42, {}, [], hand([1,1,1,1]).slice(0, 20)]) {
+    assert.strictEqual(tt.classifyGesture(junk), null, String(junk));
+  }
+  // 21 entries but the points the classifier reads are junk/missing/NaN
+  for (const bad of [null, undefined, {}, { x: 'junk', y: 0.5 }, { x: NaN, y: 0.5 },
+                     { x: 0.5 }, { x: null, y: null }, { x: true, y: 0.5 }]) {
+    const lm = hand([1,1,1,1]); lm[8] = bad;
+    assert.strictEqual(tt.classifyGesture(lm), null, JSON.stringify(bad));
+    const lm2 = hand([0,0,0,0]); lm2[0] = bad; // wrist junk too
+    assert.strictEqual(tt.classifyGesture(lm2), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(tt.classifyGesture(hand([1,1,1,1])), 'open'); // real hand still works
+});
 test('agent api fails soft with empty input / no Last.fm key', async () => {
   delete process.env.LASTFM_API_KEY;
   assert.deepStrictEqual(await api.search(''), []);

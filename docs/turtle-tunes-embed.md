@@ -27,7 +27,8 @@ track when >3s in and wraps to the last track under repeat-all), live time reado
 (pinch gesture moves the slider too; junk volume values keep the current
 level instead of muting, unmute restores the previous level), keyboard shortcuts when the player is focused (Space/K pause-resume, N/P next/prev, J/L or ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed, T sleep timer — never while typing in search or with Ctrl/Cmd/Alt) + lock-screen MediaSession controls, hand-gesture
 control (✊ pause · 🖐 resume · ☝ next · 🤏 volume; MediaPipe Hands via CDN,
-fail-soft without camera), and ⏺ session recording (animated canvas
+fail-soft without camera; junk/partial landmark frames classify as no
+gesture instead of throwing inside the MediaPipe callback), and ⏺ session recording (animated canvas
 visualizer with live levels + audio → downloadable `.webm`, or `.mp4` where
 that's what the browser records; repeatable — the WebAudio source node is
 cached, fail-soft without MediaRecorder).

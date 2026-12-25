@@ -474,7 +474,18 @@
      landmarks: 21 MediaPipe hand points {x,y}. Returns fist|open|pinch|point|null */
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
   function classifyGesture(lm) {
-    if (!lm || lm.length < 21) return null;
+    /* Junk landmarks (partial MediaPipe frame, agent typo) used to throw
+       inside hands.onResults, killing that callback. Every point the
+       classifier reads must be a real finite {x,y} or there is no
+       gesture — same fail-soft rule as the rest of the embed. */
+    if (!Array.isArray(lm) || lm.length < 21) return null;
+    var needed = [0, 4, 6, 8, 10, 12, 14, 16, 18, 20];
+    for (var k = 0; k < needed.length; k++) {
+      var p = lm[needed[k]];
+      if (!p || !isFinite(Number(p.x)) || !isFinite(Number(p.y)) ||
+          p.x === null || p.y === null || p.x === '' || p.y === '' ||
+          typeof p.x === 'boolean' || typeof p.y === 'boolean') return null;
+    }
     var wrist = lm[0], tips = [8, 12, 16, 20], pips = [6, 10, 14, 18];
     var extended = tips.map(function (t, i) { return dist(lm[t], wrist) > dist(lm[pips[i]], wrist) * 1.15; });
     var n = extended.filter(Boolean).length;
@@ -876,7 +887,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.20.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.21.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
