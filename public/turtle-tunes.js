@@ -589,8 +589,22 @@
 
   /* ── sampler: drag-drop your own MP3/WAV, chop/loop/tempo/pitch/FX ── */
   function sliceTimes(duration, slices) { // pure; unit-tested
-    slices = Math.max(1, Math.min(32, slices | 0 || 8));
-    return Array.from({ length: slices }, function (_, i) { return { start: duration * i / slices, end: duration * (i + 1) / slices }; });
+    var d = Number(duration);
+    if (!isFinite(d) || d <= 0) return []; // junk duration: no NaN slice times
+    var n = (slices === null || slices === undefined || slices === '' || typeof slices === 'boolean') ? NaN : Number(slices);
+    slices = (isFinite(n) && n >= 1) ? Math.min(32, Math.floor(n)) : 8; // 0/junk = default 8
+    return Array.from({ length: slices }, function (_, i) { return { start: d * i / slices, end: d * (i + 1) / slices }; });
+  }
+  /* Which slice an agent asked for (pure; unit-tested). playSlice used to
+     fall back to the WHOLE file for any junk/out-of-range index and emit
+     'slice' with the junk value — a typo played everything. Now only a
+     real in-range integer index plays; anything else is a null no-op
+     (same rule as playIndex/removeFromQueue). */
+  function sliceAt(duration, i, slices) {
+    if (i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
+    var idx = Number(i);
+    if (!isFinite(idx) || Math.floor(idx) !== idx) return null;
+    return sliceTimes(duration, slices)[idx] || null;
   }
   /* Sampler settings (pure clamp; unit-tested). sampler.set() used to be a
      raw Object.assign: an agent passing {rate:'junk'} poisoned playbackRate
@@ -627,8 +641,9 @@
     playSlice: function (i, slices) {
       if (!sampler.buffer || !state.actx) return false;
       if (state.actx.state === 'suspended') state.actx.resume();
+      var t = sliceAt(sampler.buffer.duration, i, slices);
+      if (!t) return false; // junk/out-of-range index: no-op, current slice keeps playing
       sampler.stop();
-      var t = sliceTimes(sampler.buffer.duration, slices || 8)[i] || { start: 0, end: sampler.buffer.duration };
       var srcNode = state.actx.createBufferSource(); srcNode.buffer = sampler.buffer;
       srcNode.playbackRate.value = sampler.rate; try { srcNode.detune.value = sampler.pitch * 100; } catch (e) {}
       var filt = state.actx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = sampler.filterHz;
@@ -861,7 +876,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.19.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.20.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

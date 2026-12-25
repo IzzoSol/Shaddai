@@ -500,3 +500,20 @@ test('sampler.set clamps live settings and cannot wipe the sample', () => {
   assert.strictEqual(tt.sampler.buffer, null); // untouched either way (nothing loaded in node)
   tt.sampler.set({ rate: 1, pitch: 0, filterHz: 18000, delayMix: 0, loop: false }); // restore defaults
 });
+
+test('sliceAt/sliceTimes: junk never plays the whole file or yields NaN times', () => {
+  assert.deepStrictEqual(tt.sliceTimes(8, 8)[3], { start: 3, end: 4 });
+  assert.deepStrictEqual(tt.sliceAt(8, 3, 8), { start: 3, end: 4 });
+  assert.deepStrictEqual(tt.sliceAt(8, '3', 8), { start: 3, end: 4 }); // numeric string ok
+  for (const junk of [null, undefined, '', true, 'junk', NaN, 1.5, -1, 8, 99]) {
+    assert.strictEqual(tt.sliceAt(8, junk, 8), null, String(junk));
+  }
+  for (const junk of [null, undefined, '', 'junk', NaN, Infinity, 0, -5]) {
+    assert.deepStrictEqual(tt.sliceTimes(junk, 8), [], String(junk));
+    assert.strictEqual(tt.sliceAt(junk, 0, 8), null, String(junk));
+  }
+  assert.strictEqual(tt.sliceTimes(8, 'junk').length, 8); // junk count = default 8
+  assert.strictEqual(tt.sliceTimes(8, null).length, 8);
+  assert.strictEqual(tt.sliceTimes(8, 999).length, 32); // clamped
+  assert.strictEqual(tt.sampler.playSlice(99), false); // no buffer in node: honest false
+});
