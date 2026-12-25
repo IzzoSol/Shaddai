@@ -532,3 +532,17 @@ test('sliceAt/sliceTimes: junk never plays the whole file or yields NaN times', 
   assert.strictEqual(tt.sliceTimes(8, 999).length, 32); // clamped
   assert.strictEqual(tt.sampler.playSlice(99), false); // no buffer in node: honest false
 });
+
+test('playIndex: junk index never coerces to track 0/1', () => {
+  // Seed a real queue (enqueue does not play) so coercion would be visible:
+  // Number(null/'') === 0 and Number(true) === 1 used to start those tracks.
+  const before = tt.queue().length; // earlier tests leave a seeded queue
+  assert.strictEqual(tt.addToQueue({ name: 'A', artist: 'x', stream: 'https://example.invalid/a.mp3' }), before);
+  assert.strictEqual(tt.addToQueue({ name: 'B', artist: 'x', stream: 'https://example.invalid/b.mp3' }), before + 1);
+  for (const junk of [null, undefined, '', true, false, 'junk', NaN, 1.5, -1, before + 2]) {
+    assert.strictEqual(tt.playIndex(junk), null, String(junk));
+  }
+  assert.strictEqual(tt.current(), null); // nothing started playing
+  assert.strictEqual(tt.clearQueue(), before + 2); // nothing current: empties
+  assert.strictEqual(tt.queue().length, 0);
+});

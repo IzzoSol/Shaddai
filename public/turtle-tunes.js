@@ -250,6 +250,10 @@
     return (i === pos ? '▶ ' : (i + 1) + '. ') + (tr.name || 'Untitled') + (tr.artist ? ' — ' + tr.artist : '');
   }
   function playIndex(i) {
+    /* Junk indexes are a null no-op, never a coerced track: Number(null/'')
+       is 0 and Number(true) is 1, so an agent typo used to start playing
+       track 0/1 instead of nothing (same rule as remove/move/slice). */
+    if (i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
     i = Number(i);
     if (!Number.isInteger(i) || i < 0 || i >= state.queue.length) return null;
     return play(state.queue[i]);
@@ -887,7 +891,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.21.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.22.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
