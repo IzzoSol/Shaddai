@@ -593,3 +593,23 @@ test('addToQueue: only boolean next:true inserts play-next, truthy junk appends'
   tt.clearQueue(); tt.removeFromQueue(0); // leave the shared player empty
   assert.strictEqual(tt.queue().length, 0);
 });
+
+test('on/off: Object.prototype event names subscribe, never throw', () => {
+  // listeners was a plain {}: on('__proto__'/'constructor', fn) read the
+  // inherited prop (truthy, not an array) and threw on .push.
+  for (const ev of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+    let hits = 0;
+    const fn = () => { hits++; };
+    const unsub = tt.on(ev, fn);
+    assert.strictEqual(typeof unsub, 'function', ev);
+    assert.strictEqual(tt.off(ev, () => {}), false, ev); // other handler: honest false
+    assert.strictEqual(unsub(), true, ev);
+    assert.strictEqual(unsub(), false, ev);
+    assert.strictEqual(hits, 0, ev); // nothing emitted to these names
+  }
+  assert.strictEqual({}.polluted, undefined); // no prototype pollution
+  let ok = 0;
+  const unsub = tt.on('volume', () => { ok++; });
+  tt.setVolume(0.9); assert.strictEqual(ok, 1); // normal events unaffected
+  unsub();
+});
