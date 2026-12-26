@@ -37,7 +37,7 @@ cached, fail-soft without MediaRecorder).
 ```js
 await TurtleTunes.search('daft punk')   // -> [track]
 await TurtleTunes.play('get lucky')     // or play(trackObject)
-TurtleTunes.pause(); TurtleTunes.toggle(); TurtleTunes.seek(12); TurtleTunes.seekBy(-10); TurtleTunes.seekToFraction(0.5) // junk seek/seekBy values are null no-ops, never a restart to 0
+TurtleTunes.pause(); TurtleTunes.toggle(); TurtleTunes.seek(12); TurtleTunes.seekBy(-10); TurtleTunes.seekToFraction(0.5) // junk seek/seekBy values are null no-ops, never a restart to 0; numeric inputs accept only a real number or numeric string — arrays/objects/blank strings are junk everywhere (setVolume([]) keeps the level, never mutes)
 TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.toggleMute()
 TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
 TurtleTunes.setSleepTimer(30); TurtleTunes.sleepTimer() // {minutes, remainingSeconds} or null; setSleepTimer(0) cancels, junk keeps an armed timer and emits nothing; 'sleep' event {minutes} / {minutes:null, elapsed:true}

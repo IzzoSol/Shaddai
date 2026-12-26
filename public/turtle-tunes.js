@@ -38,6 +38,12 @@
      on('__proto__'/'constructor', fn) used to read the inherited Object
      prop (truthy, not an array) and throw on .push instead of
      subscribing — an agent typo crashed instead of failing soft. */
+  /* Numeric junk guard, shared by every agent-facing number input.
+     Only a real number or numeric string counts: Number([]) is 0 and
+     Number([0.5]) is 0.5, so setVolume([]) muted and seek([]) restarted
+     the track; Number(Symbol()) throws outright. Arrays/objects/bools/
+     null/blank strings are junk — callers keep current state instead. */
+  function junkNum(v) { return (typeof v !== 'number' && typeof v !== 'string') || (typeof v === 'string' && !v.trim()); }
   function emit(ev, data) { var list = state.listeners[ev]; (Array.isArray(list) ? list : []).slice().forEach(function (f) { try { f(data); } catch (e) {} }); }
   function on(ev, fn) {
     if (typeof ev !== 'string' || !ev || typeof fn !== 'function') return null;
@@ -120,7 +126,7 @@
     /* Junk is a null no-op, never a restart: seek(null/'junk') used to
        clamp to 0 and jump to the start of the track (seekFraction
        already had this rule; seek/seekBy did not). */
-    if (t === null || t === undefined || t === '' || typeof t === 'boolean') return null;
+    if (junkNum(t)) return null;
     t = Number(t); if (!isFinite(t)) return null;
     var hi = isFinite(duration) && duration > 0 ? duration : Infinity;
     return Math.max(0, Math.min(hi, t));
@@ -137,14 +143,14 @@
     emit('seek', at); return at;
   }
   function seekBy(delta) {
-    if (!state.audio || delta === null || delta === undefined || delta === '' || typeof delta === 'boolean' || !isFinite(Number(delta))) return null;
+    if (!state.audio || junkNum(delta) || !isFinite(Number(delta))) return null;
     return seek(state.audio.currentTime + Number(delta));
   }
   /* Progress bar (pure; unit-tested). The embed had only +-10s buttons and
      a time readout — no way to scrub to a point in the track. Junk
      fractions/durations are a null no-op, never a seek to 0. */
   function seekFraction(f, duration) {
-    if (f === null || f === undefined || f === '' || typeof f === 'boolean') return null;
+    if (junkNum(f)) return null;
     var n = Number(f), d = Number(duration);
     if (!isFinite(n) || !isFinite(d) || d <= 0) return null;
     return Math.max(0, Math.min(1, n)) * d;
@@ -274,7 +280,7 @@
     /* Junk indexes are a null no-op, never a coerced track: Number(null/'')
        is 0 and Number(true) is 1, so an agent typo used to start playing
        track 0/1 instead of nothing (same rule as remove/move/slice). */
-    if (i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
+    if (junkNum(i)) return null;
     i = Number(i);
     if (!Number.isInteger(i) || i < 0 || i >= state.queue.length) return null;
     return play(state.queue[i]);
@@ -286,7 +292,7 @@
      (the next track, or the new last track); empty queue -> pos -1.
      Junk indexes return null and change nothing. */
   function queueAfterRemove(queue, pos, i) {
-    if (!Array.isArray(queue) || i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
+    if (!Array.isArray(queue) || junkNum(i)) return null;
     i = Number(i); pos = Number(pos);
     if (!Number.isInteger(i) || i < 0 || i >= queue.length) return null;
     var q = queue.slice(), removed = q.splice(i, 1)[0];
@@ -314,7 +320,7 @@
      null, which Number() would turn into track 0) are a null no-op. */
   function queueAfterMove(queue, pos, from, to) {
     if (!Array.isArray(queue)) return null;
-    var bad = function (v) { return v === null || v === undefined || v === '' || typeof v === 'boolean'; };
+    var bad = junkNum;
     if (bad(from) || bad(to)) return null;
     from = Number(from); to = Number(to); pos = Number(pos);
     if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
@@ -381,7 +387,7 @@
     var fb = Number(fallback);
     if (!isFinite(fb)) fb = 0.9;
     fb = Math.max(0, Math.min(1, fb));
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return fb;
+    if (junkNum(v)) return fb;
     var n = Number(v);
     return isFinite(n) ? Math.max(0, Math.min(1, n)) : fb;
   }
@@ -406,7 +412,7 @@
     var fb = Number(fallback);
     if (!isFinite(fb) || fb <= 0) fb = 1;
     fb = Math.max(0.5, Math.min(2, fb));
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return fb;
+    if (junkNum(v)) return fb;
     var n = Number(v);
     return isFinite(n) && n > 0 ? Math.max(0.5, Math.min(2, n)) : fb;
   }
@@ -431,7 +437,7 @@
      minutes are allowed so agents can set e.g. 0.5. On elapse playback
      and any sampler slice pause; the queue itself is left untouched. */
   function sleepDelayMs(v) {
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    if (junkNum(v)) return null;
     var n = Number(v);
     if (!isFinite(n) || n <= 0) return null;
     return Math.round(Math.min(n, 480) * 60000);
@@ -632,7 +638,7 @@
   function sliceTimes(duration, slices) { // pure; unit-tested
     var d = Number(duration);
     if (!isFinite(d) || d <= 0) return []; // junk duration: no NaN slice times
-    var n = (slices === null || slices === undefined || slices === '' || typeof slices === 'boolean') ? NaN : Number(slices);
+    var n = junkNum(slices) ? NaN : Number(slices);
     slices = (isFinite(n) && n >= 1) ? Math.min(32, Math.floor(n)) : 8; // 0/junk = default 8
     return Array.from({ length: slices }, function (_, i) { return { start: d * i / slices, end: d * (i + 1) / slices }; });
   }
@@ -642,7 +648,7 @@
      real in-range integer index plays; anything else is a null no-op
      (same rule as playIndex/removeFromQueue). */
   function sliceAt(duration, i, slices) {
-    if (i === null || i === undefined || i === '' || typeof i === 'boolean') return null;
+    if (junkNum(i)) return null;
     var idx = Number(i);
     if (!isFinite(idx) || Math.floor(idx) !== idx) return null;
     return sliceTimes(duration, slices)[idx] || null;
@@ -660,7 +666,7 @@
     function pick(v, fb, lo, hi, dflt) {
       var f = Number(fb);
       var keep = isFinite(f) ? Math.max(lo, Math.min(hi, f)) : dflt;
-      if (v === null || v === undefined || v === '' || typeof v === 'boolean') return keep;
+      if (junkNum(v)) return keep;
       var n = Number(v);
       return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : keep;
     }
@@ -917,7 +923,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.27.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.28.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
