@@ -41,7 +41,7 @@ TurtleTunes.pause(); TurtleTunes.toggle(); TurtleTunes.seek(12); TurtleTunes.see
 TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.toggleMute()
 TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
 TurtleTunes.setSleepTimer(30); TurtleTunes.sleepTimer() // {minutes, remainingSeconds} or null; setSleepTimer(0) cancels; 'sleep' event {minutes} / {minutes:null, elapsed:true}
-TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true)
+TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true) // junk mode/shuffle values are no-ops keeping the current mode (setShuffle('false') never turns shuffle on); no-arg setRepeat/setShuffle cycle/toggle
 TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row; junk indexes (null/''/true) are null no-ops, never coerced to track 0/1
 TurtleTunes.state() // {playing,pos,queueLength,current,time,duration,progress,repeat,shuffle,volume,muted,rate} — duration/progress null when unknown, never 0/Infinity
 TurtleTunes.removeFromQueue(2); TurtleTunes.moveInQueue(3, 1); TurtleTunes.clearQueue() // clear keeps current track

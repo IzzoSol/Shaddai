@@ -189,12 +189,26 @@ test('setRepeat cycles/validates, setShuffle toggles', () => {
   assert.strictEqual(tt.setRepeat('all'), 'all');
   assert.strictEqual(tt.setRepeat(), 'one');
   assert.strictEqual(tt.setRepeat(), 'off');
-  assert.strictEqual(tt.setRepeat('bogus'), 'all'); // invalid -> cycle, never an unknown mode
-  tt.setRepeat('off');
+  assert.strictEqual(tt.setRepeat('bogus'), 'off'); // junk -> no-op, never a cycle to another mode
+  assert.strictEqual(tt.setRepeat(null), 'off');
+  assert.strictEqual(tt.setRepeat(true), 'off');
   assert.strictEqual(tt.setShuffle(true), true);
-  assert.strictEqual(tt.setShuffle(), false);
+  assert.strictEqual(tt.setShuffle('false'), true); // truthy string must not set/toggle shuffle
+  assert.strictEqual(tt.setShuffle(null), true);
+  assert.strictEqual(tt.setShuffle(0), true);
+  assert.strictEqual(tt.setShuffle(), false); // no arg still toggles (button/keyboard)
+  assert.strictEqual(tt.setShuffle(false), false);
   assert.strictEqual(tt.repeat(), 'off');
   assert.strictEqual(tt.shuffle(), false);
+  let modeEvents = 0;
+  const unsubR = tt.on('repeat', () => modeEvents++);
+  const unsubS = tt.on('shuffle', () => modeEvents++);
+  tt.setRepeat('bogus'); tt.setShuffle('true');
+  assert.strictEqual(modeEvents, 0); // junk emits nothing
+  tt.setRepeat('all'); tt.setShuffle(true);
+  assert.strictEqual(modeEvents, 2); // real values still emit
+  unsubR(); unsubS();
+  tt.setRepeat('off'); tt.setShuffle(false); // restore for later tests
 });
 test('queueLabel marks current track, survives missing fields', () => {
   assert.strictEqual(tt.queueLabel({ name: 'A', artist: 'B' }, 0, 0), '▶ A — B');

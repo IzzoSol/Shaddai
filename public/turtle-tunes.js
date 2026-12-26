@@ -223,13 +223,22 @@
     emit('skip', current());
     return play(state.queue[idx]);
   }
+  /* Mode setters: no arg cycles/toggles (button + keyboard), a real
+     value sets it, junk is a no-op that keeps the current mode and
+     emits nothing — setRepeat('bogus') used to cycle to the next mode
+     and setShuffle('false') turned shuffle ON (truthy string), so an
+     agent typo silently changed playback instead of doing nothing. */
   function setRepeat(mode) {
     var modes = ['off', 'all', 'one'];
-    state.repeat = modes.indexOf(mode) >= 0 ? mode : modes[(modes.indexOf(state.repeat) + 1) % modes.length];
+    if (mode === undefined) state.repeat = modes[(modes.indexOf(state.repeat) + 1) % modes.length];
+    else if (modes.indexOf(mode) >= 0) state.repeat = mode;
+    else return state.repeat;
     emit('repeat', state.repeat); return state.repeat;
   }
   function setShuffle(on) {
-    state.shuffle = on === undefined ? !state.shuffle : !!on;
+    if (on === undefined) state.shuffle = !state.shuffle;
+    else if (typeof on === 'boolean') state.shuffle = on;
+    else return state.shuffle;
     emit('shuffle', state.shuffle); return state.shuffle;
   }
   /* Prev (pure index; unit-tested). Standard player behaviour the embed
@@ -899,7 +908,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.23.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.24.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
