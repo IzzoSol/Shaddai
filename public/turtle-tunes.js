@@ -44,6 +44,11 @@
      the track; Number(Symbol()) throws outright. Arrays/objects/bools/
      null/blank strings are junk — callers keep current state instead. */
   function junkNum(v) { return (typeof v !== 'number' && typeof v !== 'string') || (typeof v === 'string' && !v.trim()); }
+  /* Number() that never throws and never coerces junk: Number(Symbol())
+     throws, Number([])/Number(null)/Number(true) silently become 0/0/1.
+     Pure helpers route every unguarded read through here; junk is NaN
+     and each caller already treats NaN as its fail-soft case. */
+  function num(v) { return junkNum(v) ? NaN : Number(v); }
   function emit(ev, data) { var list = state.listeners[ev]; (Array.isArray(list) ? list : []).slice().forEach(function (f) { try { f(data); } catch (e) {} }); }
   function on(ev, fn) {
     if (typeof ev !== 'string' || !ev || typeof fn !== 'function') return null;
@@ -128,11 +133,11 @@
        already had this rule; seek/seekBy did not). */
     if (junkNum(t)) return null;
     t = Number(t); if (!isFinite(t)) return null;
-    var hi = isFinite(duration) && duration > 0 ? duration : Infinity;
+    var d = num(duration), hi = isFinite(d) && d > 0 ? d : Infinity;
     return Math.max(0, Math.min(hi, t));
   }
   function formatTime(s) { // pure; unit-tested
-    s = Math.max(0, Math.floor(Number(s) || 0));
+    var n = num(s); s = isFinite(n) && n > 0 ? Math.floor(n) : 0; // live-stream Infinity used to render 'Infinity:NaN'
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
   function seek(t) {
@@ -151,12 +156,12 @@
      fractions/durations are a null no-op, never a seek to 0. */
   function seekFraction(f, duration) {
     if (junkNum(f)) return null;
-    var n = Number(f), d = Number(duration);
+    var n = Number(f), d = num(duration);
     if (!isFinite(n) || !isFinite(d) || d <= 0) return null;
     return Math.max(0, Math.min(1, n)) * d;
   }
   function progressPercent(currentTime, duration) { // pure; unit-tested
-    var t = Number(currentTime), d = Number(duration);
+    var t = num(currentTime), d = num(duration);
     if (!isFinite(t) || !isFinite(d) || d <= 0) return 0;
     return Math.max(0, Math.min(100, t / d * 100));
   }
@@ -177,9 +182,9 @@
     var q = Array.isArray(s.queue) ? s.queue : [];
     var pos = Number.isInteger(s.pos) && s.pos >= 0 && s.pos < q.length ? s.pos : -1;
     var cur = pos >= 0 ? q[pos] : null;
-    var d = audio ? Number(audio.duration) : NaN;
+    var d = audio ? num(audio.duration) : NaN;
     var duration = isFinite(d) && d > 0 ? d : null;
-    var t = audio ? Number(audio.currentTime) : NaN;
+    var t = audio ? num(audio.currentTime) : NaN;
     var time = isFinite(t) && t > 0 ? (duration !== null ? Math.min(t, duration) : t) : 0;
     return { playing: !!(cur && audio && audio.paused === false), pos: pos, queueLength: q.length,
       current: cur, time: time, duration: duration,
@@ -194,11 +199,11 @@
      pass event objects (click/MediaSession), so auto is checked === true.
      Returns -1 when playback should stop. */
   function nextIndex(pos, len, opts, rand) {
-    opts = opts || {}; len = len | 0; pos = pos | 0;
+    opts = opts || {}; len = num(len) | 0; pos = num(pos) | 0;
     if (len <= 0) return -1;
     if (opts.auto === true && opts.repeat === 'one') return Math.max(0, Math.min(len - 1, pos));
     if (opts.shuffle && len > 1) {
-      var r = typeof rand === 'function' ? Number(rand()) : Math.random();
+      var r = typeof rand === 'function' ? num(rand()) : Math.random();
       if (!isFinite(r)) r = 0;
       var pick = Math.floor(Math.max(0, Math.min(0.999999, r)) * (len - 1));
       return pick >= pos ? pick + 1 : pick; // never repeat the current track
@@ -217,7 +222,8 @@
      failures at the queue length so an all-broken queue (even repeat-all /
      shuffle) stops instead of looping forever. */
   function skipDecision(failures, len) {
-    failures = failures | 0; len = len | 0;
+    if (junkNum(failures) || junkNum(len)) return false; // junk state never authorizes a skip
+    failures = num(failures) | 0; len = num(len) | 0;
     return len > 1 && failures >= 0 && failures < len;
   }
   function skipBroken() {
@@ -256,9 +262,9 @@
      back; at the top of the queue Prev was a dead button even with
      repeat-all on — now it wraps to the last track. Returns -1 = no-op. */
   function prevIndex(pos, len, opts, elapsed) {
-    opts = opts || {}; len = len | 0; pos = pos | 0;
+    opts = opts || {}; len = num(len) | 0; pos = num(pos) | 0;
     if (len <= 0 || pos < 0 || pos >= len) return -1;
-    if (Number(elapsed) > 3) return pos; // restart current
+    if (num(elapsed) > 3) return pos; // restart current
     if (pos > 0) return pos - 1;
     return opts.repeat === 'all' && len > 1 ? len - 1 : pos; // wrap, else restart first track
   }
@@ -293,7 +299,7 @@
      Junk indexes return null and change nothing. */
   function queueAfterRemove(queue, pos, i) {
     if (!Array.isArray(queue) || junkNum(i)) return null;
-    i = Number(i); pos = Number(pos);
+    i = Number(i); pos = num(pos);
     if (!Number.isInteger(i) || i < 0 || i >= queue.length) return null;
     var q = queue.slice(), removed = q.splice(i, 1)[0];
     var p = Number.isInteger(pos) ? pos : -1;
@@ -322,7 +328,7 @@
     if (!Array.isArray(queue)) return null;
     var bad = junkNum;
     if (bad(from) || bad(to)) return null;
-    from = Number(from); to = Number(to); pos = Number(pos);
+    from = Number(from); to = Number(to); pos = num(pos);
     if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
     if (from < 0 || from >= queue.length || to < 0 || to >= queue.length) return null;
     var q = queue.slice(), moved = q.splice(from, 1)[0];
@@ -356,7 +362,7 @@
      pos never moves, so the playing track is undisturbed. */
   function queueAfterAdd(queue, pos, track, next) {
     if (!Array.isArray(queue) || !isPlayableTrack(track)) return null;
-    var q = queue.slice(), p = Number.isInteger(Number(pos)) ? Number(pos) : -1;
+    var q = queue.slice(), p = Number.isInteger(num(pos)) ? num(pos) : -1; // junk pos (null->0) must not fake a current track
     var at = next === true && p >= 0 && p < q.length ? p + 1 : q.length;
     q.splice(at, 0, track);
     return { queue: q, pos: p, index: at };
@@ -384,7 +390,7 @@
      with a bad value silently killed the sound. Junk now keeps the
      current volume; only a real number (or numeric string) changes it. */
   function clampVolume(v, fallback) {
-    var fb = Number(fallback);
+    var fb = num(fallback);
     if (!isFinite(fb)) fb = 0.9;
     fb = Math.max(0, Math.min(1, fb));
     if (junkNum(v)) return fb;
@@ -409,7 +415,7 @@
      real values clamp to 0.5x-2x. Pitch is preserved where the browser
      supports it, so 1.5x does not chipmunk the preview. */
   function clampRate(v, fallback) {
-    var fb = Number(fallback);
+    var fb = num(fallback);
     if (!isFinite(fb) || fb <= 0) fb = 1;
     fb = Math.max(0.5, Math.min(2, fb));
     if (junkNum(v)) return fb;
@@ -444,7 +450,7 @@
   }
   var SLEEP_LADDER = [0, 15, 30, 60];
   function nextSleepMinutes(current) { // pure; unit-tested
-    var i = SLEEP_LADDER.indexOf(Number(current));
+    var i = SLEEP_LADDER.indexOf(num(current));
     return i < 0 ? SLEEP_LADDER[1] : SLEEP_LADDER[(i + 1) % SLEEP_LADDER.length]; // off-ladder -> 15
   }
   function setSleepTimer(minutes) {
@@ -487,7 +493,7 @@
       j: 'seekBack', ArrowLeft: 'seekBack', l: 'seekFwd', ArrowRight: 'seekFwd',
       ArrowUp: 'volumeUp', ArrowDown: 'volumeDown',
       m: 'mute', r: 'repeat', s: 'shuffle', '>': 'rate', '.': 'rate', t: 'sleep' };
-    return map[k] || null;
+    return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null; // 'constructor'/'__proto__' read inherited props, not actions
   }
   function handleKey(action) {
     if (action === 'toggle') toggle();
@@ -518,9 +524,8 @@
     var needed = [0, 4, 6, 8, 10, 12, 14, 16, 18, 20];
     for (var k = 0; k < needed.length; k++) {
       var p = lm[needed[k]];
-      if (!p || !isFinite(Number(p.x)) || !isFinite(Number(p.y)) ||
-          p.x === null || p.y === null || p.x === '' || p.y === '' ||
-          typeof p.x === 'boolean' || typeof p.y === 'boolean') return null;
+      if (!p || junkNum(p.x) || junkNum(p.y) ||
+          !isFinite(Number(p.x)) || !isFinite(Number(p.y))) return null; // Symbol/array coords threw or coerced
     }
     var wrist = lm[0], tips = [8, 12, 16, 20], pips = [6, 10, 14, 18];
     var extended = tips.map(function (t, i) { return dist(lm[t], wrist) > dist(lm[pips[i]], wrist) * 1.15; });
@@ -636,7 +641,7 @@
 
   /* ── sampler: drag-drop your own MP3/WAV, chop/loop/tempo/pitch/FX ── */
   function sliceTimes(duration, slices) { // pure; unit-tested
-    var d = Number(duration);
+    var d = num(duration);
     if (!isFinite(d) || d <= 0) return []; // junk duration: no NaN slice times
     var n = junkNum(slices) ? NaN : Number(slices);
     slices = (isFinite(n) && n >= 1) ? Math.min(32, Math.floor(n)) : 8; // 0/junk = default 8
@@ -664,7 +669,7 @@
     opts = opts && typeof opts === 'object' ? opts : {};
     current = current && typeof current === 'object' ? current : {};
     function pick(v, fb, lo, hi, dflt) {
-      var f = Number(fb);
+      var f = num(fb);
       var keep = isFinite(f) ? Math.max(lo, Math.min(hi, f)) : dflt;
       if (junkNum(v)) return keep;
       var n = Number(v);
@@ -719,7 +724,7 @@
     return '';
   }
   function queueHeader(count) { // pure; unit-tested
-    var n = Math.max(0, count | 0);
+    var n = Math.max(0, num(count) | 0);
     return n ? 'Queue (' + n + ')' : 'Queue is empty — search to play';
   }
 
@@ -923,7 +928,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.28.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.29.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
