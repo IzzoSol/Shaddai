@@ -633,3 +633,44 @@ test('numeric junk: arrays/objects/blank strings never coerce to a number', () =
   assert.strictEqual(tt.clampVolume('0.5', 0.9), 0.5); // numeric strings still work
   assert.strictEqual(tt.clampSeek('12', 30), 12);
 });
+
+test('pure helpers never throw on Symbol junk; formatTime/keyAction fail soft', () => {
+  // #97 guarded the agent numeric inputs, but the pure helpers behind
+  // them still read unguarded Number()/|0: formatTime(Symbol()) threw,
+  // formatTime(Infinity) rendered 'Infinity:NaN' for live streams,
+  // keyAction('constructor') returned the inherited Object function,
+  // and a Symbol gesture coordinate threw inside hands.onResults.
+  const S = Symbol('x');
+  assert.strictEqual(tt.formatTime(S), '0:00');
+  assert.strictEqual(tt.formatTime(Infinity), '0:00');
+  assert.strictEqual(tt.formatTime('65'), '1:05'); // numeric strings still work
+  assert.strictEqual(tt.keyAction('constructor'), null);
+  assert.strictEqual(tt.keyAction('__proto__'), null);
+  assert.strictEqual(tt.keyAction('n'), 'next');
+  assert.strictEqual(tt.nextIndex(S, 3, {}), 1);
+  assert.strictEqual(tt.nextIndex(0, S, {}), -1);
+  assert.strictEqual(tt.nextIndex(1, 4, { shuffle: true }, () => S) !== 1, true);
+  assert.strictEqual(tt.prevIndex(1, 4, {}, S), 0);
+  assert.strictEqual(tt.skipDecision(S, 8), false);
+  assert.strictEqual(tt.queueHeader(S), 'Queue is empty — search to play');
+  assert.deepStrictEqual(tt.sliceTimes(S), []);
+  assert.strictEqual(tt.progressPercent(S, 30), 0);
+  assert.strictEqual(tt.seekFraction(0.5, S), null);
+  assert.strictEqual(tt.clampSeek(5, S), 5);
+  assert.strictEqual(tt.nextSleepMinutes(S), 15);
+  assert.strictEqual(tt.clampVolume(0.5, S), 0.5);
+  assert.strictEqual(tt.clampVolume('loud', S), 0.9);
+  assert.strictEqual(tt.clampRate(1.5, S), 1.5);
+  assert.strictEqual(tt.queueAfterAdd([], S, { stream: 'x' }, true).index, 0); // junk pos fakes no current track
+  assert.strictEqual(tt.queueAfterAdd([{ stream: 'a' }], null, { stream: 'x' }, true).index, 1);
+  assert.strictEqual(tt.queueAfterRemove([{ stream: 'x' }], S, 0).pos, -1);
+  assert.strictEqual(tt.queueAfterMove([{ stream: 'a' }, { stream: 'b' }], S, 0, 1).pos, -1);
+  const snap = tt.playerState({ queue: [{ stream: 'x' }], pos: 0 }, { duration: S, currentTime: S, paused: false });
+  assert.strictEqual(snap.duration, null); assert.strictEqual(snap.time, 0);
+  assert.strictEqual(tt.clampSamplerSettings({}, { rate: S }).rate, 1);
+  const lm = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+  lm[8] = { x: S, y: 0.5 };
+  assert.strictEqual(tt.classifyGesture(lm), null);
+  lm[8] = { x: [0.5], y: 0.5 }; // array coord used to coerce and classify
+  assert.strictEqual(tt.classifyGesture(lm), null);
+});
