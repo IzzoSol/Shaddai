@@ -45,7 +45,7 @@ TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.
 TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row; junk indexes (null/''/true) are null no-ops, never coerced to track 0/1
 TurtleTunes.state() // {playing,pos,queueLength,current,time,duration,progress,repeat,shuffle,volume,muted,rate} — duration/progress null when unknown, never 0/Infinity
 TurtleTunes.removeFromQueue(2); TurtleTunes.moveInQueue(3, 1); TurtleTunes.clearQueue() // clear keeps current track
-TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops
+TurtleTunes.addToQueue(track); TurtleTunes.addToQueue(track, { next: true }) // enqueue / play-next, no interruption; junk tracks are null no-ops; only boolean next:true inserts play-next ({next:'false'} appends)
 TurtleTunes.on('play'|'pause'|'gesture'|'record'|'search', fn) // -> unsubscribe fn; or TurtleTunes.off(event, fn). Junk handlers are rejected, never stored
 TurtleTunes.destroy() // unmount: clears sync interval + mount subscriptions, stops gestures, empties the root
 await TurtleTunes.gestures.start()      // false if unavailable

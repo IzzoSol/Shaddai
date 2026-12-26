@@ -352,7 +352,7 @@
     return { queue: q, pos: p, index: at };
   }
   function addToQueue(track, opts) {
-    var r = queueAfterAdd(state.queue, state.pos, track, !!(opts && opts.next));
+    var r = queueAfterAdd(state.queue, state.pos, track, !!(opts && opts.next === true));
     if (!r) return null;
     state.queue = r.queue; state.pos = r.pos;
     emit('queue', state.queue.slice()); drawQueue();
@@ -913,7 +913,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.25.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.26.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

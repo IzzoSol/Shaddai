@@ -574,3 +574,22 @@ test('playIndex: junk index never coerces to track 0/1', () => {
   assert.strictEqual(tt.clearQueue(), before + 2); // nothing current: empties
   assert.strictEqual(tt.queue().length, 0);
 });
+
+test('addToQueue: only boolean next:true inserts play-next, truthy junk appends', async () => {
+  // {next:'false'} used to insert right after the current track via
+  // !! coercion — same truthy-string trap as setShuffle('false').
+  for (const junk of ['false', 'true', 1, {}, []]) {
+    const a = { name: 'A', stream: 'a.mp3' }, b = { name: 'B', stream: 'b.mp3' }, c = { name: 'C', stream: 'c.mp3' };
+    assert.deepStrictEqual(tt.queueAfterAdd([a, b], 0, c, junk), { queue: [a, b, c], pos: 0, index: 2 }, String(junk));
+  }
+  global.Audio = class { addEventListener() {} async play() {} pause() {} };
+  const a = { name: 'A', stream: 'a.mp3' };
+  await tt.play(a); // seeds queue [A], pos 0
+  assert.strictEqual(tt.addToQueue({ name: 'B', stream: 'b.mp3' }), 1);
+  assert.strictEqual(tt.addToQueue({ name: 'C', stream: 'c.mp3' }, { next: 'false' }), 2); // appends, not play-next
+  assert.strictEqual(tt.addToQueue({ name: 'D', stream: 'd.mp3' }, { next: true }), 1);    // real play-next
+  assert.deepStrictEqual(tt.queue().map((t) => t.name), ['A', 'D', 'B', 'C']);
+  assert.strictEqual(tt.current(), a); // enqueue never disturbs playback
+  tt.clearQueue(); tt.removeFromQueue(0); // leave the shared player empty
+  assert.strictEqual(tt.queue().length, 0);
+});
