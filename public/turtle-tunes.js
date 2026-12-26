@@ -113,7 +113,11 @@
     pause(); return false;
   }
   function clampSeek(t, duration) { // pure; unit-tested
-    t = Number(t); if (!isFinite(t)) return 0;
+    /* Junk is a null no-op, never a restart: seek(null/'junk') used to
+       clamp to 0 and jump to the start of the track (seekFraction
+       already had this rule; seek/seekBy did not). */
+    if (t === null || t === undefined || t === '' || typeof t === 'boolean') return null;
+    t = Number(t); if (!isFinite(t)) return null;
     var hi = isFinite(duration) && duration > 0 ? duration : Infinity;
     return Math.max(0, Math.min(hi, t));
   }
@@ -124,10 +128,14 @@
   function seek(t) {
     if (!state.audio || !current()) return null;
     var at = clampSeek(t, state.audio.duration);
+    if (at === null) return null;
     try { state.audio.currentTime = at; } catch (e) { return null; }
     emit('seek', at); return at;
   }
-  function seekBy(delta) { return state.audio ? seek(state.audio.currentTime + (Number(delta) || 0)) : null; }
+  function seekBy(delta) {
+    if (!state.audio || delta === null || delta === undefined || delta === '' || typeof delta === 'boolean' || !isFinite(Number(delta))) return null;
+    return seek(state.audio.currentTime + Number(delta));
+  }
   /* Progress bar (pure; unit-tested). The embed had only +-10s buttons and
      a time readout — no way to scrub to a point in the track. Junk
      fractions/durations are a null no-op, never a seek to 0. */
@@ -891,7 +899,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.22.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.23.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });

@@ -143,7 +143,12 @@ test('clampSeek clamps to [0, duration] and survives junk', () => {
   assert.strictEqual(tt.clampSeek(-5, 30), 0);
   assert.strictEqual(tt.clampSeek(45, 30), 30);
   assert.strictEqual(tt.clampSeek(12, 30), 12);
-  assert.strictEqual(tt.clampSeek('x', 30), 0);
+  for (const junk of [null, undefined, '', true, false, 'x', NaN, Infinity]) {
+    assert.strictEqual(tt.clampSeek(junk, 30), null, String(junk)); // junk never restarts the track
+  }
+  assert.strictEqual(tt.clampSeek('12', 30), 12); // numeric string ok
+  assert.strictEqual(tt.seek('junk'), null);
+  assert.strictEqual(tt.seekBy(null), null);
   assert.strictEqual(tt.clampSeek(12, NaN), 12); // duration unknown yet (metadata pending)
 });
 test('formatTime renders m:ss', () => {
