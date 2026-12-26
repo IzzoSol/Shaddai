@@ -457,25 +457,34 @@ test('on/off: unsubscribe works, junk handlers rejected, self-unsubscribe skips 
   tt.setVolume(0.9); // restore for any later tests
 });
 
-test('sleepDelayMs/nextSleepMinutes: junk cancels, values clamp to 8h, ladder cycles', () => {
+test('sleepDelayMs/nextSleepMinutes: junk is no delay, values clamp to 8h, ladder cycles', () => {
   assert.strictEqual(tt.sleepDelayMs(15), 15 * 60000);
   assert.strictEqual(tt.sleepDelayMs(0.5), 30000);          // fractional minutes for agents
   assert.strictEqual(tt.sleepDelayMs('30'), 30 * 60000);    // numeric string counts
   assert.strictEqual(tt.sleepDelayMs(99999), 480 * 60000);  // typo cannot arm next week
   for (const junk of [0, -5, null, undefined, '', true, 'x', NaN, Infinity]) {
-    assert.strictEqual(tt.sleepDelayMs(junk), null, `junk ${String(junk)} cancels, never instant-pause`);
+    assert.strictEqual(tt.sleepDelayMs(junk), null, `junk ${String(junk)} is no delay, never instant-pause`);
   }
   assert.deepStrictEqual([0, 15, 30, 60].map((m) => tt.nextSleepMinutes(m)), [15, 30, 60, 0]);
   assert.strictEqual(tt.nextSleepMinutes(45), 15); // off-ladder -> first rung
   assert.strictEqual(tt.keyAction('t', {}), 'sleep');
 });
-test('setSleepTimer arms, reports remaining, junk cancels, elapse emits and clears', async () => {
+test('setSleepTimer arms, reports remaining, junk keeps it armed, elapse emits and clears', async () => {
   assert.strictEqual(tt.sleepTimer(), null);
+  assert.strictEqual(tt.setSleepTimer('junk'), null); // junk with nothing armed stays off
   assert.strictEqual(tt.setSleepTimer(15), 15);
   const armed = tt.sleepTimer();
   assert.strictEqual(armed.minutes, 15);
   assert.ok(armed.remainingSeconds > 14 * 60 && armed.remainingSeconds <= 15 * 60);
-  assert.strictEqual(tt.setSleepTimer('junk'), null); // junk cancels the armed timer
+  const junkEvents = [];
+  const unsubJunk = tt.on('sleep', (d) => junkEvents.push(d));
+  for (const junk of ['junk', null, undefined, '', '  ', true, NaN, Infinity, {}, []]) {
+    assert.strictEqual(tt.setSleepTimer(junk), 15, `junk ${String(junk)} keeps the armed timer`);
+  }
+  assert.strictEqual(tt.sleepTimer().minutes, 15); // still armed, not cancelled by a typo
+  assert.deepStrictEqual(junkEvents, []); // and nothing emitted
+  unsubJunk();
+  assert.strictEqual(tt.setSleepTimer(0), null); // explicit 0 still cancels
   assert.strictEqual(tt.sleepTimer(), null);
   const events = [];
   const unsub = tt.on('sleep', (d) => events.push(d));

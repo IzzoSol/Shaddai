@@ -419,8 +419,10 @@
   function cycleRate() { return setRate(nextRate(state.rate)); }
 
   /* Sleep timer (pure delay/ladder; unit-tested). The embed played until
-     the queue ran out — no way to fall asleep to it. Junk, zero or a
-     negative value cancels (never an instant pause); real values clamp
+     the queue ran out — no way to fall asleep to it. Zero or a negative
+     value cancels (never an instant pause); junk keeps an armed timer
+     (setSleepTimer('bogus') used to cancel it — same fail-soft rule as
+     repeat/shuffle/volume); real values clamp
      to 8 hours so a typo cannot arm a timer for next week. Fractional
      minutes are allowed so agents can set e.g. 0.5. On elapse playback
      and any sampler slice pause; the queue itself is left untouched. */
@@ -436,6 +438,9 @@
     return i < 0 ? SLEEP_LADDER[1] : SLEEP_LADDER[(i + 1) % SLEEP_LADDER.length]; // off-ladder -> 15
   }
   function setSleepTimer(minutes) {
+    var junk = (typeof minutes !== 'number' && typeof minutes !== 'string') ||
+      (typeof minutes === 'string' && !minutes.trim()) || !isFinite(Number(minutes));
+    if (junk) return state.sleepId ? state.sleepMinutes : null; // keep armed timer, emit nothing
     if (state.sleepId) { clearTimeout(state.sleepId); state.sleepId = null; }
     var delay = sleepDelayMs(minutes);
     if (delay === null) {
@@ -908,7 +913,7 @@
     repeat: function () { return state.repeat; }, shuffle: function () { return state.shuffle; }, queue: function () { return state.queue.slice(); }, state: stateSnapshot, playerState: playerState, setVolume: setVolume, clampVolume: clampVolume, toggleMute: toggleMute,
     volume: function () { return state.volume; }, muted: function () { return state.muted; },
     setRate: setRate, cycleRate: cycleRate, clampRate: clampRate, nextRate: nextRate, rate: function () { return state.rate; }, setSleepTimer: setSleepTimer, cycleSleepTimer: cycleSleepTimer, sleepTimer: sleepTimer, sleepDelayMs: sleepDelayMs, nextSleepMinutes: nextSleepMinutes, keyAction: keyAction,
-    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.24.0' };
+    on: on, off: off, gestures: gestures, record: record, sampler: sampler, clampSamplerSettings: clampSamplerSettings, sliceTimes: sliceTimes, sliceAt: sliceAt, classifyGesture: classifyGesture, pickRecorderMime: pickRecorderMime, version: '1.25.0' };
   global.TurtleTunes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // node tests
   if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('#turtle-tunes')) mount('#turtle-tunes'); });
