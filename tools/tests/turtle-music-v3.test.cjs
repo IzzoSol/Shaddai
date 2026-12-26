@@ -613,3 +613,23 @@ test('on/off: Object.prototype event names subscribe, never throw', () => {
   tt.setVolume(0.9); assert.strictEqual(ok, 1); // normal events unaffected
   unsub();
 });
+
+test('numeric junk: arrays/objects/blank strings never coerce to a number', () => {
+  // Number([]) === 0 and Number([0.5]) === 0.5: setVolume([]) muted,
+  // seek([]) restarted, playIndex([0]) played track 0. Only a real
+  // number or numeric string counts now, across every numeric guard.
+  for (const junk of [[], [0], [0.5], {}, { valueOf: () => 0.5 }, ' ', Symbol('x')]) {
+    assert.strictEqual(tt.clampVolume(junk, 0.9), 0.9, String(junk));
+    assert.strictEqual(tt.clampRate(junk, 1.25), 1.25, String(junk));
+    assert.strictEqual(tt.clampSeek(junk, 30), null, String(junk));
+    assert.strictEqual(tt.seekFraction(junk, 30), null, String(junk));
+    assert.strictEqual(tt.sleepDelayMs(junk), null, String(junk));
+    assert.strictEqual(tt.sliceAt(8, junk, 8), null, String(junk));
+    assert.strictEqual(tt.playIndex(junk), null, String(junk));
+  }
+  assert.strictEqual(tt.clampSamplerSettings({ rate: [2], pitch: [] }, { rate: 1, pitch: 3 }).rate, 1);
+  assert.strictEqual(tt.clampSamplerSettings({ pitch: [] }, { pitch: 3 }).pitch, 3);
+  assert.strictEqual(tt.sliceTimes(8, [4]).length, 8); // junk count = default 8
+  assert.strictEqual(tt.clampVolume('0.5', 0.9), 0.5); // numeric strings still work
+  assert.strictEqual(tt.clampSeek('12', 30), 12);
+});
