@@ -23,7 +23,7 @@ prev/⏪10s/pause-resume toggle/10s⏩/next, repeat off/all/one + shuffle
 shuffle never immediately repeats the current track; a broken/dead preview
 URL auto-skips to the next track, capped so an all-broken queue stops
 instead of looping — autoplay-policy blocks never skip; Prev restarts the
-track when >3s in and wraps to the last track under repeat-all), live time readout + scrub-able progress bar (drag to seek), playback-speed button (1×→1.25×→1.5×→2×→0.75×, pitch preserved, junk rate values keep the current speed), 🌙 sleep timer (off→15→30→60m button, pauses playback + sampler on elapse, junk/0 cancels, clamped to 8h), volume slider + mute toggle
+track when >3s in and wraps to the last track under repeat-all), live time readout + scrub-able progress bar (drag to seek), playback-speed button (1×→1.25×→1.5×→2×→0.75×, pitch preserved, junk rate values keep the current speed), 🌙 sleep timer (off→15→30→60m button, pauses playback + sampler on elapse, 0 cancels, junk values keep an armed timer, clamped to 8h), volume slider + mute toggle
 (pinch gesture moves the slider too; junk volume values keep the current
 level instead of muting, unmute restores the previous level), keyboard shortcuts when the player is focused (Space/K pause-resume, N/P next/prev, J/L or ←/→ seek 10s, ↑/↓ volume, M mute, R repeat, S shuffle, . speed, T sleep timer — never while typing in search or with Ctrl/Cmd/Alt) + lock-screen MediaSession controls, hand-gesture
 control (✊ pause · 🖐 resume · ☝ next · 🤏 volume; MediaPipe Hands via CDN,
@@ -40,7 +40,7 @@ await TurtleTunes.play('get lucky')     // or play(trackObject)
 TurtleTunes.pause(); TurtleTunes.toggle(); TurtleTunes.seek(12); TurtleTunes.seekBy(-10); TurtleTunes.seekToFraction(0.5) // junk seek/seekBy values are null no-ops, never a restart to 0
 TurtleTunes.next(); TurtleTunes.prev(); TurtleTunes.setVolume(0.5); TurtleTunes.toggleMute()
 TurtleTunes.setRate(1.5); TurtleTunes.cycleRate(); TurtleTunes.rate() // 0.5x-2x
-TurtleTunes.setSleepTimer(30); TurtleTunes.sleepTimer() // {minutes, remainingSeconds} or null; setSleepTimer(0) cancels; 'sleep' event {minutes} / {minutes:null, elapsed:true}
+TurtleTunes.setSleepTimer(30); TurtleTunes.sleepTimer() // {minutes, remainingSeconds} or null; setSleepTimer(0) cancels, junk keeps an armed timer and emits nothing; 'sleep' event {minutes} / {minutes:null, elapsed:true}
 TurtleTunes.setRepeat('all'); TurtleTunes.setRepeat(); /* cycles */ TurtleTunes.setShuffle(true) // junk mode/shuffle values are no-ops keeping the current mode (setShuffle('false') never turns shuffle on); no-arg setRepeat/setShuffle cycle/toggle
 TurtleTunes.current(); TurtleTunes.queue(); TurtleTunes.playIndex(2) // play queue row; junk indexes (null/''/true) are null no-ops, never coerced to track 0/1
 TurtleTunes.state() // {playing,pos,queueLength,current,time,duration,progress,repeat,shuffle,volume,muted,rate} — duration/progress null when unknown, never 0/Infinity
